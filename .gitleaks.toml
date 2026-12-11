@@ -1,6 +1,7 @@
-# Secret scanning (gitleaks >= 8.25): the default rules, plus an allowlist of the SYNTHETIC
-# credentials that the log-redaction tests need. Values are allowlisted exactly (not whole files),
-# so a real secret added to the same files is still reported.
+# Secret scanning (gitleaks >= 8.25): the default rules, plus allowlists for the SYNTHETIC credentials
+# that the log-redaction tests need and for the canary values of the bundle check. Values are
+# allowlisted exactly or by a narrow pattern, never whole files, so a real secret added to the same
+# files is still reported.
 title = "KOPI BUKA TUTUP AI Creative Office"
 
 [extend]
@@ -14,4 +15,11 @@ regexes = [
   '''eyJhbGciOiJIUzI1NiJ9\.e30\.x''',
   '''ghp_0123456789abcdefghijABCDEFGHIJ012345''',
   '''AKIAABCDEFGHIJKLMNOP''',
+]
+
+[[allowlists]]
+description = "Canary values that stand in for server-side secrets during the frontend bundle check (Makefile, CI)"
+regexTarget = "secret"
+regexes = [
+  '''^canary-[a-z0-9-]+-[0-9a-f]{6}$''',
 ]
