@@ -135,6 +135,59 @@ async def test_schema_owner_cannot_rewrite_audit_history(
             await migrator_db.execute(statement)
 
 
+# ---------------------------------------------------------------------- integrity constraints
+_GRANT = (
+    "INSERT INTO app.user_roles (id, user_id, role_code, scope_type, business_unit_id, granted_at) "
+    "VALUES ($1, $2, $3, $4, $5, now())"
+)
+_TASK = (
+    "INSERT INTO app.tasks (id, business_unit_id, title, task_type, status, priority, requested_by, "
+    "parent_task_id) VALUES ($1, $2, 'child', 'GENERAL', 'DRAFT', 3, $3, $4)"
+)
+
+
+@pytest.mark.parametrize(
+    ("scope_type", "unit"),
+    [("GLOBAL", "KOPI_RETAIL"), ("BUSINESS_UNIT", None)],
+    ids=["global-with-unit", "unit-without-unit"],
+)
+async def test_grant_scope_must_match_its_business_unit(
+    admin_db: asyncpg.Connection,
+    seeded: dict[str, uuid.UUID],
+    business_units: dict[str, uuid.UUID],
+    scope_type: str,
+    unit: str | None,
+) -> None:
+    # NULL never means "all units": a GLOBAL grant is explicit, a unit grant names its unit.
+    with pytest.raises(asyncpg.CheckViolationError, match="ck_user_roles_scope"):
+        await admin_db.execute(
+            _GRANT,
+            uuid.uuid4(),
+            seeded["user"],
+            "viewer_auditor",
+            scope_type,
+            business_units[unit] if unit else None,
+        )
+
+
+async def test_duplicate_global_grant_is_rejected(
+    admin_db: asyncpg.Connection, seeded: dict[str, uuid.UUID]
+) -> None:
+    await admin_db.execute(_GRANT, uuid.uuid4(), seeded["user"], "viewer_auditor", "GLOBAL", None)
+    with pytest.raises(asyncpg.UniqueViolationError, match="uq_user_roles_grant"):  # NULLS NOT DISTINCT
+        await admin_db.execute(_GRANT, uuid.uuid4(), seeded["user"], "viewer_auditor", "GLOBAL", None)
+
+
+async def test_parent_task_must_live_in_the_same_unit(
+    admin_db: asyncpg.Connection, seeded: dict[str, uuid.UUID], business_units: dict[str, uuid.UUID]
+) -> None:
+    kopi_task = seeded["KOPI_RETAIL"]
+    with pytest.raises(asyncpg.ForeignKeyViolationError, match="fk_tasks_parent_same_unit"):
+        await admin_db.execute(_TASK, uuid.uuid4(), business_units["STOCK_VIDEO"], seeded["user"], kopi_task)
+    # The same link inside the parent's own unit is accepted.
+    await admin_db.execute(_TASK, uuid.uuid4(), business_units["KOPI_RETAIL"], seeded["user"], kopi_task)
+
+
 # ---------------------------------------------------------------------- row-level security
 def _ids(*units: uuid.UUID) -> str:
     """The PostgreSQL array literal the application writes into ``app.business_unit_ids``."""
@@ -160,6 +213,16 @@ async def test_rls_shows_only_the_units_in_context(
     assert await _visible(app_db, "{}") == set()
     assert await _visible(app_db, "{NULL}") == set()
     assert await _visible(app_db, _ids(uuid.uuid4())) == set()
+
+
+async def test_runtime_role_cannot_switch_row_security_off(
+    app_db: asyncpg.Connection, seeded: dict[str, uuid.UUID]
+) -> None:
+    # row_security = off does not bypass RLS for a role without BYPASSRLS: the query fails instead.
+    async with app_db.transaction():
+        await app_db.execute("SET LOCAL row_security = off")
+        with pytest.raises(asyncpg.InsufficientPrivilegeError, match="row-level security"):
+            await app_db.fetch("SELECT id FROM app.tasks")
 
 
 async def test_rls_rejects_malformed_context(
