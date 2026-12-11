@@ -132,6 +132,26 @@ test('A page on another origin of the same site cannot use the session (CSRF)', 
   expect(await page.evaluate(async () => (await fetch('/api/v1/me')).status)).toBe(200);
 });
 
+test('A client-supplied X-Forwarded-For is not trusted as the client address', async ({ browser }) => {
+  // Every request of this context claims to come from 203.0.113.9. The edge overwrites
+  // X-Forwarded-For with the real peer address, and the API trusts that header only from the edge.
+  const spoofed = '203.0.113.9';
+  const context = await browser.newContext({ extraHTTPHeaders: { 'X-Forwarded-For': spoofed } });
+  try {
+    const page = await context.newPage();
+    await signIn(page, 'owner@kbt.test', 'Owner Demo');
+    const sessions = await page.evaluate(async () => {
+      const response = await fetch('/api/v1/sessions');
+      return (await response.json()) as { items: { current: boolean; ip_address: string | null }[] };
+    });
+    const current = sessions.items.find((session) => session.current);
+    expect(current?.ip_address).toBeTruthy();
+    expect(current?.ip_address).not.toBe(spoofed);
+  } finally {
+    await context.close();
+  }
+});
+
 test('Owner creates a task in KOPI BUKA TUTUP, sees it audited, then signs out', async ({ page }) => {
   await signIn(page, 'owner@kbt.test', 'Owner Demo');
 
