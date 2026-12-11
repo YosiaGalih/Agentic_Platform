@@ -1,0 +1,73 @@
+#!/bin/sh
+# Generates the secrets of the LOCAL Docker Compose stack into ./.secrets (git-ignored).
+#
+#   scripts/dev-secrets.sh          create missing secrets; existing ones are kept
+#
+# Each secret is one file, mounted read-only into the containers that need it at /run/secrets/<name>
+# (KBT_SECRETS_DIR). Values are random per machine; nothing here is a shared default.
+# The directory is 0700 (only you can list or open it on the host); files are 0644 because the
+# containers read them as unprivileged users (uid 70, 999, 10001) through the bind mount.
+#
+# Rotation: the database and Redis passwords are applied when their containers are first created,
+# so after deleting a password file also reset the stack (make reset). Do not delete audit_hmac_keys
+# while you want to verify the existing audit chain (see docs/runbooks/SECRET_MANAGEMENT.md).
+set -eu
+
+repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+dir="${repo_root}/.secrets"
+
+random_token() {
+    # $1 characters from [A-Za-z0-9]: safe inside URLs without escaping.
+    LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c "$1"
+}
+
+random_key_b64url() {
+    # 32 random bytes, base64url without padding (an AUDIT_HMAC_KEYS key).
+    head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n'
+}
+
+write_secret() {
+    # write_secret NAME VALUE: atomic write, no trailing newline, mode 0644 inside the 0700 directory.
+    tmp="${dir}/.${1}.tmp"
+    printf '%s' "$2" >"$tmp"
+    chmod 0644 "$tmp"
+    mv -f "$tmp" "${dir}/${1}"
+}
+
+ensure_random() {
+    # ensure_random NAME LENGTH: keep an existing value, otherwise generate one.
+    if [ -s "${dir}/${1}" ]; then
+        echo "kept      ${1}"
+    else
+        write_secret "$1" "$(random_token "$2")"
+        echo "generated ${1}"
+    fi
+}
+
+read_secret() {
+    cat "${dir}/${1}"
+}
+
+umask 077
+mkdir -p "$dir"
+chmod 0700 "$dir"
+
+ensure_random postgres_password 40
+ensure_random db_migrator_password 40
+ensure_random db_app_password 40
+ensure_random redis_password 40
+ensure_random oidc_client_secret 48
+
+if [ -s "${dir}/audit_hmac_keys" ]; then
+    echo "kept      audit_hmac_keys"
+else
+    write_secret audit_hmac_keys "local-$(date -u +%Y%m%d):$(random_key_b64url)"
+    echo "generated audit_hmac_keys"
+fi
+
+# Connection strings are derived from the passwords above (always rewritten, so they stay in sync).
+write_secret database_url "postgresql://kbt_app:$(read_secret db_app_password)@postgres:5432/kbt"
+write_secret migration_database_url "postgresql://kbt_migrator:$(read_secret db_migrator_password)@postgres:5432/kbt"
+write_secret redis_url "redis://kbt_api:$(read_secret redis_password)@redis:6379/0"
+echo "derived   database_url migration_database_url redis_url"
+echo "secrets directory: ${dir} (never commit it; it is listed in .gitignore)"
