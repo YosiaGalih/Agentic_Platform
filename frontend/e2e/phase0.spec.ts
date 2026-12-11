@@ -152,6 +152,39 @@ test('A client-supplied X-Forwarded-For is not trusted as the client address', a
   }
 });
 
+test('Pages carry a per-response nonce CSP and anti-framing headers, and the app runs under it', async ({
+  page,
+}) => {
+  const first = await page.request.get('/login');
+  const second = await page.request.get('/login');
+  expect(first.status()).toBe(200);
+  const headers = first.headers();
+  const csp = headers['content-security-policy'] ?? '';
+  for (const directive of ["default-src 'self'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'"]) {
+    expect(csp).toContain(directive);
+  }
+  expect(csp).not.toContain("'unsafe-inline'");
+  expect(csp).not.toContain("'unsafe-eval'");
+  const nonce = /'nonce-([^']+)'/.exec(csp)?.[1];
+  expect(nonce).toBeTruthy();
+  expect(second.headers()['content-security-policy']).not.toContain(`'nonce-${nonce}'`);
+  expect(headers['x-frame-options']).toBe('DENY');
+  expect(headers['x-content-type-options']).toBe('nosniff');
+  expect(headers['referrer-policy']).toBe('no-referrer');
+
+  // Every Phase 0 page renders under that policy: Chromium reports no violation on the console.
+  await signIn(page, 'owner@kbt.test', 'Owner Demo');
+  const violations: string[] = [];
+  page.on('console', (message) => {
+    if (message.text().includes('Content Security Policy')) violations.push(message.text());
+  });
+  for (const path of ['/', '/tasks', '/audit', '/settings/sessions', '/settings/users']) {
+    await page.goto(path, { waitUntil: 'networkidle' });
+    await expect(page.getByTestId('current-user-name')).toHaveText('Owner Demo');
+  }
+  expect(violations).toEqual([]);
+});
+
 test('Owner creates a task in KOPI BUKA TUTUP, sees it audited, then signs out', async ({ page }) => {
   await signIn(page, 'owner@kbt.test', 'Owner Demo');
 
