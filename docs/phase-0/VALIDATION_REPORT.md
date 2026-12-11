@@ -21,11 +21,20 @@
 | Hardening container dan segmentasi jaringan | sesuai desain (pemeriksaan manual) |
 | Scan CVE image (Trivy) | **belum dijalankan** |
 
-**Status CI [Pasti].** Workflow `ci` hanya terpicu oleh `push` ke `main` dan oleh `pull_request`. Repo ini belum
-punya branch `main`: satu-satunya branch, sekaligus branch default, adalah `claude/vibrant-wozniak-5rf6hg`. Karena
-itu, push ke branch kerja tidak menjalankan CI, dan PR Phase 0 belum bisa dibuat.
+**Status CI [Pasti].** Workflow `ci` hanya terpicu oleh `push` ke `main` dan oleh `pull_request`. Saat validasi
+lokal, repo ini belum punya branch `main`, jadi push ke branch kerja tidak menjalankan CI.
 
-CI tetap berjalan enam kali lewat PR Dependabot #1–#6. Keenam PR itu berbasis `a3c1142` dan masing-masing menambah
+Sesudahnya, `main` dibuat dari `fe11539` (impor paket dokumen asli), lalu PR #7 (`claude/vibrant-wozniak-5rf6hg` →
+`main`) dibuka sebagai draft. **CI pada PR #7 hijau di kelima job** untuk head `e1287ef` (run `48737127359`):
+
+- backend: `343 passed`, coverage 90%;
+- Playwright: `10 passed`;
+- `audit-verify`: `"ok": true`.
+
+Dua hal belum: `main` belum menjadi branch default, dan belum ada branch protection yang mewajibkan CI. Keduanya
+setting repository yang hanya bisa diubah pemiliknya (§7).
+
+Sebelum PR #7 ada, CI sudah berjalan enam kali lewat PR Dependabot #1–#6. Keenam PR itu berbasis `a3c1142` dan masing-masing menambah
 satu bump dependensi:
 
 - Lima run hijau di kelima job: secret scan, backend, dev IdP, frontend, dan E2E (build image, stack Compose,
@@ -291,7 +300,7 @@ Tes yang belum pernah terlihat gagal tidak dianggap bukti. Kontrol yang dijalank
 | Item | Status | Dampak / langkah berikutnya |
 |---|---|---|
 | Scan CVE image (Trivy atau sejenisnya) | belum: binary tidak bisa diunduh di lingkungan ini | CVE di image dasar tidak terdeteksi. Tambahkan job scan di CI. |
-| CI pada PR Phase 0 sendiri | belum: tidak ada branch dasar (§1) | Hanya terbukti lewat PR Dependabot. Buat `main` dan PR. |
+| CI sebagai gate wajib | belum: `main` belum menjadi branch default dan belum diproteksi | Setting repository yang hanya bisa diubah pemilik. Wajibkan kelima job CI lulus sebelum merge. |
 | Action GitHub dipin per SHA | belum: masih per tag mayor | risiko rantai pasok (A8) |
 | Image dasar dipin per digest | belum: per tag versi | risiko rantai pasok |
 | Batas memori/CPU container, rate limit di edge | belum | risiko DoS di lingkungan bersama |
@@ -318,8 +327,9 @@ semuanya menargetkan `claude/vibrant-wozniak-5rf6hg`.
 | #5 | `@types/node` 22→26 | hijau | ditutup otomatis oleh Dependabot setelah aturan ignore masuk. Alasannya: tipe Node 26 melebihi runtime minimum 22. |
 | #6 | `eslint` 9→10 | hijau | tinjau changelog sebelum merge |
 
-Merge PR-PR ini sebaiknya ditunda sampai PR Phase 0 punya branch dasar, agar riwayat branch kerja tidak berubah di
-tengah review. [Kemungkinan Besar]
+PR-PR ini menargetkan branch kerja, bukan `main`. Sebaiknya jangan di-merge selama PR #7 ditinjau, agar riwayat
+branch kerja tidak berubah di tengah review. Setelah PR #7 masuk dan `main` menjadi branch default, Dependabot akan
+membuka PR baru ke `main`. [Kemungkinan Besar]
 
 ## 9. Cara mengulang validasi
 
