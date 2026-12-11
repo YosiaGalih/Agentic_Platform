@@ -1,0 +1,124 @@
+openapi: 3.1.0
+info:
+  title: KOPI BUKA TUTUP AI Creative Office API
+  version: 1.0.0
+  description: Starter contract outline. Complete schemas and security schemes during implementation.
+servers:
+  - url: https://api.example.invalid/api/v1
+security:
+  - sessionCookie: []
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-session
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [code, message, request_id]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        request_id: { type: string }
+        field_errors:
+          type: array
+          items:
+            type: object
+            required: [field, code]
+            properties:
+              field: { type: string }
+              code: { type: string }
+    AgentRunRequest:
+      type: object
+      additionalProperties: false
+      required: [business_unit_id, intent]
+      properties:
+        business_unit_id: { type: string, format: uuid }
+        intent: { type: string, minLength: 1, maxLength: 4000 }
+        context_refs:
+          type: array
+          items: { type: string, maxLength: 500 }
+    AgentRun:
+      type: object
+      required: [id, task_id, status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        task_id: { type: string, format: uuid }
+        status: { type: string }
+        created_at: { type: string, format: date-time }
+        approval_required: { type: boolean }
+paths:
+  /me:
+    get:
+      summary: Get current authenticated user and effective permissions
+      responses:
+        '200': { description: Current user }
+        '401': { description: Unauthenticated }
+  /office/overview:
+    get:
+      summary: Get business-unit-filtered office KPIs and agent/task summary
+      parameters:
+        - in: query
+          name: business_unit_id
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Office overview }
+        '403': { description: Scope denied }
+  /agent-runs:
+    post:
+      summary: Create an agent run (planning first; side effects remain policy-gated)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentRunRequest' }
+      responses:
+        '202':
+          description: Run accepted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentRun' }
+        '400': { description: Invalid request }
+        '403': { description: Permission or business-unit scope denied }
+        '429': { description: Rate or budget limit exceeded }
+  /agent-runs/{run_id}:
+    get:
+      summary: Get agent run state and safe result summary
+      parameters:
+        - in: path
+          name: run_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Agent run }
+        '404': { description: Not found or not visible }
+  /approvals:
+    get:
+      summary: List approvals visible to current user
+      responses:
+        '200': { description: Approval queue }
+  /approvals/{approval_id}/approve:
+    post:
+      summary: Approve exact immutable payload after permission and MFA checks
+      parameters:
+        - in: path
+          name: approval_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Approval recorded; execution may be queued }
+        '409': { description: Approval expired, changed, or already consumed }
+        '403': { description: Approver not authorized }
+  /assets/upload-intents:
+    post:
+      summary: Create a short-lived upload intent for private object storage
+      responses:
+        '201': { description: Upload intent }
+        '413': { description: File too large }
+  /finance/summary:
+    get:
+      summary: Read deterministic finance aggregates by business unit and period
+      responses:
+        '200': { description: Finance summary }
+        '403': { description: Finance scope denied }
