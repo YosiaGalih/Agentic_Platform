@@ -65,3 +65,23 @@ For each task:
 - Logs are structured and redacted.
 - Errors do not expose stack traces, prompts, tokens, or credentials to end users.
 - Relevant documentation and operational runbooks are updated.
+
+## Repository map and commands (added in Phase 0; the rules above are unchanged)
+- `backend/` FastAPI app (`app/core` config, secrets, logging, middleware; `app/infrastructure` DB + RLS hook;
+  `app/domains` identity, audit, business_units, tasks, office; `app/api/v1` thin routers), Alembic `migrations/`,
+  `tests/{unit,integration}` against real PostgreSQL/Redis.
+- `frontend/` Next.js (no secrets, no authorization decisions; the API is the only authority), `tools/dev-idp/`
+  local-only OIDC provider, `infra/` edge/PostgreSQL/Redis config, `scripts/` local secrets, backup, restore drill.
+- Run `make help` for every command. The usual loop: `make up` (stack on http://localhost:3000), `make check`
+  (lint, mypy/tsc, tests, scans, bundle canary, gitleaks), `make e2e`. Backend tests need `make test-services`.
+- New API route: it must depend on the request principal unless it is added to `PUBLIC_ROUTES`
+  (`tests/integration/test_route_inventory.py` fails otherwise). Then refresh `api/openapi.v1.json`
+  (`python -m app.cli export-openapi`); `test_api_surface.py` compares it.
+- New business-unit-owned table: `business_unit_id`, RLS policy in the migration, and isolation tests
+  (allowed and denied) like `test_business_unit_isolation.py` and `test_db_security.py`.
+- New role or permission: change `app/domains/identity/policy.py` (the source of truth), run `sync-rbac`, update
+  the matrix test; never edit the RBAC tables by hand.
+- New audited action: write it through the unit of work in the same transaction as the change; denials use
+  `record_independent`.
+- Read first for Phase 0 decisions: `docs/phase-0/DESIGN.md`, `adr/ADR-002`…`ADR-007`,
+  `security/THREAT_MODEL_PHASE0.md`, `docs/runbooks/`.

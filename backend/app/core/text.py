@@ -1,0 +1,45 @@
+"""Validation of free text accepted from users (and, later, from agents and integrations).
+
+Rejected: NUL and other C0/C1 control characters (single-line fields allow none; multi-line fields
+allow tab and newlines) and Unicode bidirectional-override characters, which can make text render
+differently from what is stored ("Trojan Source" style spoofing in approval screens).
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+
+_CONTROL_SINGLE_LINE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_CONTROL_MULTI_LINE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
+_BIDI_CONTROLS = re.compile("[\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]")  # escapes: keep source ASCII
+
+
+class TextRejected(ValueError):
+    def __init__(self, code: str) -> None:
+        self.code = code
+        super().__init__(code)
+
+
+def clean_single_line(value: str, *, max_length: int, min_length: int = 1) -> str:
+    text = unicodedata.normalize("NFC", value).strip()
+    if _CONTROL_SINGLE_LINE.search(text):
+        raise TextRejected("control_characters")
+    if _BIDI_CONTROLS.search(text):
+        raise TextRejected("bidi_control_characters")
+    if len(text) < min_length:
+        raise TextRejected("too_short")
+    if len(text) > max_length:
+        raise TextRejected("too_long")
+    return text
+
+
+def clean_multi_line(value: str, *, max_length: int) -> str:
+    text = unicodedata.normalize("NFC", value).replace("\r\n", "\n").strip()
+    if _CONTROL_MULTI_LINE.search(text):
+        raise TextRejected("control_characters")
+    if _BIDI_CONTROLS.search(text):
+        raise TextRejected("bidi_control_characters")
+    if len(text) > max_length:
+        raise TextRejected("too_long")
+    return text

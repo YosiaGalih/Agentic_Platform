@@ -1,0 +1,24 @@
+# Keep the build context minimal: no dependencies, build output, secrets or test artifacts.
+node_modules
+.next
+out
+build
+coverage
+playwright-report
+test-results
+e2e
+tests
+playwright.config.ts
+vitest.config.mts
+*.tsbuildinfo
+next-env.d.ts
+.env*
+.git
+.gitignore
+.dockerignore
+Dockerfile
+npm-debug.log*
+.vscode
+.idea
+*.pem
+*.key

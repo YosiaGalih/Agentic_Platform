@@ -1,0 +1,30 @@
+# Weekly dependency updates. Every update still has to pass CI (tests, audits, E2E) before merging.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /backend
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+  - package-ecosystem: uv
+    directory: /tools/dev-idp
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 2
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+    ignore:
+      # TypeScript 7 breaks the lint gate: typescript-eslint (through eslint-config-next) refuses TS 7.0
+      # (CI on the Dependabot PR, 2026-12-11). Remove this once typescript-eslint supports TypeScript 7.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      # @types/node follows the oldest Node.js the app supports (package.json engines: >=22.12), so the
+      # type checker rejects APIs that Node.js 22 does not have. Raise it together with engines.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: docker
+    directories: [/backend, /tools/dev-idp, /frontend]
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }

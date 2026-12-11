@@ -1,0 +1,85 @@
+"""The permission matrix of docs/phase-0/DESIGN.md section 7, and its effective-grant rules."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+
+import pytest
+from app.domains.identity.policy import ROLES, Permission, RoleCode, ScopeType
+from app.domains.identity.principal import Principal, RoleGrant, SessionInfo, effective_grants
+
+P = Permission
+EXPECTED = {
+    RoleCode.OWNER: set(Permission),
+    RoleCode.ADMINISTRATOR: set(Permission) - {P.ROLES_ASSIGN_PRIVILEGED},
+    RoleCode.CREATIVE_OPERATOR: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.TASKS_CREATE},
+    RoleCode.STOCK_OPERATOR: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.TASKS_CREATE},
+    RoleCode.MARKETING_OPERATOR: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.TASKS_CREATE},
+    RoleCode.SALES_CS: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.TASKS_CREATE},
+    RoleCode.FINANCE: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ},
+    RoleCode.VIEWER_AUDITOR: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.AUDIT_READ},
+}
+UNIT_A, UNIT_B, UNIT_C = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+NOW = datetime(2026, 12, 11, tzinfo=UTC)
+
+
+def _principal(*grants: RoleGrant, mfa: bool = True) -> Principal:
+    session = SessionInfo(uuid.uuid4(), NOW, NOW, NOW, NOW, NOW, mfa)
+    return Principal(
+        user_id=uuid.uuid4(),
+        email="u@kbt.test",
+        display_name="U",
+        session=session,
+        grants=effective_grants(grants, mfa_authenticated=mfa),
+        active_business_unit_ids=frozenset({UNIT_A, UNIT_B, UNIT_C}),
+    )
+
+
+def _grant(role: RoleCode, unit: uuid.UUID | None = None) -> RoleGrant:
+    return RoleGrant(uuid.uuid4(), role, ScopeType.BUSINESS_UNIT if unit else ScopeType.GLOBAL, unit)
+
+
+def test_role_permission_matrix_matches_design() -> None:
+    assert {code: set(role.permissions) for code, role in ROLES.items()} == EXPECTED
+
+
+def test_privileged_and_mfa_roles() -> None:
+    assert {c for c, r in ROLES.items() if r.requires_mfa} == {RoleCode.OWNER, RoleCode.ADMINISTRATOR}
+    assert {c for c, r in ROLES.items() if r.privileged} == {RoleCode.OWNER, RoleCode.ADMINISTRATOR}
+    assert {c for c, r in ROLES.items() if r.global_only} == {RoleCode.OWNER}
+
+
+def test_unit_scoped_grant_is_limited_to_its_unit() -> None:
+    principal = _principal(_grant(RoleCode.STOCK_OPERATOR, UNIT_A))
+    assert principal.business_units_with(P.TASKS_CREATE) == {UNIT_A}
+    assert not principal.can_in_business_unit(P.TASKS_READ, UNIT_B)
+    assert principal.visible_business_unit_ids == {UNIT_A}
+
+
+def test_global_permissions_come_only_from_global_grants() -> None:
+    scoped_auditor = _principal(_grant(RoleCode.VIEWER_AUDITOR, UNIT_A))
+    assert not scoped_auditor.has_global(P.AUDIT_READ)
+    assert scoped_auditor.global_permissions() == frozenset()
+    global_auditor = _principal(_grant(RoleCode.VIEWER_AUDITOR))
+    assert global_auditor.has_global(P.AUDIT_READ)
+    assert global_auditor.business_units_with(P.TASKS_READ) == {UNIT_A, UNIT_B, UNIT_C}
+
+
+def test_mfa_roles_are_dropped_without_mfa() -> None:
+    principal = _principal(_grant(RoleCode.OWNER), _grant(RoleCode.FINANCE), mfa=False)
+    assert [g.role for g in principal.grants] == [RoleCode.FINANCE]
+    assert not principal.has_global(P.USERS_MANAGE)
+
+
+def test_scope_type_misuse_raises() -> None:
+    principal = _principal(_grant(RoleCode.OWNER))
+    with pytest.raises(ValueError, match="not a GLOBAL"):
+        principal.has_global(P.TASKS_READ)
+    with pytest.raises(ValueError, match="not a BUSINESS_UNIT"):
+        principal.business_units_with(P.USERS_READ)
+
+
+def test_inactive_units_are_not_granted() -> None:
+    grant = _grant(RoleCode.STOCK_OPERATOR, uuid.uuid4())  # unit not in active_business_unit_ids
+    assert _principal(grant).business_units_with(P.TASKS_READ) == frozenset()
