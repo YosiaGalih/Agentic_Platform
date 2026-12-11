@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from decimal import Decimal
 from typing import Any
@@ -68,6 +69,20 @@ async def test_create_is_idempotent_per_user_and_key(
         uuid.UUID(first.json()["id"]),
     )
     assert created == 1
+
+
+async def test_concurrent_retries_with_one_key_return_the_same_run(
+    harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]
+) -> None:
+    _, stock = await signed_in(harness, seed_user, "stock", ("stock_operator", "STOCK_VIDEO"))
+    for attempt in range(3):
+        task = await create_task(stock, business_units["STOCK_VIDEO"], f"Tugas {attempt}")
+        key = f"race-key-{attempt:04d}"
+        responses = await asyncio.gather(*(start_run(stock, task["id"], key=key) for _ in range(2)))
+        assert [r.status_code for r in responses] == [202, 202], [r.text for r in responses]
+        assert len({r.json()["id"] for r in responses}) == 1
+        replayed = sorted(r.headers.get("Idempotent-Replayed", "false") for r in responses)
+        assert replayed == ["false", "true"]
 
 
 async def test_create_requires_a_well_formed_idempotency_key(

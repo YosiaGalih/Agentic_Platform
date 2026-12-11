@@ -1,6 +1,7 @@
 """Agent registry views, the global kill switch, per-agent enable/disable, and AI spend reporting.
 
-Pausing or disabling is always allowed to ``agents.manage`` holders (stopping is the safe direction);
+Pausing or disabling is always allowed to ``agents.manage`` holders (stopping is the safe direction) and
+fails the affected active runs at once (not held: a held run would come back to life after a restart);
 resuming or re-enabling additionally needs a fresh MFA step-up (enforced by the router).
 """
 
@@ -18,7 +19,9 @@ from app.core.config import BaseAppSettings
 from app.core.errors import NotFound
 from app.domains.agents import budget
 from app.domains.agents.approvals import user_names
+from app.domains.agents.lifecycle import ActorRef, stop_active_runs
 from app.domains.agents.registry import AGENTS, AgentSpec, resolve_model
+from app.domains.agents.states import FailureCode
 from app.domains.agents.tools import TOOLS
 from app.domains.audit.service import ActorType, AuditEvent, Outcome
 from app.domains.audit.unit_of_work import UnitOfWork
@@ -177,9 +180,19 @@ class AgentControlService:
         if definition is None:
             raise NotFound()
         previous = definition.is_enabled
+        now = self._clock.now()
         definition.is_enabled = enabled
-        definition.updated_at = self._clock.now()
+        definition.updated_at = now
         definition.updated_by = principal.user_id
+        stopped = 0
+        if not enabled:
+            stopped = await stop_active_runs(
+                uow,
+                code=FailureCode.AGENT_DISABLED,
+                now=now,
+                actor=ActorRef(ActorType.USER, principal.user_id, principal.session.id),
+                agent_key=agent_key,
+            )
         uow.record(
             AuditEvent(
                 action="agent.enabled.set",
@@ -189,7 +202,12 @@ class AgentControlService:
                 actor_type=ActorType.USER,
                 actor_user_id=principal.user_id,
                 actor_session_id=principal.session.id,
-                metadata={"enabled": enabled, "previous": previous, "reason": reason},
+                metadata={
+                    "enabled": enabled,
+                    "previous": previous,
+                    "reason": reason,
+                    "runs_stopped": stopped,
+                },
             )
         )
         await uow.session.flush()
@@ -219,10 +237,19 @@ class AgentControlService:
             await uow.session.execute(select(AgentControl).where(AgentControl.id == 1).with_for_update())
         ).scalar_one()
         previous = row.all_runs_paused
+        now = self._clock.now()
         row.all_runs_paused = paused
         row.reason = reason[:300] if (paused and reason) else None
-        row.updated_at = self._clock.now()
+        row.updated_at = now
         row.updated_by = principal.user_id
+        stopped = 0
+        if paused:
+            stopped = await stop_active_runs(
+                uow,
+                code=FailureCode.AGENTS_PAUSED,
+                now=now,
+                actor=ActorRef(ActorType.USER, principal.user_id, principal.session.id),
+            )
         uow.record(
             AuditEvent(
                 action="agent.kill_switch.set",
@@ -232,7 +259,7 @@ class AgentControlService:
                 actor_type=ActorType.USER,
                 actor_user_id=principal.user_id,
                 actor_session_id=principal.session.id,
-                metadata={"paused": paused, "previous": previous, "reason": reason},
+                metadata={"paused": paused, "previous": previous, "reason": reason, "runs_stopped": stopped},
             )
         )
         await uow.session.flush()

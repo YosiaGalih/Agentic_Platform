@@ -12,7 +12,7 @@ from typing import Any
 import asyncpg
 import httpx
 
-from tests.conftest import Harness, SeedUser
+from tests.conftest import Harness, SeedUser, login
 from tests.support.agents import (
     MESSAGE,
     POST,
@@ -179,6 +179,30 @@ async def test_rejecting_one_approval_cancels_the_others(
     assert [a["status"] for a in detail["approvals"]] == ["REJECTED", "APPROVED"]
     assert {s["status"] for s in detail["steps"]} == {"CANCELLED"}
     assert await drain(make_worker(harness)) == 0
+
+
+async def test_rejecting_a_high_risk_action_needs_a_fresh_step_up(
+    harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]
+) -> None:
+    client, run_id, [approval] = await _waiting_run(
+        harness,
+        seed_user,
+        business_units,
+        POST,
+        requester=("marketing_operator", "KOPI_RETAIL"),
+        unit="KOPI_RETAIL",
+    )
+    owner = await seed_user("owner", ("owner", None))
+    url = f"/api/v1/approvals/{approval['id']}/reject"
+    stale = harness.client()
+    await login(harness, stale, owner, auth_age_seconds=20 * 60)
+    assert _error(await stale.post(url, json={"reason": "Belum sesuai"})) == (401, "STEP_UP_REQUIRED")
+    assert (await run_detail(client, run_id))["run"]["status"] == "WAITING_APPROVAL"
+
+    fresh = harness.client()
+    await login(harness, fresh, owner, step_up=True)
+    assert (await fresh.post(url, json={"reason": "Belum sesuai"})).status_code == 200
+    assert (await run_detail(client, run_id))["run"]["status"] == "REJECTED"
 
 
 async def test_approving_while_agents_are_paused_is_refused(

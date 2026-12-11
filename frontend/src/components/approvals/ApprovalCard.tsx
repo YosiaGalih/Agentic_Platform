@@ -114,7 +114,7 @@ export function ApprovalCard({
           <p className="mt-1 text-xs text-slate-400">
             Task:{' '}
             <Link href={`/tasks/${approval.task_id}`} className="underline underline-offset-2 hover:text-white">
-              {approval.task_title}
+              {visibleText(approval.task_title)}
             </Link>
             {showRunLink ? (
               <>

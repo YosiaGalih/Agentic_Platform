@@ -333,7 +333,7 @@ export function eventDetail(eventType: string, payload: JsonObject | null | unde
     case 'step.succeeded':
     case 'step.failed': {
       const index = count(data.step_index);
-      const prefix = index === null ? 'Langkah' : `Langkah ${index + 1}`;
+      const prefix = index === null ? 'Langkah' : `Langkah ${index}`; // numbered from 1 by the API
       detail = tool ? `${prefix}: ${toolLabel(tool)}` : prefix;
       if (eventType === 'step.failed' && text(data.error)) {
         detail = `${detail} (${text(data.error)})`;

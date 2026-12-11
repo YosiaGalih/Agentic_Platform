@@ -126,13 +126,14 @@ function RunFacts({ run }: { run: AgentRun }) {
   );
 }
 
+// step_index comes from the API numbered from 1 (database CHECK 1..50): shown as is.
 function StepRow({ step }: { step: RunStep }) {
   return (
     <li className="space-y-2 py-3" data-testid="run-step" data-status={step.status}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="font-medium text-white">
-            {step.step_index + 1}. {toolLabel(step.tool_name)}{' '}
+            {step.step_index}. {toolLabel(step.tool_name)}{' '}
             <span className="font-mono text-xs text-slate-400">{visibleText(step.tool_name)}</span>
           </p>
           <p className="text-xs text-slate-400">
@@ -151,7 +152,7 @@ function StepRow({ step }: { step: RunStep }) {
       <details className="text-xs text-slate-400">
         <summary className="cursor-pointer select-none">Argumen usulan model (tidak tepercaya)</summary>
         <div className="mt-2 space-y-1">
-          <PayloadBlock value={step.input} label={`Argumen langkah ${step.step_index + 1}`} testId="step-input" />
+          <PayloadBlock value={step.input} label={`Argumen langkah ${step.step_index}`} testId="step-input" />
           <p className="break-all font-mono text-slate-500">input_hash {step.input_hash}</p>
         </div>
       </details>
@@ -159,7 +160,7 @@ function StepRow({ step }: { step: RunStep }) {
         <details className="text-xs text-slate-400">
           <summary className="cursor-pointer select-none">Hasil tool (terverifikasi)</summary>
           <div className="mt-2">
-            <PayloadBlock value={step.output} label={`Hasil langkah ${step.step_index + 1}`} />
+            <PayloadBlock value={step.output} label={`Hasil langkah ${step.step_index}`} />
           </div>
         </details>
       ) : null}
@@ -217,7 +218,7 @@ export function RunDetailView({ runId }: { runId: string }) {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={`Run: ${run.task_title}`}
+        title={`Run: ${visibleText(run.task_title)}`}
         description={
           <>
             <Link href={`/tasks/${run.task_id}`} className="underline underline-offset-2 hover:text-white">

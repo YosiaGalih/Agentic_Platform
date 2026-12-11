@@ -16,6 +16,7 @@ import { useBusinessUnit } from '@/lib/businessUnit';
 import { formatDateTime } from '@/lib/format';
 import { usePaginatedList } from '@/lib/hooks';
 import { businessUnitName, PERMISSIONS } from '@/lib/permissions';
+import { visibleText } from '@/lib/safeText';
 import { useMe, useSession } from '@/lib/session';
 import type { Approval, ApprovalStatus } from '@/lib/types';
 
@@ -94,7 +95,7 @@ export function ApprovalsView() {
                     href={`/approvals/${approval.id}`}
                     className="font-medium text-white underline-offset-2 hover:underline"
                   >
-                    {toolLabel(approval.tool_name)} — {approval.task_title}
+                    {toolLabel(approval.tool_name)} — {visibleText(approval.task_title)}
                   </Link>
                   <p className="text-xs text-slate-400">
                     {businessUnitName(me, approval.business_unit_id)} · diminta {approval.requested_by.display_name},{' '}

@@ -225,11 +225,13 @@ class TaskService:
                 or [FieldError(field="body", code="no_changes")]
             )
         readable = principal.business_units_with(Permission.TASKS_READ)
+        # NO KEY UPDATE, not UPDATE: closing the task then locks its run, and a step holding that run may be
+        # inserting a subtask whose foreign key takes KEY SHARE on this row (lock order in agents.lifecycle).
         task = (
             await uow.session.execute(
                 select(Task)
                 .where(Task.id == task_id, Task.business_unit_id.in_(readable))
-                .with_for_update()
+                .with_for_update(key_share=True)
                 .execution_options(populate_existing=True)
             )
         ).scalar_one_or_none()

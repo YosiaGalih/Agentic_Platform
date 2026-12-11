@@ -8,6 +8,7 @@ import { formatUsd, RUN_STATUS_FILTERS, runModeLabel, runStatusLabel, runStatusT
 import { formatDateTime } from '@/lib/format';
 import { usePaginatedList } from '@/lib/hooks';
 import { businessUnitName } from '@/lib/permissions';
+import { visibleText } from '@/lib/safeText';
 import { useMe } from '@/lib/session';
 import type { AgentRun, RunStatus } from '@/lib/types';
 
@@ -92,7 +93,7 @@ export function RunsList({
                       href={`/agents/runs/${run.id}`}
                       className="block truncate font-medium text-white underline-offset-2 hover:underline"
                     >
-                      {run.task_title}
+                      {visibleText(run.task_title)}
                     </Link>
                   </td>
                   <td className="py-3 pr-4">

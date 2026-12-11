@@ -1,7 +1,10 @@
 """Shared run transitions used by the API services and the worker.
 
-Callers hold the run row lock (``lock_run``) for the whole transaction; lock order is always run first,
-then its approvals or steps, so concurrent cancel/approve/execute cannot deadlock or interleave.
+Callers hold the run row lock (``lock_run``) for the whole transaction. Lock order: the task (when taken,
+``FOR NO KEY UPDATE``), then the run, then its approvals or steps, so concurrent cancel/approve/execute
+cannot deadlock or interleave. The task lock is ``NO KEY UPDATE`` because a tool that inserts a subtask while
+the executor holds the run takes a ``KEY SHARE`` lock on the parent task through the foreign key; a stronger
+task lock would close a cycle with a task update that then waits for the run.
 """
 
 from __future__ import annotations
@@ -220,3 +223,33 @@ async def cancel_active_run_for_task(
         audit_action="agent_run.cancel",
     )
     return run.id
+
+
+async def stop_active_runs(
+    uow: UnitOfWork,
+    *,
+    code: FailureCode,
+    now: datetime,
+    actor: ActorRef,
+    agent_key: str | None = None,
+) -> int:
+    """Kill switch or agent disabled: fail every active run this transaction can see, at once.
+
+    A run waiting for approval reaches no worker checkpoint until its last approval, so without this it would
+    survive the stop and execute after a restart. Runs are locked one at a time in id order; the callers hold
+    the control or definition row, which no run-holding transaction ever waits for. Returns the count."""
+    query = (
+        select(AgentRun.id)
+        .where(AgentRun.status.in_([s.value for s in ACTIVE_RUN_STATUSES]))
+        .order_by(AgentRun.id)
+    )
+    if agent_key is not None:
+        query = query.where(AgentRun.agent_key == agent_key)
+    stopped = 0
+    for run_id in list((await uow.session.execute(query)).scalars()):
+        run = await lock_run(uow.session, run_id)
+        if run is None or not is_active(run):
+            continue
+        await fail_run(uow, run, code=code, now=now, actor=actor)
+        stopped += 1
+    return stopped

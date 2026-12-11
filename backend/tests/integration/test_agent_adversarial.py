@@ -16,6 +16,7 @@ from typing import Any
 import asyncpg
 import httpx
 import pytest
+from app.domains.agents import budget as budget_module
 from app.domains.agents import executor as executor_module
 from app.domains.agents.canonical import payload_hash
 from app.domains.agents.providers.base import ProviderError
@@ -543,6 +544,122 @@ async def test_kill_switches_stop_runs_before_the_model_and_between_steps(
     assert await drain(started.worker) == 1
     assert len(provider.requests) == 1
     assert (await run_detail(started.client, run["id"]))["run"]["failure_code"] == failure
+
+
+@pytest.mark.parametrize(
+    ("switch", "failure"),
+    [
+        ("UPDATE app.agent_controls SET all_runs_paused = true", "AGENTS_PAUSED"),
+        ("UPDATE app.agent_definitions SET is_enabled = false", "AGENT_DISABLED"),
+    ],
+)
+async def test_a_plan_that_returns_after_a_switch_flips_is_discarded(
+    harness: Harness,
+    seed_user: SeedUser,
+    business_units: dict[str, uuid.UUID],
+    admin_db: asyncpg.Connection,
+    switch: str,
+    failure: str,
+) -> None:
+    async def flip_then_answer(_: object) -> object:
+        await admin_db.execute(switch)  # flipped while the model call is in flight
+        return plan(MESSAGE)
+
+    started = await _start(
+        harness,
+        seed_user,
+        business_units,
+        FakeProvider(flip_then_answer),
+        role=("sales_cs", "CLIENT_SERVICES"),
+    )
+    assert await drain(started.worker) == 1
+    detail = await run_detail(started.client, started.run_id)
+    assert (detail["run"]["status"], detail["run"]["failure_code"]) == ("FAILED", failure)
+    assert (detail["steps"], detail["approvals"]) == ([], [])
+    [(status, _, _, outcome)] = await _ledger(admin_db, started.run_id)
+    assert (status, outcome) == ("SETTLED", "ok")  # the call happened and is paid for
+    requested = await admin_db.fetchval(
+        "SELECT count(*) FROM app.notifications WHERE run_id = $1 AND kind = 'APPROVAL_REQUESTED'",
+        uuid.UUID(started.run_id),
+    )
+    assert requested == 0
+
+
+@pytest.mark.parametrize(
+    ("switch", "failure"),
+    [
+        ("UPDATE app.agent_controls SET all_runs_paused = true", "AGENTS_PAUSED"),
+        ("UPDATE app.agent_definitions SET is_enabled = false", "AGENT_DISABLED"),
+    ],
+)
+async def test_the_sweeper_stops_waiting_runs_the_api_did_not(
+    harness: Harness,
+    seed_user: SeedUser,
+    business_units: dict[str, uuid.UUID],
+    admin_db: asyncpg.Connection,
+    switch: str,
+    failure: str,
+) -> None:
+    started = await _start(
+        harness, seed_user, business_units, FakeProvider(plan(MESSAGE)), role=("sales_cs", "CLIENT_SERVICES")
+    )
+    await drain(started.worker)
+    assert (await run_detail(started.client, started.run_id))["run"]["status"] == "WAITING_APPROVAL"
+    await admin_db.execute(switch)  # flipped outside the API, which would have stopped the run itself
+    report = await started.worker.sweeper.sweep()
+    assert (report.runs_stopped, report.errors) == (1, [])
+    detail = await run_detail(started.client, started.run_id)
+    assert (detail["run"]["status"], detail["run"]["failure_code"]) == ("FAILED", failure)
+    assert [a["status"] for a in detail["approvals"]] == ["CANCELLED"]
+    assert (await started.worker.sweeper.sweep()).runs_stopped == 0
+
+
+async def test_a_response_settled_by_the_sweeper_first_is_counted_once(
+    harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID], admin_db: asyncpg.Connection
+) -> None:
+    workers: list[Worker] = []
+
+    async def answer_after_the_sweep(_: object) -> object:
+        worker = workers[0]
+        harness.clock.advance(timedelta(seconds=worker.ctx.settings.worker_job_lease_seconds + 1))
+        assert (await worker.sweeper.sweep()).reservations_settled == 1  # looks abandoned
+        return plan(SUBTASK)
+
+    started = await _start(
+        harness,
+        seed_user,
+        business_units,
+        FakeProvider(answer_after_the_sweep),
+        worker_job_lease_seconds=200,  # shorter than the run deadline (300 s)
+    )
+    workers.append(started.worker)
+    assert await started.worker.run_once()
+    [(status, reserved, cost, outcome)] = await _ledger(admin_db, started.run_id)
+    assert (status, cost, outcome) == ("SETTLED", reserved, "abandoned")
+    run_cost = await admin_db.fetchval(
+        "SELECT cost_usd FROM app.agent_runs WHERE id = $1", uuid.UUID(started.run_id)
+    )
+    assert run_cost == reserved  # the late response settled nothing, so it adds nothing
+
+
+async def test_the_sweeper_records_only_reservations_it_settled(
+    harness: Harness,
+    seed_user: SeedUser,
+    business_units: dict[str, uuid.UUID],
+    admin_db: asyncpg.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    started = await _start(harness, seed_user, business_units, FakeProvider(plan(SUBTASK)))
+    await drain(started.worker)  # the call settled normally
+
+    async def stale_listing(_: object, *, older_than: object) -> list[uuid.UUID]:
+        return [uuid.UUID(started.run_id)]  # as if listed just before the worker settled it
+
+    monkeypatch.setattr(budget_module, "runs_with_abandoned_reservations", stale_listing)
+    report = await started.worker.sweeper.sweep()
+    assert (report.reservations_settled, report.errors) == (0, [])
+    calls = await _audit(admin_db, started.run_id, "agent.model.call")
+    assert [r["reason_code"] for r in calls] == [None]
 
 
 async def test_a_run_past_its_deadline_is_stopped(

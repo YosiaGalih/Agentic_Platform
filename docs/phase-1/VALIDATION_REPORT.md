@@ -1,8 +1,8 @@
 # Laporan Validasi — Phase 1 (Integrated Office Core)
 
 - **Tanggal:** 2026-12-11.
-- **Kode yang divalidasi:** commit `bbcb352` (di atas `main` `a65d0bb`). Perbaikan dari review independen, jika ada,
-  datang sebagai commit terpisah dan dicatat di §6 butir 7.
+- **Kode yang divalidasi:** commit `bbcb352` (di atas `main` `a65d0bb`), ditambah commit perbaikan hasil review
+  independen (§6 butir 7). Angka tes di laporan ini berasal dari kode setelah perbaikan, kecuali disebut lain.
 - **Aturan laporan:** hanya hasil yang benar-benar dijalankan yang ditulis sebagai hasil. Yang belum dijalankan
   disebut di §7. Label keyakinan: **[Pasti]** berarti ada output perintah, **[Kemungkinan Besar]** berarti
   inferensi kuat, **[Menebak]** berarti asumsi.
@@ -25,16 +25,16 @@
 |---|---|
 | Exit criteria Phase 1 (Owner membuat task, melihat rencana, menyetujui/menolak, memantau run, mengaudit hasil) | terpenuhi di E2E (§3.3, §3.5) **[Pasti]** |
 | Backend: ruff, format, mypy strict, bandit, pip-audit | lulus **[Pasti]** |
-| Backend: tes unit + integrasi terhadap PostgreSQL 18 dan Redis 8 | **634 lulus**, branch coverage **92,19 %** (gate ≥ 85 %) **[Pasti]** |
+| Backend: tes unit + integrasi terhadap PostgreSQL 18 dan Redis 8 | **648 lulus**, branch coverage **92,35 %** (gate ≥ 85 %) **[Pasti]** |
 | Dev IdP: lint, tipe, 36 tes | lulus **[Pasti]** |
-| Frontend: eslint, tsc, 160 tes Vitest, build dengan canary secret, npm audit | lulus **[Pasti]** |
-| E2E: 16 skenario Playwright (10 Phase 0 + 6 Phase 1) terhadap stack Compose dengan image baru | **16 lulus** **[Pasti]** |
-| `make check` sebagai satu perintah (termasuk gitleaks dan pemindai Unicode) | `make check exit: 0` pada `bbcb352` **[Pasti]** |
-| Rantai audit setelah E2E (`make audit-verify`) | ok, 123 entri **[Pasti]** |
+| Frontend: eslint, tsc, 161 tes Vitest, build dengan canary secret, npm audit | lulus **[Pasti]** |
+| E2E: 16 skenario Playwright (10 Phase 0 + 6 Phase 1) terhadap stack Compose dengan image yang dibangun ulang setelah perbaikan review | **16 lulus** **[Pasti]** |
+| `make check` sebagai satu perintah (termasuk gitleaks dan pemindai Unicode) | `make check exit: 0` pada `bbcb352`, dan lagi pada kode setelah perbaikan review (648 + 36 + 161 tes, coverage 92,35 %) **[Pasti]** |
+| Rantai audit setelah E2E (`make audit-verify`) | ok, 168 entri (kumulatif dua putaran E2E pada database stack yang sama) **[Pasti]** |
 | Worker tanpa override tidak punya jalur internet | terbukti (DNS gagal, IP publik *unreachable*) **[Pasti]** |
-| Review independen seluruh branch | **sedang berjalan** saat laporan ini di-commit; hasilnya dicatat di §6 butir 7 |
+| Review independen seluruh branch (read-only, `a65d0bb..bbcb352`) | 9 temuan: 1 penting, 8 minor. 8 diperbaiki dengan tes yang lebih dulu gagal; 1 (#4) perilaku yang disengaja, kini didokumentasikan dan dikunci tes (§6 butir 7) **[Pasti]** |
 | Panggilan nyata ke API Anthropic | **belum dijalankan** (menunggu persetujuan biaya) |
-| CI GitHub untuk PR Phase 1 | lihat status check PR; `main` belum diproteksi |
+| CI GitHub untuk PR Phase 1 | 5 job hijau pada `76b889a` (sebelum perbaikan review); commit perbaikan: lihat status check PR. `main` belum diproteksi |
 
 ## 2. Lingkungan uji lokal
 
@@ -58,24 +58,24 @@
 | `mypy` (strict) | `Success: no issues found in 82 source files` |
 | `bandit -q -r app -c pyproject.toml` | exit 0 (hanya peringatan lama `nosec B104` tanpa temuan di `app/core/config.py`) |
 | `pip-audit --strict` | `No known vulnerabilities found` |
-| `pytest --cov --cov-fail-under=85` | `634 passed in 153.28s`; `Required test coverage of 85% reached. Total coverage: 92.19%` |
+| `pytest --cov --cov-fail-under=85` | `648 passed in 194.71s`; `Required test coverage of 85% reached. Total coverage: 92.35%` (sebelum perbaikan review: 634 lulus, 92,19 %) |
 
 Tes baru Phase 1 (fungsi tes; kasus parametrik tidak dihitung terpisah):
 
 | File | Isi utama | Fungsi |
 |---|---|---|
 | `integration/test_agent_flow.py` | PLAN_ONLY, LOW tanpa approval, MEDIUM/HIGH menunggu approval, self-approval, reject, kedaluwarsa, cancel, task ditutup, feed dan roster per unit, rantai audit | 11 |
-| `integration/test_agent_adversarial.py` | usulan terlarang, input teredaksi sebagai bukti, batas tool call, respons tak terpakai tetap ditagih, bidi/kontrol dari model, brief dibekukan dan dipagari, retry/timeout/crash/permanen, budget run/harian/bersamaan, izin peminta dicabut, langkah diubah setelah approval, kill switch, deadline, rollback tool | 19 |
-| `integration/test_approvals.py` | scope, payload yang tepat, izin tool pemutus, menunggu semua approval, reject membatalkan yang lain, approve saat jeda, balapan approve vs cancel | 7 |
-| `integration/test_agent_jobs.py` | klaim bersamaan, lease per klaim, lease hilang, job beracun dikubur, satu job terbuka per run, backoff | 6 |
-| `integration/test_agent_runs_api.py` | idempotensi, format key, field tak dikenal, role baca saja, unit lain 404, daftar/paging, konflik status, budget habis, rate limit, cancel, uang sebagai string desimal | 11 |
-| `integration/test_agent_controls_api.py` | registry dan kontrol, hanya pengelola yang bisa mengubah, resume butuh step-up, validasi alasan, laporan pemakaian | 5 |
+| `integration/test_agent_adversarial.py` | usulan terlarang, input teredaksi sebagai bukti, batas tool call, respons tak terpakai tetap ditagih, bidi/kontrol dari model, brief dibekukan dan dipagari, retry/timeout/crash/permanen, budget run/harian/bersamaan, izin peminta dicabut, langkah diubah setelah approval, kill switch, deadline, rollback tool; dari review: rencana yang kembali setelah kill switch dibuang, sweeper menghentikan run yang lolos dari API, settlement tidak dihitung ganda | 23 |
+| `integration/test_approvals.py` | scope, payload yang tepat, izin tool pemutus, menunggu semua approval, reject membatalkan yang lain, approve saat jeda, balapan approve vs cancel, reject HIGH butuh step-up | 8 |
+| `integration/test_agent_jobs.py` | klaim bersamaan, lease per klaim, lease hilang, job beracun dikubur, satu job terbuka per run, backoff, worker tanpa lease tidak bisa menggagalkan run | 7 |
+| `integration/test_agent_runs_api.py` | idempotensi, format key, field tak dikenal, role baca saja, unit lain 404, daftar/paging, konflik status, budget habis, rate limit, cancel, uang sebagai string desimal, retry bersamaan dengan key yang sama | 12 |
+| `integration/test_agent_controls_api.py` | registry dan kontrol, hanya pengelola yang bisa mengubah, resume butuh step-up, validasi alasan, laporan pemakaian, jeda/nonaktif menggagalkan run yang menunggu approval | 6 |
 | `integration/test_agent_db_security.py` | RLS di setiap tabel unit, role runtime, isolasi riwayat, notifikasi per penerima, tautan internal, fungsi total biaya, satu run aktif per task, FK unit yang sama | 12 |
 | `integration/test_notifications_api.py` | penerima yang berhak, tandai milik sendiri, paging, sesi + CSRF | 4 |
-| `integration/test_task_update.py` | versi naik + audit, versi basi 409, transisi, body tidak valid, versi integer ketat, hanya editor unit, menutup task membatalkan run | 7 |
+| `integration/test_task_update.py` | versi naik + audit, versi basi 409, transisi, body tidak valid, versi integer ketat, hanya editor unit, menutup task membatalkan run (termasuk run orang lain), tanpa deadlock dengan executor | 9 |
 | `unit/test_agent_tools.py` | allowlist, risiko → approval, alias model, skema strict = validator, normalisasi, argumen tidak valid | 11 |
 | `unit/test_agent_providers.py` | parameter request (thinking adaptive, effort, tool strict, fallback), stop reason, error HTTP tanpa retry SDK, kunci tidak bocor, base URL dipatok, provider scripted | 10 |
-| `unit/test_agent_prompts_pricing.py` | system prompt, brief di-escape, sidik jari prompt, harga Decimal, reservasi terburuk, biaya fallback, hari WIB | 9 |
+| `unit/test_agent_prompts_pricing.py` | system prompt, brief di-escape, sidik jari prompt, harga Decimal, reservasi terburuk, biaya fallback, hari WIB, estimasi input batas atas untuk tokenizer byte-level | 10 |
 | `unit/test_agent_config.py` | default budget/model, batas agent, API tidak memuat kunci, konfigurasi worker fail closed | 7 |
 | `unit/test_agent_worker_units.py` | backoff + jitter, circuit breaker, status roster, ringkasan penyelesaian, pemilihan provider | 5 |
 
@@ -87,7 +87,7 @@ File Phase 0 yang diperbarui: `test_policy.py` (matriks permission Phase 1), `te
 | Perintah | Hasil |
 |---|---|
 | dev IdP: `pytest`, `ruff check`, `ruff format --check`, `mypy` | `36 passed`; lulus; lulus; `no issues found in 1 source file` |
-| frontend: `npx vitest run` | `Test Files 13 passed (13)`, `Tests 160 passed (160)` |
+| frontend: `npx vitest run` | `Test Files 13 passed (13)`, `Tests 161 passed (161)` |
 | frontend: `npx tsc --noEmit` | exit 0 |
 | frontend: `npm run lint` (`eslint --max-warnings=0 .`, termasuk tes dan E2E) | exit 0 |
 | `make bundle-check` (build dengan 4 canary secret, termasuk `ANTHROPIC_API_KEY`) | `scanned 1678 build files for 4 canary value(s) and 51 source files for NEXT_PUBLIC_* references` → `OK` |
@@ -105,7 +105,8 @@ metode tidak aman, `api.patch`, pesan error Phase 1).
 
 ### 3.3 End-to-end (`PW_CHROMIUM_PATH=/opt/pw-browsers/chromium npx playwright test`)
 
-`16 passed (36.8s)` terhadap stack yang dibangun dari commit ini.
+`16 passed (40.9s)` terhadap stack yang dibangun ulang dari kode setelah perbaikan review (putaran pertama, sebelum
+perbaikan: `16 passed (36.8s)`).
 
 | Skenario Phase 1 | Yang dibuktikan |
 |---|---|
@@ -124,8 +125,8 @@ Skenario Phase 0 tetap lulus. Satu assertion diubah karena perilaku yang disenga
 | Pemeriksaan | Hasil |
 |---|---|
 | `python3 scripts/check-hidden-unicode.py` (semua file yang dilacak Git) | `no hidden Unicode characters in source files` |
-| gitleaks (riwayat Git penuh, termasuk commit Phase 1) | `26 commits scanned` … `no leaks found` (bagian dari `make check` pada `bbcb352`) |
-| log worker 15 menit setelah E2E: baris level error / pola `sk-ant`, `authorization:` | 0 / tidak ada |
+| gitleaks (riwayat Git penuh, termasuk commit Phase 1) | `make check` setelah perbaikan review: `27 commits scanned` … `no leaks found`; perubahan commit perbaikan dipindai sebelum commit dengan `gitleaks git --staged`: `no leaks found` |
+| log worker sejak dibuat ulang sampai setelah E2E (worker hanya mencatat start/stop, warning, dan error) | 1 baris (`worker_started`, provider `scripted`); 0 warning/error; pola `sk-ant`, `authorization:` tidak ada |
 
 ### 3.5 Pemetaan exit criteria
 
@@ -144,11 +145,11 @@ Skenario Phase 0 tetap lulus. Satu assertion diubah karena perilaku yang disenga
 | Stack sehat dengan image baru | `docker compose up -d --no-build --wait` | api, worker, web, edge, postgres, redis, dev-idp `healthy`; `migrate` exited 0 |
 | Readiness | `GET /readyz` di dalam container api | `{"status":"ready","checks":{"database":true,"redis":true,"rbac_mirror":true,"agent_registry":true}}` |
 | Egress worker | `socket.create_connection` dari worker ke `api.anthropic.com:443` dan `1.1.1.1:443` | `gaierror … Temporary failure in name resolution`; `OSError [Errno 101] Network is unreachable` |
-| Antrean setelah E2E | query `AGENT_OPERATIONS.md` §8 | job hanya `DONE` (PLAN 4, EXECUTE 2), tidak ada `DEAD`; run `COMPLETED` 3, `REJECTED` 1 |
+| Antrean setelah E2E | query `AGENT_OPERATIONS.md` §8 | job hanya `DONE` (PLAN 7, EXECUTE 3), tidak ada `DEAD`; run `COMPLETED` 5, `REJECTED` 2; tidak ada run yang tertahan (kumulatif dua putaran E2E) |
 | Kill switch setelah E2E | `SELECT all_runs_paused FROM app.agent_controls` | `f` (skenario kill switch mengembalikan keadaan) |
 | Heartbeat worker | `SELECT … FROM app.worker_heartbeats` | `last_seen_at` beberapa detik terakhir, provider `scripted` |
-| Integritas audit | `make audit-verify` | `{"entries_checked": 123, "first_bad_seq": null, "ok": true}` |
-| Angka reservasi budget | `pricing.estimate_input_tokens` + `worst_case_cost` untuk brief ±400 karakter | ±3.837 token input → reservasi US$0,44796250 (fallback aktif) / US$0,22398125 (fallback mati); panggilan tipikal 4k/2,5k token ≈ US$0,066 |
+| Integritas audit | `make audit-verify` | `{"entries_checked": 168, "first_bad_seq": null, "ok": true}` |
+| Angka reservasi budget (setelah perbaikan #9: 1 token per byte) | `pricing.estimate_input_tokens` + `worst_case_cost` untuk agent Orchestrator, judul 27 karakter + deskripsi 400 karakter ASCII, `max_tokens` 8.000 | 6.737 token input → reservasi US$0,48421250 (fallback aktif) / US$0,24210625 (fallback mati). Deskripsi 10.000 karakter ASCII: 16.337 token → US$0,60421250. Deskripsi 10.000 karakter 4-byte: 46.337 token → US$0,97921250, masih di bawah budget run US$1. Panggilan tipikal 4k/2,5k token ≈ US$0,066; selisihnya dilepas saat settle |
 
 ## 5. Bukti bahwa pemeriksaan bisa gagal (non-vakum)
 
@@ -159,6 +160,7 @@ Skenario Phase 0 tetap lulus. Satu assertion diubah karena perilaku yang disenga
 | E2E Phase 0 | assertion lama "Belum aktif" gagal setelah agent aktif (perilaku yang disengaja) |
 | Vitest `agents.test.tsx` | ekspektasi format uang yang salah (`US$0,123456`) gagal terhadap formatter (`US$0.123456`) |
 | `ruff format --check` | menolak migrasi `0002_agents.py` yang belum diformat |
+| Tes baru dari review (§6 butir 7), dijalankan terhadap kode **sebelum** perbaikan | #1: run tetap `WAITING_APPROVAL`, bukan `FAILED` (jeda lewat API maupun saat planner berjalan); #2: `PATCH` task → 409 karena PostgreSQL mendeteksi deadlock; #3: reject HIGH tanpa step-up → 200; #5: dua retry bersamaan → `[202, 409]`; #6: biaya run 0,46575 bukan 0,44575, dan sweeper melaporkan 1 reservasi padahal 0; #8: run `FAILED` padahal seharusnya tetap `PLANNING`; #9: estimasi 6.001 < 10.000 byte input; frontend: nomor langkah tampil "2" untuk langkah 1 dan judul task dengan karakter bidi tidak ditandai (3 tes gagal). #4 (perilaku disengaja) langsung lulus, sesuai harapan |
 
 ## 6. Temuan selama implementasi dan validasi (sudah diperbaiki)
 
@@ -174,14 +176,31 @@ Skenario Phase 0 tetap lulus. Satu assertion diubah karena perilaku yang disenga
 5. **Karakter bidi literal di 6 file tes** (risiko *Trojan Source*). Diganti escape; pemindai ditambahkan ke
    `make check` dan CI.
 6. **Readiness tidak memeriksa registry agent.** Ditambah `agent_registry`.
-7. Review independen: sedang berjalan saat laporan ini di-commit. Temuan yang terbukti dan perbaikannya akan
-   dicatat di sini pada commit berikutnya.
+7. **Review independen** (satu reviewer, read-only, seluruh diff Phase 1). Setiap temuan saya periksa di kode
+   sebelum diubah, dan setiap perbaikan diawali tes yang gagal terhadap kode lama (§5):
+
+   | # | Temuan | Status | Perbaikan | Tes |
+   |---|---|---|---|---|
+   | 1 | **Penting.** Kill switch dan agent nonaktif tidak menggagalkan run yang menunggu approval; setelah resume, approval berikutnya membuat aksi yang disetujui sebelum jeda tetap dieksekusi. Rencana yang selesai saat jeda tetap membuat approval | terbukti | pause/disable langsung menggagalkan semua run aktif yang terdampak (`lifecycle.stop_active_runs`, jumlahnya di audit `runs_stopped`); planner memeriksa ulang `preflight` setelah model menjawab; sweeper menjadi lapis cadangan | `test_stopping_agents_fails_runs_that_wait_for_approval`, `test_a_plan_that_returns_after_a_switch_flips_is_discarded`, `test_the_sweeper_stops_waiting_runs_the_api_did_not` |
+   | 2 | Menutup task bisa deadlock dengan executor (lock task `FOR UPDATE` → run, sedangkan executor memegang run lalu FK subtask meminta `KEY SHARE` pada task) | terbukti (409 karena deadlock terdeteksi) | task dikunci `FOR NO KEY UPDATE` (update task dan pembuatan run); urutan lock didokumentasikan di `lifecycle.py` | `test_closing_a_task_while_a_step_holds_its_run_does_not_deadlock` |
+   | 3 | Menolak approval HIGH tidak meminta step-up MFA, padahal ADR-010 mensyaratkannya untuk pemutus | terbukti | step-up untuk approve dan reject HIGH | `test_rejecting_a_high_risk_action_needs_a_fresh_step_up` |
+   | 4 | Menutup task membatalkan run orang lain, melewati aturan cancel | **disengaja**, belum didokumentasikan | tidak diubah: status tertutup final dan run tidak boleh bertindak atas task tertutup; dicatat di DESIGN §14 butir 6 | `test_closing_a_task_cancels_a_run_someone_else_started` (penutup tercatat sebagai pelaku) |
+   | 5 | Dua retry bersamaan dengan Idempotency-Key yang sama: satu mendapat 409 `RUN_ALREADY_ACTIVE` alih-alih replay | terbukti | kunci dicari ulang setelah lock task | `test_concurrent_retries_with_one_key_return_the_same_run` |
+   | 6 | Settlement tidak melaporkan baris yang berubah: biaya run terhitung ganda bila sweeper lebih dulu men-settle; audit "abandoned" palsu | terbukti (0,46575 vs 0,44575) | fungsi ledger mengembalikan hasilnya; run dan audit hanya diubah bila ada yang di-settle | `test_a_response_settled_by_the_sweeper_first_is_counted_once`, `test_the_sweeper_records_only_reservations_it_settled` |
+   | 7 | Nomor langkah di UI lebih satu (backend mulai dari 1, frontend menambah 1) | terbukti | tampilkan apa adanya; fixture tes kini 1-based | `runs.test.tsx`, `office.test.tsx` |
+   | 8 | Worker yang kehilangan lease masih bisa menggagalkan run milik worker lain (`WORKER_ERROR`) | terbukti | `jobs.bury` melaporkan apakah lease masih dipegang; run hanya digagalkan bila ya | `test_a_worker_that_lost_its_lease_cannot_fail_the_run` |
+   | 9 | Estimasi 1 token per 2 byte bukan batas atas untuk brief berisi karakter 4-byte; reservasi "terburuk" bisa di bawah tagihan | masuk akal (tokenizer byte-level: 1 token ≥ 1 byte) | 1 token per byte (+1.000); reservasi tipikal naik dari ±US$0,45 ke ±US$0,48; kasus terburuk ±US$0,98, masih di bawah budget run | `test_the_input_estimate_is_an_upper_bound_for_a_byte_level_tokenizer` |
+   | – | Catatan reviewer: `task_title` di kartu approval tidak melewati `visibleText` | terbukti, juga di 4 tempat lain (daftar run, daftar approval, feed, judul run) | semua lewat `visibleText` | `approvals.test.tsx` |
+
+   Area yang reviewer telusuri tanpa temuan: pengikatan approval ke hash payload, aturan siapa boleh memutus,
+   pemeriksaan ulang planner/executor, antrean dan lease, reservasi budget, RLS dan grant migrasi 0002, scope
+   semua route baru, penanganan kunci Anthropic, prompt injection, rendering frontend, dan SQL berparameter.
 
 ## 7. Belum divalidasi atau belum dikerjakan
 
 - Panggilan nyata ke API Anthropic (smoke test, biaya < US$0,10 per rencana menurut perkiraan §4) **[belum]**.
 - Jalur `make up-anthropic` end-to-end (butuh kunci) **[belum]**; validasi konfigurasi tanpa kunci teruji unit.
-- Hasil CI GitHub untuk PR Phase 1 (dibaca dari PR).
+- Hasil CI GitHub untuk commit perbaikan review (dibaca dari PR setelah push).
 - Scan CVE image container.
 - Alerting (antrean menumpuk, biaya melonjak, worker mati).
 - Egress proxy produksi dengan allowlist host (T-AG-08); role DB terpisah untuk worker.
@@ -190,6 +209,7 @@ Skenario Phase 0 tetap lulus. Satu assertion diubah karena perilaku yang disenga
 
 ## 8. Status GitHub
 
+- PR Phase 1: CI hijau pada `76b889a` (backend, frontend, dev-idp, secret-scan, e2e).
 - `main` = branch default; **belum diproteksi** (`GET /branches/main/protection` → 404 "Branch not protected").
 - PR Dependabot #1, #2, #3, #6 menargetkan branch lama; perlu ditutup atau dibuat ulang terhadap `main`.
 

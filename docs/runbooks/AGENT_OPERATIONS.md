@@ -55,9 +55,9 @@ dan kunci tidak pernah di-log.**
 
 | Tindakan | Siapa | Step-up MFA | Efek |
 |---|---|---|---|
-| Jeda semua run (`/agents` → *Jeda semua run*, atau `POST /api/v1/agent-controls/pause`) | `agents.manage` (Owner/Admin) | tidak | run aktif gagal (`AGENTS_PAUSED`) di checkpoint berikutnya: sebelum memanggil model dan sebelum setiap langkah; run baru ditolak (409); approve ditolak |
+| Jeda semua run (`/agents` → *Jeda semua run*, atau `POST /api/v1/agent-controls/pause`) | `agents.manage` (Owner/Admin) | tidak | semua run aktif langsung gagal (`AGENTS_PAUSED`), termasuk yang menunggu approval (approval PENDING → CANCELLED); jumlahnya tercatat di audit (`runs_stopped`); run baru ditolak (409); approve ditolak. Checkpoint worker dan sweeper menjadi lapis kedua |
 | Izinkan kembali (`POST /api/v1/agent-controls/resume`) | `agents.manage` | **ya** (≤ 15 menit) | run baru diterima lagi; run yang sudah gagal **tidak** dilanjutkan |
-| Nonaktifkan agent (`POST /api/v1/agents/orchestrator/disable`) | `agents.manage` | tidak | run agent itu gagal (`AGENT_DISABLED`) |
+| Nonaktifkan agent (`POST /api/v1/agents/orchestrator/disable`) | `agents.manage` | tidak | semua run aktif agent itu langsung gagal (`AGENT_DISABLED`), termasuk yang menunggu approval |
 | Aktifkan agent (`/enable`) | `agents.manage` | **ya** | — |
 
 Semua perubahan teraudit (`agent.kill_switch.set`, `agent.enabled.set`) dengan alasan. Pakai kill switch lebih
@@ -142,9 +142,10 @@ SQL
 
 Hanya dengan persetujuan Owner. Angka di bawah dihitung dengan `pricing.py` untuk brief ±400 karakter:
 
-- reservasi terburuk per panggilan **±US$0,45** (estimasi ±3.800 token input dihargai sebagai cache write
-  plafon + 8.000 token output plafon, ×2 percobaan karena fallback penolakan aktif; ±US$0,22 bila
-  `AGENT_REFUSAL_FALLBACK=false`). Reservasi diganti biaya aktual saat settle;
+- reservasi terburuk per panggilan **±US$0,48** (estimasi ±6.700 token input, yaitu 1 token per byte
+  ditambah 1.000, dihargai sebagai cache write plafon + 8.000 token output plafon, ×2 percobaan karena
+  fallback penolakan aktif; ±US$0,24 bila `AGENT_REFUSAL_FALLBACK=false`). Deskripsi terpanjang (10.000
+  karakter 4-byte) memberi ±US$0,98, masih di bawah budget run. Reservasi diganti biaya aktual saat settle;
 - biaya aktual panggilan tipikal (±4.000 token input, ±2.500 token output Opus 5.5) **±US$0,07**. Token
   *thinking* ikut dihitung sebagai output, jadi angka nyata bisa lebih tinggi (perkiraan, belum diukur).
 

@@ -92,6 +92,13 @@ describe('Approval detail', () => {
     expect(screen.getByTestId('payload-hash')).toHaveTextContent(HASH);
   });
 
+  it('reveals hidden characters in the task title as well', async () => {
+    renderApproval(approval({ task_title: `Update ${RLO}klien` }));
+
+    const link = await screen.findByRole('link', { name: 'Update ⟦U+202E⟧klien' });
+    expect(link.textContent).not.toContain(RLO);
+  });
+
   it('approves with the hash of exactly the payload shown', async () => {
     const { calls } = renderApproval(approval(), approval({ status: 'APPROVED', can_decide: false }));
 

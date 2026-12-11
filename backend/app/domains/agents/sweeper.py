@@ -1,5 +1,6 @@
-"""Periodic housekeeping run by the worker: dead-letter jobs whose worker died, expire undecided
-approvals, enforce run deadlines, and settle reservations abandoned by a crashed model call.
+"""Periodic housekeeping run by the worker: dead-letter jobs whose worker died, stop runs while the kill
+switch is on or their agent is disabled, expire undecided approvals, enforce run deadlines, and settle
+reservations abandoned by a crashed model call.
 
 Row-level security applies to the worker too, so per-unit work runs in an RLS context of one unit.
 """
@@ -14,13 +15,21 @@ from sqlalchemy import select
 
 from app.core.logging import get_logger
 from app.domains.agents import budget, jobs
-from app.domains.agents.lifecycle import SYSTEM_ACTOR, fail_run, finish_run, is_active, lock_run, touch
+from app.domains.agents.lifecycle import (
+    SYSTEM_ACTOR,
+    fail_run,
+    finish_run,
+    is_active,
+    lock_run,
+    stop_active_runs,
+    touch,
+)
 from app.domains.agents.runtime import WorkerContext
 from app.domains.agents.states import ApprovalStatus, FailureCode, RunStatus
 from app.domains.audit.service import ActorType, AuditEvent, Outcome
 from app.domains.audit.unit_of_work import UnitOfWork
 from app.infrastructure.db import RlsContext
-from app.infrastructure.models import AgentRun, Approval, BusinessUnit
+from app.infrastructure.models import AgentControl, AgentDefinition, AgentRun, Approval, BusinessUnit
 
 log = get_logger("kbt.agents.sweeper")
 BATCH = 50
@@ -30,6 +39,7 @@ BATCH = 50
 class SweepReport:
     leases_reclaimed: int = 0
     jobs_dead: int = 0
+    runs_stopped: int = 0
     approvals_expired: int = 0
     deadlines_enforced: int = 0
     reservations_settled: int = 0
@@ -51,7 +61,12 @@ class Sweeper:
             # All units, active or not: a deactivated unit's runs must still expire.
             units = list((await session.execute(select(BusinessUnit.id))).scalars())
         for unit_id in units:
-            for step in (self._expire_approvals, self._enforce_deadlines, self._settle_abandoned):
+            for step in (
+                self._stop_switched_off,
+                self._expire_approvals,
+                self._enforce_deadlines,
+                self._settle_abandoned,
+            ):
                 try:
                     await step(unit_id, report)
                 except Exception as exc:
@@ -81,6 +96,38 @@ class Sweeper:
                 await self.fail_run_by_id(
                     lease.run_id, lease.business_unit_id, FailureCode.WORKER_RETRIES_EXHAUSTED
                 )
+
+    async def _stop_switched_off(self, unit_id: uuid.UUID, report: SweepReport) -> None:
+        """Backstop for the API, which stops runs when the switch flips: catches runs it could not see (a
+        unit that was inactive at the time) and flags changed outside the API."""
+        ctx = self._ctx
+        async with ctx.database.session(_rls(unit_id)) as session:
+            paused = (
+                await session.execute(select(AgentControl.all_runs_paused).where(AgentControl.id == 1))
+            ).scalar_one()
+            disabled = list(
+                (
+                    await session.execute(
+                        select(AgentDefinition.key).where(AgentDefinition.is_enabled.is_(False))
+                    )
+                ).scalars()
+            )
+            if not paused and not disabled:
+                return
+            uow = UnitOfWork(session, ctx.audit)
+            now = ctx.clock.now()
+            if paused:
+                stopped = await stop_active_runs(
+                    uow, code=FailureCode.AGENTS_PAUSED, now=now, actor=SYSTEM_ACTOR
+                )
+            else:
+                stopped = 0
+                for key in disabled:
+                    stopped += await stop_active_runs(
+                        uow, code=FailureCode.AGENT_DISABLED, now=now, actor=SYSTEM_ACTOR, agent_key=key
+                    )
+            await uow.commit()
+            report.runs_stopped += stopped
 
     async def _expire_approvals(self, unit_id: uuid.UUID, report: SweepReport) -> None:
         ctx = self._ctx
@@ -188,7 +235,9 @@ class Sweeper:
                 run = await lock_run(session, run_id)
                 if run is None:
                     continue
-                amount = await budget.settle_abandoned(session, run_id, older_than=older_than, now=now)
+                count, amount = await budget.settle_abandoned(session, run_id, older_than=older_than, now=now)
+                if count == 0:  # settled by its worker after the listing above
+                    continue
                 run.cost_usd += amount
                 touch(run, now)
                 uow.record(

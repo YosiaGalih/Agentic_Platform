@@ -14,7 +14,7 @@ tidak terikat aktor (§3.12).
 1. Risiko per tool ditetapkan di kode: LOW (tanpa approval), MEDIUM, HIGH, CRITICAL.
 2. MEDIUM: pemutus butuh `approvals.decide` di unit itu dan permission tool di unit itu; self-approval boleh.
 3. HIGH/CRITICAL: pemutus butuh `approvals.decide_high` (GLOBAL), permission tool di unit itu, dan MFA segar
-   (≤ 15 menit, `STEP_UP_REQUIRED` bila tidak). Self-approval hanya untuk pemegang role Owner global
+   (≤ 15 menit, `STEP_UP_REQUIRED` bila tidak), baik untuk menyetujui maupun menolak. Self-approval hanya untuk pemegang role Owner global
    (tidak ada pihak di atas Owner yang dapat menyetujui; aturan dua orang diterapkan saat tim bertambah).
 4. Approval menyimpan payload kanonik tepat + SHA-256. Request approve wajib membawa hash yang dilihat
    approver; tidak cocok → 409. Executor menghitung ulang hash dari argumen tersimpan sebelum eksekusi dan

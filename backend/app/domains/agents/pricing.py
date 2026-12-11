@@ -13,8 +13,10 @@ from app.domains.agents.canonical import canonical_json
 
 MILLION = Decimal(1_000_000)
 USD_QUANTUM = Decimal("0.00000001")  # NUMERIC(20, 8)
-# Conservative tokenizer assumption: 1 token per 2 bytes of UTF-8 (real text averages ~4 bytes per token).
-BYTES_PER_TOKEN_ESTIMATE = 2
+# Upper bound for a byte-level tokenizer: every token covers at least one byte of UTF-8, so N bytes are at
+# most N tokens, whatever the script (real text averages ~4 bytes per token; rare characters can take one
+# token per byte). The reservation must never be below the bill.
+BYTES_PER_TOKEN_ESTIMATE = 1
 REQUEST_OVERHEAD_TOKENS = 1_000
 SCRIPTED_MODEL_ID = "scripted-planner-v1"
 

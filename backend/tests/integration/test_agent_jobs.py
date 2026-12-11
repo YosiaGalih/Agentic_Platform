@@ -9,6 +9,7 @@ from datetime import timedelta
 import asyncpg
 import httpx
 import pytest
+from app.domains.agents.jobs import ClaimedJob
 from app.domains.agents.providers.base import ProviderError
 
 from tests.conftest import Harness, SeedUser
@@ -95,6 +96,32 @@ async def test_a_worker_that_lost_its_lease_does_nothing(
     assert (detail["run"]["status"], detail["run"]["model_calls"]) == ("COMPLETED", 1)
     assert len(detail["steps"]) == 1
     assert len(fast_provider.requests) == 1
+
+
+async def test_a_worker_that_lost_its_lease_cannot_fail_the_run(
+    harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]
+) -> None:
+    client, run_id = await _queued_run(harness, seed_user, business_units)
+    fast = make_worker(harness, FakeProvider(plan(SUBTASK)), worker_id="fast")
+    taken: list[ClaimedJob] = []
+
+    async def stall_then_crash(_: object) -> object:
+        harness.clock.advance(timedelta(seconds=201))
+        await fast.sweeper.sweep()  # the stalled worker's lease expired and is reclaimed
+        job = await fast.claim()
+        assert job is not None
+        taken.append(job)
+        raise RuntimeError("the stalled worker wakes up broken")
+
+    slow = make_worker(
+        harness, FakeProvider(stall_then_crash), worker_id="slow", worker_job_lease_seconds=200
+    )
+    assert await slow.run_once()
+    assert (await run_detail(client, run_id))["run"]["status"] == "PLANNING"  # not the stale worker's
+    await fast.process(taken[0])
+    await drain(fast)
+    detail = await run_detail(client, run_id)
+    assert (detail["run"]["status"], detail["run"]["failure_code"]) == ("COMPLETED", None)
 
 
 async def test_a_job_whose_worker_keeps_dying_is_buried(

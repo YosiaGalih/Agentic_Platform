@@ -148,8 +148,10 @@ async def settle(
     stop_reason: str | None,
     outcome: str,
     now: datetime,
-) -> None:
-    await session.execute(
+) -> bool:
+    """Settle a reservation with the billed usage. False when it was no longer RESERVED (the sweeper settled
+    it as abandoned first): the caller must then not count the cost again."""
+    result = await session.execute(
         text(
             "UPDATE app.model_usage_ledger SET status = 'SETTLED', cost_usd = :cost, "
             "model_id = COALESCE(:model_id, model_id), input_tokens = :input, output_tokens = :output, "
@@ -171,6 +173,7 @@ async def settle(
             "now": now,
         },
     )
+    return int(getattr(result, "rowcount", 0) or 0) == 1
 
 
 async def close_failed_call(
@@ -183,9 +186,10 @@ async def close_failed_call(
     now: datetime,
 ) -> Decimal:
     """A call that returned no message. An HTTP error response is not billed (RELEASED at 0); a timeout
-    or a dropped connection may have been billed, so it is settled at the reserved amount."""
+    or a dropped connection may have been billed, so it is settled at the reserved amount. Returns the cost
+    this call added: 0 when the reservation was already closed (by the sweeper)."""
     cost = reservation.amount if billable else Decimal(0)
-    await session.execute(
+    result = await session.execute(
         text(
             "UPDATE app.model_usage_ledger SET status = :status, cost_usd = :cost, "
             "provider_request_id = :request_id, outcome = :outcome, settled_at = :now "
@@ -200,7 +204,7 @@ async def close_failed_call(
             "now": now,
         },
     )
-    return cost
+    return cost if int(getattr(result, "rowcount", 0) or 0) == 1 else Decimal(0)
 
 
 async def runs_with_abandoned_reservations(session: AsyncSession, *, older_than: datetime) -> list[uuid.UUID]:
@@ -218,9 +222,9 @@ async def runs_with_abandoned_reservations(session: AsyncSession, *, older_than:
 
 async def settle_abandoned(
     session: AsyncSession, run_id: uuid.UUID, *, older_than: datetime, now: datetime
-) -> Decimal:
+) -> tuple[int, Decimal]:
     """Reservations whose worker died mid-call are settled at the reserved amount (fail safe).
-    The caller holds the run lock. Returns the amount settled."""
+    The caller holds the run lock. Returns how many reservations were settled and their total."""
     rows = (
         await session.execute(
             text(
@@ -232,4 +236,4 @@ async def settle_abandoned(
             {"now": now, "older_than": older_than, "run_id": run_id},
         )
     ).all()
-    return sum((Decimal(row.reserved_usd) for row in rows), Decimal(0))
+    return len(rows), sum((Decimal(row.reserved_usd) for row in rows), Decimal(0))

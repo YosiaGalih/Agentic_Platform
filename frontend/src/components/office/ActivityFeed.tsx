@@ -6,6 +6,7 @@ import { describeApiError } from '@/lib/api';
 import { eventDetail, eventLabel, trustLabel, trustTone } from '@/lib/agentFormat';
 import { formatDateTime } from '@/lib/format';
 import { usePolledResource } from '@/lib/hooks';
+import { visibleText } from '@/lib/safeText';
 import type { ActivityItem, Page } from '@/lib/types';
 
 import { Chip, EmptyState, ErrorBanner, LoadingState, UpdatedStamp } from '../ui';
@@ -46,7 +47,7 @@ export function ActivityFeed({ businessUnitId, limit = 12 }: { businessUnitId?: 
                   </p>
                   <p className="truncate text-xs text-slate-400">
                     <Link href={`/agents/runs/${item.run_id}`} className="underline underline-offset-2 hover:text-white">
-                      {item.task_title}
+                      {visibleText(item.task_title)}
                     </Link>{' '}
                     · {formatDateTime(item.created_at)}
                   </p>

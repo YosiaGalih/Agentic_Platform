@@ -58,7 +58,7 @@ function detail(overrides: Partial<AgentRunDetail> = {}): AgentRunDetail {
     steps: [
       {
         id: '88888888-8888-4888-8888-888888888888',
-        step_index: 0,
+        step_index: 1, // the API numbers steps from 1
         tool_name: 'create_subtask_draft',
         tool_version: 1,
         risk_level: 'LOW',
@@ -202,6 +202,7 @@ describe('Run detail', () => {
     const plan = screen.getByTestId('plan-summary');
     expect(plan).toHaveTextContent('Rencana <script>alert(1)</script> ⟦U+202E⟧aman');
     expect(document.querySelector('script:not([src])')).toBeNull();
+    expect(screen.getByTestId('run-step')).toHaveTextContent(/^1\. /);
     const input = screen.getByTestId('step-input');
     expect(input.querySelector('b')).toBeNull();
     expect(input.textContent).toContain('<b>Riset</b> ⟦U+202E⟧x');

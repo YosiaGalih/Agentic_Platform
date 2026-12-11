@@ -7,9 +7,21 @@ from decimal import Decimal
 
 import asyncpg
 import httpx
+import pytest
 
 from tests.conftest import Harness, SeedUser, login
-from tests.support.agents import create_task, record_spend, signed_in, start_run
+from tests.support.agents import (
+    MESSAGE,
+    FakeProvider,
+    create_task,
+    drain,
+    make_worker,
+    plan,
+    record_spend,
+    run_detail,
+    signed_in,
+    start_run,
+)
 
 
 def _error(response: httpx.Response) -> tuple[int, str]:
@@ -123,6 +135,82 @@ async def test_stopping_is_immediate_and_restarting_needs_a_fresh_step_up(
         ("agent.enabled.set", True),
     ]
     assert rows[0]["safe_metadata"]["reason"] == "Audit keamanan"
+
+
+@pytest.mark.parametrize(
+    ("stop", "restart", "failure", "audit_action"),
+    [
+        pytest.param(
+            "/api/v1/agent-controls/pause",
+            "/api/v1/agent-controls/resume",
+            "AGENTS_PAUSED",
+            "agent.kill_switch.set",
+            id="kill-switch",
+        ),
+        pytest.param(
+            "/api/v1/agents/orchestrator/disable",
+            "/api/v1/agents/orchestrator/enable",
+            "AGENT_DISABLED",
+            "agent.enabled.set",
+            id="agent-disabled",
+        ),
+    ],
+)
+async def test_stopping_agents_fails_runs_that_wait_for_approval(
+    harness: Harness,
+    seed_user: SeedUser,
+    business_units: dict[str, uuid.UUID],
+    admin_db: asyncpg.Connection,
+    stop: str,
+    restart: str,
+    failure: str,
+    audit_action: str,
+) -> None:
+    """A run waiting for approval has no worker checkpoint, so stopping the agents must fail it at once:
+    otherwise an action approved before the stop would run after a later restart and one more approval."""
+    _, sales = await signed_in(harness, seed_user, "sales", ("sales_cs", "CLIENT_SERVICES"))
+    owner_user, owner = await signed_in(harness, seed_user, "owner", ("owner", None))
+    task = await create_task(sales, business_units["CLIENT_SERVICES"], "Kirim dua pesan ke klien")
+    run_id = (await start_run(sales, task["id"])).json()["id"]
+    worker = make_worker(harness, FakeProvider(plan(MESSAGE, MESSAGE)))
+    await drain(worker)
+    first, second = (await run_detail(sales, run_id))["approvals"]
+    approved = await owner.post(
+        f"/api/v1/approvals/{first['id']}/approve", json={"payload_hash": first["payload_hash"]}
+    )
+    assert approved.status_code == 200, approved.text
+
+    stopped = await owner.post(stop, json={"reason": "Dugaan prompt injection"})
+    assert stopped.status_code == 200, stopped.text
+    detail = await run_detail(sales, run_id)
+    assert (detail["run"]["status"], detail["run"]["failure_code"]) == ("FAILED", failure)
+    assert [a["status"] for a in detail["approvals"]] == ["APPROVED", "CANCELLED"]
+    assert {s["status"] for s in detail["steps"]} == {"CANCELLED"}
+
+    assert (await owner.post(restart, json={})).status_code == 200
+    late = await owner.post(
+        f"/api/v1/approvals/{second['id']}/approve", json={"payload_hash": second["payload_hash"]}
+    )
+    assert _error(late) == (409, "APPROVAL_NOT_PENDING")
+    assert await drain(worker) == 0
+    executed = await admin_db.fetchval(
+        "SELECT count(*) FROM app.audit_logs WHERE action = 'agent.tool.executed' AND run_id = $1",
+        uuid.UUID(run_id),
+    )
+    assert executed == 0
+    switched = await admin_db.fetchval(
+        "SELECT safe_metadata FROM app.audit_logs WHERE action = $1 AND actor_user_id = $2 "
+        "ORDER BY seq LIMIT 1",
+        audit_action,
+        owner_user.id,
+    )
+    assert switched["runs_stopped"] == 1
+    failed = await admin_db.fetchrow(
+        "SELECT actor_user_id, reason_code FROM app.audit_logs "
+        "WHERE action = 'agent_run.failed' AND run_id = $1",
+        uuid.UUID(run_id),
+    )
+    assert (failed["actor_user_id"], failed["reason_code"]) == (owner_user.id, failure)
 
 
 async def test_switch_reasons_are_validated(harness: Harness, seed_user: SeedUser) -> None:

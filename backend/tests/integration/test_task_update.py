@@ -3,6 +3,7 @@ and closing a task stops its agent run."""
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import Any
 
@@ -186,3 +187,66 @@ async def test_closing_a_task_cancels_its_active_run(
         task["id"],
     )
     assert (metadata["status_to"], metadata["cancelled_run_id"]) == (closing, run["id"])
+
+
+async def test_closing_a_task_while_a_step_holds_its_run_does_not_deadlock(
+    harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID], admin_db: asyncpg.Connection
+) -> None:
+    """The executor holds the run lock while a tool inserts a subtask, and that insert's foreign key takes a
+    KEY SHARE lock on the parent task. Closing the task locks the task and then the run, so its task lock
+    must not conflict with KEY SHARE, or the two transactions deadlock."""
+    _, stock = await signed_in(harness, seed_user, "stock", ("stock_operator", "STOCK_VIDEO"))
+    task = await create_task(stock, business_units["STOCK_VIDEO"])
+    run = (await start_run(stock, task["id"])).json()
+    version = (await stock.get(f"/api/v1/tasks/{task['id']}")).json()["version"]
+    async with admin_db.transaction():
+        await admin_db.execute("SET LOCAL lock_timeout = '5s'")
+        await admin_db.execute(
+            "SELECT 1 FROM app.agent_runs WHERE id = $1 FOR UPDATE", uuid.UUID(run["id"])
+        )  # the executor, mid-step
+        closing = asyncio.create_task(
+            stock.patch(
+                f"/api/v1/tasks/{task['id']}", json={"expected_version": version, "status": "CANCELLED"}
+            )
+        )
+        waiting = 0
+        for _ in range(200):
+            waiting = await admin_db.fetchval("SELECT count(*) FROM pg_locks WHERE NOT granted")
+            if waiting:
+                break
+            await asyncio.sleep(0.025)
+        assert waiting, "the task update never reached the run lock"
+        # What the subtask insert's foreign key check does while the step still holds the run.
+        await admin_db.execute("SELECT 1 FROM app.tasks WHERE id = $1 FOR KEY SHARE", uuid.UUID(task["id"]))
+    response = await closing
+    assert response.status_code == 200, response.text
+    detail = await run_detail(stock, run["id"])
+    assert (detail["run"]["status"], detail["run"]["failure_code"]) == ("CANCELLED", "TASK_CLOSED")
+
+
+async def test_closing_a_task_cancels_a_run_someone_else_started(
+    harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID], admin_db: asyncpg.Connection
+) -> None:
+    """Documented exception to the cancel rule (requester or agents.manage): a run must never act on a
+    closed task, so whoever may close the task stops its run, and the audit names them."""
+    requester_user, requester = await signed_in(
+        harness, seed_user, "stock", ("stock_operator", "STOCK_VIDEO")
+    )
+    closer_user, closer = await signed_in(harness, seed_user, "stock2", ("stock_operator", "STOCK_VIDEO"))
+    task = await create_task(requester, business_units["STOCK_VIDEO"])
+    run = (await start_run(requester, task["id"])).json()
+    cannot = await closer.post(f"/api/v1/agent-runs/{run['id']}/cancel", json={})
+    assert _error(cannot) == (403, "PERMISSION_DENIED")
+
+    await _move(closer, task, "CANCELLED")
+    detail = await run_detail(requester, run["id"])
+    assert (detail["run"]["status"], detail["run"]["failure_code"]) == ("CANCELLED", "TASK_CLOSED")
+    cancel = await admin_db.fetchrow(
+        "SELECT actor_user_id, safe_metadata FROM app.audit_logs WHERE action = 'agent_run.cancel' "
+        "AND run_id = $1",
+        uuid.UUID(run["id"]),
+    )
+    assert cancel["actor_user_id"] == closer_user.id
+    notices = (await requester.get("/api/v1/notifications")).json()["items"]
+    assert [n["kind"] for n in notices if n["run_id"] == run["id"]] == ["RUN_FAILED"]
+    assert requester_user.id != closer_user.id

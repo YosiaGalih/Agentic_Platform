@@ -263,7 +263,7 @@ class Planner:
             now = ctx.clock.now()
             run = await lock_run(session, prepared.run_id)  # lock order: run, then its ledger rows
             cost, usage = budget.billed_usage(response)
-            await budget.settle(
+            settled = await budget.settle(
                 session,
                 prepared.reservation,
                 cost=cost,
@@ -278,11 +278,12 @@ class Planner:
                 await uow.commit()
                 return
             run.model_id = response.model_id[:100]
-            run.input_tokens += usage.input_tokens
-            run.output_tokens += usage.output_tokens
-            run.cache_read_tokens += usage.cache_read_tokens
-            run.cache_write_tokens += usage.cache_write_tokens
-            run.cost_usd += cost
+            if settled:  # else the sweeper already charged the reservation to this run
+                run.input_tokens += usage.input_tokens
+                run.output_tokens += usage.output_tokens
+                run.cache_read_tokens += usage.cache_read_tokens
+                run.cache_write_tokens += usage.cache_write_tokens
+                run.cost_usd += cost
             touch(run, now)
             uow.record(
                 AuditEvent(
@@ -303,6 +304,7 @@ class Planner:
                         "cache_write_tokens": usage.cache_write_tokens,
                         "cost_usd": str(cost),
                         "fallback_used": response.fallback_used,
+                        "ledger_settled": settled,
                         "provider_request_id": response.request_id,
                         "proposals": len(response.proposals),
                     },
@@ -313,7 +315,12 @@ class Planner:
             if run.status != RunStatus.PLANNING.value or not await jobs.finish(session, job, now=now):
                 await uow.commit()
                 return
-            if response.stop_reason == "refusal":
+            # Checkpoint after the model call: a switch flipped, a deadline passed or access revoked while
+            # the call was in flight discards the plan (the call itself stays settled and audited above).
+            failure, _, _ = await preflight(session, run, now)
+            if failure is not None:
+                await fail_run(uow, run, code=failure, now=now)
+            elif response.stop_reason == "refusal":
                 await fail_run(uow, run, code=FailureCode.MODEL_REFUSED, now=now)
             elif response.stop_reason == "max_tokens":
                 await fail_run(uow, run, code=FailureCode.MODEL_OUTPUT_TRUNCATED, now=now)

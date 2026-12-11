@@ -382,7 +382,8 @@ class ApprovalService:
                 resource_type="approval",
                 resource_id=str(approval.id),
             )
-        if approve and high_risk(approval.risk_level) and not self._has_fresh_mfa(principal):
+        # ADR-010: whoever decides a HIGH/CRITICAL action, either way, needs a fresh MFA step-up.
+        if high_risk(approval.risk_level) and not self._has_fresh_mfa(principal):
             raise StepUpRequired()
         # Lock order: run, then approval (the executor and cancel use the same order).
         run = await lock_run(uow.session, approval.run_id)

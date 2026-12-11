@@ -92,12 +92,19 @@ def test_cost_of_a_call() -> None:
 
 def test_worst_case_reservation_bounds_any_real_call() -> None:
     tokens = estimate_input_tokens("s" * 4000, "u" * 2000, [{"name": "t"}])
-    assert tokens == (4000 + 2000 + len('[{"name":"t"}]')) // 2 + 1000
+    assert tokens == 4000 + 2000 + len('[{"name":"t"}]') + 1000
     one = worst_case_cost(tokens, 8000, attempts=1)
     assert worst_case_cost(tokens, 8000, attempts=2) == one * 2
     # The worst case is never below an actual bill for the same request at any listed price.
     actual = TokenUsage(input_tokens=tokens, output_tokens=8000)
     assert all(cost_of(actual, price) <= one for price in PRICES.values())
+
+
+def test_the_input_estimate_is_an_upper_bound_for_a_byte_level_tokenizer() -> None:
+    # A byte-level BPE token covers at least one byte, so text of N UTF-8 bytes is at most N tokens, however
+    # it is written: rare four-byte characters must not be under-reserved.
+    brief = "\U0001fae8" * 2500  # 2,500 characters, 10,000 bytes
+    assert estimate_input_tokens("", brief, []) >= len(brief.encode())
 
 
 def test_billing_uses_every_attempt_of_a_refusal_fallback() -> None:

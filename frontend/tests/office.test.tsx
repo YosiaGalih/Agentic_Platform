@@ -163,7 +163,7 @@ describe('Office dashboard', () => {
 
   it('labels model output in the activity feed as untrusted and reveals hidden characters', async () => {
     renderOffice(overview([]), ownerMe(), [
-      activity({ seq: 3, event_type: 'step.failed', trust_level: 'SYSTEM', payload: { step_index: 0, tool: 'run\u202E_sql', error: 'x' } }),
+      activity({ seq: 3, event_type: 'step.failed', trust_level: 'SYSTEM', payload: { step_index: 1, tool: 'run\u202E_sql', error: 'x' } }),
       activity({ seq: 2, event_type: 'plan.recorded', trust_level: 'UNTRUSTED', payload: { steps: 4 } }),
     ]);
 

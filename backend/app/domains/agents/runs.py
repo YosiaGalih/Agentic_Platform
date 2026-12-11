@@ -242,6 +242,24 @@ class RunService:
         self._approvals = approvals
 
     # ------------------------------------------------------------------ create
+    async def _replay(self, uow: UnitOfWork, principal: Principal, new: NewRun) -> CreatedRun | None:
+        existing = (
+            await uow.session.execute(
+                select(AgentRun).where(
+                    AgentRun.requested_by == principal.user_id,
+                    AgentRun.idempotency_key == new.idempotency_key,
+                )
+            )
+        ).scalar_one_or_none()
+        if existing is None:
+            return None
+        if existing.request_fingerprint != new.fingerprint():
+            raise Conflict(
+                "This Idempotency-Key was used for a different request.", code="IDEMPOTENCY_KEY_REUSED"
+            )
+        names = await user_names(uow.session, {existing.requested_by})
+        return CreatedRun(run=_run_view(existing, names, principal), replayed=True)
+
     async def create(self, uow: UnitOfWork, principal: Principal, new: NewRun) -> CreatedRun:
         if not IDEMPOTENCY_KEY.match(new.idempotency_key):
             raise ValidationFailed(field_errors=[FieldError(field="Idempotency-Key", code="invalid")])
@@ -250,21 +268,9 @@ class RunService:
             raise ValidationFailed(field_errors=[FieldError(field="agent_key", code="unknown_agent")])
         session = uow.session
 
-        existing = (
-            await session.execute(
-                select(AgentRun).where(
-                    AgentRun.requested_by == principal.user_id,
-                    AgentRun.idempotency_key == new.idempotency_key,
-                )
-            )
-        ).scalar_one_or_none()
-        if existing is not None:
-            if existing.request_fingerprint != new.fingerprint():
-                raise Conflict(
-                    "This Idempotency-Key was used for a different request.", code="IDEMPOTENCY_KEY_REUSED"
-                )
-            names = await user_names(session, {existing.requested_by})
-            return CreatedRun(run=_run_view(existing, names, principal), replayed=True)
+        replay = await self._replay(uow, principal, new)
+        if replay is not None:
+            return replay
 
         # Lock the task first (lock order: task, run, approvals) so a concurrent edit cannot close it
         # while the run is being created. Tasks outside the caller's readable units are "not found".
@@ -273,12 +279,17 @@ class RunService:
             await session.execute(
                 select(Task)
                 .where(Task.id == new.task_id, Task.business_unit_id.in_(readable))
-                .with_for_update()
+                .with_for_update(key_share=True)
                 .execution_options(populate_existing=True)
             )
         ).scalar_one_or_none()
         if task is None:
             raise NotFound()
+        # A concurrent retry with the same key may have created the run while this request waited for the
+        # task lock: look again, so it is replayed instead of refused as "already active".
+        replay = await self._replay(uow, principal, new)
+        if replay is not None:
+            return replay
         if not principal.can_in_business_unit(Permission.AGENT_RUNS_CREATE, task.business_unit_id):
             raise await self._authorizer.deny(
                 principal,
@@ -376,7 +387,7 @@ class RunService:
         session.add(run)
         try:
             await session.flush()
-        except IntegrityError as exc:  # a concurrent request won the race (same key or same task)
+        except IntegrityError as exc:  # a concurrent request won the race (same key on another task)
             raise Conflict("A concurrent request created a run first.", code="RUN_ALREADY_ACTIVE") from exc
         if task.status in ASSIGNABLE_TASK_STATUSES:
             task.status = "ASSIGNED"

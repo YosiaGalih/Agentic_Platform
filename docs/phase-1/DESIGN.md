@@ -92,7 +92,7 @@ POST /agent-runs (Idempotency-Key) ─▶ RECEIVED ─job PLAN─▶ PLANNING �
         │        └─ satu REJECTED ─▶ REJECTED (approval lain CANCELLED) │ TTL habis ─▶ EXPIRED
         └─ semua LOW ─▶ job EXECUTE
 job EXECUTE ─▶ RUNNING ─langkah berurutan─▶ (VERIFYING) ─▶ COMPLETED │ gagal ─▶ FAILED
-Kapan pun: cancel ─▶ CANCELLED; kill switch/agent nonaktif ─▶ FAILED saat checkpoint berikutnya
+Kapan pun: cancel ─▶ CANCELLED; kill switch/agent nonaktif ─▶ FAILED seketika (juga yang menunggu approval)
 ```
 
 - `POLICY_CHECK` dan `VERIFYING` dijalankan di dalam transaksi PLANNING/RUNNING (tidak pernah ter-commit
@@ -250,9 +250,15 @@ atas nama user peminta dengan `run_id`.
 3. Worker memakai role database runtime yang sama dengan API (RLS tetap berlaku; kunci Anthropic hanya di
    worker). Role DB terpisah untuk worker dicatat sebagai hardening berikutnya.
 4. Kill switch dan agent nonaktif menggagalkan run (bukan menahannya), agar run lama tidak tiba-tiba
-   berjalan saat sistem dinyalakan lagi.
+   berjalan saat sistem dinyalakan lagi. Kegagalan terjadi seketika di transaksi yang membalik saklar, untuk
+   semua run aktif termasuk yang menunggu approval; checkpoint worker (sebelum dan sesudah panggilan model,
+   sebelum setiap langkah) dan sweeper menjadi lapis kedua.
 5. Live smoke test ke Anthropic API tidak dijalankan tanpa persetujuan user (biaya nyata); adapter diuji
    dengan transport HTTP tiruan.
+6. Menutup task (izin `tasks.update` di unitnya) membatalkan run aktifnya, siapa pun pemintanya. Ini satu-
+   satunya pengecualian aturan cancel (peminta atau `agents.manage`): run tidak boleh bertindak atas task yang
+   sudah ditutup, dan status tertutup bersifat final. Audit mencatat penutup sebagai pelaku
+   `agent_run.cancel` dengan kode `TASK_CLOSED`.
 
 ## 15. Catatan *as-built* (perbedaan dari rencana, ditemukan saat implementasi)
 
@@ -267,4 +273,11 @@ atas nama user peminta dengan `run_id`.
 | Modul | tambahan `guards.py` (cek ulang sebelum langkah), `lifecycle.py` (finalisasi run), `activity.py` (feed + roster), `app/core/pagination.py` (kursor bersama) | memisahkan aturan yang dipakai planner, executor, sweeper, dan API |
 | Frontend | tambahan halaman `/approvals/[id]`; Knowledge Base dipindah ke Phase 2 di navigasi (sesuai non-goal); teks tak tepercaya lewat `lib/safeText.ts` (karakter tersembunyi tampil sebagai `⟦U+XXXX⟧`) | approver harus melihat isi yang sebenarnya, termasuk karakter yang biasanya tak terlihat |
 | Rantai pasok | `scripts/check-hidden-unicode.py` (`make unicode-scan`, `make check`, CI) | karakter bidi literal sempat masuk ke 6 file tes Phase 1 sebelum ditemukan; tes kini memakai escape |
+| Kill switch | `lifecycle.stop_active_runs` dipanggil saat pause/disable (API) dan oleh sweeper; planner memeriksa ulang `preflight` setelah model menjawab | review independen: run yang menunggu approval tidak punya checkpoint, sehingga lolos dari jeda dan berjalan setelah resume |
+| Urutan lock | task dikunci `FOR NO KEY UPDATE` (bukan `FOR UPDATE`) saat update task dan saat membuat run | executor memegang lock run sambil menyisipkan subtask yang FK-nya mengambil `KEY SHARE` pada task induk; `FOR UPDATE` membentuk deadlock dengan penutupan task |
+| Approval HIGH | step-up MFA juga untuk menolak, sesuai ADR-010 §3 ("pemutus") | review independen: kode hanya memeriksa step-up saat menyetujui |
+| Idempotensi run | kunci dicari ulang setelah lock task | retry bersamaan dengan kunci yang sama mendapat 409 alih-alih replay |
+| Ledger | `settle`/`close_failed_call`/`settle_abandoned` melaporkan baris yang benar-benar berubah; run hanya ditambah biaya yang benar-benar di-settle; audit "abandoned" hanya bila ada yang di-settle | biaya run terhitung ganda bila sweeper lebih dulu men-settle panggilan yang lambat |
+| Estimasi token | 1 token per byte UTF-8 (+1.000) | batas atas tokenizer byte-level; estimasi lama (1 per 2 byte) bisa di bawah tagihan untuk brief berisi karakter 4-byte |
+| Worker | `jobs.bury` mengembalikan apakah lease masih dipegang; run hanya digagalkan bila ya | worker yang lease-nya hilang sempat bisa menggagalkan run milik worker lain |
 | Tes | nama file tes berbeda dari rencana (mis. `test_agent_prompts_pricing.py`, `test_agent_providers.py`, `test_agent_db_security.py`); pemetaan ada di `VALIDATION_REPORT.md` | pengelompokan per perilaku, bukan per modul |

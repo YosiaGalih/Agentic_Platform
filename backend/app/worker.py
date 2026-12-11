@@ -145,9 +145,12 @@ class Worker:
         except Exception as exc:
             log.exception("job_failed", kind=job.kind.value, error=type(exc).__name__)
             async with self.ctx.database.session() as session:
-                await jobs.bury(session, job, error_code=type(exc).__name__, now=self.ctx.clock.now())
+                buried = await jobs.bury(
+                    session, job, error_code=type(exc).__name__, now=self.ctx.clock.now()
+                )
                 await session.commit()
-            await self.sweeper.fail_run_by_id(job.run_id, job.business_unit_id, FailureCode.WORKER_ERROR)
+            if buried:
+                await self.sweeper.fail_run_by_id(job.run_id, job.business_unit_id, FailureCode.WORKER_ERROR)
 
     async def run_forever(self, stop: asyncio.Event) -> None:
         next_heartbeat = 0.0

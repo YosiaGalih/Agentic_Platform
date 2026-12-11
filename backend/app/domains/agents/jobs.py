@@ -168,15 +168,17 @@ async def retry_or_bury(
     return dead and int(getattr(result, "rowcount", 0) or 0) == 1
 
 
-async def bury(session: AsyncSession, job: ClaimedJob, *, error_code: str, now: datetime) -> None:
-    """Dead-letter a job after an unexpected (non-retryable) error."""
-    await session.execute(
+async def bury(session: AsyncSession, job: ClaimedJob, *, error_code: str, now: datetime) -> bool:
+    """Dead-letter a job after an unexpected (non-retryable) error. Returns True only when this worker still
+    held the lease: a worker that lost it must not touch the run another worker now owns."""
+    result = await session.execute(
         text(
             "UPDATE app.agent_jobs SET status = 'DEAD', last_error_code = :code, updated_at = :now "
             "WHERE id = :id AND status = 'RUNNING' AND locked_by = :worker"
         ),
         {"code": error_code[:60], "now": now, "id": job.id, "worker": job.lease},
     )
+    return int(getattr(result, "rowcount", 0) or 0) == 1
 
 
 async def close_for_run(session: AsyncSession, run_id: uuid.UUID, *, now: datetime, error_code: str) -> None:
