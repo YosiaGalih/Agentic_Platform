@@ -12,9 +12,9 @@ BUILD_SECRET = $(if $(EXTRA_CA_FILE),--secret id=extra_ca$(comma)src=$(EXTRA_CA_
 TEST_PG_CONTAINER := kbt-test-pg
 TEST_REDIS_CONTAINER := kbt-test-redis
 
-.PHONY: help secrets build up down ps logs reset audit-verify \
+.PHONY: help secrets build up down ps logs reset audit-verify backup restore-drill \
         test-services test-services-down test test-backend test-idp test-frontend e2e \
-        lint typecheck scan secret-scan check
+        lint typecheck scan bundle-check secret-scan check
 
 help: ## list the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-20s %s\n", $$1, $$2}'
@@ -46,6 +46,12 @@ reset: ## DESTRUCTIVE (local only): stop the stack and delete the local database
 
 audit-verify: ## verify the audit hash chain of the local database
 	$(COMPOSE) run --rm --no-deps migrate python -m app.cli audit-verify
+
+backup: ## pg_dump of the local database into ./backups (personal data: never commit or share)
+	@scripts/backup.sh
+
+restore-drill: ## restore the newest backup into a scratch database, verify it, drop it
+	@scripts/restore-drill.sh
 
 # ---------------------------------------------------------------- tests
 test-services: ## start the throw-away PostgreSQL/Redis used by the backend tests
@@ -85,12 +91,20 @@ typecheck: ## mypy --strict (backend, dev-idp) and tsc (frontend)
 	cd tools/dev-idp && uv run --frozen mypy
 	cd frontend && npm run typecheck
 
-scan: ## bandit, dependency audits, and the frontend bundle secret check (after a frontend build)
+scan: ## bandit and dependency audits
 	cd backend && uv run --frozen bandit -q -r app -c pyproject.toml
 	cd backend && uv run --frozen pip-audit --strict
-	cd frontend && npm audit --omit=dev && npm run check:bundle
+	cd frontend && npm audit --omit=dev
+
+# Canary values stand in for server-side secrets during the build; none may reach the output.
+CANARIES := canary-oidc-client-secret-5d81c2,canary-db-password-93fa07,canary-audit-hmac-key-c7e260,canary-anthropic-api-key-48d1f3
+bundle-check: ## build the frontend with canary secrets and prove none reaches the build output
+	cd frontend && NEXT_TELEMETRY_DISABLED=1 OIDC_CLIENT_SECRET=canary-oidc-client-secret-5d81c2 \
+		DATABASE_URL=postgresql://canary:canary-db-password-93fa07@db:5432/kbt \
+		AUDIT_HMAC_KEYS=canary-audit-hmac-key-c7e260 ANTHROPIC_API_KEY=canary-anthropic-api-key-48d1f3 \
+		npm run build && BUNDLE_CANARIES=$(CANARIES) npm run check:bundle
 
 secret-scan: ## gitleaks over the full git history (install gitleaks >= 8.25 first)
 	gitleaks git --redact --no-banner --config .gitleaks.toml .
 
-check: lint typecheck test scan secret-scan ## everything CI runs except the end-to-end tests
+check: lint typecheck test scan bundle-check secret-scan ## everything CI runs except the end-to-end tests

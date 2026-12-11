@@ -97,11 +97,20 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
-      - run: npm run build
+      - name: Build with canary values in the server-side secret variables
+        run: npm run build
         env:
           NEXT_TELEMETRY_DISABLED: "1"
-      - name: No secrets in the browser bundle
+          OIDC_CLIENT_SECRET: canary-oidc-client-secret-5d81c2
+          DATABASE_URL: postgresql://canary:canary-db-password-93fa07@db:5432/kbt
+          REDIS_URL: redis://canary:canary-redis-password-1be4d9@redis:6379/0
+          AUDIT_HMAC_KEYS: canary-audit-hmac-key-c7e260
+          ANTHROPIC_API_KEY: canary-anthropic-api-key-48d1f3
+      - name: No canary (secret) value and no NEXT_PUBLIC_* variable in the build output
         run: npm run check:bundle
+        env:
+          BUNDLE_CANARIES: >-
+            canary-oidc-client-secret-5d81c2,canary-db-password-93fa07,canary-redis-password-1be4d9,canary-audit-hmac-key-c7e260,canary-anthropic-api-key-48d1f3
       - name: Dependency audit (runtime dependencies)
         run: npm audit --omit=dev
 
