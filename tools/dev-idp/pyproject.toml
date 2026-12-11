@@ -1,0 +1,45 @@
+[project]
+name = "kbt-dev-idp"
+version = "0.1.0"
+description = "Development OpenID Provider for local runs and E2E tests - never deploy"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "fastapi>=0.167.0,<0.168",
+    "uvicorn>=0.56.0,<0.57",
+    "pyjwt[crypto]>=2.15.1,<2.16",
+    "cryptography>=51.0.1,<52",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0,<10",
+    "pytest-asyncio>=1.5.0,<2",
+    "httpx>=0.29.0,<0.30",
+    "ruff>=0.17.7,<0.18",
+    "mypy>=2.4.1,<3",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+files = ["dev_idp.py"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+pythonpath = ["."]
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = ["error::pytest.PytestUnraisableExceptionWarning"]
