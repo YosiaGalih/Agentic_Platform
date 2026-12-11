@@ -314,8 +314,8 @@ semuanya menargetkan `claude/vibrant-wozniak-5rf6hg`.
 | #1 | `actions/setup-python` 5→7 | hijau | tinjau; sebaiknya sekalian pin SHA |
 | #2 | `actions/checkout` 4→7 | hijau | tinjau; sebaiknya sekalian pin SHA |
 | #3 | `actions/setup-node` 4→7 | hijau | tinjau; sebaiknya sekalian pin SHA |
-| #4 | `typescript` 6.0.3→7.0.2 | **merah** (lint) | tutup; sekarang diabaikan di konfigurasi |
-| #5 | `@types/node` 22→26 | hijau | tutup: tipe Node 26 melebihi runtime minimum 22; sekarang diabaikan di konfigurasi |
+| #4 | `typescript` 6.0.3→7.0.2 | **merah** (lint) | ditutup otomatis oleh Dependabot setelah aturan ignore masuk (`5c668dd`) |
+| #5 | `@types/node` 22→26 | hijau | ditutup otomatis oleh Dependabot setelah aturan ignore masuk. Alasannya: tipe Node 26 melebihi runtime minimum 22. |
 | #6 | `eslint` 9→10 | hijau | tinjau changelog sebelum merge |
 
 Merge PR-PR ini sebaiknya ditunda sampai PR Phase 0 punya branch dasar, agar riwayat branch kerja tidak berubah di
