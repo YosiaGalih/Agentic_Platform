@@ -1,3 +1,6 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
 import { expect, test, type Page } from '@playwright/test';
 
 /**
@@ -51,6 +54,82 @@ test('Owner signs in with MFA and sees the office', async ({ page }) => {
   await signIn(page, 'owner@kbt.test', 'Owner Demo');
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Owner Demo');
   await expect(page.getByTestId('agent-panel')).toContainText('Belum aktif');
+});
+
+test('The session cookie is host-only, HttpOnly, Secure and SameSite=Lax', async ({ page }) => {
+  await signIn(page, 'owner@kbt.test', 'Owner Demo');
+  const cookies = await page.context().cookies(appOrigin);
+  const session = cookies.find((cookie) => cookie.name === '__Host-session');
+  expect(session).toMatchObject({
+    domain: new URL(appOrigin).hostname,
+    path: '/',
+    httpOnly: true,
+    secure: true,
+    sameSite: 'Lax',
+  });
+  expect(await page.evaluate(() => document.cookie)).not.toContain('__Host-session');
+});
+
+test('A page on another origin of the same site cannot use the session (CSRF)', async ({ page }) => {
+  await signIn(page, 'owner@kbt.test', 'Owner Demo');
+
+  // A real page on another port of localhost: a different ORIGIN but the same SITE as the app, so
+  // SameSite=Lax does not stop the browser from attaching the session cookie. Only the API's
+  // Origin / CSRF-token check stands between this page and a forged, body-less POST /logout.
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { 'Content-Type': 'text/html' });
+    response.end('<!doctype html><title>probe</title>');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const attackerOrigin = `http://localhost:${(server.address() as AddressInfo).port}`;
+  const target = `${appOrigin}/api/v1/auth/logout`;
+
+  try {
+    const attacker = await page.context().newPage();
+    // The API's response is unreadable to the attacker page (no CORS, CORP same-origin), so the
+    // status and the headers actually sent are taken from the browser's network layer.
+    const cdp = await page.context().newCDPSession(attacker);
+    await cdp.send('Network.enable');
+    const probeIds = new Set<string>();
+    const sentHeaders = new Map<string, Record<string, string>>();
+    const sessionCookieSent = new Map<string, boolean>();
+    const statuses = new Map<string, number>();
+    cdp.on('Network.requestWillBeSent', (event) => {
+      if (event.request.url === target) probeIds.add(event.requestId);
+    });
+    cdp.on('Network.requestWillBeSentExtraInfo', (event) => {
+      sentHeaders.set(event.requestId, event.headers as Record<string, string>);
+      sessionCookieSent.set(
+        event.requestId,
+        event.associatedCookies.some(
+          (entry) => entry.cookie.name === '__Host-session' && entry.blockedReasons.length === 0,
+        ),
+      );
+    });
+    cdp.on('Network.responseReceivedExtraInfo', (event) => statuses.set(event.requestId, event.statusCode));
+
+    await attacker.goto(`${attackerOrigin}/`);
+    await attacker.evaluate(async (url) => {
+      // A "simple" request (no body, no custom header): the browser sends it without a preflight.
+      await fetch(url, { method: 'POST', mode: 'no-cors', credentials: 'include' }).catch(() => undefined);
+    }, target);
+
+    const answered = () => [...probeIds].find((id) => statuses.has(id) && sentHeaders.has(id));
+    await expect.poll(answered).toBeTruthy();
+    const id = answered() as string;
+    const headers = Object.fromEntries(
+      Object.entries(sentHeaders.get(id) ?? {}).map(([name, value]) => [name.toLowerCase(), value]),
+    );
+    expect(headers['origin']).toBe(attackerOrigin);
+    expect(sessionCookieSent.get(id)).toBe(true);
+    expect(statuses.get(id)).toBe(403);
+    await attacker.close();
+  } finally {
+    server.close();
+  }
+
+  // The forged logout was refused: the session still works in the application.
+  expect(await page.evaluate(async () => (await fetch('/api/v1/me')).status)).toBe(200);
 });
 
 test('Owner creates a task in KOPI BUKA TUTUP, sees it audited, then signs out', async ({ page }) => {
