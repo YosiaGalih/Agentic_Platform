@@ -1,0 +1,11 @@
+"""Version 1 of the public API, mounted at ``/api/v1``."""
+
+from fastapi import APIRouter
+
+from app.api.v1 import audit, auth, me, office, sessions, tasks, users
+
+api_router = APIRouter(prefix="/api/v1")
+for module in (auth, me, office, tasks, sessions, users, audit):
+    api_router.include_router(module.router)
+
+__all__ = ["api_router"]

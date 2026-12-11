@@ -1,0 +1,103 @@
+"""Composition root: builds the application's services from settings (dependencies are explicit)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import httpx
+from redis.asyncio import Redis
+
+from app.core.clock import Clock, SystemClock
+from app.core.config import Settings
+from app.core.ratelimit import RateLimiter
+from app.domains.audit.service import AuditWriter
+from app.domains.identity.admin import UserAdminService
+from app.domains.identity.authz import Authorizer
+from app.domains.identity.login import LoginService
+from app.domains.identity.oidc import OidcClient
+from app.domains.identity.sessions import SessionPolicy, SessionService
+from app.domains.office.overview import OfficeOverviewService
+from app.domains.tasks.service import TaskService
+from app.infrastructure.db import Database
+
+
+@dataclass
+class Services:
+    settings: Settings
+    clock: Clock
+    database: Database
+    redis: Redis
+    http: httpx.AsyncClient
+    audit: AuditWriter
+    authorizer: Authorizer
+    sessions: SessionService
+    oidc: OidcClient
+    login: LoginService
+    limiter: RateLimiter
+    users: UserAdminService
+    tasks: TaskService
+    office: OfficeOverviewService
+
+    @classmethod
+    def build(
+        cls,
+        settings: Settings,
+        *,
+        clock: Clock | None = None,
+        http: httpx.AsyncClient | None = None,
+        redis: Redis | None = None,
+        database: Database | None = None,
+    ) -> Services:
+        clock = clock or SystemClock()
+        database = database or Database(
+            settings.async_database_url,
+            pool_size=settings.db_pool_size,
+            max_overflow=settings.db_max_overflow,
+            statement_timeout_ms=settings.db_statement_timeout_ms,
+        )
+        redis = redis or Redis.from_url(
+            settings.redis_url.get_secret_value(),
+            socket_timeout=2.0,
+            socket_connect_timeout=2.0,
+            health_check_interval=30,
+        )
+        http = http or httpx.AsyncClient(
+            timeout=settings.oidc_http_timeout_seconds,
+            follow_redirects=False,
+            limits=httpx.Limits(max_connections=20, max_keepalive_connections=5),
+        )
+        audit = AuditWriter(database, settings.audit_keyring, clock)
+        authorizer = Authorizer(audit)
+        sessions = SessionService(SessionPolicy.from_settings(settings), clock)
+        oidc = OidcClient(settings, http, clock)
+        return cls(
+            settings=settings,
+            clock=clock,
+            database=database,
+            redis=redis,
+            http=http,
+            audit=audit,
+            authorizer=authorizer,
+            sessions=sessions,
+            oidc=oidc,
+            login=LoginService(
+                settings=settings,
+                oidc=oidc,
+                redis=redis,
+                database=database,
+                audit=audit,
+                sessions=sessions,
+                clock=clock,
+            ),
+            limiter=RateLimiter(redis, clock),
+            users=UserAdminService(
+                sessions=sessions, authorizer=authorizer, clock=clock, issuer=settings.oidc_issuer
+            ),
+            tasks=TaskService(authorizer=authorizer, clock=clock),
+            office=OfficeOverviewService(authorizer=authorizer, clock=clock),
+        )
+
+    async def aclose(self) -> None:
+        await self.http.aclose()
+        await self.redis.aclose()
+        await self.database.dispose()

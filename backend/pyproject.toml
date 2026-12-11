@@ -1,0 +1,85 @@
+[project]
+name = "kbt-office-api"
+version = "0.1.0"
+description = "KOPI BUKA TUTUP AI Creative Office - API (Phase 0: foundation & security)"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "fastapi>=0.167.0,<0.168",
+    "uvicorn>=0.56.0,<0.57",
+    "uvloop>=0.24.0,<0.25",
+    "httptools>=0.9.0,<0.10",
+    "sqlalchemy[asyncio]>=2.1.10,<2.2",
+    "asyncpg>=0.32.0,<0.33",
+    "alembic>=1.20.1,<1.21",
+    "pydantic>=2.14.4,<2.15",
+    "pydantic-settings>=2.16.4,<2.17",
+    "email-validator>=2.4.0,<2.5",
+    "redis>=8.2.0,<8.3",
+    "httpx>=0.29.0,<0.30",
+    "pyjwt[crypto]>=2.15.1,<2.16",
+    "cryptography>=51.0.1,<52",
+    "structlog>=26.1.0,<27",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0,<10",
+    "pytest-asyncio>=1.5.0,<2",
+    "ruff>=0.17.7,<0.18",
+    "mypy>=2.4.1,<3",
+    "bandit>=1.9.4,<2",
+    "pip-audit>=2.10.1,<3",
+    "pytest-cov>=7,<8",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 110
+target-version = "py313"
+src = ["app", "tests", "migrations"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "BLE", "C4", "DTZ", "RUF", "SIM", "PT", "N"]
+# N818: error classes are named after the API error codes they map to (NotFound, ScopeDenied, ...).
+ignore = ["S101", "N818"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106", "S107", "S311", "S608"]
+"migrations/**" = ["S608", "E501"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+plugins = ["pydantic.mypy"]
+files = ["app"]
+
+[[tool.mypy.overrides]]
+module = ["asyncpg.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+filterwarnings = [
+    "error::pytest.PytestUnraisableExceptionWarning",
+    "error::sqlalchemy.exc.SADeprecationWarning",
+]
+
+[tool.bandit]
+exclude_dirs = ["tests", ".venv"]
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+# SQLAlchemy's asyncio layer runs on greenlets; without this, lines after awaits go unrecorded.
+concurrency = ["greenlet", "thread"]
+# Subprocess CLI runs are not measured; the CLI is covered by tests/integration/test_health_and_cli.py.
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
