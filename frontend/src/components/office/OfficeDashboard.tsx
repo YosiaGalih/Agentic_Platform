@@ -1,0 +1,198 @@
+'use client';
+
+import Link from 'next/link';
+import { useState } from 'react';
+
+import { describeApiError } from '@/lib/api';
+import { useBusinessUnit } from '@/lib/businessUnit';
+import { formatDateTime, formatFullDate, greetingFor, TASK_STATUS_LABELS, TASK_STATUS_TONES } from '@/lib/format';
+import { useApiResource } from '@/lib/hooks';
+import { businessUnitName, PERMISSIONS } from '@/lib/permissions';
+import { useMe, useSession } from '@/lib/session';
+import { TASK_STATUSES, type OfficeOverview, type OfficeOverviewUnit, type Page, type Task } from '@/lib/types';
+
+import { buttonClass, Chip, EmptyState, ErrorBanner, Forbidden, LoadingState, Panel, PhaseBadge } from '../ui';
+
+const QUICK_ACTIONS: ReadonlyArray<{ label: string; phase: number }> = [
+  { label: 'Buat Motion Graphic', phase: 2 },
+  { label: 'Buat Video Promosi Produk', phase: 5 },
+  { label: 'Buat Client Project', phase: 4 },
+  { label: 'Siapkan Stock Submission', phase: 3 },
+  { label: 'Buat Draft Konten Sosial', phase: 5 },
+  { label: 'Lihat Pesanan', phase: 5 },
+  { label: 'Lihat Keuangan', phase: 5 },
+];
+
+function unitHasTasks(unit: OfficeOverviewUnit): boolean {
+  return TASK_STATUSES.some((status) => (unit.task_counts[status] ?? 0) > 0);
+}
+
+function UnitCard({ unit }: { unit: OfficeOverviewUnit }) {
+  const headingId = `unit-${unit.id}`;
+  return (
+    <Panel title={unit.name} titleId={headingId} data-testid="unit-card">
+      {unitHasTasks(unit) ? (
+        <>
+          <p className="text-sm text-slate-300">
+            <span className="text-3xl font-semibold text-white" data-testid="kpi-count">
+              {unit.open_task_count}
+            </span>{' '}
+            task terbuka
+          </p>
+          <ul className="mt-4 flex flex-wrap gap-2" aria-label={`Status task ${unit.name}`}>
+            {TASK_STATUSES.filter((status) => (unit.task_counts[status] ?? 0) > 0).map((status) => (
+              <li key={status}>
+                <Chip tone={TASK_STATUS_TONES[status]}>
+                  {TASK_STATUS_LABELS[status]}: <span data-testid="kpi-count">{unit.task_counts[status]}</span>
+                </Chip>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <EmptyState>Belum ada task di unit ini.</EmptyState>
+      )}
+    </Panel>
+  );
+}
+
+function AgentPanel({ overview }: { overview: OfficeOverview | undefined }) {
+  return (
+    <Panel title="AI Orchestrator" titleId="orchestrator-heading" data-testid="agent-panel">
+      {overview && overview.agents.enabled ? (
+        <p className="text-sm text-slate-300">
+          AI agents aktif. Status agent ditampilkan di modul AI Agents Office.
+        </p>
+      ) : (
+        <div className="space-y-2 text-sm text-slate-300">
+          <p className="flex flex-wrap items-center gap-2">
+            <Chip tone="neutral">Belum aktif</Chip>
+            AI agents belum aktif. Dijadwalkan pada{' '}
+            <PhaseBadge phase={overview?.agents.phase ?? 1} />
+          </p>
+          <p className="text-slate-400">
+            Tidak ada aktivitas agent yang ditampilkan karena belum ada agent yang berjalan. Status kantor hanya diambil
+            dari data task yang tersimpan.
+          </p>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+export function OfficeDashboard() {
+  const me = useMe();
+  const { hasAnyBu, hasInBu } = useSession();
+  const { selected } = useBusinessUnit();
+  const [now] = useState(() => new Date());
+
+  const scopedQuery = selected === 'all' ? {} : { business_unit_id: selected };
+  const canOverview =
+    selected === 'all'
+      ? hasAnyBu(PERMISSIONS.officeOverviewRead)
+      : hasInBu(PERMISSIONS.officeOverviewRead, selected);
+  const canReadTasks =
+    selected === 'all' ? hasAnyBu(PERMISSIONS.tasksRead) : hasInBu(PERMISSIONS.tasksRead, selected);
+  const canCreateTasks = hasAnyBu(PERMISSIONS.tasksCreate);
+
+  const overview = useApiResource<OfficeOverview>(canOverview ? '/api/v1/office/overview' : null, scopedQuery);
+  const recentTasks = useApiResource<Page<Task>>(canReadTasks ? '/api/v1/tasks' : null, { ...scopedQuery, limit: 5 });
+
+  return (
+    <div className="space-y-6">
+      <header>
+        <p className="text-sm text-slate-400">{formatFullDate(now)}</p>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-white">
+          {greetingFor(now)}, {me.user.display_name}
+        </h1>
+        <p className="mt-1 text-sm text-slate-400">Ringkasan kantor berdasarkan data nyata dari unit bisnis yang dapat Anda akses.</p>
+      </header>
+
+      {!canOverview ? (
+        <Forbidden message="Anda belum memiliki akses ringkasan kantor untuk unit bisnis ini. Hubungi Owner bila Anda memerlukan akses." />
+      ) : overview.loading ? (
+        <LoadingState label="Memuat ringkasan kantor…" />
+      ) : overview.error ? (
+        <ErrorBanner message={describeApiError(overview.error)} />
+      ) : overview.data && overview.data.business_units.length > 0 ? (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {overview.data.business_units.map((unit) => (
+            <UnitCard key={unit.id} unit={unit} />
+          ))}
+        </div>
+      ) : (
+        <EmptyState>Belum ada unit bisnis yang dapat ditampilkan.</EmptyState>
+      )}
+
+      <div className="grid gap-4 xl:grid-cols-3">
+        <div className="xl:col-span-1">
+          <AgentPanel overview={overview.data} />
+        </div>
+        <div className="xl:col-span-2">
+          <Panel
+            title="Task terbaru"
+            titleId="recent-tasks-heading"
+            actions={
+              canReadTasks ? (
+                <Link href="/tasks" className={buttonClass.ghost}>
+                  Lihat semua
+                </Link>
+              ) : null
+            }
+          >
+            {!canReadTasks ? (
+              <EmptyState>Anda tidak memiliki akses untuk melihat task di unit ini.</EmptyState>
+            ) : recentTasks.loading ? (
+              <LoadingState label="Memuat task…" />
+            ) : recentTasks.error ? (
+              <ErrorBanner message={describeApiError(recentTasks.error)} />
+            ) : recentTasks.data && recentTasks.data.items.length > 0 ? (
+              <ul className="divide-y divide-white/5">
+                {recentTasks.data.items.map((task) => (
+                  <li key={task.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-white">{task.title}</p>
+                      <p className="text-xs text-slate-400">
+                        {businessUnitName(me, task.business_unit_id)} · {formatDateTime(task.created_at)}
+                      </p>
+                    </div>
+                    <Chip tone={TASK_STATUS_TONES[task.status]}>{TASK_STATUS_LABELS[task.status]}</Chip>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <EmptyState>Belum ada task.</EmptyState>
+            )}
+          </Panel>
+        </div>
+      </div>
+
+      <Panel title="Aksi cepat" titleId="quick-actions-heading">
+        <ul className="flex flex-wrap gap-2">
+          <li>
+            {canCreateTasks ? (
+              <Link href="/tasks#buat-task" className={buttonClass.primary}>
+                Buat Task Draft
+              </Link>
+            ) : (
+              <button type="button" className={buttonClass.primary} disabled>
+                Buat Task Draft
+              </button>
+            )}
+          </li>
+          {QUICK_ACTIONS.map((action) => (
+            <li key={action.label}>
+              <button type="button" className={buttonClass.secondary} disabled aria-describedby="qa-note">
+                {action.label}
+                <PhaseBadge phase={action.phase} />
+              </button>
+            </li>
+          ))}
+        </ul>
+        <p id="qa-note" className="mt-3 text-xs text-slate-500">
+          Aksi lain akan aktif sesuai roadmap fase. Semua aksi eksternal tetap memerlukan approval.
+        </p>
+      </Panel>
+    </div>
+  );
+}
