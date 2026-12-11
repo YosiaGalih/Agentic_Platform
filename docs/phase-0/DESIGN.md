@@ -51,19 +51,22 @@ backup, dan CI security gates lulus.
 | Integritas audit | (a) append-only via privilege + trigger; (b) (a) + rantai HMAC; (c) layanan log WORM eksternal | (b) menambah serialisasi tulis audit; (c) butuh infrastruktur | **(b)** sekarang, (c) saat produksi |
 | Sumber role→permission | (a) tabel DB yang bisa diedit; (b) kode + cermin DB read-only | (a) eskalasi lewat data tanpa review | **(b)** |
 
-Keputusan rinci dan konsekuensinya: ADR-002 s.d. ADR-006 di `adr/`.
+Keputusan rinci dan konsekuensinya: ADR-002 s.d. ADR-007 di `adr/`.
 
 ## 4. Arsitektur komponen
 
 ```
-Browser ──HTTPS──> web (Next.js, :3000) ── rewrite /api/* ──> api (FastAPI, :8000)
-   │                                                            │   │   │
-   └──(redirect login)──> IdP (dev-idp :9000 lokal / IdP prod) <┘   │   │ back-channel: discovery, token, JWKS
-                                                                    │   └──> Redis (OIDC tx state, rate limit)
-                                                                    └──────> PostgreSQL (schema `app`, RLS)
+Browser ──HTTP(S)──> edge (nginx, :3000 lokal) ──/api/*──> api (FastAPI, :8000) ──> PostgreSQL (schema `app`, RLS)
+   │                                          └──/*─────> web (Next.js, :3000)     └──> Redis (OIDC tx state, rate limit)
+   │                                                                                └──> IdP back-channel: discovery, token, JWKS
+   └──(redirect login)──> IdP (dev-idp :9000 lokal / IdP prod)
 ```
 
-- Browser **hanya** berbicara dengan origin web; API tidak diekspos langsung dan **tidak** mengaktifkan CORS.
+- Browser **hanya** berbicara dengan origin edge (satu origin untuk halaman dan `/api/*`); API tidak diekspos
+  langsung dan **tidak** mengaktifkan CORS. Container `web` tidak punya rute jaringan ke `api`: rewrite `/api/*` di
+  `next.config.ts` hanya dipakai pada `npm run dev` tanpa Compose.
+- Edge menimpa `X-Forwarded-For` dengan alamat peer dan membuang header forwarding lain dari klien; API hanya
+  mempercayai header forwarding dari IP tetap edge. Host selain `localhost` dijawab `421`. Rincian: ADR-007.
 - API terhubung ke PostgreSQL sebagai role **`kbt_app`** (tanpa DDL, tanpa BYPASSRLS). Migrasi dan sinkronisasi
   RBAC berjalan sebagai **`kbt_migrator`** (pemilik schema) di container `migrate` sekali-jalan.
 
@@ -101,7 +104,8 @@ bisa memanggil `set_config`); pertahanan SQLi = query terparameterisasi (ADR-003
 ## 6. Autentikasi & sesi
 
 **Login** `GET /api/v1/auth/login?return_to=/path[&step_up=1]`
-1. Rate limit per IP (20/menit, *fail closed* bila Redis mati → 503).
+1. Rate limit per IP (20/menit). *Fail closed*: bila Redis (atau IdP) tidak terjangkau → redirect 303
+   `/login?error=unavailable`; melewati batas → `/login?error=rate_limited`.
 2. `return_to` disanitasi: harus path relatif diawali `/`, bukan `//`, tanpa `\`, tanpa karakter kontrol,
    ≤ 512 karakter; selain itu → `/`.
 3. Bangkitkan `state`, `nonce` (32 byte), `code_verifier` (64 byte); `code_challenge = S256`.
@@ -165,7 +169,9 @@ Role yang mewajibkan MFA: `owner`, `administrator`. `owner` hanya boleh di-grant
 - Grant `GLOBAL` → permission BU berlaku untuk semua unit aktif (daftar eksplisit, bukan wildcard).
 - **Phase 0 simplification:** manajemen user/role hanya lewat grant GLOBAL.
 - Grant/revoke `owner`/`administrator` butuh `roles.assign_privileged`; tidak boleh mengubah role diri sendiri;
-  tidak boleh menghapus/suspend Owner global aktif terakhir.
+  tidak boleh menghapus/suspend Owner global aktif terakhir. Semua perubahan user/role (dan `bootstrap-owner`)
+  diserialisasi dengan `pg_advisory_xact_lock`, sehingga dua Owner yang saling men-suspend bersamaan tetap
+  menyisakan satu Owner; konflik serialisasi/deadlock PostgreSQL (40001/40P01) → `409 CONFLICT`.
 - Semantik respons: permintaan eksplisit ke unit terlarang/tidak dikenal → `403 SCOPE_DENIED`; resource by-id di
   luar scope → `404 NOT_FOUND`. Setiap penolakan permission diaudit (`authz.denied`).
 - **Route inventory test** gagal bila ada route di luar allowlist publik (`/healthz`, `/readyz`,
@@ -180,22 +186,30 @@ Role yang mewajibkan MFA: `owner`, `administrator`. `owner` hanya boleh di-grant
   `python -m app.cli audit-verify`. Kunci dari secret `AUDIT_HMAC_KEYS` (`kid:base64`, kunci pertama aktif →
   rotasi tanpa memutus verifikasi entri lama).
 - `safe_metadata` melewati redaksi yang sama dengan log.
-- Event Phase 0: `auth.login`, `auth.logout`, `auth.session.revoke`, `authz.denied`, `user.invite`,
-  `user.suspend`, `user.reactivate`, `rbac.role.grant`, `rbac.role.revoke`, `task.create`, `system.bootstrap_owner`.
+- Event Phase 0: `auth.login` (SUCCESS/DENIED/FAILED + `reason_code`), `auth.logout`, `auth.session.revoke`,
+  `authz.denied`, `user.invite`, `user.activate` (undangan terikat saat login pertama), `user.suspend`,
+  `user.reactivate`, `rbac.role.grant`, `rbac.role.revoke`, `task.create`, `system.bootstrap_owner`,
+  `system.seed_dev_user` (lokal/test saja). Callback dengan state tidak valid hanya di-log, tidak diaudit, supaya
+  pihak anonim tidak bisa membanjiri rantai audit.
+- Batasan yang diterima: pemotongan ekor rantai tidak terdeteksi tanpa jangkar eksternal (runbook mencatat
+  kepala rantai setiap rotasi kunci); pembacaan data belum diaudit.
 
 ## 9. Secret management
 
 - Sumber: file di `KBT_SECRETS_DIR` (Docker secrets `/run/secrets/<nama>`) atau variabel lingkungan dari secret
   manager. Tidak ada `.env` yang dibaca aplikasi; `.secrets/` dan `.env*` di-gitignore.
 - Secret Phase 0: `database_url`, `migration_database_url`, `redis_url`, `oidc_client_secret`, `audit_hmac_keys`
-  (+ `postgres_superuser_password`, `db_*_password`, `redis_password` khusus Compose lokal).
+  (+ `postgres_password`, `db_migrator_password`, `db_app_password`, `redis_password` khusus Compose lokal).
+  Rotasi tiap secret: `docs/runbooks/SECRET_MANAGEMENT.md`.
 - Validasi startup **fail closed** di `staging`/`production`: `APP_BASE_URL` & issuer https; issuer bukan
   localhost/dev-idp; DSN DB mewajibkan TLS; Redis `rediss://`; secret bukan placeholder dan cukup panjang;
   `ALLOWED_HOSTS` eksplisit; dokumentasi OpenAPI nonaktif.
 - Redaksi log selalu aktif (tidak bisa dimatikan): kunci sensitif dan pola token (JWT, `Bearer`, `sk-ant-…`).
 - Frontend tidak menerima secret apa pun; CI membangun frontend dengan nilai *canary* dan memastikan canary
   tidak muncul di bundle.
-- CI: gitleaks (secret scan), pip-audit, npm audit, bandit, Trivy.
+- CI: gitleaks (secret scan seluruh riwayat), pip-audit `--strict`, npm audit, bandit, ruff, mypy, tsc, eslint,
+  tes, canary bundle, dan E2E terhadap stack Compose. **Belum ada** scan CVE image (Trivy direncanakan tetapi
+  belum dipasang; lihat `VALIDATION_REPORT.md`).
 
 ## 10. Kontrak API Phase 0 (`/api/v1`)
 
@@ -246,8 +260,16 @@ menampilkan "AI agents belum aktif (Phase 1)". Header keamanan: CSP berbasis non
   signature, `alg`, `aud`, `iss`, kedaluwarsa, PKCE), MFA, sesi (idle/absolute/revoke/rotasi), CSRF, isolasi
   unit (IDOR list/get/create), RLS langsung di DB, privilege DB, append-only & tamper detection audit, eskalasi
   privilege, rate limit, header, error aman, route inventory, contract OpenAPI.
+- **Redis ACL:** aturan ACL diambil langsung dari `infra/redis/start.sh`, lalu login dan rate limit sungguhan
+  dijalankan di bawahnya, plus perintah terlarang (`test_redis_acl.py`).
 - **Frontend:** unit (Vitest) untuk API client & navigasi berbasis permission; build + canary secret.
-- **E2E (Playwright, stack Docker nyata):** login via dev IdP, buat task, cek audit, isolasi antar unit, logout.
+- **E2E (Playwright, stack Docker nyata lewat edge):** redirect ke login; login Owner dengan MFA; atribut cookie
+  sesi; CSRF dari origin lain di site yang sama (cookie terkirim, ditolak 403); `X-Forwarded-For` palsu diabaikan;
+  CSP ber-nonce dan header anti-framing di semua halaman; buat task + audit + logout; isolasi operator Stock;
+  Owner tanpa MFA ditolak; user tak dikenal ditolak. Tes CSRF, XFF, dan CSP masing-masing dibuktikan **tidak
+  vakum** dengan mematikan kontrolnya lalu memastikan tes gagal.
+- **Operasional:** restore drill (`make restore-drill`), rotasi secret, dan restore in-place dijalankan dan dicatat
+  di runbook.
 
 ## 13. Keputusan yang masih terbuka (untuk Owner)
 
@@ -255,3 +277,5 @@ menampilkan "AI agents belum aktif (Phase 1)". Header keamanan: CSP berbasis non
 2. Hosting, region, managed PostgreSQL (PITR) & Redis (TLS).
 3. Target retensi audit log, sesi, dan data pribadi (UU PDP).
 4. Apakah Administrator perlu scope per-unit untuk manajemen user (saat ini GLOBAL saja).
+5. Kontak insiden, jalur eskalasi, dan kewajiban notifikasi kebocoran data (`docs/runbooks/INCIDENT_RESPONSE.md`).
+6. Interval rotasi secret dan pemiliknya; RPO/RTO backup (`SECRET_MANAGEMENT.md`, `BACKUP_RESTORE.md`).
