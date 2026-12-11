@@ -17,7 +17,7 @@ TEST_REDIS_CONTAINER := kbt-test-redis
         lint typecheck scan bundle-check secret-scan check
 
 help: ## list the targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-20s %s\n", $$1, $$2}'
+	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-20s %s\n", $$1, $$2}'
 
 # ---------------------------------------------------------------- local stack
 secrets: ## create missing local secrets in ./.secrets (never committed)
