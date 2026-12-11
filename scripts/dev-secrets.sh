@@ -8,9 +8,11 @@
 # The directory is 0700 (only you can list or open it on the host); files are 0644 because the
 # containers read them as unprivileged users (uid 70, 999, 10001) through the bind mount.
 #
-# Rotation: the database and Redis passwords are applied when their containers are first created,
-# so after deleting a password file also reset the stack (make reset). Do not delete audit_hmac_keys
-# while you want to verify the existing audit chain (see docs/runbooks/SECRET_MANAGEMENT.md).
+# Rotation (docs/runbooks/SECRET_MANAGEMENT.md): delete a password file and run this script again,
+# then recreate the containers that mount it. Files are replaced (new inode), so a running container
+# keeps the old value until it is recreated. The database role passwords are set only when the data
+# volume is initialised: change them with ALTER ROLE as the runbook shows, no reset needed. Never
+# delete audit_hmac_keys: prepend a new key instead, or the existing audit chain cannot be verified.
 set -eu
 
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"

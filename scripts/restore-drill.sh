@@ -1,7 +1,8 @@
 #!/bin/sh
 # Restore drill for the LOCAL Compose stack: restores a dump into a scratch database next to the
 # live one, checks schema, row-level security, privileges, row counts and the audit hash chain on
-# the restored copy, then drops the copy. The live database is only read.
+# the restored copy, checks the database-level privileges carried by the dump, then drops the copy.
+# The live database is only read.
 #
 #   scripts/restore-drill.sh [backups/kbt-<timestamp>.dump]     (default: the newest dump)
 set -eu
@@ -57,6 +58,19 @@ if [ "$restored" != "$live" ]; then
     echo "restore-drill: the restored copy differs from the live database:" >&2
     echo "$live" | sed 's/^/  live      /' >&2
     echo "  (expected only if data changed after the dump was taken)" >&2
+fi
+
+# The scratch copy is restored without --create, so it cannot show the database-level privileges.
+# An in-place restore (docs/runbooks/BACKUP_RESTORE.md) uses pg_restore --create: prove the dump
+# carries the REVOKE from PUBLIC and the CONNECT grants that initdb applied.
+echo "restore-drill: checking the database-level privileges carried by the dump"
+db_acl="$($compose exec -T postgres pg_restore --create --schema-only --file=- <"$dump" |
+    grep -E '^(REVOKE|GRANT) .* ON DATABASE kbt ' || true)"
+echo "$db_acl" | sed 's/^/  dump      /'
+if ! echo "$db_acl" | grep -Eq '^REVOKE (ALL|.*CONNECT.*) ON DATABASE kbt FROM PUBLIC;$' ||
+    ! echo "$db_acl" | grep -Fxq 'GRANT CONNECT ON DATABASE kbt TO kbt_app;'; then
+    echo "restore-drill: the dump does not carry the database privileges (REVOKE PUBLIC, CONNECT for kbt_app)" >&2
+    exit 1
 fi
 
 echo "restore-drill: verifying the audit hash chain of the restored copy as the runtime role"

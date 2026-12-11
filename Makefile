@@ -1,5 +1,5 @@
 # KOPI BUKA TUTUP - AI Creative Office: developer commands (local only).
-# Requirements: Docker with Compose v2, uv (Python 3.13), Node.js 24. See docs/runbooks/LOCAL_DEVELOPMENT.md.
+# Requirements: Docker with Compose v2, uv (Python 3.13), Node.js >= 22.12 (images and CI use 24). See docs/runbooks/LOCAL_DEVELOPMENT.md.
 
 SHELL := /bin/sh
 COMPOSE ?= docker compose
