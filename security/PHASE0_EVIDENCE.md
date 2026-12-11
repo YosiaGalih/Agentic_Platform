@@ -8,8 +8,9 @@
   - **Fase berikutnya** — fiturnya belum ada di Phase 0, sehingga belum bisa diuji.
 - Bukti rinci (perintah dan output): `docs/phase-0/VALIDATION_REPORT.md`. Ancaman dan sisa risiko:
   `security/THREAT_MODEL_PHASE0.md`.
-- **Belum ada CI yang benar-benar berjalan** untuk kode ini (lihat VALIDATION_REPORT §1). Semua "Selesai" di bawah
-  berarti lulus di lingkungan lokal yang tercatat.
+- **CI belum berjalan pada PR Phase 0 sendiri**, karena repo belum punya branch `main`. Seluruh pipeline CI sudah
+  lulus di runner GitHub lewat PR Dependabot yang berbasis `a3c1142` (VALIDATION_REPORT §1). "Selesai" di bawah
+  berarti lulus lokal; untuk tes otomatis, lulus juga di CI tersebut.
 
 ## Identity and access
 
@@ -109,6 +110,6 @@
 | Logs redact credentials, PII, and sensitive prompt content. | Sebagian | Kredensial dan token: teruji. Log berisi `client_ip`, `user_id` (UUID), dan path tanpa query string; tanpa email/nama. Retensi log belum ditetapkan. Prompt: fase berikutnya. |
 | Alerts cover unusual denial patterns, queue buildup, runaway cost, integration failure, and reconciliation anomalies. | Belum | Tidak ada alerting. |
 | Dependency, secret, SAST, and container scans pass. | Sebagian | pip-audit, npm audit, gitleaks, bandit, ruff: lulus lokal. **Scan CVE image belum dijalankan** (Trivy tidak bisa diunduh di lingkungan ini). |
-| Authorization and negative security tests pass in CI. | Sebagian | Lulus lokal. Workflow CI sudah ditulis, tetapi **belum pernah berjalan** (repo belum punya branch dasar untuk PR). |
+| Authorization and negative security tests pass in CI. | Sebagian | Lulus lokal dan di CI GitHub: run `48714525262`, PR Dependabot #2, kode identik dengan `a3c1142`. **Belum menjadi gate wajib**: belum ada branch `main`, PR Phase 0, dan branch protection. |
 | Production runbooks and incident contacts exist. | Sebagian | Runbook lokal + rancangan produksi ada (`docs/runbooks/`). **Kontak insiden belum ada.** |
 | Staging smoke tests and backup/restore evidence approved. | Belum | Belum ada staging. |

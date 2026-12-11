@@ -4,9 +4,10 @@
 > frontend dikerjakan paralel oleh satu subagent karena kontrak API sudah dikunci di DESIGN §10).
 > Langkah memakai checkbox (`- [ ]`).
 >
-> **Status (2026-12-11):** semua task selesai dan diverifikasi lokal. Workflow CI sudah ditulis tetapi belum pernah
-> berjalan. Nama file dan beberapa perilaku berbeda dari rencana awal; lihat bagian **Deviasi** di akhir dokumen
-> dan `VALIDATION_REPORT.md`.
+> **Status (2026-12-11):** semua task selesai dan diverifikasi lokal. Pipeline CI juga lulus di runner GitHub lewat
+> PR Dependabot yang berbasis `a3c1142`. PR Phase 0 sendiri belum bisa dibuat karena repo belum punya branch `main`.
+> Nama file dan beberapa perilaku berbeda dari rencana awal; lihat bagian **Deviasi** di akhir dokumen dan
+> `VALIDATION_REPORT.md`.
 
 **Goal:** Fondasi keamanan yang dapat dijalankan lokal (Docker) dan lulus uji otomatis sebelum AI agent dibangun.
 
@@ -111,7 +112,7 @@ Redis 8.12; Docker Compose; pytest 9 / Vitest 5 / Playwright 1.66.
 
 ### Task 14: CI, dokumentasi, validasi
 **Files:** `.github/workflows/ci.yml`, `.github/dependabot.yml`, `.gitleaks.toml`, `adr/ADR-002..006`, `security/THREAT_MODEL_PHASE0.md`, `security/PHASE0_EVIDENCE.md`, `docs/runbooks/*`, `README.md`, `CLAUDE.md`, `docs/phase-0/VALIDATION_REPORT.md`
-- [ ] Jalankan semua gate lokal (lint, type, test, scan, compose, e2e, backup/restore drill) dan catat hasil apa adanya.
+- [x] Jalankan semua gate lokal (lint, type, test, scan, compose, e2e, backup/restore drill) dan catat hasil apa adanya.
 
 ---
 
@@ -146,4 +147,5 @@ Redis 8.12; Docker Compose; pytest 9 / Vitest 5 / Playwright 1.66.
 - Task 13: E2E diperluas dari 6 menjadi 10 skenario (atribut cookie, CSRF same-site, `X-Forwarded-For`, CSP/header).
 - Task 14: ADR-007; runbook rotasi untuk keenam secret lokal; restore in-place; pemeriksaan ACL database di
   restore drill.
-- Belum dikerjakan dari rencana: scan CVE image (Trivy) dan eksekusi CI. Lihat `VALIDATION_REPORT.md`.
+- Belum dikerjakan dari rencana: scan CVE image (Trivy), dan CI pada PR Phase 0 sendiri. CI baru terbukti lewat PR
+  Dependabot. Lihat `VALIDATION_REPORT.md` §1 dan §7.

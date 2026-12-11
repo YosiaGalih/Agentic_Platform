@@ -20,8 +20,8 @@ Yang sudah dibangun dan diuji (lokal):
 - tes otomatis termasuk kasus *denied*.
 
 **Belum dibangun:** AI agent, Claude adapter, tool registry, approval center, modul bisnis, upload, dan integrasi.
-Pekerjaan itu dimulai di Phase 1, setelah fondasi ini lulus di CI. Hasil uji yang sebenarnya (termasuk apa yang
-belum tervalidasi) ada di `docs/phase-0/VALIDATION_REPORT.md`.
+Pekerjaan itu dimulai di Phase 1, setelah fondasi ini lulus pengujian dan hasil validasinya disetujui pemilik proyek.
+Hasil uji yang sebenarnya, termasuk apa yang belum tervalidasi, ada di `docs/phase-0/VALIDATION_REPORT.md`.
 
 ## Mulai cepat
 
