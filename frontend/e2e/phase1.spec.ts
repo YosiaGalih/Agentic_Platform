@@ -1,0 +1,263 @@
+import { expect, test, type Page } from '@playwright/test';
+
+import { signIn } from './support';
+
+/**
+ * Phase 1 end-to-end scenarios against the real stack, the worker and the scripted model provider
+ * (docs/phase-1/DESIGN.md). Exit criterion: the Owner can create a task, see the plan, approve or
+ * reject actions, track runs and audit the result. The scripted provider plans from keywords in the
+ * task: "kampanye" adds a content brief (LOW), "pesan"/"klien" a client message (MEDIUM),
+ * "posting"/"instagram" a social post (HIGH); two subtask drafts (LOW) are always proposed.
+ */
+
+test.describe.configure({ mode: 'serial' });
+
+const STAMP = Date.now();
+const FULL_TASK_TITLE = `E2E kampanye kopi ${STAMP}`;
+const REJECT_TASK_TITLE = `E2E pesan klien ${STAMP}`;
+const PAUSE_TASK_TITLE = `E2E jeda ${STAMP}`;
+
+let fullTaskId: string | null = null;
+let fullRunId: string | null = null;
+let fullApprovalIds: string[] = [];
+
+/** Creates a draft task in KOPI BUKA TUTUP through the tasks page and returns its id. */
+async function createKopiTask(page: Page, title: string, description = ''): Promise<string> {
+  await page.goto('/tasks');
+  await page.locator('#task-bu').selectOption({ label: 'KOPI BUKA TUTUP' });
+  await page.locator('#task-title').fill(title);
+  if (description) {
+    await page.locator('#task-description').fill(description);
+  }
+  const created = page.waitForResponse(
+    (response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/v1/tasks',
+  );
+  await page.getByRole('button', { name: 'Simpan draft' }).click();
+  const response = await created;
+  expect(response.status()).toBe(201);
+  return ((await response.json()) as { id: string }).id;
+}
+
+/** Starts the orchestrator from the task page in the given mode and returns the new run's id. */
+async function startRun(page: Page, taskId: string, mode: RegExp): Promise<string> {
+  await page.goto(`/tasks/${taskId}`);
+  const form = page.getByTestId('start-run');
+  await form.getByRole('radio', { name: mode }).check();
+  const started = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/v1/agent-runs',
+  );
+  await form.getByRole('button', { name: 'Jalankan AI Orchestrator' }).click();
+  const response = await started;
+  expect(response.status()).toBe(202);
+  expect(response.request().headers()['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/);
+  const runId = ((await response.json()) as { id: string }).id;
+  await page.waitForURL((url) => url.pathname === `/agents/runs/${runId}`);
+  return runId;
+}
+
+/** Calls the API from the page with the session's CSRF token, as the UI would. */
+async function apiPost(page: Page, path: string, body: unknown): Promise<number> {
+  return page.evaluate(
+    async ({ path, body }) => {
+      const me = (await (await fetch('/api/v1/me')).json()) as { csrf_token: string };
+      const response = await fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': me.csrf_token },
+        body: JSON.stringify(body),
+      });
+      return response.status;
+    },
+    { path, body },
+  );
+}
+
+async function applyAuditFilter(page: Page, action: string) {
+  await page.locator('#audit-action').fill(action);
+  const loaded = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === '/api/v1/audit-logs' &&
+      new URL(response.url()).searchParams.get('action') === action,
+  );
+  await page.getByRole('button', { name: 'Terapkan' }).click();
+  expect((await loaded).status()).toBe(200);
+}
+
+test('Owner plans a KOPI task, approves the MEDIUM and HIGH actions, and the run completes and is audited', async ({
+  page,
+}) => {
+  await signIn(page, 'owner@kbt.test', 'Owner Demo');
+  fullTaskId = await createKopiTask(page, FULL_TASK_TITLE, 'Kirim pesan ke klien lalu posting ke Instagram.');
+  fullRunId = await startRun(page, fullTaskId, /Rencana & eksekusi/);
+
+  // The worker plans; nothing runs before every risky action is decided.
+  await expect(page.getByTestId('run-status')).toHaveText('Menunggu approval', { timeout: 30_000 });
+  await expect(page.getByTestId('plan-summary')).not.toBeEmpty();
+  await expect(page.getByTestId('run-step')).toHaveCount(5);
+  await expect(page.locator('[data-testid="run-step"][data-status="SUCCEEDED"]')).toHaveCount(0);
+
+  const pending = page.locator('[data-testid="approval-card"][data-status="PENDING"]');
+  await expect(pending).toHaveCount(2);
+  fullApprovalIds = (await pending.evaluateAll((cards) => cards.map((card) => card.getAttribute('data-approval-id'))))
+    .filter((id): id is string => Boolean(id));
+  expect(fullApprovalIds).toHaveLength(2);
+  await expect(pending.first().getByTestId('payload-hash')).toHaveText(/^[0-9a-f]{64}$/);
+  await expect(pending.first().getByTestId('approval-payload')).not.toBeEmpty();
+
+  // Approve both (the MEDIUM client message, then the HIGH social post); each sends the hash it showed.
+  for (let remaining = 2; remaining > 0; remaining -= 1) {
+    const card = pending.first();
+    const shownHash = (await card.getByTestId('payload-hash').textContent())?.trim();
+    const decided = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' && /\/api\/v1\/approvals\/[^/]+\/approve$/.test(new URL(response.url()).pathname),
+    );
+    await card.getByRole('button', { name: 'Setujui' }).click();
+    const response = await decided;
+    expect(response.status()).toBe(200);
+    expect((response.request().postDataJSON() as { payload_hash: string }).payload_hash).toBe(shownHash);
+    await expect(pending).toHaveCount(remaining - 1);
+  }
+
+  await expect(page.getByTestId('run-status')).toHaveText('Selesai', { timeout: 30_000 });
+  await expect(page.locator('[data-testid="run-step"][data-status="SUCCEEDED"]')).toHaveCount(5);
+  await expect(page.getByTestId('result-summary')).not.toBeEmpty();
+  await expect(page.locator('[data-testid="run-event"][data-event="run.completed"]')).toHaveCount(1);
+
+  // Audit: both decisions, and every tool execution of the run.
+  const steps = await page.evaluate(async (runId) => {
+    const response = await fetch(`/api/v1/agent-runs/${runId}`);
+    return ((await response.json()) as { steps: { id: string }[] }).steps.map((step) => step.id);
+  }, fullRunId);
+  expect(steps).toHaveLength(5);
+
+  await page.goto('/audit');
+  const rows = page.getByTestId('audit-rows');
+  await applyAuditFilter(page, 'approval.approve');
+  for (const approvalId of fullApprovalIds) {
+    await expect(rows.locator(`tr[data-action="approval.approve"] [title="${approvalId}"]`)).toBeVisible();
+  }
+  await applyAuditFilter(page, 'agent.tool.executed');
+  for (const stepId of steps) {
+    await expect(rows.locator(`tr[data-action="agent.tool.executed"] [title="${stepId}"]`)).toBeVisible();
+  }
+});
+
+test('Owner sees the finished run in notifications, the run list and the office', async ({ page }) => {
+  expect(fullRunId, 'the run must have been completed by the previous scenario').not.toBeNull();
+  await signIn(page, 'owner@kbt.test', 'Owner Demo');
+
+  await expect(page.getByTestId('agent-panel').getByRole('article', { name: /^Meja Orchestrator: / })).toBeVisible();
+  await expect(page.getByTestId('worker-status')).toBeVisible();
+
+  await page.goto('/notifications');
+  await expect(
+    page.locator(`[data-testid="notification-row"] a[href="/agents/runs/${fullRunId}"]`).first(),
+  ).toBeVisible();
+
+  await page.goto(`/tasks/${fullTaskId}`);
+  await expect(page.locator(`[data-testid="run-rows"] a[href="/agents/runs/${fullRunId}"]`)).toBeVisible();
+});
+
+test('Stock operator cannot open the KOPI run or its approvals', async ({ page }) => {
+  expect(fullRunId, 'the run must have been created by the first scenario').not.toBeNull();
+  await signIn(page, 'stock@kbt.test', 'Stock Operator Demo', { mfa: false });
+
+  const statuses = await page.evaluate(
+    async ({ runId, approvalIds }) => {
+      const run = await fetch(`/api/v1/agent-runs/${runId}`);
+      const approvals = await Promise.all(approvalIds.map((id) => fetch(`/api/v1/approvals/${id}`)));
+      return [run.status, ...approvals.map((response) => response.status)];
+    },
+    { runId: fullRunId, approvalIds: fullApprovalIds },
+  );
+  expect(statuses).toEqual([404, 404, 404]);
+
+  await page.goto(`/agents/runs/${fullRunId}`);
+  await expect(page.getByText('Data tidak ditemukan.')).toBeVisible();
+  await expect(page.getByText(FULL_TASK_TITLE)).toHaveCount(0);
+});
+
+test('Owner rejects a client message with a reason: the run ends as rejected and nothing runs', async ({ page }) => {
+  await signIn(page, 'owner@kbt.test', 'Owner Demo');
+  const taskId = await createKopiTask(page, REJECT_TASK_TITLE);
+  await startRun(page, taskId, /Rencana & eksekusi/);
+
+  await expect(page.getByTestId('run-status')).toHaveText('Menunggu approval', { timeout: 30_000 });
+  const card = page.locator('[data-testid="approval-card"][data-status="PENDING"]');
+  await expect(card).toHaveCount(1);
+
+  // A rejection needs a reason; without one nothing is sent.
+  await card.getByRole('button', { name: 'Tolak' }).click();
+  await expect(card.getByText('Alasan penolakan wajib diisi.')).toBeVisible();
+
+  await card.getByLabel('Alasan (wajib untuk menolak)').fill('Nada pesan belum sesuai brand');
+  const rejected = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' && /\/api\/v1\/approvals\/[^/]+\/reject$/.test(new URL(response.url()).pathname),
+  );
+  await card.getByRole('button', { name: 'Tolak' }).click();
+  expect((await rejected).status()).toBe(200);
+
+  await expect(page.getByTestId('run-status')).toHaveText('Ditolak', { timeout: 30_000 });
+  await expect(page.locator('[data-testid="approval-card"][data-status="REJECTED"]')).toContainText(
+    'Nada pesan belum sesuai brand',
+  );
+  await expect(page.getByTestId('run-step')).toHaveCount(3);
+  await expect(page.locator('[data-testid="run-step"][data-status="CANCELLED"]')).toHaveCount(3);
+});
+
+test('The kill switch stops new runs until the Owner resumes them', async ({ page }) => {
+  await signIn(page, 'owner@kbt.test', 'Owner Demo');
+  const taskId = await createKopiTask(page, PAUSE_TASK_TITLE);
+
+  try {
+    await page.goto('/agents');
+    const killSwitch = page.getByTestId('kill-switch');
+    await killSwitch.getByLabel('Alasan (opsional)').fill('Uji e2e kill switch');
+    await killSwitch.getByRole('button', { name: 'Jeda semua run' }).click();
+    await expect(killSwitch.getByText('Semua run agent dijeda.')).toBeVisible();
+
+    await page.goto('/');
+    await expect(page.getByTestId('agent-panel')).toContainText('Kill switch aktif');
+    await expect(page.getByTestId('agent-panel')).toContainText('Uji e2e kill switch');
+
+    await page.goto(`/tasks/${taskId}`);
+    const form = page.getByTestId('start-run');
+    await form.getByRole('button', { name: 'Jalankan AI Orchestrator' }).click();
+    await expect(form.getByRole('alert')).toContainText('Semua agent sedang dijeda oleh kill switch.');
+
+    await page.goto('/agents');
+    await killSwitch.getByRole('button', { name: 'Izinkan run kembali' }).click();
+    await expect(killSwitch.getByText('Run agent diizinkan kembali.')).toBeVisible();
+  } finally {
+    // Never leave the shared stack paused, whatever failed above (resume is idempotent).
+    expect([200, 204]).toContain(await apiPost(page, '/api/v1/agent-controls/resume', { reason: null }));
+  }
+
+  const runId = await startRun(page, taskId, /Rencana saja/);
+  await expect(page.getByTestId('run-status')).toHaveText('Selesai', { timeout: 30_000 });
+  await expect(page.locator('[data-testid="run-step"][data-status="PROPOSED"]')).toHaveCount(2);
+  expect(runId).toBeTruthy();
+});
+
+test('Phase 1 pages render under the nonce CSP without violations', async ({ page }) => {
+  expect(fullRunId, 'the run must have been created by the first scenario').not.toBeNull();
+  await signIn(page, 'owner@kbt.test', 'Owner Demo');
+  const violations: string[] = [];
+  page.on('console', (message) => {
+    if (message.text().includes('Content Security Policy')) violations.push(message.text());
+  });
+  for (const path of [
+    '/agents',
+    '/approvals',
+    '/notifications',
+    `/tasks/${fullTaskId}`,
+    `/agents/runs/${fullRunId}`,
+    `/approvals/${fullApprovalIds[0]}`,
+  ]) {
+    await page.goto(path, { waitUntil: 'networkidle' });
+    await expect(page.getByTestId('current-user-name')).toHaveText('Owner Demo');
+  }
+  expect(violations).toEqual([]);
+});

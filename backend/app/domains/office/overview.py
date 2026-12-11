@@ -1,8 +1,5 @@
-"""Office overview: task counts per business unit, computed by the database (never estimated).
-
-AI agents are not enabled in Phase 0, so the overview reports that explicitly instead of showing
-placeholder numbers.
-"""
+"""Office overview: task counts per business unit, computed by the database (never estimated), and the
+AI agent roster whose states are derived from real runs and the worker heartbeat (never simulated)."""
 
 from __future__ import annotations
 
@@ -13,6 +10,7 @@ from datetime import datetime
 from sqlalchemy import func, select
 
 from app.core.clock import Clock
+from app.domains.agents.activity import AgentsOverview, agents_overview
 from app.domains.audit.unit_of_work import UnitOfWork
 from app.domains.business_units.service import BusinessUnitView, units_by_id
 from app.domains.identity.authz import Authorizer
@@ -35,6 +33,7 @@ class OfficeOverview:
     units: list[UnitOverview]
     total_task_counts: dict[str, int]
     total_open_task_count: int
+    agents: AgentsOverview
 
 
 def _empty_counts() -> dict[str, int]:
@@ -73,9 +72,11 @@ class OfficeOverviewService:
             UnitOverview(unit=unit, task_counts=per_unit[unit.id], open_task_count=_open(per_unit[unit.id]))
             for unit in sorted(units.values(), key=lambda u: u.code)
         ]
+        now = self._clock.now()
         return OfficeOverview(
-            generated_at=self._clock.now(),
+            generated_at=now,
             units=overviews,
             total_task_counts=totals,
             total_open_task_count=_open(totals),
+            agents=await agents_overview(uow, principal, units=unit_ids, now=now),
         )

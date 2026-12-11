@@ -1,0 +1,158 @@
+# Runbook — Operasi AI agent (Phase 1)
+
+- **Lingkup:** worker agent (`python -m app.worker`), provider model (`scripted` / `anthropic`), antrean
+  `agent_jobs`, budget AI, kill switch, approval yang macet. Lokal (Docker Compose); bagian produksi ditandai
+  **[PRODUKSI]** dan belum tervalidasi karena belum ada lingkungan produksi.
+- **Terkait:** `docs/phase-1/DESIGN.md`, ADR-008…011, `security/THREAT_MODEL_PHASE1.md`, `INCIDENT_RESPONSE.md`,
+  `SECRET_MANAGEMENT.md`.
+
+## 1. Komponen dan siapa memegang apa
+
+| Komponen | Peran | Secret yang dipegang |
+|---|---|---|
+| `api` | membuat run + job (satu transaksi), keputusan approval, query | tidak pernah kunci Anthropic (ditolak saat start) |
+| `worker` | ambil job (`SKIP LOCKED` + lease), panggil model (job PLAN), eksekusi langkah (job EXECUTE), sweeper | `database_url`, `audit_hmac_keys`; `anthropic_api_key` **hanya** dengan override |
+| PostgreSQL | sistem pencatat: run, langkah, approval, event, ledger, job, heartbeat | — |
+
+Worker tidak memakai Redis dan tidak punya route ke internet kecuali override Anthropic aktif.
+
+## 2. Menjalankan
+
+```bash
+make up                 # stack lengkap, worker dengan provider scripted (tanpa biaya, deterministik)
+make worker-logs        # log JSON worker
+```
+
+Provider Claude (biaya nyata, hanya lokal):
+
+```bash
+make anthropic-key      # sekali: kunci diminta tanpa echo, disimpan di .secrets/anthropic_api_key (0644, dir 0700)
+make up-anthropic       # docker-compose.yml + docker-compose.anthropic.yml
+```
+
+- `make anthropic-key` menolak nilai yang tidak diawali `sk-ant-`, terlalu pendek, atau berspasi; tidak pernah
+  mencetak kunci. `scripts/anthropic-key.sh --remove` menghapusnya.
+- Kunci dibaca saat worker start. Setelah mengganti kunci: `make up-anthropic` lagi (worker dibuat ulang).
+- Kembali ke scripted: `make up` (override tidak dipakai, worker dibuat ulang tanpa kunci dan tanpa egress).
+
+## 3. Sinyal kesehatan
+
+| Sinyal | Cara membaca | Normal |
+|---|---|---|
+| Readiness API | `docker compose exec -T api python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8000/readyz').read().decode())"` | `database`, `redis`, `rbac_mirror`, `agent_registry` semuanya `true` |
+| Healthcheck worker | `docker compose ps worker` | `healthy` (file heartbeat < 60 detik) |
+| Heartbeat di DB | dashboard kantor → status worker; atau query §8 | `last_seen_at` beberapa detik terakhir |
+| Antrean | query §8 | tidak ada `QUEUED` yang tua, tidak ada `DEAD` baru |
+| Biaya | halaman `/agents` → *Pemakaian & budget AI hari ini*, atau `GET /api/v1/agent-usage` (izin `agent_usage.read`) | jauh di bawah $5/hari |
+| Audit | `make audit-verify`; halaman Audit, filter aksi `agent.model.call`, `agent.tool.executed`, `agent.budget.exceeded` | rantai ok |
+
+Event log worker yang penting: `worker_started`/`worker_stopped`, `job_transient_failure`, `job_failed`,
+`circuit_breaker_open`, `worker_loop_error`, `sweep_errors`, `tool_handler_failed`, dan dari adapter Claude
+`model_call_failed` (hanya kode error, status HTTP, `transient`, request id provider). **Prompt, respons model,
+dan kunci tidak pernah di-log.**
+
+## 4. Kill switch (berhenti darurat)
+
+| Tindakan | Siapa | Step-up MFA | Efek |
+|---|---|---|---|
+| Jeda semua run (`/agents` → *Jeda semua run*, atau `POST /api/v1/agent-controls/pause`) | `agents.manage` (Owner/Admin) | tidak | run aktif gagal (`AGENTS_PAUSED`) di checkpoint berikutnya: sebelum memanggil model dan sebelum setiap langkah; run baru ditolak (409); approve ditolak |
+| Izinkan kembali (`POST /api/v1/agent-controls/resume`) | `agents.manage` | **ya** (≤ 15 menit) | run baru diterima lagi; run yang sudah gagal **tidak** dilanjutkan |
+| Nonaktifkan agent (`POST /api/v1/agents/orchestrator/disable`) | `agents.manage` | tidak | run agent itu gagal (`AGENT_DISABLED`) |
+| Aktifkan agent (`/enable`) | `agents.manage` | **ya** | — |
+
+Semua perubahan teraudit (`agent.kill_switch.set`, `agent.enabled.set`) dengan alasan. Pakai kill switch lebih
+dulu bila ada keraguan (prompt injection yang dicurigai, biaya melonjak, provider berperilaku aneh), baru
+investigasi (fail closed).
+
+## 5. Budget dan biaya
+
+- Batas: `AGENT_DAILY_BUDGET_USD` (default 5.00, seluruh workspace) dan `AGENT_RUN_BUDGET_USD` (default 1.00).
+  Hari budget = hari kalender WIB (`AGENT_BUDGET_UTC_OFFSET_MINUTES=420`).
+- Sebelum setiap panggilan model, worker mereservasi biaya **terburuk** di `model_usage_ledger`; sesudahnya
+  diselesaikan dengan usage aktual. Panggilan yang crash diselesaikan sweeper pada nilai reservasi.
+- Budget habis: run baru ditolak `BUDGET_EXHAUSTED` (409), run yang akan memanggil model gagal
+  `BUDGET_EXCEEDED` (audit `agent.budget.exceeded`). Tidak ada override di UI: menaikkan batas = mengubah
+  konfigurasi dan me-restart api + worker (keputusan Owner, catat di tiket).
+- Harga per model ada di `backend/app/domains/agents/pricing.py`. Model yang tidak ada di tabel dihargai
+  plafon (fail closed). Perubahan harga provider = perubahan kode yang direview.
+- Rate limit: 20 run per user per jam (`AGENT_RUNS_PER_USER_PER_HOUR`).
+
+## 6. Kode kegagalan run
+
+| `failure_code` | Arti | Tindakan |
+|---|---|---|
+| `PLAN_REJECTED_BY_POLICY` | ≥ 1 usulan model ditolak (tool tidak diizinkan, argumen tidak valid, izin user kurang, melebihi batas) | lihat event `plan.recorded` dan audit `agent.tool.denied`; curigai prompt injection bila tool aneh diusulkan |
+| `BUDGET_EXCEEDED` | reservasi melewati budget hari ini atau run | §5 |
+| `AGENTS_PAUSED`, `AGENT_DISABLED` | kill switch / agent nonaktif | §4 |
+| `TURN_LIMIT_REACHED`, `DEADLINE_EXCEEDED` | batas panggilan model atau waktu per fase | normalnya karena retry provider beruntun; periksa log `model_call_failed` |
+| `MODEL_REFUSED`, `MODEL_OUTPUT_TRUNCATED` | `stop_reason` refusal / max_tokens | tetap ditagih; ubah brief bila perlu |
+| `MODEL_ERROR` | error permanen provider (400/401/403/404) | 401/403: kunci salah atau dicabut → §7 |
+| `WORKER_RETRIES_EXHAUSTED` | error transien setelah `AGENT_JOB_MAX_ATTEMPTS` (3) percobaan | cek status provider dan jaringan worker |
+| `WORKER_ERROR` | worker gagal memproses job di luar error provider (bug) | log `job_failed`/`worker_loop_error`, buat issue |
+| `REQUESTER_NOT_AUTHORIZED` | user peminta di-suspend atau kehilangan izin sebelum langkah dijalankan | sesuai desain |
+| `APPROVAL_INVALID` | approval tidak cocok/kedaluwarsa saat eksekusi | run baru bila masih diperlukan |
+| `TOOL_FAILED` | tool menolak argumen di aturan bisnis; tulisan langkah itu di-rollback | lihat `error_code` langkah |
+| `TASK_CLOSED` | task ditutup saat run aktif | sesuai desain |
+
+## 7. Kunci Anthropic bocor atau dicurigai bocor
+
+1. **Jeda semua run** (§4).
+2. Cabut kunci di Anthropic Console, buat kunci baru, simpan dengan `make anthropic-key`, lalu `make up-anthropic`.
+3. Periksa pemakaian di Console untuk periode paparan; bandingkan dengan ledger
+   (`GET /api/v1/agent-usage` per hari) — pemakaian di Console yang tidak ada di ledger berarti dipakai pihak lain.
+4. Ikuti `INCIDENT_RESPONSE.md` (secret yang pernah masuk Git dianggap publik).
+
+**[PRODUKSI]** kunci disimpan di secret manager, di-mount hanya ke worker, dengan egress proxy yang hanya
+mengizinkan `api.anthropic.com:443` (T-AG-08).
+
+## 8. Antrean dan run macet
+
+Query (superuser, **tidak tercatat di audit** — catat di tiket):
+
+```bash
+docker compose exec -T postgres sh -ec 'PGPASSWORD="$(cat /run/secrets/postgres_password)" exec psql --host=127.0.0.1 --username=postgres --dbname=kbt -v ON_ERROR_STOP=1' <<'SQL'
+SELECT status, kind, count(*) FROM app.agent_jobs GROUP BY 1, 2 ORDER BY 1, 2;
+SELECT id, run_id, kind, attempts, last_error_code, updated_at FROM app.agent_jobs WHERE status = 'DEAD' ORDER BY updated_at DESC LIMIT 20;
+SELECT worker_id, provider, version, last_seen_at FROM app.worker_heartbeats ORDER BY last_seen_at DESC LIMIT 5;
+SELECT status, count(*) FROM app.agent_runs GROUP BY 1 ORDER BY 1;
+SELECT all_runs_paused, reason, updated_at FROM app.agent_controls;
+SQL
+```
+
+- Job `RUNNING` dengan worker mati: lease (`WORKER_JOB_LEASE_SECONDS`, default 300) habis → sweeper
+  mengembalikannya ke antrean atau menguburnya (`DEAD`) bila percobaan habis; run lalu FAILED. Jangan mengubah
+  baris job/run dengan SQL: pakai cancel run (`POST /api/v1/agent-runs/{id}/cancel`, peminta atau
+  `agents.manage`).
+- Run `WAITING_APPROVAL` tidak memakai waktu eksekusi; approval kedaluwarsa setelah 24 jam
+  (`AGENT_APPROVAL_TTL_SECONDS`) dan run menjadi `EXPIRED`.
+- Satu task hanya boleh punya satu run aktif; run baru ditolak `RUN_ALREADY_ACTIVE` sampai yang lama selesai
+  atau dibatalkan.
+
+## 9. Dugaan prompt injection atau perilaku model aneh
+
+1. Jeda semua run (§4). Jangan menyetujui approval yang tertunda dari run terkait.
+2. Buka `/agents/runs/{id}`: rencana (`plan.recorded`, trust UNTRUSTED), argumen tiap langkah, dan payload
+   approval ditampilkan sebagai teks; karakter tersembunyi tampil sebagai `⟦U+XXXX⟧`.
+3. Tolak approval terkait dengan alasan; run menjadi REJECTED dan tidak ada langkah yang dijalankan.
+4. Periksa audit `agent.tool.denied` untuk usulan yang ditolak (input disimpan teredaksi sebagai bukti).
+5. Catat brief yang memicu (dari task) di tiket; tambahkan sebagai kasus tes adversarial
+   (`backend/tests/integration/test_agent_adversarial.py`).
+
+## 10. Smoke test ke API Anthropic asli (opsional, biaya nyata)
+
+Hanya dengan persetujuan Owner. Angka di bawah dihitung dengan `pricing.py` untuk brief ±400 karakter:
+
+- reservasi terburuk per panggilan **±US$0,45** (estimasi ±3.800 token input dihargai sebagai cache write
+  plafon + 8.000 token output plafon, ×2 percobaan karena fallback penolakan aktif; ±US$0,22 bila
+  `AGENT_REFUSAL_FALLBACK=false`). Reservasi diganti biaya aktual saat settle;
+- biaya aktual panggilan tipikal (±4.000 token input, ±2.500 token output Opus 5.5) **±US$0,07**. Token
+  *thinking* ikut dihitung sebagai output, jadi angka nyata bisa lebih tinggi (perkiraan, belum diukur).
+
+Akibatnya budget run $1 menampung paling banyak dua reservasi yang belum di-settle sekaligus: dua panggilan
+yang timeout (ditagih penuh pada nilai reservasi) membuat panggilan ketiga ditolak `BUDGET_EXCEEDED`.
+
+1. `make anthropic-key`, lalu `make up-anthropic`; pastikan `docker compose ps worker` healthy dan log
+   `worker_started` menyebut provider `anthropic`.
+2. Buat task KOPI uji, jalankan **Rencana saja**; tunggu status *Selesai* atau kode kegagalan.
+3. Periksa `/agents` → biaya hari ini, dan audit `agent.model.call` (token, biaya, `stop_reason`, request id).
+4. Kembali ke scripted: `make up`; hapus kunci lokal bila tidak dipakai lagi (`scripts/anthropic-key.sh --remove`).

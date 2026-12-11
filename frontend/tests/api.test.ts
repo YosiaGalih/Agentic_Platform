@@ -61,6 +61,34 @@ describe('apiFetch', () => {
     }
   });
 
+  it('sends the Idempotency-Key header on unsafe methods only', async () => {
+    const { calls } = stubApi({
+      'POST /api/v1/agent-runs': () => jsonResponse({ id: 'run-1' }, { status: 201 }),
+      'GET /api/v1/agent-runs': () => jsonResponse({ items: [], next_cursor: null }),
+    });
+
+    await api.post('/api/v1/agent-runs', { task_id: 't1' }, { idempotencyKey: 'key-1' });
+    await apiFetch('/api/v1/agent-runs', { method: 'GET', idempotencyKey: 'key-ignored' });
+    await api.post('/api/v1/agent-runs', { task_id: 't2' });
+
+    expect(headersOf(calls[0]?.init)['Idempotency-Key']).toBe('key-1');
+    expect(headersOf(calls[1]?.init)).not.toHaveProperty('Idempotency-Key');
+    expect(headersOf(calls[2]?.init)).not.toHaveProperty('Idempotency-Key');
+  });
+
+  it('sends PATCH with a JSON body and the CSRF token through api.patch', async () => {
+    const { calls } = stubApi({ 'PATCH /api/v1/tasks/t1': () => jsonResponse({ id: 't1', version: 3 }) });
+
+    await expect(api.patch('/api/v1/tasks/t1', { expected_version: 2, title: 'Baru' })).resolves.toEqual({
+      id: 't1',
+      version: 3,
+    });
+
+    expect(calls[0]?.init?.method).toBe('PATCH');
+    expect(calls[0]?.init?.body).toBe('{"expected_version":2,"title":"Baru"}');
+    expect(headersOf(calls[0]?.init)['X-CSRF-Token']).toBe('csrf-123');
+  });
+
   it('omits the CSRF header when no token is known', async () => {
     setCsrfToken(null);
     const { calls } = stubApi({ 'POST /api/v1/auth/logout': () => new Response(null, { status: 204 }) });
@@ -228,5 +256,15 @@ describe('describeApiError', () => {
       'Terjadi kesalahan yang tidak terduga.',
     );
     expect(describeApiError(new Error('boom'))).toBe('Terjadi kesalahan yang tidak terduga.');
+  });
+
+  it.each([
+    ['PAYLOAD_MISMATCH', 'Isi tindakan berbeda dari yang Anda lihat. Muat ulang halaman lalu periksa kembali.'],
+    ['BUDGET_EXHAUSTED', 'Budget AI untuk hari ini sudah habis.'],
+    ['VERSION_CONFLICT', 'Task telah diubah oleh orang lain. Muat ulang untuk melihat versi terbaru.'],
+    ['AGENTS_PAUSED', 'Semua agent sedang dijeda oleh kill switch. Hubungi Owner atau Administrator.'],
+    ['INVALID_STATUS_TRANSITION', 'Perubahan status tersebut tidak diizinkan.'],
+  ])('has a fixed Indonesian message for the Phase 1 code %s', (code, message) => {
+    expect(describeApiError(new ApiError(409, code, 'server text', null, []))).toBe(message);
   });
 });

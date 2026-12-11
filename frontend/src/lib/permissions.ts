@@ -14,6 +14,15 @@ export const PERMISSIONS = {
   officeOverviewRead: 'office.overview.read',
   tasksRead: 'tasks.read',
   tasksCreate: 'tasks.create',
+  tasksUpdate: 'tasks.update',
+  agentsRead: 'agents.read',
+  agentsManage: 'agents.manage',
+  agentRunsRead: 'agent_runs.read',
+  agentRunsCreate: 'agent_runs.create',
+  agentUsageRead: 'agent_usage.read',
+  approvalsRead: 'approvals.read',
+  approvalsDecide: 'approvals.decide',
+  approvalsDecideHigh: 'approvals.decide_high',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

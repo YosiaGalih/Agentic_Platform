@@ -23,6 +23,7 @@ from sqlalchemy.pool import NullPool
 from app.api.v1.schemas import UserInvite
 from app.core.clock import SystemClock
 from app.core.config import ConfigurationError, Settings, load_settings, to_asyncpg_url
+from app.domains.agents import registry
 from app.domains.audit.service import ActorType, AuditEvent, AuditWriter, Outcome
 from app.domains.audit.unit_of_work import UnitOfWork
 from app.domains.audit.verify import verify_chain
@@ -73,6 +74,21 @@ async def cmd_sync_rbac() -> int:
     finally:
         await engine.dispose()
     _print({"command": "sync-rbac", "ok": True, **counts})
+    return 0
+
+
+async def cmd_sync_agents() -> int:
+    """Mirror the agent registry (code is the source of truth) into the database; never enables agents."""
+    engine = create_async_engine(_migration_dsn(), poolclass=NullPool)
+    try:
+        async with engine.begin() as conn:
+            counts = await registry.sync(conn)
+    except RuntimeError as exc:  # registry invariant violated: refuse to sync
+        _print({"command": "sync-agents", "ok": False, "problems": str(exc)})
+        return 1
+    finally:
+        await engine.dispose()
+    _print({"command": "sync-agents", "ok": True, **counts})
     return 0
 
 
@@ -291,6 +307,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("sync-rbac", help="mirror the role/permission catalog into the database (migrator role)")
+    sub.add_parser("sync-agents", help="mirror the agent registry into the database (migrator role)")
     boot = sub.add_parser("bootstrap-owner", help="invite the first Owner (refused if an Owner exists)")
     boot.add_argument("--email", required=True)
     boot.add_argument("--display-name", required=True)
@@ -303,6 +320,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "sync-rbac":
         return asyncio.run(cmd_sync_rbac())
+    if args.command == "sync-agents":
+        return asyncio.run(cmd_sync_agents())
     if args.command == "bootstrap-owner":
         return asyncio.run(cmd_bootstrap_owner(args.email, args.display_name))
     if args.command == "seed-dev":

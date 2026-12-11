@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 
-import type { Me, MeBusinessUnit } from '@/lib/types';
+import type { AgentsOverview, Me, MeBusinessUnit } from '@/lib/types';
 
 export const BU = {
   stock: { id: '11111111-1111-4111-8111-111111111111', code: 'STOCK_VIDEO', name: 'Stock Video Business' },
@@ -9,6 +9,17 @@ export const BU = {
 } as const;
 
 const BU_PERMISSIONS = ['office.overview.read', 'tasks.read', 'tasks.create'];
+
+/** What an Owner holds in every unit from Phase 1 on (the business-unit part of the Owner role). */
+export const OWNER_BU_PERMISSIONS = [
+  ...BU_PERMISSIONS,
+  'tasks.update',
+  'agents.read',
+  'agent_runs.read',
+  'agent_runs.create',
+  'approvals.read',
+  'approvals.decide',
+];
 
 export function unit(base: (typeof BU)[keyof typeof BU], permissions: string[] = BU_PERMISSIONS): MeBusinessUnit {
   return { ...base, permissions: [...permissions] };
@@ -60,3 +71,30 @@ export function stubApi(routes: Record<string, Route>) {
   vi.stubGlobal('fetch', fetchMock);
   return { fetchMock, calls };
 }
+
+/** The overview's agents section with nothing going on: one idle orchestrator, a live worker. */
+export function agentsOverview(overrides: Partial<AgentsOverview> = {}): AgentsOverview {
+  return {
+    enabled: true,
+    paused_reason: null,
+    phase: 1,
+    pending_approvals: 0,
+    roster: [
+      {
+        key: 'orchestrator',
+        name: 'AI Orchestrator',
+        enabled: true,
+        state: 'IDLE',
+        active_runs: 0,
+        waiting_approval_runs: 0,
+        last_run_status: null,
+        last_run_at: null,
+      },
+    ],
+    runs_by_status: {},
+    worker: { alive: true, last_seen_at: '2026-01-01T00:00:00Z', provider: 'scripted' },
+    ...overrides,
+  };
+}
+
+export const NO_NOTIFICATIONS = { unread_count: 0, pending_approvals: 0 };

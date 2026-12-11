@@ -125,3 +125,72 @@ export function usePaginatedList<T>(path: string | null, query: Record<string, Q
     reload,
   };
 }
+
+interface PolledState<T> {
+  url: string | null;
+  data?: T;
+  error?: unknown;
+  updatedAt?: number;
+}
+
+/**
+ * Loads a GET resource and refreshes it every `intervalMs` while the tab is visible (and right away when
+ * the tab becomes visible again). The last good data stays on screen when a refresh fails; `error` then
+ * reports the failure and `updatedAt` still tells when the data was last confirmed by the server.
+ * `keepPollingWhile` stops polling once the data says nothing will change any more (e.g. a finished run)
+ * without dropping the data; `reload` still refreshes on demand.
+ */
+export function usePolledResource<T>(
+  path: string | null,
+  query: Record<string, QueryValue> | undefined,
+  intervalMs: number,
+  options: { keepPollingWhile?: (data: T) => boolean } = {},
+) {
+  const url = path ? buildUrl(path, query) : null;
+  const [tick, setTick] = useState(0);
+  const [state, setState] = useState<PolledState<T>>({ url: null });
+  const loaded = state.url === url ? state.data : undefined;
+  const active = loaded === undefined || !options.keepPollingWhile || options.keepPollingWhile(loaded);
+
+  useEffect(() => {
+    if (!url) {
+      return;
+    }
+    const controller = new AbortController();
+    apiFetch<T>(url, { signal: controller.signal })
+      .then((data) => setState({ url, data, updatedAt: Date.now() }))
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setState((previous) => (previous.url === url ? { ...previous, error } : { url, error }));
+        }
+      });
+    return () => controller.abort();
+  }, [url, tick]);
+
+  useEffect(() => {
+    if (!url || !active || intervalMs <= 0) {
+      return;
+    }
+    const refreshIfVisible = () => {
+      if (document.visibilityState === 'visible') {
+        setTick((value) => value + 1);
+      }
+    };
+    const timer = window.setInterval(refreshIfVisible, intervalMs);
+    document.addEventListener('visibilitychange', refreshIfVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshIfVisible);
+    };
+  }, [url, active, intervalMs]);
+
+  const current = state.url === url ? state : undefined;
+  const reload = useCallback(() => setTick((value) => value + 1), []);
+  return {
+    data: current?.data,
+    error: current?.error,
+    loading: url !== null && current === undefined,
+    updatedAt: current?.updatedAt,
+    reload,
+  };
+}

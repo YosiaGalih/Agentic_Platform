@@ -1,7 +1,7 @@
 [project]
 name = "kbt-office-api"
 version = "0.1.0"
-description = "KOPI BUKA TUTUP AI Creative Office - API (Phase 0: foundation & security)"
+description = "KOPI BUKA TUTUP AI Creative Office - API and agent worker"
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "fastapi>=0.167.0,<0.168",
@@ -19,6 +19,7 @@ dependencies = [
     "pyjwt[crypto]>=2.15.1,<2.16",
     "cryptography>=51.0.1,<52",
     "structlog>=26.1.0,<27",
+    "anthropic>=2.20.0,<2.21",
 ]
 
 [dependency-groups]

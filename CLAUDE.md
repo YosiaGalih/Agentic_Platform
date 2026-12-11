@@ -85,3 +85,21 @@ For each task:
   `record_independent`.
 - Read first for Phase 0 decisions: `docs/phase-0/DESIGN.md`, `adr/ADR-002`…`ADR-007`,
   `security/THREAT_MODEL_PHASE0.md`, `docs/runbooks/`.
+
+## Phase 1 additions to the repository map (the rules above are unchanged)
+- `backend/app/domains/agents/` holds the agent runtime: `registry.py` + `tools.py` (code is the source of truth;
+  `python -m app.cli sync-agents` mirrors it and never touches `is_enabled`), `planner.py` (one model call per plan,
+  ADR-008), `executor.py`, `approvals.py`, `jobs.py` (PostgreSQL queue with a per-claim lease), `budget.py` +
+  `pricing.py` (reserve before every model call), `sweeper.py`, `providers/` (`claude.py`, `scripted.py`).
+  `backend/app/worker.py` is the separate worker process (`python -m app.worker`).
+- Only the worker may hold the Anthropic key: `make anthropic-key` then `make up-anthropic`
+  (`docker-compose.anthropic.yml`); `make up` runs the deterministic `scripted` provider without egress.
+  `make worker-logs` follows the worker. Operations, kill switch, budget: `docs/runbooks/AGENT_OPERATIONS.md`.
+- New agent tool: a narrow typed tool in `tools.py` with risk, approval rule, unit permission, strict JSON schema,
+  Pydantic validator and deterministic summary; grant it in `registry.py`; add allowed and denied tests, including
+  an adversarial case in `tests/integration/test_agent_adversarial.py`. Never a generic SQL, shell, file or URL tool.
+- Untrusted text (briefs, model output, payloads, reasons) is rendered as text through `frontend/src/lib/safeText.ts`;
+  `make unicode-scan` (also in `make check` and CI) refuses invisible and bidi-override characters in tracked
+  files, so tests build such characters from escapes.
+- Read first for Phase 1 decisions: `docs/phase-1/DESIGN.md`, `adr/ADR-008`…`ADR-011`,
+  `security/THREAT_MODEL_PHASE1.md`.

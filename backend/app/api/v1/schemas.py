@@ -8,14 +8,26 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 import email_validator
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PlainSerializer
 from pydantic_core import PydanticCustomError
 
 from app.core.text import TextRejected, clean_multi_line, clean_single_line
 from app.domains.identity.policy import RoleCode, ScopeType
+
+_USD_SCALE = Decimal("0.00000001")  # the scale of every numeric(20, 8) money column
+
+
+def _usd_text(value: Decimal) -> str:
+    """Money as fixed-point text with 8 decimals: exact, and never exponent notation (``0E-8``)."""
+    return format(value.quantize(_USD_SCALE), "f")
+
+
+# USD amounts leave the API as strings so no client parses money into a binary float.
+Usd = Annotated[Decimal, PlainSerializer(_usd_text, return_type=str, when_used="json")]
 
 
 def _single_line(max_length: int) -> AfterValidator:
@@ -139,16 +151,59 @@ class OverviewTotals(BaseModel):
     open_task_count: int
 
 
-class AgentsStatus(BaseModel):
-    enabled: Literal[False] = False
-    phase: int = 1
+class WorkerStatusOut(BaseModel):
+    alive: bool
+    last_seen_at: datetime | None
+    provider: str | None
+
+
+class RosterEntryOut(BaseModel):
+    key: str
+    name: str
+    enabled: bool
+    state: Literal[
+        "IDLE", "PLANNING", "WORKING", "WAITING_APPROVAL", "BLOCKED", "FAILED", "PAUSED", "DISABLED"
+    ]
+    active_runs: int
+    waiting_approval_runs: int
+    last_run_status: str | None
+    last_run_at: datetime | None
+
+
+class AgentsOverviewOut(BaseModel):
+    enabled: bool
+    paused_reason: str | None
+    phase: int
+    worker: WorkerStatusOut
+    roster: list[RosterEntryOut]
+    pending_approvals: int
+    runs_by_status: dict[str, int]
 
 
 class OfficeOverviewOut(BaseModel):
     generated_at: datetime
     business_units: list[UnitOverviewOut]
     totals: OverviewTotals
-    agents: AgentsStatus
+    agents: AgentsOverviewOut
+
+
+class ActivityItemOut(BaseModel):
+    seq: int
+    run_id: uuid.UUID
+    business_unit_id: uuid.UUID
+    task_id: uuid.UUID
+    task_title: str
+    agent_key: str
+    event_type: str
+    trust_level: Literal["SYSTEM", "USER", "UNTRUSTED", "VERIFIED_TOOL_RESULT"]
+    actor_type: str
+    payload: dict[str, Any]
+    created_at: datetime
+
+
+class ActivityPageOut(BaseModel):
+    items: list[ActivityItemOut]
+    next_cursor: str | None
 
 
 # ---------------------------------------------------------------------- tasks
@@ -179,6 +234,17 @@ class UserRef(BaseModel):
     display_name: str
 
 
+class TaskUpdate(RequestModel):
+    """Only the fields present in the body change; ``description``/``due_at`` may be set to null."""
+
+    expected_version: Annotated[int, Field(ge=1, strict=True)]
+    title: Annotated[str, Field(max_length=1000), _single_line(240)] | None = None
+    description: Annotated[str | None, Field(max_length=20_000), _multi_line(10_000)] = None
+    priority: Annotated[int, Field(ge=1, le=5, strict=True)] | None = None
+    due_at: Annotated[datetime | None, AfterValidator(_aware)] = None
+    status: TaskStatus | None = None
+
+
 class TaskOut(BaseModel):
     id: uuid.UUID
     business_unit_id: uuid.UUID
@@ -188,9 +254,12 @@ class TaskOut(BaseModel):
     status: str
     priority: int
     requested_by: UserRef
+    assigned_agent_key: str | None
+    parent_task_id: uuid.UUID | None
     due_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    version: int
 
 
 class TaskPageOut(BaseModel):
@@ -274,6 +343,246 @@ class AuditEntryOut(BaseModel):
 class AuditPage(BaseModel):
     items: list[AuditEntryOut]
     next_cursor: str | None
+
+
+# ---------------------------------------------------------------------- agents
+RunMode = Literal["PLAN_ONLY", "PLAN_AND_EXECUTE"]
+RunStatusName = Literal[
+    "RECEIVED",
+    "PLANNING",
+    "POLICY_CHECK",
+    "WAITING_APPROVAL",
+    "RUNNING",
+    "WAITING_EXTERNAL",
+    "VERIFYING",
+    "COMPLETED",
+    "REJECTED",
+    "FAILED",
+    "CANCELLED",
+    "EXPIRED",
+]
+ApprovalStatusName = Literal["PENDING", "APPROVED", "REJECTED", "EXPIRED", "CANCELLED", "CONSUMED"]
+AgentKey = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{1,99}$")]
+
+
+class ToolInfoOut(BaseModel):
+    name: str
+    version: int
+    risk_level: str
+    requires_approval: bool
+    permission: str
+    description: str
+
+
+class AgentOut(BaseModel):
+    key: str
+    name: str
+    description: str
+    version: int
+    model_alias: str
+    model_id: str
+    prompt_version: str
+    tools: list[ToolInfoOut]
+    max_turns: int
+    max_tool_calls: int
+    max_runtime_seconds: int
+    prohibited_actions: list[str]
+    is_enabled: bool
+    updated_at: datetime | None
+
+
+class AgentList(BaseModel):
+    items: list[AgentOut]
+
+
+class ReasonBody(RequestModel):
+    reason: Annotated[str, Field(max_length=2000), _single_line(300)] | None = None
+
+
+class RequiredReasonBody(RequestModel):
+    reason: Annotated[str, Field(max_length=2000), _single_line(500)]
+
+
+class AgentControlsOut(BaseModel):
+    all_runs_paused: bool
+    reason: str | None
+    updated_at: datetime
+    updated_by_name: str | None
+
+
+class UnitSpendOut(BaseModel):
+    business_unit_id: uuid.UUID
+    code: str
+    spent_usd: Usd
+    model_calls: int
+
+
+class AgentUsageOut(BaseModel):
+    day_start: datetime
+    day_end: datetime
+    daily_budget_usd: Usd
+    run_budget_usd: Usd
+    spent_today_usd: Usd
+    remaining_today_usd: Usd
+    by_business_unit: list[UnitSpendOut]
+
+
+class AgentRunCreate(RequestModel):
+    task_id: uuid.UUID
+    mode: RunMode = "PLAN_AND_EXECUTE"
+    agent_key: AgentKey = "orchestrator"
+
+
+class AgentRunCancel(RequestModel):
+    reason: Annotated[str, Field(max_length=2000), _single_line(300)] | None = None
+
+
+class AgentRunOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    task_id: uuid.UUID
+    task_title: str
+    agent_key: str
+    agent_version: int
+    mode: str
+    status: str
+    requested_by: UserRef
+    model_alias: str
+    model_id: str | None
+    prompt_version: str
+    plan_summary: str | None
+    result_summary: str | None
+    failure_code: str | None
+    model_calls: int
+    tool_call_count: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: Usd
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    updated_at: datetime
+    can_cancel: bool
+
+
+class AgentRunPageOut(BaseModel):
+    items: list[AgentRunOut]
+    next_cursor: str | None
+
+
+class StepOut(BaseModel):
+    id: uuid.UUID
+    step_index: int
+    tool_name: str
+    tool_version: int
+    risk_level: str
+    requires_approval: bool
+    input: dict[str, Any]
+    input_hash: str
+    policy_decision: str
+    policy_reason: str | None
+    status: str
+    output: dict[str, Any] | None
+    error_code: str | None
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+class RunEventOut(BaseModel):
+    seq: int
+    event_type: str
+    trust_level: str
+    actor_type: str
+    actor_user_id: uuid.UUID | None
+    payload: dict[str, Any]
+    created_at: datetime
+
+
+class ModelUsageOut(BaseModel):
+    id: uuid.UUID
+    status: str
+    model_id: str | None
+    reserved_usd: Usd
+    cost_usd: Usd | None
+    input_tokens: int | None
+    output_tokens: int | None
+    cache_read_tokens: int | None
+    cache_write_tokens: int | None
+    stop_reason: str | None
+    outcome: str | None
+    created_at: datetime
+    settled_at: datetime | None
+
+
+class ApprovalOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    run_id: uuid.UUID
+    step_id: uuid.UUID
+    task_id: uuid.UUID
+    task_title: str
+    tool_name: str
+    risk_level: str
+    status: str
+    summary: str
+    payload: dict[str, Any]
+    payload_hash: str
+    requested_by: UserRef
+    requested_at: datetime
+    expires_at: datetime
+    decided_by: UserRef | None
+    decided_at: datetime | None
+    decision_reason: str | None
+    can_decide: bool
+    requires_step_up: bool
+    self_approval: bool
+
+
+class ApprovalPageOut(BaseModel):
+    items: list[ApprovalOut]
+    next_cursor: str | None
+
+
+class ApprovalApprove(RequestModel):
+    payload_hash: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    reason: Annotated[str, Field(max_length=2000), _single_line(500)] | None = None
+
+
+class AgentRunDetailOut(BaseModel):
+    run: AgentRunOut
+    steps: list[StepOut]
+    approvals: list[ApprovalOut]
+    events: list[RunEventOut]
+    usage: list[ModelUsageOut]
+
+
+class NotificationOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    kind: str
+    title: str
+    body: str | None
+    link_path: str
+    run_id: uuid.UUID | None
+    approval_id: uuid.UUID | None
+    created_at: datetime
+    read_at: datetime | None
+
+
+class NotificationPageOut(BaseModel):
+    items: list[NotificationOut]
+    next_cursor: str | None
+    unread_count: int
+
+
+class NotificationSummaryOut(BaseModel):
+    unread_count: int
+    pending_approvals: int
+
+
+class MarkedCount(BaseModel):
+    marked: int
 
 
 # ---------------------------------------------------------------------- health

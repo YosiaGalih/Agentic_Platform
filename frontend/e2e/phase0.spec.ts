@@ -3,6 +3,8 @@ import type { AddressInfo } from 'node:net';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { appOrigin, signIn, signInAtIdp } from './support';
+
 /**
  * Phase 0 end-to-end scenarios (docs/phase-0/DESIGN.md §12) against the real
  * stack and the development IdP (http://localhost:9000). Each test gets a fresh
@@ -11,31 +13,8 @@ import { expect, test, type Page } from '@playwright/test';
 
 test.describe.configure({ mode: 'serial' });
 
-const appOrigin = new URL(process.env.E2E_BASE_URL ?? 'http://localhost:3000').origin;
-
 const KOPI_TASK_TITLE = `E2E kopi draft ${Date.now()}`;
 let kopiTaskId: string | null = null;
-
-/** Starts SSO from /login and completes the dev IdP form for the given user. */
-async function signInAtIdp(page: Page, email: string, options: { mfa: boolean }) {
-  await page.goto('/login');
-  await page.getByRole('link', { name: 'Masuk dengan SSO' }).click();
-  await page.waitForURL((url) => url.pathname === '/authorize');
-  await page.getByLabel(email).check();
-  const mfa = page.getByLabel('Simulasikan MFA berhasil');
-  if (options.mfa) {
-    await mfa.check();
-  } else {
-    await mfa.uncheck();
-  }
-  await page.locator('#login-button').click();
-}
-
-async function signIn(page: Page, email: string, displayName: string, options: { mfa: boolean } = { mfa: true }) {
-  await signInAtIdp(page, email, options);
-  await page.waitForURL((url) => url.origin === appOrigin && url.pathname === '/');
-  await expect(page.getByTestId('current-user-name')).toHaveText(displayName);
-}
 
 async function expectLoginError(page: Page, code: string, text: string) {
   await page.waitForURL((url) => url.origin === appOrigin && url.pathname === '/login');
@@ -53,7 +32,8 @@ test('an unauthenticated visit to / ends on /login', async ({ page }) => {
 test('Owner signs in with MFA and sees the office', async ({ page }) => {
   await signIn(page, 'owner@kbt.test', 'Owner Demo');
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Owner Demo');
-  await expect(page.getByTestId('agent-panel')).toContainText('Belum aktif');
+  // Phase 1: the AI office is live; the orchestrator has a desk on the floor (its state depends on earlier runs).
+  await expect(page.getByTestId('agent-panel').getByRole('article', { name: /^Meja Orchestrator: / })).toBeVisible();
 });
 
 test('The session cookie is host-only, HttpOnly, Secure and SameSite=Lax', async ({ page }) => {

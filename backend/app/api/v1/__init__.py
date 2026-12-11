@@ -2,10 +2,22 @@
 
 from fastapi import APIRouter
 
-from app.api.v1 import audit, auth, me, office, sessions, tasks, users
+from app.api.v1 import (
+    agent_runs,
+    agents,
+    approvals,
+    audit,
+    auth,
+    me,
+    notifications,
+    office,
+    sessions,
+    tasks,
+    users,
+)
 
 api_router = APIRouter(prefix="/api/v1")
-for module in (auth, me, office, tasks, sessions, users, audit):
+for module in (auth, me, office, tasks, sessions, users, audit, agents, agent_runs, approvals, notifications):
     api_router.include_router(module.router)
 
 __all__ = ["api_router"]

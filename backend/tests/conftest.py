@@ -28,6 +28,7 @@ from alembic.config import Config
 from app.container import Services
 from app.core.clock import OffsetClock
 from app.core.config import Settings, to_asyncpg_url
+from app.domains.agents import registry as agent_registry
 from app.domains.identity import rbac_sync
 from app.main import create_app
 from redis.asyncio import Redis
@@ -127,6 +128,15 @@ async def sync_rbac(migrator_url: str) -> None:
         await engine.dispose()
 
 
+async def sync_agents(migrator_url: str) -> None:
+    engine = create_async_engine(to_asyncpg_url(migrator_url), poolclass=NullPool)
+    try:
+        async with engine.begin() as conn:
+            await agent_registry.sync(conn)
+    finally:
+        await engine.dispose()
+
+
 @pytest.fixture(scope="session")
 async def test_database() -> AsyncIterator[TestDatabase]:
     name = f"kbt_test_{secrets.token_hex(6)}"
@@ -141,6 +151,7 @@ async def test_database() -> AsyncIterator[TestDatabase]:
     try:
         await asyncio.to_thread(run_migrations, database.migrator_url)
         await sync_rbac(database.migrator_url)
+        await sync_agents(database.migrator_url)
         yield database
     finally:
         await _drop(name)
@@ -159,7 +170,8 @@ async def admin_db(test_database: TestDatabase) -> AsyncIterator[asyncpg.Connect
 
 @pytest.fixture(autouse=True)
 async def _clean_state(request: pytest.FixtureRequest) -> AsyncIterator[None]:
-    """Each integration test starts with no users/sessions/tasks and an empty Redis database.
+    """Each integration test starts with no users/sessions/tasks/agent runs, agents enabled and not
+    paused, and an empty Redis database.
 
     The audit log is append-only by design (TRUNCATE is blocked), so audit assertions filter by
     identifiers created in the test.
@@ -170,7 +182,15 @@ async def _clean_state(request: pytest.FixtureRequest) -> AsyncIterator[None]:
     database: TestDatabase = request.getfixturevalue("test_database")
     conn = await asyncpg.connect(database.admin_url)
     try:
-        await conn.execute("TRUNCATE app.tasks, app.user_sessions, app.user_roles, app.users CASCADE")
+        # CASCADE also empties every agent table that references tasks/users (runs, steps, approvals,
+        # events, ledger, jobs, notifications).
+        await conn.execute(
+            "TRUNCATE app.tasks, app.user_sessions, app.user_roles, app.users, app.worker_heartbeats CASCADE"
+        )
+        await conn.execute(
+            "UPDATE app.agent_controls SET all_runs_paused = false, reason = NULL, updated_by = NULL"
+        )
+        await conn.execute("UPDATE app.agent_definitions SET is_enabled = true, updated_by = NULL")
     finally:
         await conn.close()
     redis = Redis.from_url(REDIS_URL)

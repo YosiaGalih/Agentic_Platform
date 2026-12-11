@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isLive, NAV_MODULES, navigationFor } from '@/lib/nav';
+import { CURRENT_PHASE, isLive, NAV_MODULES, navigationFor } from '@/lib/nav';
 import type { Me } from '@/lib/types';
 
 import { BU, makeMe, unit } from './fixtures';
@@ -29,7 +29,8 @@ describe('NAV_MODULES', () => {
     ]);
   });
 
-  it('marks only Office and Settings as live and tags the rest with their phase', () => {
+  it('marks Office, Settings and the Phase 1 modules as live and tags the rest with their phase', () => {
+    expect(CURRENT_PHASE).toBe(1);
     const phases = Object.fromEntries(NAV_MODULES.map((module) => [module.key, module.phase]));
     expect(phases).toEqual({
       office: 0,
@@ -43,11 +44,14 @@ describe('NAV_MODULES', () => {
       finance: 5,
       reports: 5,
       assets: 2,
-      knowledge: 1,
+      // Knowledge base / RAG is a Phase 1 non-goal (docs/phase-1/DESIGN.md §2).
+      knowledge: 2,
       approvals: 1,
       settings: 0,
     });
-    expect(NAV_MODULES.filter(isLive).map((module) => module.key)).toEqual(['office', 'settings']);
+    expect(NAV_MODULES.filter(isLive).map((module) => module.key)).toEqual(['office', 'agents', 'approvals', 'settings']);
+    expect(NAV_MODULES.find((module) => module.key === 'agents')?.href).toBe('/agents');
+    expect(NAV_MODULES.find((module) => module.key === 'approvals')?.href).toBe('/approvals');
     for (const entry of NAV_MODULES.filter((candidate) => !isLive(candidate))) {
       expect(entry.href).toBeUndefined();
       expect(entry.children).toBeUndefined();
@@ -92,6 +96,26 @@ describe('navigationFor', () => {
   it('shows only Sessions to a user without permissions or without a session', () => {
     expect(childHrefs(makeMe({ global_permissions: [], business_units: [] }))).toEqual(['/settings/sessions']);
     expect(childHrefs(null)).toEqual(['/settings/sessions']);
+  });
+
+  it('links the Phase 1 modules only for users who may open them', () => {
+    const hrefs = (me: Me | null) =>
+      Object.fromEntries(
+        navigationFor(me)
+          .filter((module) => module.key === 'agents' || module.key === 'approvals')
+          .map((module) => [module.key, module.locked ? 'locked' : module.href]),
+      );
+    const agentUser = makeMe({
+      global_permissions: [],
+      business_units: [unit(BU.kopi, ['agents.read', 'approvals.read'])],
+    });
+    expect(hrefs(agentUser)).toEqual({ agents: '/agents', approvals: '/approvals' });
+    const taskOnly = makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['tasks.read'])] });
+    expect(hrefs(taskOnly)).toEqual({ agents: 'locked', approvals: 'locked' });
+    expect(hrefs(null)).toEqual({ agents: 'locked', approvals: 'locked' });
+    // Only unit entries count: /me lists the unit permissions of a global grant under every unit.
+    const globalOnly = makeMe({ global_permissions: ['agents.read', 'approvals.read'], business_units: [] });
+    expect(hrefs(globalOnly)).toEqual({ agents: 'locked', approvals: 'locked' });
   });
 
   it('does not mutate the module definitions', () => {

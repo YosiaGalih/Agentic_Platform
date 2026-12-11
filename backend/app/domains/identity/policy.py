@@ -32,6 +32,17 @@ class Permission(StrEnum):
     OFFICE_OVERVIEW_READ = "office.overview.read"
     TASKS_READ = "tasks.read"
     TASKS_CREATE = "tasks.create"
+    TASKS_UPDATE = "tasks.update"
+    AGENTS_READ = "agents.read"
+    AGENTS_MANAGE = "agents.manage"
+    AGENT_RUNS_READ = "agent_runs.read"
+    AGENT_RUNS_CREATE = "agent_runs.create"
+    AGENT_USAGE_READ = "agent_usage.read"
+    APPROVALS_READ = "approvals.read"
+    APPROVALS_DECIDE = "approvals.decide"
+    APPROVALS_DECIDE_HIGH = "approvals.decide_high"
+    SOCIAL_POSTS_PUBLISH = "social_posts.publish"
+    CLIENT_MESSAGES_SEND = "client_messages.send"
 
 
 @dataclass(frozen=True)
@@ -75,6 +86,61 @@ PERMISSIONS: Mapping[Permission, PermissionDefinition] = MappingProxyType(
                 PermissionScope.BUSINESS_UNIT,
                 "Create draft tasks in a business unit.",
             ),
+            PermissionDefinition(
+                Permission.TASKS_UPDATE,
+                PermissionScope.BUSINESS_UNIT,
+                "Edit tasks and change their status in a business unit.",
+            ),
+            PermissionDefinition(
+                Permission.AGENTS_READ,
+                PermissionScope.BUSINESS_UNIT,
+                "View the AI agent directory, limits, tools and status.",
+            ),
+            PermissionDefinition(
+                Permission.AGENTS_MANAGE,
+                PermissionScope.GLOBAL,
+                "Enable or disable agents and pause or resume all agent runs (kill switch).",
+            ),
+            PermissionDefinition(
+                Permission.AGENT_RUNS_READ,
+                PermissionScope.BUSINESS_UNIT,
+                "View agent runs, plans, steps and the activity feed of a business unit.",
+            ),
+            PermissionDefinition(
+                Permission.AGENT_RUNS_CREATE,
+                PermissionScope.BUSINESS_UNIT,
+                "Ask an agent to plan (and execute) work on a task of a business unit.",
+            ),
+            PermissionDefinition(
+                Permission.AGENT_USAGE_READ,
+                PermissionScope.GLOBAL,
+                "View AI model usage, cost and budget of the workspace.",
+            ),
+            PermissionDefinition(
+                Permission.APPROVALS_READ,
+                PermissionScope.BUSINESS_UNIT,
+                "View approval requests of a business unit.",
+            ),
+            PermissionDefinition(
+                Permission.APPROVALS_DECIDE,
+                PermissionScope.BUSINESS_UNIT,
+                "Approve or reject medium-risk agent actions in a business unit.",
+            ),
+            PermissionDefinition(
+                Permission.APPROVALS_DECIDE_HIGH,
+                PermissionScope.GLOBAL,
+                "Approve or reject high- and critical-risk agent actions (requires recent MFA).",
+            ),
+            PermissionDefinition(
+                Permission.SOCIAL_POSTS_PUBLISH,
+                PermissionScope.BUSINESS_UNIT,
+                "Publish or schedule social media posts of a business unit.",
+            ),
+            PermissionDefinition(
+                Permission.CLIENT_MESSAGES_SEND,
+                PermissionScope.BUSINESS_UNIT,
+                "Send messages to clients and customers of a business unit.",
+            ),
         )
     }
 )
@@ -102,7 +168,28 @@ class RoleDefinition:
     permissions: frozenset[Permission]
 
 
-_OPERATOR = frozenset({Permission.OFFICE_OVERVIEW_READ, Permission.TASKS_READ, Permission.TASKS_CREATE})
+_OPERATOR = frozenset(
+    {
+        Permission.OFFICE_OVERVIEW_READ,
+        Permission.TASKS_READ,
+        Permission.TASKS_CREATE,
+        Permission.TASKS_UPDATE,
+        Permission.AGENTS_READ,
+        Permission.AGENT_RUNS_READ,
+        Permission.AGENT_RUNS_CREATE,
+        Permission.APPROVALS_READ,
+        Permission.APPROVALS_DECIDE,
+    }
+)
+# Read-only visibility of agents, runs, approvals and AI spend (no ability to start or decide anything).
+_AGENT_OBSERVER = frozenset(
+    {
+        Permission.AGENTS_READ,
+        Permission.AGENT_RUNS_READ,
+        Permission.APPROVALS_READ,
+        Permission.AGENT_USAGE_READ,
+    }
+)
 
 ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
     {
@@ -151,7 +238,7 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 requires_mfa=False,
                 global_only=False,
                 privileged=False,
-                permissions=_OPERATOR,
+                permissions=_OPERATOR | {Permission.SOCIAL_POSTS_PUBLISH},
             ),
             RoleDefinition(
                 RoleCode.SALES_CS,
@@ -160,7 +247,7 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 requires_mfa=False,
                 global_only=False,
                 privileged=False,
-                permissions=_OPERATOR,
+                permissions=_OPERATOR | {Permission.CLIENT_MESSAGES_SEND},
             ),
             RoleDefinition(
                 RoleCode.FINANCE,
@@ -169,7 +256,8 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 requires_mfa=False,
                 global_only=False,
                 privileged=False,
-                permissions=frozenset({Permission.OFFICE_OVERVIEW_READ, Permission.TASKS_READ}),
+                permissions=frozenset({Permission.OFFICE_OVERVIEW_READ, Permission.TASKS_READ})
+                | _AGENT_OBSERVER,
             ),
             RoleDefinition(
                 RoleCode.VIEWER_AUDITOR,
@@ -180,7 +268,8 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 privileged=False,
                 permissions=frozenset(
                     {Permission.OFFICE_OVERVIEW_READ, Permission.TASKS_READ, Permission.AUDIT_READ}
-                ),
+                )
+                | _AGENT_OBSERVER,
             ),
         )
     }

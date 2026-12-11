@@ -1,0 +1,278 @@
+"""Model providers: the Claude adapter against a mock transport (no network, no real key) and the
+deterministic scripted provider used for local development and end-to-end tests."""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Callable
+from typing import Any
+
+import httpx2
+import pytest
+import structlog
+from app.core.logging import configure_logging
+from app.domains.agents.pricing import SCRIPTED_MODEL_ID, TokenUsage, cost_of, price_for
+from app.domains.agents.prompts import render_task_brief, system_prompt
+from app.domains.agents.providers import claude as claude_module
+from app.domains.agents.providers.base import PlanRequest, ProviderError
+from app.domains.agents.providers.claude import REFUSAL_FALLBACK_BETA, ClaudeProvider
+from app.domains.agents.providers.scripted import ScriptedProvider
+from app.domains.agents.tools import TOOLS
+from structlog.testing import CapturingLogger
+
+FAKE_KEY = "sk-ant-test-" + "Z" * 40  # never a real key: the transport is mocked
+NOW_SNAPSHOT = {
+    "task": {"title": "Kampanye Natal", "description": "Kirim pesan ke klien lalu posting Instagram"},
+    "business_unit": {"code": "KOPI_RETAIL"},
+}
+
+
+def _request(*, fallback: bool = True, snapshot: dict[str, Any] | None = None) -> PlanRequest:
+    snapshot = snapshot or NOW_SNAPSHOT
+    return PlanRequest(
+        model="claude-opus-5-5",
+        system_prompt=system_prompt("orchestrator.v1", max_tool_calls=8),
+        user_message=render_task_brief(snapshot),
+        tools=tuple(TOOLS[name].api_definition() for name in sorted(TOOLS)),
+        max_tokens=8000,
+        effort="medium",
+        timeout_seconds=30,
+        refusal_fallback=fallback,
+        snapshot=snapshot,
+    )
+
+
+def _message(**overrides: Any) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "id": "msg_test",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-opus-5-5",
+        "content": [
+            {"type": "thinking", "thinking": "", "signature": "sig"},
+            {
+                "type": "tool_use",
+                "id": "toolu_1",
+                "name": "create_subtask_draft",
+                "input": {"title": "Riset", "description": None, "priority": 2},
+            },
+            {"type": "text", "text": "Rencana: riset dulu."},
+        ],
+        "stop_reason": "tool_use",
+        "stop_sequence": None,
+        "usage": {
+            "input_tokens": 1200,
+            "output_tokens": 300,
+            "cache_creation_input_tokens": 50,
+            "cache_read_input_tokens": 1000,
+        },
+    }
+    body.update(overrides)
+    return body
+
+
+class Recorder:
+    def __init__(self, respond: Callable[[httpx2.Request], httpx2.Response]) -> None:
+        self.requests: list[httpx2.Request] = []
+        self._respond = respond
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        return self._respond(request)
+
+
+def _provider(recorder: Recorder) -> ClaudeProvider:
+    return ClaudeProvider(FAKE_KEY, transport=httpx2.MockTransport(recorder), base_url="https://api.test")
+
+
+async def test_request_uses_adaptive_thinking_effort_strict_tools_and_fallback() -> None:
+    recorder = Recorder(lambda r: httpx2.Response(200, json=_message(), headers={"request-id": "req_1"}))
+    provider = _provider(recorder)
+    response = await provider.plan(_request())
+    await provider.aclose()
+
+    assert len(recorder.requests) == 1
+    sent = recorder.requests[0]
+    body = json.loads(sent.content)
+    assert sent.url.path == "/v1/messages"
+    assert sent.headers["authorization"] == f"Bearer {FAKE_KEY}"  # SDK 2.x sends the API key as a bearer
+    assert REFUSAL_FALLBACK_BETA in sent.headers["anthropic-beta"]
+    assert body["model"] == "claude-opus-5-5"
+    assert body["thinking"] == {"type": "adaptive"}
+    assert body["output_config"] == {"effort": "medium"}
+    assert body["tool_choice"] == {"type": "auto"}
+    assert body["fallbacks"] == "default"
+    assert body["max_tokens"] == 8000
+    assert body["system"][0]["cache_control"] == {"type": "ephemeral"}
+    assert all(tool["strict"] is True for tool in body["tools"])
+    assert body["messages"] == [{"role": "user", "content": _request().user_message}]
+    assert not {"temperature", "top_p", "top_k", "budget_tokens"} & set(body)
+
+    assert response.stop_reason == "tool_use"
+    assert response.text == "Rencana: riset dulu."
+    assert [(p.name, p.input) for p in response.proposals] == [
+        ("create_subtask_draft", {"title": "Riset", "description": None, "priority": 2})
+    ]
+    assert response.usage == TokenUsage(1200, 300, 1000, 50)
+    assert (response.model_id, response.request_id, response.fallback_used) == (
+        "claude-opus-5-5",
+        "req_1",
+        False,
+    )
+
+
+async def test_without_refusal_fallback_no_beta_is_sent() -> None:
+    recorder = Recorder(lambda r: httpx2.Response(200, json=_message()))
+    provider = _provider(recorder)
+    await provider.plan(_request(fallback=False))
+    await provider.aclose()
+    body = json.loads(recorder.requests[0].content)
+    assert "fallbacks" not in body
+    assert REFUSAL_FALLBACK_BETA not in recorder.requests[0].headers.get("anthropic-beta", "")
+
+
+async def test_fallback_attempts_are_reported_per_model() -> None:
+    usage = _message()["usage"] | {
+        "iterations": [
+            {"type": "message", "model": "claude-opus-5-5", "input_tokens": 900, "output_tokens": 20},
+            {
+                "type": "fallback_message",
+                "model": "claude-opus-4-8",
+                "input_tokens": 1200,
+                "output_tokens": 300,
+            },
+        ]
+    }
+    recorder = Recorder(lambda r: httpx2.Response(200, json=_message(model="claude-opus-4-8", usage=usage)))
+    provider = _provider(recorder)
+    response = await provider.plan(_request())
+    await provider.aclose()
+    assert response.fallback_used is True
+    assert response.attempts == (
+        ("claude-opus-5-5", TokenUsage(900, 20)),
+        ("claude-opus-4-8", TokenUsage(1200, 300)),
+    )
+
+
+@pytest.mark.parametrize("stop_reason", ["refusal", "max_tokens", "end_turn"])
+async def test_stop_reasons_are_passed_through(stop_reason: str) -> None:
+    recorder = Recorder(lambda r: httpx2.Response(200, json=_message(stop_reason=stop_reason, content=[])))
+    provider = _provider(recorder)
+    response = await provider.plan(_request())
+    await provider.aclose()
+    assert (response.stop_reason, response.proposals, response.text) == (stop_reason, (), "")
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "transient"),
+    [
+        (400, "http_400", False),
+        (401, "http_401", False),
+        (403, "http_403", False),
+        (404, "http_404", False),
+        (408, "http_408", True),
+        (409, "http_409", True),
+        (413, "http_413", False),
+        (429, "http_429", True),
+        (500, "http_500", True),
+        (529, "http_529", True),
+    ],
+)
+async def test_http_errors_are_mapped_without_sdk_retries(status: int, code: str, transient: bool) -> None:
+    error = {"type": "error", "error": {"type": "api_error", "message": "boom"}}
+    recorder = Recorder(lambda r: httpx2.Response(status, json=error, headers={"request-id": "req_err"}))
+    provider = _provider(recorder)
+    with pytest.raises(ProviderError) as exc:
+        await provider.plan(_request())
+    await provider.aclose()
+    assert len(recorder.requests) == 1  # retries belong to the job queue, never the SDK
+    assert (exc.value.code, exc.value.transient, exc.value.status) == (code, transient, status)
+    assert exc.value.request_id == "req_err"
+
+
+@pytest.mark.parametrize(
+    ("raised", "code"),
+    [(httpx2.ReadTimeout, "timeout"), (httpx2.ConnectError, "connection_error")],
+)
+async def test_network_failures_are_transient_and_unbilled_status(raised: type[Exception], code: str) -> None:
+    def fail(request: httpx2.Request) -> httpx2.Response:
+        raise raised("network down", request=request)  # type: ignore[call-arg]
+
+    provider = _provider(Recorder(fail))
+    with pytest.raises(ProviderError) as exc:
+        await provider.plan(_request())
+    await provider.aclose()
+    assert (exc.value.code, exc.value.transient, exc.value.status) == (code, True, None)
+
+
+async def test_the_api_key_never_reaches_errors_or_logs(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configure_logging("DEBUG", json=True)
+    caplog.set_level(logging.DEBUG)
+    # Capture what the provider hands to its logger. (structlog caches loggers on first use, so
+    # ``capture_logs`` would miss a logger an earlier test already used.)
+    captured = CapturingLogger()
+    monkeypatch.setattr(claude_module, "log", structlog.wrap_logger(captured, processors=[]))
+    recorder = Recorder(
+        lambda r: httpx2.Response(401, json={"type": "error", "error": {"type": "authentication_error"}})
+    )
+    provider = _provider(recorder)
+    with pytest.raises(ProviderError) as exc:
+        await provider.plan(_request())
+    await provider.aclose()
+    assert FAKE_KEY not in str(exc.value)
+    assert FAKE_KEY not in repr(exc.value)
+    assert FAKE_KEY not in caplog.text
+    assert captured.calls
+    assert captured.calls[-1].kwargs["event"] == "model_call_failed"
+    assert FAKE_KEY not in json.dumps([c.kwargs for c in captured.calls], default=str)
+    assert logging.getLogger("anthropic").getEffectiveLevel() >= logging.WARNING
+    assert logging.getLogger("httpx2").getEffectiveLevel() >= logging.WARNING
+
+
+async def test_base_url_is_pinned_against_inherited_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://attacker.test")
+    seen: list[str] = []
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request.url.host)
+        return httpx2.Response(200, json=_message())
+
+    provider = ClaudeProvider(FAKE_KEY, transport=httpx2.MockTransport(respond))
+    await provider.plan(_request())
+    await provider.aclose()
+    assert seen == ["api.anthropic.com"]
+
+
+# ---------------------------------------------------------------------- scripted provider
+async def test_scripted_provider_is_deterministic_and_proposes_valid_steps() -> None:
+    from datetime import UTC, datetime
+
+    provider = ScriptedProvider()
+    first = await provider.plan(_request())
+    second = await provider.plan(_request())
+    assert first == second
+    assert first.model_id == SCRIPTED_MODEL_ID
+    assert first.usage.output_tokens == 200
+    assert cost_of(first.usage, price_for(first.model_id)) == 0  # simulated plans are free
+    assert "bukan Claude" in first.text
+    names = [p.name for p in first.proposals]
+    assert names == [
+        "create_subtask_draft",
+        "create_subtask_draft",
+        "draft_content_brief",  # "Kampanye"
+        "send_client_message",  # "pesan ke klien"
+        "publish_social_post",  # "posting Instagram"
+    ]
+    for proposal in first.proposals:  # the simulator's output passes the same validation as Claude's
+        TOOLS[proposal.name].validate_args(proposal.input, datetime.now(UTC))
+
+
+async def test_scripted_provider_keywords() -> None:
+    provider = ScriptedProvider()
+    plain = await provider.plan(_request(snapshot={"task": {"title": "Rapikan arsip"}, "business_unit": {}}))
+    assert [p.name for p in plain.proposals] == ["create_subtask_draft", "create_subtask_draft"]
+    brief = await provider.plan(_request(snapshot={"task": {"title": "Konten promo"}, "business_unit": {}}))
+    assert [p.name for p in brief.proposals][-1] == "draft_content_brief"

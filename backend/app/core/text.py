@@ -43,3 +43,11 @@ def clean_multi_line(value: str, *, max_length: int) -> str:
     if len(text) > max_length:
         raise TextRejected("too_long")
     return text
+
+
+def strip_unsafe(value: str, *, max_length: int) -> str:
+    """Make untrusted text (e.g. model output) safe to store and display: drop control and bidi
+    characters instead of rejecting, and truncate. Rendering must still treat the result as text."""
+    text = unicodedata.normalize("NFC", value).replace("\r\n", "\n")
+    text = _BIDI_CONTROLS.sub("", _CONTROL_MULTI_LINE.sub("", text)).strip()
+    return text if len(text) <= max_length else text[: max_length - 1] + "…"

@@ -6,12 +6,27 @@ import { useState } from 'react';
 import { describeApiError } from '@/lib/api';
 import { useBusinessUnit } from '@/lib/businessUnit';
 import { formatDateTime, formatFullDate, greetingFor, TASK_STATUS_LABELS, TASK_STATUS_TONES } from '@/lib/format';
-import { useApiResource } from '@/lib/hooks';
+import { useApiResource, usePolledResource } from '@/lib/hooks';
 import { businessUnitName, PERMISSIONS } from '@/lib/permissions';
+import { visibleText } from '@/lib/safeText';
 import { useMe, useSession } from '@/lib/session';
 import { TASK_STATUSES, type OfficeOverview, type OfficeOverviewUnit, type Page, type Task } from '@/lib/types';
 
-import { buttonClass, Chip, EmptyState, ErrorBanner, Forbidden, LoadingState, Panel, PhaseBadge } from '../ui';
+import {
+  buttonClass,
+  Chip,
+  EmptyState,
+  ErrorBanner,
+  Forbidden,
+  LoadingState,
+  Panel,
+  PhaseBadge,
+  UpdatedStamp,
+} from '../ui';
+import { ActivityFeed } from './ActivityFeed';
+import { OfficeFloor } from './OfficeFloor';
+
+const OVERVIEW_POLL_MS = 10_000;
 
 const QUICK_ACTIONS: ReadonlyArray<{ label: string; phase: number }> = [
   { label: 'Buat Motion Graphic', phase: 2 },
@@ -56,24 +71,36 @@ function UnitCard({ unit }: { unit: OfficeOverviewUnit }) {
   );
 }
 
-function AgentPanel({ overview }: { overview: OfficeOverview | undefined }) {
+function AgentPanel({
+  overview,
+  updatedAt,
+  error,
+  canOpenApprovals,
+}: {
+  overview: OfficeOverview | undefined;
+  updatedAt: number | undefined;
+  error: unknown;
+  canOpenApprovals: boolean;
+}) {
+  const agents = overview?.agents;
   return (
-    <Panel title="AI Orchestrator" titleId="orchestrator-heading" data-testid="agent-panel">
-      {overview && overview.agents.enabled ? (
-        <p className="text-sm text-slate-300">
-          AI agents aktif. Status agent ditampilkan di modul AI Agents Office.
-        </p>
+    <Panel title="AI Agents Office" titleId="orchestrator-heading" data-testid="agent-panel">
+      {!agents ? (
+        <EmptyState>Status agent belum tersedia.</EmptyState>
       ) : (
-        <div className="space-y-2 text-sm text-slate-300">
-          <p className="flex flex-wrap items-center gap-2">
-            <Chip tone="neutral">Belum aktif</Chip>
-            AI agents belum aktif. Dijadwalkan pada{' '}
-            <PhaseBadge phase={overview?.agents.phase ?? 1} />
-          </p>
-          <p className="text-slate-400">
-            Tidak ada aktivitas agent yang ditampilkan karena belum ada agent yang berjalan. Status kantor hanya diambil
-            dari data task yang tersimpan.
-          </p>
+        <div className="space-y-4">
+          {!agents.enabled ? (
+            <div role="status" className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+              <p className="flex flex-wrap items-center gap-2">
+                <Chip tone="warning">Dijeda</Chip> Kill switch aktif: semua run agent dihentikan sementara.
+              </p>
+              {agents.paused_reason ? (
+                <p className="mt-1 text-amber-100/80">Alasan: {visibleText(agents.paused_reason)}</p>
+              ) : null}
+            </div>
+          ) : null}
+          <OfficeFloor agents={agents} canOpenApprovals={canOpenApprovals} />
+          <UpdatedStamp updatedAt={updatedAt} error={error} />
         </div>
       )}
     </Panel>
@@ -94,8 +121,15 @@ export function OfficeDashboard() {
   const canReadTasks =
     selected === 'all' ? hasAnyBu(PERMISSIONS.tasksRead) : hasInBu(PERMISSIONS.tasksRead, selected);
   const canCreateTasks = hasAnyBu(PERMISSIONS.tasksCreate);
+  const canReadRuns =
+    selected === 'all' ? hasAnyBu(PERMISSIONS.agentRunsRead) : hasInBu(PERMISSIONS.agentRunsRead, selected);
+  const canOpenApprovals = hasAnyBu(PERMISSIONS.approvalsRead);
 
-  const overview = useApiResource<OfficeOverview>(canOverview ? '/api/v1/office/overview' : null, scopedQuery);
+  const overview = usePolledResource<OfficeOverview>(
+    canOverview ? '/api/v1/office/overview' : null,
+    scopedQuery,
+    OVERVIEW_POLL_MS,
+  );
   const recentTasks = useApiResource<Page<Task>>(canReadTasks ? '/api/v1/tasks' : null, { ...scopedQuery, limit: 5 });
 
   return (
@@ -112,9 +146,9 @@ export function OfficeDashboard() {
         <Forbidden message="Anda belum memiliki akses ringkasan kantor untuk unit bisnis ini. Hubungi Owner bila Anda memerlukan akses." />
       ) : overview.loading ? (
         <LoadingState label="Memuat ringkasan kantor…" />
-      ) : overview.error ? (
+      ) : !overview.data ? (
         <ErrorBanner message={describeApiError(overview.error)} />
-      ) : overview.data && overview.data.business_units.length > 0 ? (
+      ) : overview.data.business_units.length > 0 ? (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {overview.data.business_units.map((unit) => (
             <UnitCard key={unit.id} unit={unit} />
@@ -124,11 +158,26 @@ export function OfficeDashboard() {
         <EmptyState>Belum ada unit bisnis yang dapat ditampilkan.</EmptyState>
       )}
 
-      <div className="grid gap-4 xl:grid-cols-3">
-        <div className="xl:col-span-1">
-          <AgentPanel overview={overview.data} />
+      {canOverview && overview.data ? (
+        <AgentPanel
+          overview={overview.data}
+          updatedAt={overview.updatedAt}
+          error={overview.error}
+          canOpenApprovals={canOpenApprovals}
+        />
+      ) : null}
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <div>
+          <Panel title="Aktivitas agent" titleId="activity-heading">
+            {canReadRuns ? (
+              <ActivityFeed businessUnitId={selected === 'all' ? undefined : selected} />
+            ) : (
+              <EmptyState>Anda tidak memiliki akses untuk melihat aktivitas agent di unit ini.</EmptyState>
+            )}
+          </Panel>
         </div>
-        <div className="xl:col-span-2">
+        <div>
           <Panel
             title="Task terbaru"
             titleId="recent-tasks-heading"
@@ -151,7 +200,12 @@ export function OfficeDashboard() {
                 {recentTasks.data.items.map((task) => (
                   <li key={task.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-white">{task.title}</p>
+                      <Link
+                        href={`/tasks/${task.id}`}
+                        className="block truncate text-sm font-medium text-white underline-offset-2 hover:underline"
+                      >
+                        {task.title}
+                      </Link>
                       <p className="text-xs text-slate-400">
                         {businessUnitName(me, task.business_unit_id)} · {formatDateTime(task.created_at)}
                       </p>
@@ -190,7 +244,8 @@ export function OfficeDashboard() {
           ))}
         </ul>
         <p id="qa-note" className="mt-3 text-xs text-slate-500">
-          Aksi lain akan aktif sesuai roadmap fase. Semua aksi eksternal tetap memerlukan approval.
+          Buka sebuah task untuk menjalankan AI Orchestrator. Aksi lain akan aktif sesuai roadmap fase; semua aksi
+          eksternal tetap memerlukan approval.
         </p>
       </Panel>
     </div>

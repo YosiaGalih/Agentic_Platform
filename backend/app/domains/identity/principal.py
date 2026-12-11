@@ -37,6 +37,51 @@ class SessionInfo:
     mfa_authenticated: bool
 
 
+def grants_have_global(grants: Iterable[RoleGrant], permission: Permission) -> bool:
+    if permission_scope(permission) is not PermissionScope.GLOBAL:
+        raise ValueError(f"{permission} is not a GLOBAL permission")
+    return any(g.scope_type is ScopeType.GLOBAL and permission in ROLES[g.role].permissions for g in grants)
+
+
+def grants_hold_global_role(grants: Iterable[RoleGrant], role: RoleCode) -> bool:
+    return any(g.role is role and g.scope_type is ScopeType.GLOBAL for g in grants)
+
+
+def units_with(
+    grants: Iterable[RoleGrant], active_business_unit_ids: frozenset[uuid.UUID], permission: Permission
+) -> frozenset[uuid.UUID]:
+    """Active business units in which ``grants`` confer the BUSINESS_UNIT ``permission``."""
+    if permission_scope(permission) is not PermissionScope.BUSINESS_UNIT:
+        raise ValueError(f"{permission} is not a BUSINESS_UNIT permission")
+    units: set[uuid.UUID] = set()
+    for grant in grants:
+        if permission not in ROLES[grant.role].permissions:
+            continue
+        if grant.scope_type is ScopeType.GLOBAL:
+            units |= active_business_unit_ids
+        elif grant.business_unit_id in active_business_unit_ids:
+            units.add(grant.business_unit_id)
+    return frozenset(units)
+
+
+@dataclass(frozen=True)
+class Actor:
+    """A user's effective permissions outside a request (e.g. re-checked by the agent worker)."""
+
+    user_id: uuid.UUID
+    grants: tuple[RoleGrant, ...]
+    active_business_unit_ids: frozenset[uuid.UUID]
+
+    def has_global(self, permission: Permission) -> bool:
+        return grants_have_global(self.grants, permission)
+
+    def can_in_business_unit(self, permission: Permission, business_unit_id: uuid.UUID) -> bool:
+        return business_unit_id in units_with(self.grants, self.active_business_unit_ids, permission)
+
+    def holds_global_role(self, role: RoleCode) -> bool:
+        return grants_hold_global_role(self.grants, role)
+
+
 @dataclass(frozen=True)
 class Principal:
     user_id: uuid.UUID
@@ -49,24 +94,10 @@ class Principal:
     # ---------------------------------------------------------------- permissions
     def has_global(self, permission: Permission) -> bool:
         """GLOBAL permissions are only conferred by GLOBAL grants."""
-        if permission_scope(permission) is not PermissionScope.GLOBAL:
-            raise ValueError(f"{permission} is not a GLOBAL permission")
-        return any(
-            g.scope_type is ScopeType.GLOBAL and permission in ROLES[g.role].permissions for g in self.grants
-        )
+        return grants_have_global(self.grants, permission)
 
     def business_units_with(self, permission: Permission) -> frozenset[uuid.UUID]:
-        if permission_scope(permission) is not PermissionScope.BUSINESS_UNIT:
-            raise ValueError(f"{permission} is not a BUSINESS_UNIT permission")
-        units: set[uuid.UUID] = set()
-        for grant in self.grants:
-            if permission not in ROLES[grant.role].permissions:
-                continue
-            if grant.scope_type is ScopeType.GLOBAL:
-                units |= self.active_business_unit_ids
-            elif grant.business_unit_id in self.active_business_unit_ids:
-                units.add(grant.business_unit_id)
-        return frozenset(units)
+        return units_with(self.grants, self.active_business_unit_ids, permission)
 
     def can_in_business_unit(self, permission: Permission, business_unit_id: uuid.UUID) -> bool:
         return business_unit_id in self.business_units_with(permission)
@@ -77,7 +108,7 @@ class Principal:
         )
 
     def holds_global_role(self, role: RoleCode) -> bool:
-        return any(g.role is role and g.scope_type is ScopeType.GLOBAL for g in self.grants)
+        return grants_hold_global_role(self.grants, role)
 
     # ---------------------------------------------------------------- scope
     @property
@@ -93,6 +124,9 @@ class Principal:
 
     def rls_context(self) -> RlsContext:
         return RlsContext(user_id=self.user_id, business_unit_ids=self.visible_business_unit_ids)
+
+    def as_actor(self) -> Actor:
+        return Actor(self.user_id, self.grants, self.active_business_unit_ids)
 
 
 def effective_grants(grants: Iterable[RoleGrant], *, mfa_authenticated: bool) -> tuple[RoleGrant, ...]:

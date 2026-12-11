@@ -7,6 +7,8 @@ const dateTimeFormatter = new Intl.DateTimeFormat('id-ID', {
 
 const fullDateFormatter = new Intl.DateTimeFormat('id-ID', { dateStyle: 'full' });
 
+const timeFormatter = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) {
     return '—';
@@ -20,6 +22,31 @@ export function formatDateTime(value: string | null | undefined): string {
 
 export function formatFullDate(date: Date): string {
   return fullDateFormatter.format(date);
+}
+
+/** Wall-clock time with seconds, for "terakhir diperbarui" stamps. */
+export function formatTime(value: number | string | null | undefined): string {
+  if (value === null || value === undefined || value === '') {
+    return '—';
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return '—';
+  }
+  return timeFormatter.format(date);
+}
+
+/** ISO-8601 → value for `<input type="datetime-local">` in the browser's time zone. */
+export function isoToLocalDateTime(value: string | null | undefined): string {
+  if (!value) {
+    return '';
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+  const pad = (part: number) => String(part).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 export function greetingFor(date: Date): string {
@@ -62,6 +89,25 @@ export const TASK_STATUS_TONES: Record<TaskStatus, Tone> = {
   FAILED: 'danger',
   CANCELLED: 'neutral',
 };
+
+/**
+ * Status changes the backend accepts (tasks/service.py TRANSITIONS), used only to offer buttons: the API
+ * enforces the same table and answers 409 INVALID_STATUS_TRANSITION for anything else.
+ */
+export const TASK_TRANSITIONS: Record<TaskStatus, readonly TaskStatus[]> = {
+  DRAFT: ['QUEUED', 'CANCELLED'],
+  QUEUED: ['DRAFT', 'IN_PROGRESS', 'CANCELLED'],
+  ASSIGNED: ['IN_PROGRESS', 'QUEUED', 'CANCELLED'],
+  IN_PROGRESS: ['WAITING_APPROVAL', 'BLOCKED', 'COMPLETED', 'FAILED', 'CANCELLED'],
+  WAITING_APPROVAL: ['IN_PROGRESS', 'BLOCKED', 'CANCELLED'],
+  BLOCKED: ['IN_PROGRESS', 'CANCELLED'],
+  FAILED: ['QUEUED'],
+  COMPLETED: [],
+  CANCELLED: [],
+};
+
+/** Closed tasks accept no agent runs; closing a task cancels its active run (backend CLOSED_STATUSES). */
+export const CLOSED_TASK_STATUSES: ReadonlySet<TaskStatus> = new Set(['COMPLETED', 'FAILED', 'CANCELLED']);
 
 export const OUTCOME_TONES: Record<AuditOutcome, Tone> = {
   SUCCESS: 'success',

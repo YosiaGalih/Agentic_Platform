@@ -39,6 +39,11 @@ export interface ApiRequestOptions {
   authRedirect?: boolean;
   /** Overrides the token stored by the session provider (mainly for tests). */
   csrfToken?: string | null;
+  /**
+   * Sent as the `Idempotency-Key` header. Commands that must not run twice (starting an agent run) send
+   * one key per user intent, so a retried or double-clicked request is answered with the same result.
+   */
+  idempotencyKey?: string;
 }
 
 let storedCsrfToken: string | null = null;
@@ -146,6 +151,9 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
     if (token) {
       headers['X-CSRF-Token'] = token;
     }
+    if (options.idempotencyKey) {
+      headers['Idempotency-Key'] = options.idempotencyKey;
+    }
   }
 
   let response: Response;
@@ -190,6 +198,9 @@ export const api = {
   post<T>(path: string, body?: unknown, options: Omit<ApiRequestOptions, 'method' | 'body'> = {}): Promise<T> {
     return apiFetch<T>(path, { ...options, method: 'POST', body });
   },
+  patch<T>(path: string, body: unknown, options: Omit<ApiRequestOptions, 'method' | 'body'> = {}): Promise<T> {
+    return apiFetch<T>(path, { ...options, method: 'PATCH', body });
+  },
   delete<T = void>(path: string, options: Omit<ApiRequestOptions, 'method' | 'body'> = {}): Promise<T> {
     return apiFetch<T>(path, { ...options, method: 'DELETE' });
   },
@@ -210,6 +221,20 @@ const ERROR_MESSAGES: Record<string, string> = {
   INTERNAL_ERROR: 'Terjadi kesalahan pada server.',
   SERVICE_UNAVAILABLE: 'Layanan sedang tidak tersedia. Coba beberapa saat lagi.',
   NETWORK_ERROR: 'Tidak dapat terhubung ke server.',
+  // Phase 1: agents, runs, approvals and task edits.
+  IDEMPOTENCY_KEY_REUSED: 'Permintaan ini sudah pernah dikirim dengan isi berbeda. Muat ulang halaman lalu coba lagi.',
+  AGENTS_PAUSED: 'Semua agent sedang dijeda oleh kill switch. Hubungi Owner atau Administrator.',
+  AGENT_DISABLED: 'Agent ini sedang dinonaktifkan.',
+  TASK_CLOSED: 'Task sudah ditutup, sehingga agent tidak dapat dijalankan.',
+  RUN_ALREADY_ACTIVE: 'Task ini masih memiliki run agent yang aktif.',
+  BUDGET_EXHAUSTED: 'Budget AI untuk hari ini sudah habis.',
+  RUN_FINISHED: 'Run ini sudah selesai.',
+  RUN_NOT_WAITING_APPROVAL: 'Run ini tidak sedang menunggu approval.',
+  APPROVAL_NOT_PENDING: 'Approval ini sudah diputuskan atau tidak berlaku lagi.',
+  APPROVAL_EXPIRED: 'Approval ini sudah kedaluwarsa.',
+  PAYLOAD_MISMATCH: 'Isi tindakan berbeda dari yang Anda lihat. Muat ulang halaman lalu periksa kembali.',
+  VERSION_CONFLICT: 'Task telah diubah oleh orang lain. Muat ulang untuk melihat versi terbaru.',
+  INVALID_STATUS_TRANSITION: 'Perubahan status tersebut tidak diizinkan.',
 };
 
 /** Fixed Indonesian message for an error; never echoes server-provided text. */

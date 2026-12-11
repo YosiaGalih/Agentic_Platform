@@ -1,6 +1,7 @@
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 
-import type { Tone } from '@/lib/format';
+import { formatTime, type Tone } from '@/lib/format';
+import { formatPayload, visibleText } from '@/lib/safeText';
 
 export function cx(...classes: Array<string | false | null | undefined>): string {
   return classes.filter(Boolean).join(' ');
@@ -154,6 +155,47 @@ export function FieldHint({ id, error }: { id: string; error?: string }) {
   return (
     <p id={id} className="mt-1 text-xs text-rose-300">
       {error}
+    </p>
+  );
+}
+
+/**
+ * Untrusted structured data (approval payloads, proposed tool arguments, event payloads) shown as text in
+ * a <pre>: React escapes markup, and `formatPayload` reveals invisible and direction-changing characters.
+ */
+export function PayloadBlock({ value, label, testId }: { value: unknown; label: string; testId?: string }) {
+  return (
+    <pre
+      aria-label={label}
+      data-testid={testId}
+      className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-white/10 bg-slate-950/70 p-3 font-mono text-xs leading-relaxed text-slate-200"
+    >
+      {formatPayload(value)}
+    </pre>
+  );
+}
+
+/** Untrusted prose (e.g. a model's plan summary): plain text, line breaks kept, hidden characters revealed. */
+export function UntrustedText({ text, testId }: { text: string | null | undefined; testId?: string }) {
+  if (!text) {
+    return null;
+  }
+  return (
+    <p data-testid={testId} className="whitespace-pre-wrap break-words text-sm text-slate-200">
+      {visibleText(text)}
+    </p>
+  );
+}
+
+/** "Last updated" stamp of a polled view; says so when a refresh failed and older data is shown. */
+export function UpdatedStamp({ updatedAt, error }: { updatedAt: number | undefined; error?: unknown }) {
+  if (updatedAt === undefined) {
+    return null;
+  }
+  return (
+    <p className="text-xs text-slate-500" data-testid="updated-stamp">
+      Terakhir diperbarui {formatTime(updatedAt)}
+      {error ? <span className="text-amber-300"> · gagal memperbarui, menampilkan data terakhir</span> : null}
     </p>
   );
 }

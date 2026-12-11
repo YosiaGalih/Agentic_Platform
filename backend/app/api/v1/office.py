@@ -1,13 +1,23 @@
-"""Office overview (task counts per business unit; AI agents are not active in Phase 0)."""
+"""Office overview (task counts, AI agent roster) and the agent activity feed."""
 
 from __future__ import annotations
 
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 
 from app.api.deps import PrincipalDep, ServicesDep, UowDep
-from app.api.v1.schemas import AgentsStatus, OfficeOverviewOut, OverviewTotals, UnitOverviewOut
+from app.api.v1.schemas import (
+    ActivityItemOut,
+    ActivityPageOut,
+    AgentsOverviewOut,
+    OfficeOverviewOut,
+    OverviewTotals,
+    RosterEntryOut,
+    UnitOverviewOut,
+    WorkerStatusOut,
+)
 
 router = APIRouter(prefix="/office", tags=["office"])
 
@@ -17,6 +27,7 @@ async def overview(
     principal: PrincipalDep, services: ServicesDep, uow: UowDep, business_unit_id: uuid.UUID | None = None
 ) -> OfficeOverviewOut:
     result = await services.office.overview(uow, principal, business_unit_id=business_unit_id)
+    agents = result.agents
     return OfficeOverviewOut(
         generated_at=result.generated_at,
         business_units=[
@@ -32,5 +43,62 @@ async def overview(
         totals=OverviewTotals(
             task_counts=result.total_task_counts, open_task_count=result.total_open_task_count
         ),
-        agents=AgentsStatus(),
+        agents=AgentsOverviewOut(
+            enabled=agents.enabled,
+            paused_reason=agents.paused_reason,
+            phase=agents.phase,
+            worker=WorkerStatusOut(
+                alive=agents.worker.alive,
+                last_seen_at=agents.worker.last_seen_at,
+                provider=agents.worker.provider,
+            ),
+            roster=[
+                RosterEntryOut(
+                    key=r.key,
+                    name=r.name,
+                    enabled=r.enabled,
+                    state=r.state,
+                    active_runs=r.active_runs,
+                    waiting_approval_runs=r.waiting_approval_runs,
+                    last_run_status=r.last_run_status,
+                    last_run_at=r.last_run_at,
+                )
+                for r in agents.roster
+            ],
+            pending_approvals=agents.pending_approvals,
+            runs_by_status=agents.runs_by_status,
+        ),
+    )
+
+
+@router.get("/activity", response_model=ActivityPageOut)
+async def activity(
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+    business_unit_id: uuid.UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+    cursor: Annotated[str | None, Query(max_length=20)] = None,
+) -> ActivityPageOut:
+    page = await services.activity.feed(
+        uow, principal, business_unit_id=business_unit_id, limit=limit, cursor=cursor
+    )
+    return ActivityPageOut(
+        items=[
+            ActivityItemOut(
+                seq=i.seq,
+                run_id=i.run_id,
+                business_unit_id=i.business_unit_id,
+                task_id=i.task_id,
+                task_title=i.task_title,
+                agent_key=i.agent_key,
+                event_type=i.event_type,
+                trust_level=i.trust_level,
+                actor_type=i.actor_type,
+                payload=i.payload,
+                created_at=i.created_at,
+            )
+            for i in page.items
+        ],
+        next_cursor=page.next_cursor,
     )

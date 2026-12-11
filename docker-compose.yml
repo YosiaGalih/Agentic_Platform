@@ -7,7 +7,11 @@
 # Topology (docs/runbooks/LOCAL_DEVELOPMENT.md):
 #   browser -> edge (nginx, 127.0.0.1:3000) -> /api/* api:8000 | /* web:3000
 #   api -> postgres, redis, dev-idp           migrate (one-shot) -> postgres
+#   worker (AI agents) -> postgres            nothing connects to the worker
 # Only edge and dev-idp publish ports, on 127.0.0.1. The other networks are internal (no egress).
+# The worker runs the scripted planner here (no model, no network, no key). To use Claude, add
+# docker-compose.anthropic.yml (docs/runbooks/AGENT_OPERATIONS.md): only then does the worker get
+# egress and the anthropic_api_key secret. The API never receives that key.
 #
 # Secrets are files mounted at /run/secrets/<name>; no secret is passed as an environment variable
 # or baked into an image. Optional overrides (ports, edge subnet) go in .env - see .env.example.
@@ -111,7 +115,7 @@ services:
     <<: *hardening
     image: kbt-api:dev
     pull_policy: never
-    # Schema migrations and the RBAC mirror run as kbt_migrator; the local demo users are invited
+    # Schema migrations and the RBAC/agent-registry mirrors run as kbt_migrator; the local demo users are invited
     # (seed-dev refuses outside APP_ENV local/test); finally the audit chain is verified.
     command:
       - /bin/sh
@@ -119,6 +123,7 @@ services:
       - >-
         alembic upgrade head &&
         python -m app.cli sync-rbac &&
+        python -m app.cli sync-agents &&
         python -m app.cli seed-dev &&
         python -m app.cli audit-verify
     environment:
@@ -153,6 +158,42 @@ services:
         condition: service_healthy
       dev-idp:
         condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    <<: *hardening
+    image: kbt-api:dev
+    pull_policy: never
+    init: true
+    command: ["python", "-m", "app.worker"]
+    environment:
+      APP_ENV: local
+      LOG_LEVEL: INFO
+      LOG_JSON: "true"
+      KBT_SECRETS_DIR: /run/secrets
+      DB_RUNTIME_ROLE: kbt_app
+      AGENT_PROVIDER: scripted
+      WORKER_HEARTBEAT_FILE: /tmp/worker-heartbeat
+    # The database and the audit key only: no Redis, no OIDC secret, no model key in this file.
+    secrets: [database_url, audit_hmac_keys]
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    networks: [data]
+    healthcheck:
+      # The worker loop rewrites the file every few seconds; a stale file means a stuck loop.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/worker-heartbeat') < 60 else 1)"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    stop_grace_period: 30s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   web:

@@ -1,4 +1,4 @@
-"""Tasks (Phase 0: list, read and create drafts) - scoped to the caller's business units."""
+"""Tasks: list, read, create and edit - scoped to the caller's business units."""
 
 from __future__ import annotations
 
@@ -8,7 +8,8 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 
 from app.api.deps import PrincipalDep, ServicesDep, UowDep
-from app.api.v1.schemas import TaskCreate, TaskOut, TaskPageOut, TaskStatus, UserRef
+from app.api.v1.schemas import TaskCreate, TaskOut, TaskPageOut, TaskStatus, TaskUpdate, UserRef
+from app.core.errors import FieldError, ValidationFailed
 from app.domains.tasks.service import NewTask, TaskView
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -24,9 +25,12 @@ def _out(task: TaskView) -> TaskOut:
         status=task.status,
         priority=task.priority,
         requested_by=UserRef(id=task.requested_by_id, display_name=task.requested_by_name),
+        assigned_agent_key=task.assigned_agent_key,
+        parent_task_id=task.parent_task_id,
         due_at=task.due_at,
         created_at=task.created_at,
         updated_at=task.updated_at,
+        version=task.version,
     )
 
 
@@ -71,3 +75,24 @@ async def get_task(
     task_id: uuid.UUID, principal: PrincipalDep, services: ServicesDep, uow: UowDep
 ) -> TaskOut:
     return _out(await services.tasks.get_task(uow, principal, task_id))
+
+
+_NOT_NULLABLE = ("title", "priority", "status")
+
+
+@router.patch("/{task_id}", response_model=TaskOut)
+async def update_task(
+    task_id: uuid.UUID, body: TaskUpdate, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+) -> TaskOut:
+    fields = body.model_fields_set - {"expected_version"}
+    changes = {name: getattr(body, name) for name in fields}
+    nulls = [name for name in _NOT_NULLABLE if name in changes and changes[name] is None]
+    if nulls:
+        raise ValidationFailed(
+            field_errors=[FieldError(field=name, code="null_not_allowed") for name in nulls]
+        )
+    task = await services.tasks.update_task(
+        uow, principal, task_id, expected_version=body.expected_version, changes=changes
+    )
+    await uow.commit()
+    return _out(task)

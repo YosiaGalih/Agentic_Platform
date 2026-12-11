@@ -12,9 +12,10 @@ BUILD_SECRET = $(if $(EXTRA_CA_FILE),--secret id=extra_ca$(comma)src=$(EXTRA_CA_
 TEST_PG_CONTAINER := kbt-test-pg
 TEST_REDIS_CONTAINER := kbt-test-redis
 
-.PHONY: help secrets build up down ps logs reset audit-verify backup restore-drill \
+.PHONY: help secrets anthropic-key build up up-anthropic down ps logs worker-logs reset audit-verify \
+        backup restore-drill \
         test-services test-services-down test test-backend test-idp test-frontend e2e \
-        lint typecheck scan bundle-check secret-scan check
+        lint typecheck scan bundle-check secret-scan unicode-scan check
 
 help: ## list the targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-20s %s\n", $$1, $$2}'
@@ -32,6 +33,14 @@ up: secrets build ## start the whole stack and wait until it is healthy (http://
 	$(COMPOSE) up -d --no-build --wait --wait-timeout 240
 	@$(COMPOSE) ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
 
+anthropic-key: ## store an Anthropic API key for the local worker (prompted, not echoed)
+	@scripts/anthropic-key.sh
+
+up-anthropic: secrets build ## like up, but the worker plans with Claude (real API calls, real cost)
+	@test -s .secrets/anthropic_api_key || { echo "no key: run make anthropic-key first" >&2; exit 1; }
+	$(COMPOSE) -f docker-compose.yml -f docker-compose.anthropic.yml up -d --no-build --wait --wait-timeout 240
+	@$(COMPOSE) ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
+
 down: ## stop the stack (data is kept)
 	$(COMPOSE) down
 
@@ -40,6 +49,9 @@ ps: ## show the services
 
 logs: ## follow the logs of all services
 	$(COMPOSE) logs -f --tail=100
+
+worker-logs: ## follow the agent worker's logs
+	$(COMPOSE) logs -f --tail=100 worker
 
 reset: ## DESTRUCTIVE (local only): stop the stack and delete the local database volume
 	$(COMPOSE) down --volumes --remove-orphans
@@ -67,7 +79,7 @@ test-services-down: ## remove the backend test services
 	-docker rm -f $(TEST_PG_CONTAINER) $(TEST_REDIS_CONTAINER)
 
 test-backend: test-services ## backend unit + integration tests with branch coverage
-	cd backend && uv run --frozen pytest --cov --cov-report=term
+	cd backend && uv run --frozen pytest --cov --cov-report=term --cov-fail-under=85
 
 test-idp: ## dev identity provider tests
 	cd tools/dev-idp && uv run --frozen pytest
@@ -107,4 +119,7 @@ bundle-check: ## build the frontend with canary secrets and prove none reaches t
 secret-scan: ## gitleaks over the full git history (install gitleaks >= 8.25 first)
 	gitleaks git --redact --no-banner --config .gitleaks.toml .
 
-check: lint typecheck test scan bundle-check secret-scan ## everything CI runs except the end-to-end tests
+unicode-scan: ## no invisible or bidi-override characters in source files ("Trojan Source")
+	python3 scripts/check-hidden-unicode.py
+
+check: lint typecheck test scan bundle-check secret-scan unicode-scan ## everything CI runs except the end-to-end tests

@@ -69,7 +69,17 @@ async def test_me_reports_scoped_permissions(
     me = await login(harness, harness.client(), user, mfa=False)
     assert me["global_permissions"] == []
     assert [u["code"] for u in me["business_units"]] == ["STOCK_VIDEO"]
-    assert me["business_units"][0]["permissions"] == ["office.overview.read", "tasks.create", "tasks.read"]
+    assert me["business_units"][0]["permissions"] == [
+        "agent_runs.create",
+        "agent_runs.read",
+        "agents.read",
+        "approvals.decide",
+        "approvals.read",
+        "office.overview.read",
+        "tasks.create",
+        "tasks.read",
+        "tasks.update",
+    ]
     assert me["session"]["mfa_authenticated"] is False
     assert me["session"]["step_up_valid_until"] is None
     assert len(me["csrf_token"]) == 43

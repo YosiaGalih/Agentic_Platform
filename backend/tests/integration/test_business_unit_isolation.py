@@ -206,7 +206,13 @@ async def test_office_overview_counts_only_visible_units(
     assert [u["code"] for u in overview["business_units"]] == ["STOCK_VIDEO"]
     assert overview["business_units"][0]["task_counts"]["DRAFT"] == 2
     assert overview["totals"]["open_task_count"] == 2
-    assert overview["agents"] == {"enabled": False, "phase": 1}
+    agents = overview["agents"]
+    assert (agents["enabled"], agents["phase"], agents["paused_reason"]) == (True, 1, None)
+    assert agents["worker"] == {"alive": False, "last_seen_at": None, "provider": None}
+    assert [(r["key"], r["state"], r["active_runs"]) for r in agents["roster"]] == [
+        ("orchestrator", "IDLE", 0)
+    ]
+    assert (agents["pending_approvals"], agents["runs_by_status"]) == (0, {})
 
     owner = await _client_for(harness, seed_user, "owner", ("owner", None))
     totals = (await owner.get("/api/v1/office/overview")).json()["totals"]
