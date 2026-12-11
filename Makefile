@@ -14,7 +14,7 @@ TEST_REDIS_CONTAINER := kbt-test-redis
 
 .PHONY: help secrets build up down ps logs reset audit-verify \
         test-services test-services-down test test-backend test-idp test-frontend e2e \
-        lint typecheck scan check
+        lint typecheck scan secret-scan check
 
 help: ## list the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-20s %s\n", $$1, $$2}'
@@ -90,4 +90,7 @@ scan: ## bandit, dependency audits, and the frontend bundle secret check (after 
 	cd backend && uv run --frozen pip-audit --strict
 	cd frontend && npm audit --omit=dev && npm run check:bundle
 
-check: lint typecheck test scan ## everything CI runs except the end-to-end tests
+secret-scan: ## gitleaks over the full git history (install gitleaks >= 8.25 first)
+	gitleaks git --redact --no-banner --config .gitleaks.toml .
+
+check: lint typecheck test scan secret-scan ## everything CI runs except the end-to-end tests

@@ -1,0 +1,17 @@
+# Secret scanning (gitleaks >= 8.25): the default rules, plus an allowlist of the SYNTHETIC
+# credentials that the log-redaction tests need. Values are allowlisted exactly (not whole files),
+# so a real secret added to the same files is still reported.
+title = "KOPI BUKA TUTUP AI Creative Office"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic credentials in backend redaction tests"
+regexTarget = "match"
+regexes = [
+  '''eyJhbGciOiJSUzI1NiJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.c2lnbmF0dXJlLXZhbHVl''',
+  '''eyJhbGciOiJIUzI1NiJ9\.e30\.x''',
+  '''ghp_0123456789abcdefghijABCDEFGHIJ012345''',
+  '''AKIAABCDEFGHIJKLMNOP''',
+]
