@@ -1,15 +1,15 @@
-"""Creative Studio: projects, the assets each one uses, versioned briefs and storyboards, renders
-(docs/phase-2/DESIGN.md sections 5.2, 5.3, 5.5 and 12)."""
+"""Creative Studio: projects, the assets each one uses, versioned briefs and storyboards, renders and the
+versions they make (docs/phase-2/DESIGN.md sections 5.2, 5.3, 5.5, 5.6 and 12)."""
 
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Header, Query, Response
 
 from app.api.deps import PrincipalDep, ServicesDep, UowDep
-from app.api.v1.assets import asset_out
+from app.api.v1.assets import asset_out, signed_url_out
 from app.api.v1.schemas import (
     AssetSelectionIn,
     BriefApprovalOut,
@@ -28,16 +28,24 @@ from app.api.v1.schemas import (
     RenderRequestIn,
     SelectedAssetListOut,
     SelectedAssetOut,
+    SignedUrlOut,
     StoryboardCreatedOut,
     StoryboardOut,
     StoryboardPageOut,
     UserRef,
+    VersionDetailOut,
+    VersionInputOut,
+    VersionMediaUrlIn,
+    VersionOut,
+    VersionPageOut,
 )
+from app.domains.assets.media_urls import UrlPurpose
 from app.domains.creative.briefs import BriefContent, BriefView
 from app.domains.creative.projects import NewProject, ProjectView, SelectedAsset
 from app.domains.creative.renders import RenderView
 from app.domains.creative.storyboard import StoryboardSpec
 from app.domains.creative.storyboards import StoryboardView
+from app.domains.creative.versions import VersionDetail, VersionView
 
 router = APIRouter(prefix="/creative-projects", tags=["creative-projects"])
 
@@ -126,6 +134,59 @@ def render_out(render: RenderView) -> RenderJobOut:
         started_at=render.started_at,
         finished_at=render.finished_at,
         updated_at=render.updated_at,
+    )
+
+
+def version_out(version: VersionView) -> VersionOut:
+    return VersionOut(**_version_fields(version))
+
+
+def _version_fields(version: VersionView) -> dict[str, Any]:
+    return {
+        "id": version.id,
+        "project_id": version.project_id,
+        "asset_id": version.asset_id,
+        "version_number": version.version_number,
+        "render_id": version.render_id,
+        "storyboard_id": version.storyboard_id,
+        "storyboard_version": version.storyboard_version,
+        "profile": version.profile,
+        "size_bytes": version.size_bytes,
+        "duration_seconds": None if version.duration_s is None else float(version.duration_s),
+        "display_width": version.display_width,
+        "display_height": version.display_height,
+        "has_audio": version.has_audio,
+        "approved": version.approved,
+        "latest": version.latest,
+        "requested_by": UserRef(id=version.requested_by_id, display_name=version.requested_by_name),
+        "created_at": version.created_at,
+        "thumbnail": None if version.thumbnail is None else signed_url_out(version.thumbnail),
+    }
+
+
+def version_detail_out(detail: VersionDetail) -> VersionDetailOut:
+    return VersionDetailOut(
+        **_version_fields(detail.version),
+        qa_report=None if detail.qa_report is None else QaReportOut.model_validate(detail.qa_report),
+        tool_versions=detail.tool_versions,
+        scanner_engine=detail.scanner_engine,
+        scanner_signatures=detail.scanner_signatures,
+        scanner_signature_date=detail.scanner_signature_date,
+        inputs=[
+            VersionInputOut(
+                asset_id=item.asset_id,
+                asset_title=item.asset_title,
+                version_id=item.version_id,
+                version_number=item.version_number,
+                kind=item.kind,  # CHECK constraints hold kind, source and rights to the literals
+                source=item.source,
+                license_note=item.license_note,
+                rights_status=item.rights_status,
+                archived=item.archived,
+            )
+            for item in detail.inputs
+        ],
+        active_links_to_supersede=detail.active_links_to_supersede,
     )
 
 
@@ -354,3 +415,45 @@ async def get_render(
     project_id: uuid.UUID, render_id: uuid.UUID, principal: PrincipalDep, services: ServicesDep, uow: UowDep
 ) -> RenderJobOut:
     return render_out(await services.creative_renders.get(uow, principal, project_id, render_id))
+
+
+# ---------------------------------------------------------------------- versions
+@router.get("/{project_id}/versions", response_model=VersionPageOut)
+async def list_versions(
+    project_id: uuid.UUID,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    cursor: Annotated[str | None, Query(max_length=200)] = None,
+) -> VersionPageOut:
+    """The versions of the project's output, newest first: one per successful render."""
+    page = await services.creative_versions.list(uow, principal, project_id, limit=limit, cursor=cursor)
+    return VersionPageOut(items=[version_out(v) for v in page.items], next_cursor=page.next_cursor)
+
+
+@router.get("/{project_id}/versions/{version_id}", response_model=VersionDetailOut)
+async def get_version(
+    project_id: uuid.UUID, version_id: uuid.UUID, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+) -> VersionDetailOut:
+    """A version with its QA report and the inputs it used, each with its asset's rights status now (needs
+    ``assets.read`` too)."""
+    return version_detail_out(await services.creative_versions.get(uow, principal, project_id, version_id))
+
+
+@router.post("/{project_id}/versions/{version_id}/media-url", response_model=SignedUrlOut)
+async def version_media_url(
+    project_id: uuid.UUID,
+    version_id: uuid.UUID,
+    body: VersionMediaUrlIn,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+) -> SignedUrlOut:
+    """A 5-minute URL for the version's video, to play (PLAY) or save (DOWNLOAD). Counts towards the hourly
+    quota of full-resolution URLs (429 with ``Retry-After``) and is audited."""
+    signed = await services.creative_versions.media_url(
+        uow, principal, project_id, version_id, UrlPurpose(body.purpose)
+    )
+    await uow.commit()  # the audit event of the issued URL
+    return signed_url_out(signed)

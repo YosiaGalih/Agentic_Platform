@@ -4643,6 +4643,483 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "VersionDetailOut": {
+        "properties": {
+          "active_links_to_supersede": {
+            "description": "Active delivery links to other versions of the project: approving this version revokes them.",
+            "title": "Active Links To Supersede",
+            "type": "integer"
+          },
+          "approved": {
+            "description": "This is the project's approved version.",
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "display_height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Height"
+          },
+          "display_width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Width"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "has_audio": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Audio"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "inputs": {
+            "description": "In the order the storyboard first uses them.",
+            "items": {
+              "$ref": "#/components/schemas/VersionInputOut"
+            },
+            "title": "Inputs",
+            "type": "array"
+          },
+          "latest": {
+            "description": "This is the newest version, the one a review decides on.",
+            "title": "Latest",
+            "type": "boolean"
+          },
+          "profile": {
+            "title": "Profile",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "qa_report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QaReportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "render_id": {
+            "format": "uuid",
+            "title": "Render Id",
+            "type": "string"
+          },
+          "requested_by": {
+            "$ref": "#/components/schemas/UserRef",
+            "description": "Who requested the render that made this version."
+          },
+          "scanner_engine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scanner Engine"
+          },
+          "scanner_signature_date": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scanner Signature Date"
+          },
+          "scanner_signatures": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scanner Signatures"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "storyboard_id": {
+            "format": "uuid",
+            "title": "Storyboard Id",
+            "type": "string"
+          },
+          "storyboard_version": {
+            "title": "Storyboard Version",
+            "type": "integer"
+          },
+          "thumbnail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignedUrlOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tool_versions": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The tools that made the video, e.g. ffmpeg.",
+            "title": "Tool Versions",
+            "type": "object"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "asset_id",
+          "version_number",
+          "render_id",
+          "storyboard_id",
+          "storyboard_version",
+          "profile",
+          "size_bytes",
+          "duration_seconds",
+          "display_width",
+          "display_height",
+          "has_audio",
+          "approved",
+          "latest",
+          "requested_by",
+          "created_at",
+          "qa_report",
+          "tool_versions",
+          "scanner_engine",
+          "scanner_signatures",
+          "scanner_signature_date",
+          "inputs",
+          "active_links_to_supersede"
+        ],
+        "title": "VersionDetailOut",
+        "type": "object"
+      },
+      "VersionInputOut": {
+        "description": "An asset version the render used. ``rights_status`` is the asset's now: delivery needs CONFIRMED for\nevery input. ``source`` and ``license_note`` are as they were when the version was rendered.",
+        "properties": {
+          "archived": {
+            "description": "The asset is archived now; it stays an input of this version.",
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "asset_title": {
+            "title": "Asset Title",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "VIDEO",
+              "IMAGE",
+              "AUDIO"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "license_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License Note"
+          },
+          "rights_status": {
+            "enum": [
+              "UNCONFIRMED",
+              "CONFIRMED",
+              "REVOKED"
+            ],
+            "title": "Rights Status",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "OWN",
+              "CLIENT_PROVIDED",
+              "LICENSED",
+              "AI_GENERATED"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "asset_id",
+          "asset_title",
+          "version_id",
+          "version_number",
+          "kind",
+          "source",
+          "license_note",
+          "rights_status",
+          "archived"
+        ],
+        "title": "VersionInputOut",
+        "type": "object"
+      },
+      "VersionMediaUrlIn": {
+        "additionalProperties": false,
+        "properties": {
+          "purpose": {
+            "enum": [
+              "PLAY",
+              "DOWNLOAD"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          }
+        },
+        "required": [
+          "purpose"
+        ],
+        "title": "VersionMediaUrlIn",
+        "type": "object"
+      },
+      "VersionOut": {
+        "description": "A version of the project's output: the video one successful render made. Never changed or deleted.",
+        "properties": {
+          "approved": {
+            "description": "This is the project's approved version.",
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "display_height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Height"
+          },
+          "display_width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Width"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "has_audio": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Audio"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "latest": {
+            "description": "This is the newest version, the one a review decides on.",
+            "title": "Latest",
+            "type": "boolean"
+          },
+          "profile": {
+            "title": "Profile",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "render_id": {
+            "format": "uuid",
+            "title": "Render Id",
+            "type": "string"
+          },
+          "requested_by": {
+            "$ref": "#/components/schemas/UserRef",
+            "description": "Who requested the render that made this version."
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "storyboard_id": {
+            "format": "uuid",
+            "title": "Storyboard Id",
+            "type": "string"
+          },
+          "storyboard_version": {
+            "title": "Storyboard Version",
+            "type": "integer"
+          },
+          "thumbnail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignedUrlOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "asset_id",
+          "version_number",
+          "render_id",
+          "storyboard_id",
+          "storyboard_version",
+          "profile",
+          "size_bytes",
+          "duration_seconds",
+          "display_width",
+          "display_height",
+          "has_audio",
+          "approved",
+          "latest",
+          "requested_by",
+          "created_at"
+        ],
+        "title": "VersionOut",
+        "type": "object"
+      },
+      "VersionPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VersionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "VersionPageOut",
+        "type": "object"
+      },
       "WorkerStatusOut": {
         "properties": {
           "alive": {
@@ -7307,6 +7784,197 @@
           }
         },
         "summary": "Get Storyboard",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/versions": {
+      "get": {
+        "description": "The versions of the project's output, newest first: one per successful render.",
+        "operationId": "list_versions_api_v1_creative_projects__project_id__versions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Versions",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/versions/{version_id}": {
+      "get": {
+        "description": "A version with its QA report and the inputs it used, each with its asset's rights status now (needs\n``assets.read`` too).",
+        "operationId": "get_version_api_v1_creative_projects__project_id__versions__version_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Version",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/versions/{version_id}/media-url": {
+      "post": {
+        "description": "A 5-minute URL for the version's video, to play (PLAY) or save (DOWNLOAD). Counts towards the hourly\nquota of full-resolution URLs (429 with ``Retry-After``) and is audited.",
+        "operationId": "version_media_url_api_v1_creative_projects__project_id__versions__version_id__media_url_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionMediaUrlIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedUrlOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Version Media Url",
         "tags": [
           "creative-projects"
         ]

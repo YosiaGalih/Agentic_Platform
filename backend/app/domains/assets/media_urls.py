@@ -123,11 +123,13 @@ class MediaUrlService:
         asset: Asset,
         version: AssetVersion | None,
         purpose: UrlPurpose,
+        filename: str | None = None,
     ) -> SignedUrl:
         """A full-resolution URL for ``version`` of ``asset``, which the caller found readable. Checks, in
         order: that the version is one of the asset's, the permission for what the asset is (an upload's
         original or a render output; denials audited), that the version is clean, the hourly quota; then signs
-        and records ``asset.media_url_issued`` in ``uow``."""
+        and records ``asset.media_url_issued`` in ``uow``. The browser saves the file as ``filename``, by
+        default the name it was uploaded with (a render output has none)."""
         if version is not None and version.asset_id != asset.id:
             # A caller's bug, not a client's request: an internal error, and no URL.
             raise RuntimeError("the version is not a version of the asset")
@@ -148,7 +150,8 @@ class MediaUrlService:
             raise _not_ready()
         await self._take_quota(principal)
         disposition: Disposition = "inline" if purpose is UrlPurpose.PLAY else "attachment"
-        signed = self._sign(version.storage_key, version.mime_type, disposition, asset.original_filename)
+        name = filename if filename is not None else asset.original_filename
+        signed = self._sign(version.storage_key, version.mime_type, disposition, name)
         uow.record(
             AuditEvent(
                 action="asset.media_url_issued",

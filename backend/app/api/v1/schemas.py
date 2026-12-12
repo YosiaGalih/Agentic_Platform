@@ -956,6 +956,66 @@ class RenderRequestedOut(BaseModel):
     project: CreativeProjectOut  # PLANNED and REVIEW go to EDITING
 
 
+class VersionOut(BaseModel):
+    """A version of the project's output: the video one successful render made. Never changed or deleted."""
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    asset_id: uuid.UUID  # the project's output asset
+    version_number: int
+    render_id: uuid.UUID
+    storyboard_id: uuid.UUID
+    storyboard_version: int
+    profile: str
+    size_bytes: int
+    duration_seconds: float | None
+    display_width: int | None
+    display_height: int | None
+    has_audio: bool | None
+    approved: bool = Field(description="This is the project's approved version.")
+    latest: bool = Field(description="This is the newest version, the one a review decides on.")
+    requested_by: UserRef = Field(description="Who requested the render that made this version.")
+    created_at: datetime
+    thumbnail: SignedUrlOut | None = None
+
+
+class VersionInputOut(BaseModel):
+    """An asset version the render used. ``rights_status`` is the asset's now: delivery needs CONFIRMED for
+    every input. ``source`` and ``license_note`` are as they were when the version was rendered."""
+
+    asset_id: uuid.UUID
+    asset_title: str
+    version_id: uuid.UUID
+    version_number: int
+    kind: MediaKindName
+    source: UploadSourceName
+    license_note: str | None
+    rights_status: Literal["UNCONFIRMED", "CONFIRMED", "REVOKED"]
+    archived: bool = Field(description="The asset is archived now; it stays an input of this version.")
+
+
+class VersionDetailOut(VersionOut):
+    qa_report: QaReportOut | None
+    tool_versions: dict[str, str] = Field(description="The tools that made the video, e.g. ffmpeg.")
+    scanner_engine: str | None
+    scanner_signatures: str | None
+    scanner_signature_date: datetime | None
+    inputs: list[VersionInputOut] = Field(description="In the order the storyboard first uses them.")
+    active_links_to_supersede: int = Field(
+        description="Active delivery links to other versions of the project: approving this version revokes "
+        "them."
+    )
+
+
+class VersionPageOut(BaseModel):
+    items: list[VersionOut]
+    next_cursor: str | None
+
+
+class VersionMediaUrlIn(RequestModel):
+    purpose: Literal["PLAY", "DOWNLOAD"]  # PLAY opens inline in the browser; DOWNLOAD saves the file
+
+
 # ---------------------------------------------------------------------- health
 class HealthOut(BaseModel):
     status: Literal["ok"]

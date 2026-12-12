@@ -22,13 +22,15 @@ from app.domains.media.errors import LeaseLost, SpoolFull
 from app.domains.media.jobs import MediaJobKind, claim_media_job
 from app.domains.media.render import RENDER_NAMESPACE, RenderProcessor
 from app.domains.media.spool import SandboxRun, SpoolClient, Workspace
-from app.infrastructure.storage import BUCKETS
+from app.infrastructure.storage import BUCKETS, content_disposition
 from app.media_sandbox.protocol import JobEnvelope, QaStep
 from app.media_worker import MediaWorker
 
 from tests.conftest import Harness, SeedUser
 from tests.support import media_files, sandbox
+from tests.support.assets import fetch_signed
 from tests.support.creative import (
+    PROJECTS,
     Member,
     StoredAsset,
     insert_asset,
@@ -409,6 +411,28 @@ async def test_a_storyboard_becomes_the_next_version_of_the_projects_output(
         f"{project['title']} v1",
         f"{project['title']} v2",
     ]
+
+    # Read back through the API: newest first; the inputs in the order the storyboard first uses them.
+    path = f"{PROJECTS}/{project['id']}/versions"
+    listed = (await creative.client.get(path)).json()["items"]
+    assert [(item["id"], item["latest"]) for item in listed] == [
+        (str(second_version), True),
+        (str(version_id), False),
+    ]
+    detail = (await creative.client.get(f"{path}/{version_id}")).json()
+    assert [item["version_id"] for item in detail["inputs"]] == [
+        str(asset.version_id) for asset in (clip, photo, rotated, song)
+    ]
+    assert detail["inputs"][3]["license_note"] == "Musik bebas royalti, lisensi #42"
+    assert detail["qa_report"] == qa
+    saved = await creative.client.post(f"{path}/{version_id}/media-url", json={"purpose": "DOWNLOAD"})
+    assert saved.status_code == 200, saved.text
+    fetched = await fetch_signed(test_storage, saved.json()["url"])
+    assert (fetched.status_code, fetched.content) == (200, video)
+    assert fetched.headers["content-type"] == "video/mp4"
+    assert fetched.headers["content-disposition"] == content_disposition(
+        "attachment", f"{project['title']} v1.mp4"
+    )
 
 
 async def test_a_render_that_fails_qa_ends_with_its_report_and_no_version(
