@@ -1,19 +1,41 @@
-"""Asset library: upload intents (``Idempotency-Key`` required) and their completion."""
+"""Asset library: upload intents (``Idempotency-Key`` required) and their completion; browsing, metadata,
+archiving and rights decisions; signed media URLs (docs/phase-2/DESIGN.md sections 5.5, 5.6 and 14)."""
 
 from __future__ import annotations
 
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Header, Response
+from fastapi import APIRouter, Header, Query, Response
 
 from app.api.deps import PrincipalDep, ServicesDep, UowDep
-from app.api.v1.schemas import AssetOut, AssetVersionOut, UploadIntentCreate, UploadIntentOut, UserRef
+from app.api.v1.schemas import (
+    AssetArchive,
+    AssetKindName,
+    AssetOut,
+    AssetPageOut,
+    AssetStatusName,
+    AssetUpdate,
+    AssetVersionOut,
+    OriginalUrlIn,
+    PreviewVariantName,
+    RightsDecisionIn,
+    SignedUrlOut,
+    UploadIntentCreate,
+    UploadIntentOut,
+    UserRef,
+)
+from app.domains.assets.library import AssetFilter, RightsDecision
+from app.domains.assets.media_urls import PreviewVariant, UrlPurpose
 from app.domains.assets.uploads import NewUpload, UploadIntentView, UploadSource
-from app.domains.assets.views import AssetView
+from app.domains.assets.views import AssetView, SignedUrl
 from app.domains.media.declarations import MediaKind
 
 router = APIRouter(prefix="/assets", tags=["assets"])
+
+
+def signed_url_out(signed: SignedUrl) -> SignedUrlOut:
+    return SignedUrlOut(url=signed.url, expires_at=signed.expires_at)
 
 
 def asset_out(asset: AssetView) -> AssetOut:
@@ -29,6 +51,13 @@ def asset_out(asset: AssetView) -> AssetOut:
         source=asset.source,
         license_note=asset.license_note,
         rights_status=asset.rights_status,
+        rights_decided_by=(
+            UserRef(id=asset.rights_decided_by_id, display_name=asset.rights_decided_by_name or "")
+            if asset.rights_decided_by_id is not None
+            else None
+        ),
+        rights_decided_at=asset.rights_decided_at,
+        rights_note=asset.rights_note,
         bound_project_id=asset.bound_project_id,
         original_filename=asset.original_filename,
         created_by=(
@@ -54,6 +83,7 @@ def asset_out(asset: AssetView) -> AssetOut:
             if latest is not None
             else None
         ),
+        thumbnail=signed_url_out(asset.thumbnail) if asset.thumbnail is not None else None,
     )
 
 
@@ -115,3 +145,107 @@ async def complete_upload(
     asset = await services.uploads.complete(uow, principal, intent_id)
     await uow.commit()
     return asset_out(asset)
+
+
+# ---------------------------------------------------------------------- library
+@router.get("", response_model=AssetPageOut)
+async def list_assets(
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+    business_unit_id: uuid.UUID | None = None,
+    kind: AssetKindName | None = None,
+    status: AssetStatusName | None = None,
+    q: Annotated[str | None, Query(max_length=400)] = None,
+    include_archived: bool = False,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    cursor: Annotated[str | None, Query(max_length=200)] = None,
+) -> AssetPageOut:
+    page = await services.asset_library.list_assets(
+        uow,
+        principal,
+        filters=AssetFilter(
+            business_unit_id=business_unit_id,
+            kind=kind,
+            status=status,
+            query=q,
+            include_archived=include_archived,
+        ),
+        limit=limit,
+        cursor=cursor,
+    )
+    return AssetPageOut(items=[asset_out(a) for a in page.items], next_cursor=page.next_cursor)
+
+
+@router.get("/{asset_id}", response_model=AssetOut)
+async def get_asset(
+    asset_id: uuid.UUID, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+) -> AssetOut:
+    return asset_out(await services.asset_library.get_asset(uow, principal, asset_id))
+
+
+@router.patch("/{asset_id}", response_model=AssetOut)
+async def update_asset(
+    asset_id: uuid.UUID, body: AssetUpdate, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+) -> AssetOut:
+    fields = body.model_fields_set - {"expected_version"}
+    asset = await services.asset_library.update_metadata(
+        uow,
+        principal,
+        asset_id,
+        expected_version=body.expected_version,
+        changes={name: getattr(body, name) for name in fields},
+    )
+    await uow.commit()
+    return asset_out(asset)
+
+
+@router.post("/{asset_id}/archive", response_model=AssetOut)
+async def archive_asset(
+    asset_id: uuid.UUID, body: AssetArchive, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+) -> AssetOut:
+    asset = await services.asset_library.archive(uow, principal, asset_id, reason=body.reason)
+    await uow.commit()
+    return asset_out(asset)
+
+
+@router.post("/{asset_id}/rights", response_model=AssetOut)
+async def decide_asset_rights(
+    asset_id: uuid.UUID,
+    body: RightsDecisionIn,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+) -> AssetOut:
+    asset = await services.asset_library.decide_rights(
+        uow,
+        principal,
+        asset_id,
+        decision=RightsDecision(body.decision),
+        note=body.note,
+        expected_version=body.expected_version,
+    )
+    await uow.commit()
+    return asset_out(asset)
+
+
+# ---------------------------------------------------------------------- media URLs
+@router.get("/{asset_id}/preview-url", response_model=SignedUrlOut)
+async def preview_url(
+    asset_id: uuid.UUID,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+    variant: PreviewVariantName = "preview",
+) -> SignedUrlOut:
+    signed = await services.media_urls.preview_url(uow, principal, asset_id, PreviewVariant(variant))
+    return signed_url_out(signed)
+
+
+@router.post("/{asset_id}/original-url", response_model=SignedUrlOut)
+async def original_url(
+    asset_id: uuid.UUID, body: OriginalUrlIn, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+) -> SignedUrlOut:
+    signed = await services.media_urls.original_url(uow, principal, asset_id, UrlPurpose(body.purpose))
+    await uow.commit()  # the audit event of the issued URL
+    return signed_url_out(signed)

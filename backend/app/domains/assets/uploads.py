@@ -439,4 +439,4 @@ class UploadService:
                 },
             )
         )
-        return asset_view(asset, version, principal.display_name)
+        return asset_view(asset, version, {principal.user_id: principal.display_name})

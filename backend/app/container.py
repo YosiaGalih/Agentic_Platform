@@ -15,6 +15,8 @@ from app.domains.agents.approvals import ApprovalService
 from app.domains.agents.controls import AgentControlService
 from app.domains.agents.notifications import NotificationService
 from app.domains.agents.runs import RunService
+from app.domains.assets.library import AssetLibrary
+from app.domains.assets.media_urls import MediaUrlService
 from app.domains.assets.uploads import UploadService
 from app.domains.audit.service import AuditWriter
 from app.domains.identity.admin import UserAdminService
@@ -51,6 +53,8 @@ class Services:
     notifications: NotificationService
     activity: ActivityService
     uploads: UploadService
+    media_urls: MediaUrlService
+    asset_library: AssetLibrary
 
     @classmethod
     def build(
@@ -93,6 +97,9 @@ class Services:
             max_job_attempts=settings.agent_job_max_attempts,
             has_fresh_mfa=sessions.has_fresh_mfa,
         )
+        media_urls = MediaUrlService(
+            authorizer=authorizer, storage=storage, clock=clock, settings=settings, limiter=limiter
+        )
         return cls(
             settings=settings,
             clock=clock,
@@ -129,6 +136,8 @@ class Services:
             uploads=UploadService(
                 authorizer=authorizer, storage=storage, clock=clock, settings=settings, limiter=limiter
             ),
+            media_urls=media_urls,
+            asset_library=AssetLibrary(authorizer=authorizer, clock=clock, media_urls=media_urls),
         )
 
     async def aclose(self) -> None:

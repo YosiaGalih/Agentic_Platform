@@ -89,6 +89,8 @@ class Uploader:
         unit: uuid.UUID | None = None,
         store: bool = True,
         stored_instead: bytes | None = None,
+        title: str | None = None,
+        license_note: str | None = None,
     ) -> dict[str, Any]:
         """Declare an upload and store it as a browser does; returns the intent. ``store=False`` stores
         nothing; ``stored_instead`` replaces the object behind the API's back (storage serving other bytes).
@@ -102,8 +104,9 @@ class Uploader:
                 "mime_type": mime,
                 "size_bytes": len(data),
                 "sha256": hashlib.sha256(data).hexdigest(),
-                "title": f"Upload {filename}",
+                "title": title or f"Upload {filename}",
                 "source": "OWN",
+                "license_note": license_note,
             },
             headers={"Idempotency-Key": f"media-test-{uuid.uuid4()}"},
         )
@@ -138,10 +141,20 @@ class Uploader:
         unit: uuid.UUID | None = None,
         store: bool = True,
         stored_instead: bytes | None = None,
+        title: str | None = None,
+        license_note: str | None = None,
     ) -> Upload:
         """Declare, store and complete an upload (see ``declare``): a SCANNING version and its INGEST job."""
         intent = await self.declare(
-            data, filename, mime, kind, unit=unit, store=store, stored_instead=stored_instead
+            data,
+            filename,
+            mime,
+            kind,
+            unit=unit,
+            store=store,
+            stored_instead=stored_instead,
+            title=title,
+            license_note=license_note,
         )
         completed = await self.client.post(f"{URL}/{intent['id']}/complete")
         assert completed.status_code == 200, completed.text

@@ -30,7 +30,8 @@ Vitest, Playwright.
   `kbt-incoming/<intent_id>`, `kbt-media/<unit>/<asset>/<version>/{original.<ext>,thumb.jpg,preview.mp4,output.mp4}`,
   `kbt-quarantine/<unit>/<version>`.
 - Kredensial storage per layanan persis §4 (api: Put incoming + Get media; media: Get/Delete incoming,
-  Put/Get media, Put quarantine; root hanya `storage` + `storage-init`).
+  Put/Get media, Put/Delete quarantine — Delete ditambahkan di Task 5 untuk purge karantina; root hanya
+  `storage` + `storage-init`).
 - URL bertanda tangan: PUT 300 s (`Content-Length` + `Content-Type` ditandatangani), GET 300 s. URL dan rahasia
   link tidak pernah masuk log, audit, pesan error, atau DB (hanya SHA-256 rahasia link).
 - Batas §6 (default = plafon; konfigurasi hanya boleh menurunkan, divalidasi saat start): video MP4/MOV
@@ -423,6 +424,60 @@ memakai volume temp sendiri; fixture media sudah ada sejak Task 4); tests `unit/
   kind} tanpa URL. Dipakai ulang Task 12.
 - Aturan: `source` tidak bisa diubah setelah upload; mengubah `license_note` mengembalikan hak pakai ke
   UNCONFIRMED (audit `asset.rights_reset`); aset unit lain → 404 (tanpa oracle).
+
+*As-built (Task 6):*
+1. **Visibilitas.** Semua route aset (termasuk PATCH, arsip, hak pakai, dan URL) mencari aset lewat
+   `visible_asset`: `assets.read` di unit aset, selain itu 404 tanpa oracle. Aset yang terlihat tetapi aksinya
+   tidak diizinkan → 403 dengan audit `authz.denied` (`asset.metadata.update`, `asset.archive`,
+   `asset.rights.decide`, `asset.media_url.issue`). Daftar memakai `units_for(..., action="asset.list")`:
+   menyebut unit di luar cakupan → 403 `SCOPE_DENIED`, tanpa `assets.read` di mana pun → 403
+   `PERMISSION_DENIED`; keduanya diaudit. Perubahan mengunci baris dengan `FOR NO KEY UPDATE`, sehingga baris
+   yang hanya mereferensikan aset (`KEY SHARE`) tidak terblokir.
+2. **Daftar.** Diurutkan `updated_at DESC, id DESC` (indeks `ix_assets_unit_updated`), dan cursor memuat
+   `(updated_at, id)`. Akibatnya, aset yang diedit saat seseorang sedang membuka halaman berikutnya pindah ke
+   atas dan tidak muncul lagi pada putaran itu sampai daftar dimuat ulang. `q` dicari di judul dan tag
+   (ILIKE; `%`, `_`, `\` di-escape; maks. 100 karakter; kosong = tanpa filter). Karakter kontrol menghasilkan
+   400 `q: control_characters`; tanpa pemeriksaan ini NUL akan menjadi 500 dari PostgreSQL. Arsip disembunyikan
+   kecuali `include_archived=true`.
+3. **`AssetOut.thumbnail`** (deviasi): `SignedUrlOut | null`, ditandatangani untuk versi CLEAN yang punya
+   thumbnail. Grid Task 7 jadi tidak perlu satu panggilan per kartu. Seperti `preview-url`, ini tidak diaudit
+   dan tidak dihitung kuota.
+4. **`AssetOut` memuat keputusan hak pakai** (deviasi): `rights_decided_by` (UserRef), `rights_decided_at`,
+   `rights_note`. UI Task 7 menampilkan siapa yang memutuskan dan catatannya (§5.5 "dengan catatan").
+5. **PATCH.** Body hanya berisi `expected_version` → 400 `body: no_changes`. `title`/`tags` null →
+   `null_not_allowed`. `source`/`rights_status` → `extra_forbidden`. Tag: satu baris ≤ 40 karakter; tag
+   kosong dibuang; duplikat yang hanya beda huruf besar-kecil dibuang (ejaan pertama dipakai); maksimal 10
+   setelah normalisasi → `too_many` (input mentah maks. 50 butir). PATCH tanpa perubahan nyata tidak menaikkan
+   versi dan tidak diaudit. Audit `asset.metadata.updated` {changed: [nama field], version}.
+6. **Reset hak pakai.** Mengubah `license_note` pada aset yang sudah diputuskan mengembalikannya ke
+   UNCONFIRMED dan mengosongkan `rights_decided_by/at/note`, dengan audit `asset.rights_reset`
+   {previous_status, version}. Field lain tidak me-reset keputusan.
+7. **Keputusan hak pakai** (deviasi): body wajib memuat `expected_version`. Versi basi → 409
+   `VERSION_CONFLICT`, sehingga penyetuju tidak mengonfirmasi catatan lisensi yang belum ia baca. `note` wajib:
+   multi-baris, ≤ 500, kosong → `too_short`. Keputusan yang sama dengan status sekarang tidak mengubah apa pun
+   (versi tetap, tanpa audit). Keputusan tetap boleh pada aset yang diarsipkan dan pada status apa pun.
+   RENDER_OUTPUT → 409 `RIGHTS_NOT_APPLICABLE`. Audit {previous_status, source, version}, tanpa teks catatan.
+8. **Arsip idempoten.** Arsip kedua mengembalikan keadaan sekarang; alasan pertama tetap dipakai dan tidak ada
+   audit baru. Audit `asset.archived` {status, version}, tanpa alasan. Aset arsip tetap bisa dibaca dan
+   metadatanya tetap bisa dikoreksi. Phase 2 tidak punya endpoint untuk memulihkan arsip.
+9. **`MediaUrlService.issue(uow, principal, *, asset, version, purpose, kind) -> SignedUrl`** (deviasi
+   signature): fungsi ini butuh `asset` (unit, nama file) dan mengembalikan dataclass domain; route
+   memetakannya ke `SignedUrlOut`. Urutan pemeriksaan: permission (403, diaudit) → versi CLEAN dengan
+   `storage_key` (409 `ASSET_NOT_READY`) → kuota (429 + `Retry-After`; Redis mati → 503) → tanda tangan →
+   audit `asset.media_url_issued` {version_id, purpose, kind}. Permintaan yang ditolak tidak diaudit sebagai
+   penerbitan. `original-url` untuk RENDER_OUTPUT → 409 `NOT_AN_UPLOAD`, karena hasil render dilayani dari
+   proyeknya (Task 12).
+10. **Preview.** Varian bawaan `preview`. Gambar tidak punya preview video, dan audio tidak punya keduanya →
+    409 `VARIANT_NOT_AVAILABLE`.
+11. **Header unduhan.** Content-Type file asli memakai MIME tervalidasi yang kanonis (`audio/mp3` dilayani
+    sebagai `audio/mpeg`). Turunan memakai `image/jpeg`/`video/mp4`, inline, tanpa nama file. PLAY berarti
+    inline dan DOWNLOAD berarti attachment, keduanya lewat `content_disposition()`. Sudah diuji dengan nama
+    yang memuat tanda kutip, `;`, emoji, CR/LF (sudah dilebur saat deklarasi), dan nama CJK 247 karakter: hanya
+    satu fallback ASCII bertanda kutip, dan header seluruhnya ASCII. Respons API sudah `Cache-Control:
+    no-store` (middleware), jadi URL bertanda tangan tidak di-cache.
+12. **Tes kuota** memakai `media_url_rate_limit_per_hour=2`, bukan 61 panggilan; jalur kodenya sama.
+    OpenAPI diregenerasi (49 path). Helper tes baru ada di `tests/support/assets.py`, dan
+    `Uploader.upload(..., title=, license_note=)`.
 
 - [ ] Test izin: Creative Op mengunduh asli di unitnya → 200 + audit; Marketing Op dan Viewer → 403 untuk
   asli, 200 untuk preview; unit lain → 404; aset belum CLEAN → 409 `ASSET_NOT_READY`; URL ke-61 dalam satu jam
