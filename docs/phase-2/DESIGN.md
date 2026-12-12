@@ -112,6 +112,16 @@ Browser ─▶ edge ─┬─ /api/ ──────────▶ api ──
 - **Spool**: volume Docker bernama (bukan bind mount host). Dispatcher menulis `jobs/<id>/job.json` + input;
   sandbox menulis `result.json` + output; dispatcher menghapus direktori di `finally`. Sandbox membangun argv
   sendiri dari `job.json` (validasi ulang) — tidak pernah mengeksekusi argv dari file.
+- **Platform**: seperti Phase 0/1, target Phase 2 adalah Docker Compose (lokal dan CI, ADR-007). Pemetaan
+  "tanpa jaringan + volume bersama" di atas hanya berlaku pada satu host Docker. ADR-013 mencatat **sifat**
+  yang wajib dipertahankan di produksi: sandbox tanpa jaringan, tanpa secret, rootfs read-only, batas sumber
+  daya, dan pertukaran file hanya lewat dispatcher. Contohnya pod terpisah dengan NetworkPolicy deny-all +
+  volume RWX, atau runtime gVisor. Pemetaan produksi ikut keputusan hosting (§14 #1). Uji isolasi menguji
+  sifat-sifat itu, bukan detail Compose, agar bisa diulang di platform produksi.
+- **Kapasitas** [Menebak: puluhan upload dan beberapa render per hari]: satu sandbox mengerjakan job satu per
+  satu (`MEDIA_SANDBOX_CONCURRENCY=1`, dapat dinaikkan). Sebelum menyalin input, dispatcher memeriksa ruang
+  kosong spool. Satu render dibatasi total input 8 GiB (konfigurasi); lebih dari itu ditolak dengan kode
+  yang jelas, bukan memenuhi disk.
 - **Proses sandbox**: argv list tanpa shell; `prlimit` (CPU, address space, ukuran file, jumlah proses) +
   timeout per proses; container `network_mode: none`, `cap_drop: [ALL]`, `no-new-privileges`, `read_only`,
   `pids_limit`, batas memori/CPU.
@@ -135,6 +145,9 @@ Browser ─▶ edge ─┬─ /api/ ──────────▶ api ──
 ### 5.2 Brief → storyboard → render → QA
 Status proyek (blueprint §3.4B): `DRAFT → BRIEF_APPROVED → PLANNED → (GENERATING, dicadangkan) → EDITING → QA →
 REVIEW → APPROVED → DELIVERED`, dengan `REVIEW → EDITING` saat *request changes* (ronde revisi +1).
+`DELIVERED` bukan status akhir: revisi setelah klien melihat hasil memakai **buka kembali**
+(`APPROVED|DELIVERED → EDITING`, butuh `creative.approve` + alasan, ronde revisi +1, audit `project.reopened`),
+sehingga riwayat versi tetap dalam satu proyek.
 1. Proyek dibuat di unit; aset unit yang `CLEAN` dipilih ke proyek (asset selection).
 2. Brief berversi (manusia atau tool agent `draft_creative_brief`); versi disetujui oleh pemegang
    `creative.approve` → `BRIEF_APPROVED`.
@@ -154,9 +167,12 @@ REVIEW → APPROVED → DELIVERED`, dengan `REVIEW → EDITING` saat *request ch
   FFmpeg/ClamAV, dan job yang membuatnya.
 
 ### 5.4 Delivery
-1. `POST …/deliveries` (butuh `deliveries.manage` + step-up MFA; proyek `APPROVED`; hanya versi yang
-   disetujui) → rahasia 256-bit dibuat, **hanya hash SHA-256** yang disimpan; default kedaluwarsa 72 jam
-   (maks 30 hari), batas 5 unduhan; rahasia ditampilkan sekali.
+1. `POST …/deliveries` (butuh `deliveries.manage` + step-up MFA; proyek `APPROVED` atau `DELIVERED`; hanya
+   versi yang saat ini disetujui) → rahasia 256-bit dibuat, **hanya hash SHA-256** yang disimpan; default
+   kedaluwarsa 72 jam (maks 30 hari), batas 5 unduhan; rahasia ditampilkan sekali. Satu proyek boleh punya
+   beberapa link aktif (mis. per penerima, atau pengganti link yang kedaluwarsa/terkunci), maksimal 10.
+   Menyetujui versi baru **mencabut otomatis** link aktif ke versi lama (alasan `SUPERSEDED`, diaudit); dialog
+   persetujuan menyebut berapa link yang akan tercabut.
 2. Link berbentuk `https://<host>/d/<link_id>#<secret>`: rahasia ada di *fragment* sehingga tidak pernah
    terkirim di URL request dan tidak tercatat di log.
 3. Halaman publik `/d/[id]` membaca fragment dan mengirim rahasia di body `POST /api/v1/deliveries/{id}/redeem`
@@ -182,6 +198,12 @@ REVIEW → APPROVED → DELIVERED`, dengan `REVIEW → EDITING` saat *request ch
 ### 6.2 FFmpeg/ffprobe input
 `-nostdin -hide_banner -protocol_whitelist file -f <demuxer dipatok>`, plus batas alokasi (`-max_alloc`). Tidak
 pernah memakai input URL, playlist, `concat` demuxer, atau `image2` dengan pola.
+
+Setiap video juga didekode penuh saat ingest (`-f null`, timeout sebanding durasi). File yang rusak ditolak
+saat itu, tidak baru ketahuan saat render. Render membaca **file asli**, bukan salinan kerja 1080p. Alasannya,
+crop vertikal (`FILL` ke 1080×1920) dari sumber 4K jauh lebih tajam daripada dari salinan 1080p, dan ingest
+tidak perlu mentranskode. Sumber HDR (PQ/HLG) diterima dengan tanda peringatan; konversi warnanya *best
+effort*.
 
 ### 6.3 Output render
 - MP4 H.264 High `yuv420p` 30 fps, AAC 48 kHz stereo, `+faststart`.
@@ -397,3 +419,24 @@ Sumber kebenaran: `policy.py` → `sync-rbac`; matrix test diperbarui.
    maksimal 3 kali. Kegagalan validasi tidak di-retry.
 9. **Preview** tanpa watermark. Hanya versi yang disetujui yang bisa dikirim.
 10. **Agent worker** mendapat role DB sendiri sekarang, menutup temuan THREAT_MODEL_PHASE1 §6.
+11. **Revisi setelah delivery** memakai "buka kembali" proyek yang sama (§5.2), bukan proyek baru.
+12. **Menyetujui versi baru** mencabut otomatis link ke versi lama; satu proyek boleh punya hingga 10 link
+    aktif untuk versi yang disetujui (§5.4).
+13. **Target Phase 2** adalah Docker Compose. Sifat isolasi menjadi kontrak untuk produksi, sedangkan
+    pemetaannya mengikuti keputusan hosting (§4).
+14. **Satu sandbox, satu job pada satu waktu**; total input per render dibatasi 8 GiB (§4).
+15. **Tanpa salinan kerja 1080p**: render membaca file asli, dan ingest mendekode penuh setiap video (§6.2).
+
+## 20. Pertanyaan untuk pemilik produk (jawaban dimasukkan ke dokumen ini)
+1. **Hak pakai aset** — apa yang diblokir oleh data hak pakai?
+   - **Rekomendasi:** delivery diblokir sampai setiap aset yang dipakai di versi itu sudah dikonfirmasi hak
+     pakainya oleh pemegang `creative.approve`.
+   - Setiap versi membawa daftar input beserta sumber dan lisensinya.
+   - Aset `CLIENT_PROVIDED` hanya boleh dipakai di proyek tempat ia di-upload.
+   - Menyusun storyboard tidak diblokir.
+2. **Unduhan resolusi penuh oleh tim internal**
+   - **Rekomendasi:** pemegang `creative.read` boleh memutar dan mengunduh *hasil render* 1080p, supaya
+     approver menilai file yang persis akan dikirim, bukan preview 480p.
+   - Unduhan *file asli* butuh permission baru `assets.download_original` (Owner, Admin, Creative Op, Stock Op
+     di unitnya).
+   - Semua lewat URL bertanda tangan 5 menit, diaudit, dengan rate limit per user, tanpa unduhan massal.
