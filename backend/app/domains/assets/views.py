@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import NotFound
+from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
 from app.infrastructure.models import Asset, AssetVersion, User
@@ -153,14 +154,23 @@ async def user_names(session: AsyncSession, user_ids: Collection[uuid.UUID]) -> 
 
 
 async def visible_asset(
-    session: AsyncSession, principal: Principal, asset_id: uuid.UUID, *, for_update: bool = False
+    session: AsyncSession,
+    principal: Principal,
+    asset_id: uuid.UUID,
+    *,
+    authorizer: Authorizer,
+    action: str,
+    for_update: bool = False,
 ) -> Asset:
-    """The asset when the principal may read assets in its unit. A missing asset and another unit's asset
-    are the same ``NotFound``, so the answer is no oracle for what other units hold.
+    """The asset when the principal may read assets in its unit.
+
+    Without ``assets.read`` in any unit the request is a ``PERMISSION_DENIED``, audited as ``action`` like the
+    list: the answer is the same for every id, so it reveals nothing. With it, a missing asset and another
+    unit's asset are the same ``NotFound``, so the answer is no oracle for what other units hold.
 
     ``for_update`` takes ``FOR NO KEY UPDATE``: rows that reference the asset (selections, render inputs) only
     take ``KEY SHARE`` and are not blocked by a metadata change."""
-    readable = principal.business_units_with(Permission.ASSETS_READ)
+    readable = await authorizer.units_for(principal, Permission.ASSETS_READ, None, action=action)
     statement = select(Asset).where(Asset.id == asset_id, Asset.business_unit_id.in_(readable))
     if for_update:
         statement = statement.with_for_update(key_share=True).execution_options(populate_existing=True)

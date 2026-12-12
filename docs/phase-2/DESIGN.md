@@ -444,8 +444,8 @@ Sumber kebenaran: `policy.py` → `sync-rbac`; matrix test diperbarui.
 - **Event baru:**
   - asset: `upload_intent.created`, `upload.completed`, `scan.clean`, `scan.quarantined`, `ingest.rejected`,
     `archived`, `metadata.updated`, `rights_confirmed`, `rights_revoked`, `rights_reset` (as-built Task 6:
-    `license_note` berubah setelah hak pakai diputuskan), `media_url_issued` (resolusi penuh: hasil render dan
-    file asli);
+    `license_note` berubah setelah hak pakai dikonfirmasi; hak pakai yang dicabut tidak di-reset),
+    `media_url_issued` (resolusi penuh: hasil render dan file asli);
   - creative: `project.created`, `project.reopened`, `brief.approved`, `storyboard.created`,
     `render.requested`, `render.succeeded`, `render.failed`, `review.comment`, `review.decided`;
   - delivery: `link.created`, `link.revoked` (alasan manual/`SUPERSEDED`), `link.redeemed`,

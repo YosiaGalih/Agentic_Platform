@@ -134,6 +134,25 @@ async def test_a_creative_operator_cannot_decide_rights(
     assert await _rights_row(admin_db, upload.asset_id) == ("UNCONFIRMED", None, False, None)
 
 
+@pytest.mark.parametrize("role", ["viewer_auditor", "marketing_operator"])
+async def test_readers_cannot_decide_rights(
+    uploader: Uploader, harness: Harness, seed_user: SeedUser, admin_db: asyncpg.Connection, role: str
+) -> None:
+    upload = await _upload(uploader)
+    reader, client = await signed_in(harness, seed_user, "reader", (role, "CLIENT_SERVICES"))
+
+    for decision in ("CONFIRM", "REVOKE"):
+        response = await _decide(client, upload.asset_id, decision, 1)
+        assert error_of(response) == (403, "PERMISSION_DENIED")
+    assert await last_denial(admin_db, reader.id) == (
+        "permission_denied",
+        "asset.rights.decide",
+        "creative.approve",
+    )
+    assert await _rights_row(admin_db, upload.asset_id) == ("UNCONFIRMED", None, False, None)
+    assert await asset_events(admin_db, upload.asset_id, *DECISIONS) == []
+
+
 async def test_a_unit_administrator_decides_only_in_their_unit(
     uploader: Uploader, harness: Harness, seed_user: SeedUser
 ) -> None:
@@ -177,6 +196,37 @@ async def test_changing_the_license_note_puts_decided_rights_back_to_unconfirmed
         uploader.user_id,
         {"previous_status": "CONFIRMED", "version": body["version"]},
     )
+
+
+async def test_a_revocation_stands_when_the_license_note_changes(
+    uploader: Uploader, owner: tuple[SeededUser, httpx.AsyncClient], admin_db: asyncpg.Connection
+) -> None:
+    # Only a decider undoes a revocation: an edit of the note by the uploader does not.
+    approver, client = owner
+    upload = await _upload(uploader)
+    confirmed = (
+        await _decide(client, upload.asset_id, "CONFIRM", await _version(client, upload.asset_id))
+    ).json()
+    revoked = (
+        await _decide(client, upload.asset_id, "REVOKE", confirmed["version"], note="Lisensi berakhir.")
+    ).json()
+
+    noted = await uploader.client.patch(
+        f"{ASSETS}/{upload.asset_id}",
+        json={"expected_version": revoked["version"], "license_note": "Lisensi diperpanjang."},
+    )
+
+    assert noted.status_code == 200, noted.text
+    body = noted.json()
+    assert (body["rights_status"], body["rights_note"], body["license_note"]) == (
+        "REVOKED",
+        "Lisensi berakhir.",
+        "Lisensi diperpanjang.",
+    )
+    assert body["rights_decided_by"]["id"] == str(approver.id)
+    assert await _rights_row(admin_db, upload.asset_id) == ("REVOKED", approver.id, True, "Lisensi berakhir.")
+    events = await asset_events(admin_db, upload.asset_id, *DECISIONS)
+    assert [action for action, _, _ in events] == ["asset.rights_confirmed", "asset.rights_revoked"]
 
 
 async def test_a_decision_on_a_license_note_the_approver_has_not_seen_is_a_conflict(

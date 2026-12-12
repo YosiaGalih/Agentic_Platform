@@ -88,7 +88,9 @@ class MediaUrlService:
     async def preview_url(
         self, uow: UnitOfWork, principal: Principal, asset_id: uuid.UUID, variant: PreviewVariant
     ) -> SignedUrl:
-        asset = await visible_asset(uow.session, principal, asset_id)
+        asset = await visible_asset(
+            uow.session, principal, asset_id, authorizer=self._authorizer, action="asset.preview_url.issue"
+        )
         version = await current_version(uow.session, asset)
         if version is None or version.scan_status != "CLEAN":
             raise _not_ready()
@@ -105,13 +107,13 @@ class MediaUrlService:
         self, uow: UnitOfWork, principal: Principal, asset_id: uuid.UUID, purpose: UrlPurpose
     ) -> SignedUrl:
         """The uploaded file of an asset in the library."""
-        asset = await visible_asset(uow.session, principal, asset_id)
+        asset = await visible_asset(
+            uow.session, principal, asset_id, authorizer=self._authorizer, action="asset.media_url.issue"
+        )
         if asset.kind == "RENDER_OUTPUT":
             raise Conflict("A render output is played from its creative project.", code="NOT_AN_UPLOAD")
         version = await current_version(uow.session, asset)
-        return await self.issue(
-            uow, principal, asset=asset, version=version, purpose=purpose, kind=FullResolution.ORIGINAL
-        )
+        return await self.issue(uow, principal, asset=asset, version=version, purpose=purpose)
 
     async def issue(
         self,
@@ -121,11 +123,15 @@ class MediaUrlService:
         asset: Asset,
         version: AssetVersion | None,
         purpose: UrlPurpose,
-        kind: FullResolution,
     ) -> SignedUrl:
         """A full-resolution URL for ``version`` of ``asset``, which the caller found readable. Checks, in
-        order: the permission for ``kind`` (denials audited), that the version is clean, the hourly quota;
-        then signs and records ``asset.media_url_issued`` in ``uow``."""
+        order: that the version is one of the asset's, the permission for what the asset is (an upload's
+        original or a render output; denials audited), that the version is clean, the hourly quota; then signs
+        and records ``asset.media_url_issued`` in ``uow``."""
+        if version is not None and version.asset_id != asset.id:
+            # A caller's bug, not a client's request: an internal error, and no URL.
+            raise RuntimeError("the version is not a version of the asset")
+        kind = FullResolution.RENDER_OUTPUT if asset.kind == "RENDER_OUTPUT" else FullResolution.ORIGINAL
         permission = _PERMISSION[kind]
         if not principal.can_in_business_unit(permission, asset.business_unit_id):
             raise await self._authorizer.deny(

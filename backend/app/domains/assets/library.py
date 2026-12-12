@@ -19,6 +19,7 @@ from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import func, or_, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import Clock
@@ -150,7 +151,9 @@ class AssetLibrary:
         return AssetPage(items=items, next_cursor=next_cursor)
 
     async def get_asset(self, uow: UnitOfWork, principal: Principal, asset_id: uuid.UUID) -> AssetView:
-        asset = await visible_asset(uow.session, principal, asset_id)
+        asset = await visible_asset(
+            uow.session, principal, asset_id, authorizer=self._authorizer, action="asset.get"
+        )
         return (await self._views(uow.session, [asset]))[0]
 
     # ------------------------------------------------------------------ change
@@ -189,7 +192,8 @@ class AssetLibrary:
         for name in changed:
             setattr(asset, name, changes[name])
         previous_rights = asset.rights_status
-        rights_reset = "license_note" in changed and previous_rights != "UNCONFIRMED"
+        # A confirmation covered the note as it was; a revocation stands until a decider changes it.
+        rights_reset = "license_note" in changed and previous_rights == "CONFIRMED"
         if rights_reset:
             asset.rights_status = "UNCONFIRMED"
             asset.rights_decided_by = None
@@ -276,7 +280,9 @@ class AssetLibrary:
         *,
         action: str,
     ) -> Asset:
-        asset = await visible_asset(uow.session, principal, asset_id, for_update=True)
+        asset = await visible_asset(
+            uow.session, principal, asset_id, authorizer=self._authorizer, action=action, for_update=True
+        )
         if not principal.can_in_business_unit(permission, asset.business_unit_id):
             raise await self._authorizer.deny(
                 principal,
@@ -317,24 +323,27 @@ class AssetLibrary:
 
     async def _views(self, session: AsyncSession, assets: list[Asset]) -> list[AssetView]:
         """Views with each asset's newest version, the names of its creator and rights decider and (when
-        clean) a thumbnail URL, in two queries whatever the number of assets."""
+        clean) a thumbnail URL of its current version, in at most three queries whatever the number of assets
+        and of their versions."""
         if not assets:
             return []
-        ids = [asset.id for asset in assets]
-        versions = list(
-            (
-                await session.execute(
-                    select(AssetVersion)
-                    .where(AssetVersion.asset_id.in_(ids))
-                    .order_by(AssetVersion.asset_id, AssetVersion.version_number.desc())
-                )
-            ).scalars()
+        newest = (
+            select(AssetVersion)
+            .where(AssetVersion.asset_id.in_([asset.id for asset in assets]))
+            .order_by(AssetVersion.asset_id, AssetVersion.version_number.desc())
+            .ext(distinct_on(AssetVersion.asset_id))
         )
-        latest: dict[uuid.UUID, AssetVersion] = {}
-        by_id: dict[uuid.UUID, AssetVersion] = {}
-        for version in versions:
-            latest.setdefault(version.asset_id, version)
-            by_id[version.id] = version
+        latest = {version.asset_id: version for version in (await session.execute(newest)).scalars()}
+        by_id = {version.id: version for version in latest.values()}
+        # The current version is the newest clean one: older than the newest while a newer one is processing.
+        missing = {
+            asset.current_version_id
+            for asset in assets
+            if asset.current_version_id is not None and asset.current_version_id not in by_id
+        }
+        if missing:
+            current = select(AssetVersion).where(AssetVersion.id.in_(missing))
+            by_id |= {version.id: version for version in (await session.execute(current)).scalars()}
         names = await user_names(session, people_of(assets))
         return [
             asset_view(

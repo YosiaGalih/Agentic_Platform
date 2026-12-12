@@ -423,13 +423,18 @@ memakai volume temp sendiri; fixture media sudah ada sejak Task 4); tests `unit/
 - `MediaUrlService.issue(uow, principal, *, version: AssetVersion, purpose, kind: ORIGINAL|RENDER_OUTPUT)
   -> SignedUrlOut{url, expires_at}`: rate limit per user, audit `asset.media_url_issued` {version_id, purpose,
   kind} tanpa URL. Dipakai ulang Task 12.
-- Aturan: `source` tidak bisa diubah setelah upload; mengubah `license_note` mengembalikan hak pakai ke
-  UNCONFIRMED (audit `asset.rights_reset`); aset unit lain → 404 (tanpa oracle).
+- Aturan: `source` tidak bisa diubah setelah upload; mengubah `license_note` mengembalikan hak pakai yang
+  CONFIRMED ke UNCONFIRMED (audit `asset.rights_reset`), sedangkan REVOKED tetap REVOKED; aset unit lain → 404
+  (tanpa oracle).
 
 *As-built (Task 6):*
 1. **Visibilitas.** Semua route aset (termasuk PATCH, arsip, hak pakai, dan URL) mencari aset lewat
-   `visible_asset`: `assets.read` di unit aset, selain itu 404 tanpa oracle. Aset yang terlihat tetapi aksinya
-   tidak diizinkan → 403 dengan audit `authz.denied` (`asset.metadata.update`, `asset.archive`,
+   `visible_asset`. Tanpa `assets.read` di unit mana pun → 403 `PERMISSION_DENIED`, diaudit dengan aksi
+   route-nya (`asset.get`, `asset.metadata.update`, `asset.archive`, `asset.rights.decide`,
+   `asset.preview_url.issue`, `asset.media_url.issue`). Jawabannya sama untuk id apa pun, jadi tidak menjadi
+   oracle. Punya `assets.read` tetapi tidak di unit aset → 404 tanpa audit. (Sebelum review M1, pengguna tanpa
+   `assets.read` mendapat 404 tanpa audit, berbeda dengan daftar yang memberi 403.) Aset yang terlihat tetapi
+   aksinya tidak diizinkan → 403 dengan audit `authz.denied` (`asset.metadata.update`, `asset.archive`,
    `asset.rights.decide`, `asset.media_url.issue`). Daftar memakai `units_for(..., action="asset.list")`:
    menyebut unit di luar cakupan → 403 `SCOPE_DENIED`, tanpa `assets.read` di mana pun → 403
    `PERMISSION_DENIED`; keduanya diaudit. Perubahan mengunci baris dengan `FOR NO KEY UPDATE`, sehingga baris
@@ -450,9 +455,12 @@ memakai volume temp sendiri; fixture media sudah ada sejak Task 4); tests `unit/
    kosong dibuang; duplikat yang hanya beda huruf besar-kecil dibuang (ejaan pertama dipakai); maksimal 10
    setelah normalisasi → `too_many` (input mentah maks. 50 butir). PATCH tanpa perubahan nyata tidak menaikkan
    versi dan tidak diaudit. Audit `asset.metadata.updated` {changed: [nama field], version}.
-6. **Reset hak pakai.** Mengubah `license_note` pada aset yang sudah diputuskan mengembalikannya ke
+6. **Reset hak pakai.** Mengubah `license_note` pada aset yang hak pakainya CONFIRMED mengembalikannya ke
    UNCONFIRMED dan mengosongkan `rights_decided_by/at/note`, dengan audit `asset.rights_reset`
-   {previous_status, version}. Field lain tidak me-reset keputusan.
+   {previous_status, version}. Konfirmasi hanya berlaku untuk catatan yang dibaca penyetuju. REVOKED tidak
+   berubah: pencabutan berlaku sampai pemegang `creative.approve` memutuskan lagi. (Sebelum review M1, REVOKED
+   juga kembali ke UNCONFIRMED, sehingga editor metadata tanpa `creative.approve` bisa menghapus pencabutan.)
+   Field lain tidak me-reset keputusan.
 7. **Keputusan hak pakai** (deviasi): body wajib memuat `expected_version`. Versi basi → 409
    `VERSION_CONFLICT`, sehingga penyetuju tidak mengonfirmasi catatan lisensi yang belum ia baca. `note` wajib:
    multi-baris, ≤ 500, kosong → `too_short`. Keputusan yang sama dengan status sekarang tidak mengubah apa pun
@@ -461,11 +469,14 @@ memakai volume temp sendiri; fixture media sudah ada sejak Task 4); tests `unit/
 8. **Arsip idempoten.** Arsip kedua mengembalikan keadaan sekarang; alasan pertama tetap dipakai dan tidak ada
    audit baru. Audit `asset.archived` {status, version}, tanpa alasan. Aset arsip tetap bisa dibaca dan
    metadatanya tetap bisa dikoreksi. Phase 2 tidak punya endpoint untuk memulihkan arsip.
-9. **`MediaUrlService.issue(uow, principal, *, asset, version, purpose, kind) -> SignedUrl`** (deviasi
+9. **`MediaUrlService.issue(uow, principal, *, asset, version, purpose) -> SignedUrl`** (deviasi
    signature): fungsi ini butuh `asset` (unit, nama file) dan mengembalikan dataclass domain; route
-   memetakannya ke `SignedUrlOut`. Urutan pemeriksaan: permission (403, diaudit) → versi CLEAN dengan
-   `storage_key` (409 `ASSET_NOT_READY`) → kuota (429 + `Retry-After`; Redis mati → 503) → tanda tangan →
-   audit `asset.media_url_issued` {version_id, purpose, kind}. Permintaan yang ditolak tidak diaudit sebagai
+   memetakannya ke `SignedUrlOut`. `kind` dan izinnya diturunkan dari `asset.kind` (RENDER_OUTPUT →
+   `creative.read`, selain itu `assets.download_original`), dan versi milik aset lain → `RuntimeError` (500,
+   tanpa URL). Jadi pemanggil, termasuk Task 12, tidak bisa memilih izin yang lebih longgar untuk file asli.
+   (Sebelum review M1, `kind` adalah parameter.) Urutan pemeriksaan: permission (403, diaudit) → versi CLEAN
+   dengan `storage_key` (409 `ASSET_NOT_READY`) → kuota (429 + `Retry-After`; Redis mati → 503) → tanda tangan
+   → audit `asset.media_url_issued` {version_id, purpose, kind}. Permintaan yang ditolak tidak diaudit sebagai
    penerbitan. `original-url` untuk RENDER_OUTPUT → 409 `NOT_AN_UPLOAD`, karena hasil render dilayani dari
    proyeknya (Task 12).
 10. **Preview.** Varian bawaan `preview`. Gambar tidak punya preview video, dan audio tidak punya keduanya →
@@ -594,12 +605,29 @@ upload/storage, dan media. Temuan yang diterima dikerjakan sebelum M2; status di
    ditinggalkan menahan ingest sekitar 52 menit. Objek `kbt-media` juga tidak dihapus bila job gagal.
 4. **Purge `kbt-incoming`** (berikutnya). Objek yang dibuat ulang lewat URL PUT yang masih berlaku setelah ingest
    tidak pernah dihapus.
-5. **Temuan API** (berikutnya):
-   - Reset hak pakai hanya dari status CONFIRMED.
-   - Cursor yang dirusak harus memberi 400, bukan 500.
-   - `media_urls.issue` harus memeriksa jenis aset dan kepemilikan versi.
-   - `_views` harus berhenti memuat semua versi.
-   - Celah tes otorisasi harus ditutup.
+5. **Temuan API** (selesai):
+   - Reset hak pakai hanya dari CONFIRMED; REVOKED tetap REVOKED (as-built Task 6 catatan 6).
+   - Cursor yang dirusak memberi 400 `invalid_cursor`, bukan 500. Ini berlaku untuk semua cursor keyset
+     (`app/core/pagination.py`) dan untuk cursor audit (`seq` maks. 2^63−1, batas `bigint`). Penyebab 500
+     sebelumnya (diverifikasi dengan menjalankan tes baru pada kode lama): id yang bukan string (angka, daftar,
+     objek), waktu yang keluar dari tahun 1–9999 saat dikonversi ke UTC, dan `seq` yang melebihi `bigint`; dua
+     yang terakhir baru gagal di driver. Waktu dengan offset lain kini dikonversi ke UTC. Tes unit baru:
+     `test_pagination.py`.
+   - `MediaUrlService.issue` menurunkan `kind` dari aset dan menolak versi milik aset lain (catatan 9).
+   - `_views` memuat versi terbaru tiap aset dengan `DISTINCT ON`, dan versi current yang lebih lama lewat satu
+     query tambahan. Totalnya paling banyak tiga query, tidak lagi semua versi setiap aset.
+   - Pengguna tanpa `assets.read` di mana pun mendapat 403 yang diaudit di setiap route aset, sama seperti
+     daftar (catatan 1). Alasannya: penolakan izin harus tercatat, dan jawaban yang sama untuk id apa pun tidak
+     membocorkan keberadaan aset.
+   - Skema PATCH aset di OpenAPI tidak lagi menampilkan `null` untuk `title`/`tags`, sesuai perilakunya (400
+     `null_not_allowed`).
+   - Tes baru: Viewer/Auditor dan Marketing Op tidak bisa memutuskan hak pakai (403 + audit); pencabutan tetap
+     berlaku setelah catatan lisensi diubah; upload REJECTED tidak punya URL; aset yang versi barunya masih
+     diproses menampilkan versi terbaru tetapi melayani thumbnail dan file asli dari versi yang sudah lolos.
+   - Ditemukan, di luar cakupan M1 (belum dikerjakan): OpenAPI mengiklankan 422 `HTTPValidationError` di sekitar
+     40 operasi, padahal API menjawab 400 `VALIDATION_FAILED` dengan `ErrorResponse` (`app/core/errors.py`).
+     `TaskUpdate.title` juga diiklankan nullable, padahal route-nya menolak null. Perbaikannya ada di pembuatan
+     OpenAPI, dan `test_api_surface.py` perlu memeriksanya.
 6. **Log dan upload** (berikutnya):
    - URL bertanda tangan tidak boleh masuk error log nginx.
    - Logger botocore/urllib3 ditahan di WARNING.

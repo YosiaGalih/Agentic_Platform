@@ -4,6 +4,8 @@ API and stay PROCESSING here: nothing in this file needs the media worker."""
 
 from __future__ import annotations
 
+import base64
+import json
 import uuid
 from datetime import datetime
 from typing import Any
@@ -104,6 +106,16 @@ async def test_invalid_list_parameters_are_field_errors(uploader: Uploader) -> N
     assert field_errors(await client.get(ASSETS, params={"cursor": "bukan-kursor"})) == [
         ("cursor", "invalid_cursor")
     ]
+    # Well-formed base64 JSON holding the wrong values: a 400 too, never a 500 (more in test_pagination.py).
+    for tampered in (
+        {"t": "2026-12-12T12:00:00+00:00", "i": 5},
+        {"t": "0001-01-01T00:00:00+01:00", "i": str(uuid.uuid4())},
+        ["2026-12-12T12:00:00+00:00", str(uuid.uuid4())],
+    ):
+        cursor = base64.urlsafe_b64encode(json.dumps(tampered).encode()).rstrip(b"=").decode()
+        assert field_errors(await client.get(ASSETS, params={"cursor": cursor})) == [
+            ("cursor", "invalid_cursor")
+        ]
     assert field_errors(await client.get(ASSETS, params={"kind": "DOCUMENT"}))[0][0] == "kind"
     assert field_errors(await client.get(ASSETS, params={"limit": 101}))[0][0] == "limit"
 
@@ -140,15 +152,38 @@ async def test_other_units_assets_are_not_found_and_naming_their_unit_is_denied(
     assert tuple(row) == ("Rapat klien", None, "UNCONFIRMED", 1)
 
 
-async def test_without_asset_read_the_library_is_denied_and_assets_are_not_found(
+async def test_without_asset_read_anywhere_every_asset_route_is_denied_and_audited(
     uploader: Uploader, harness: Harness, seed_user: SeedUser, admin_db: asyncpg.Connection
 ) -> None:
+    # The answer does not depend on the asset (a made-up id gets the same), so it is no oracle; unlike a
+    # 404, the attempt is on the audit trail.
     upload = await _video(uploader, "Rapat klien")
     sales, client = await signed_in(harness, seed_user, "sales", ("sales_cs", "CLIENT_SERVICES"))
 
     assert error_of(await client.get(ASSETS)) == (403, "PERMISSION_DENIED")
     assert await last_denial(admin_db, sales.id) == ("permission_denied", "asset.list", "assets.read")
-    assert error_of(await client.get(f"{ASSETS}/{upload.asset_id}")) == (404, "NOT_FOUND")
+    routes: list[tuple[str, str, str, dict[str, Any] | None]] = [
+        ("asset.get", "GET", "", None),
+        ("asset.metadata.update", "PATCH", "", {"expected_version": 1, "title": "Diambil alih"}),
+        ("asset.archive", "POST", "/archive", {"reason": "Dibersihkan"}),
+        (
+            "asset.rights.decide",
+            "POST",
+            "/rights",
+            {"decision": "CONFIRM", "note": "Ok", "expected_version": 1},
+        ),
+        ("asset.preview_url.issue", "GET", "/preview-url", None),
+        ("asset.media_url.issue", "POST", "/original-url", {"purpose": "DOWNLOAD"}),
+    ]
+    for asset_id in (upload.asset_id, uuid.uuid4()):
+        for action, method, suffix, body in routes:
+            response = await client.request(method, f"{ASSETS}/{asset_id}{suffix}", json=body)
+            assert error_of(response) == (403, "PERMISSION_DENIED"), action
+            assert await last_denial(admin_db, sales.id) == ("permission_denied", action, "assets.read")
+    row = await admin_db.fetchrow(
+        "SELECT title, archived_at, rights_status, version FROM app.assets WHERE id = $1", upload.asset_id
+    )
+    assert tuple(row) == ("Rapat klien", None, "UNCONFIRMED", 1)
 
 
 # ---------------------------------------------------------------------- metadata

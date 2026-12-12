@@ -1100,7 +1100,7 @@
       },
       "AssetUpdate": {
         "additionalProperties": false,
-        "description": "Only the fields present in the body change; ``description`` and ``license_note`` may be set to null.\nThe source of an upload cannot change. Changing the license note of an asset whose rights were decided\nputs them back to UNCONFIRMED.",
+        "description": "Only the fields present in the body change; ``description`` and ``license_note`` may be set to null.\nThe source of an upload cannot change. Changing the license note of an asset whose rights were confirmed\nputs them back to UNCONFIRMED; revoked rights stay revoked.",
         "properties": {
           "description": {
             "anyOf": [
@@ -1132,32 +1132,18 @@
             "title": "License Note"
           },
           "tags": {
-            "anyOf": [
-              {
-                "items": {
-                  "maxLength": 400,
-                  "type": "string"
-                },
-                "maxItems": 50,
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tags"
+            "items": {
+              "maxLength": 400,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Tags",
+            "type": "array"
           },
           "title": {
-            "anyOf": [
-              {
-                "maxLength": 1000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
+            "maxLength": 1000,
+            "title": "Title",
+            "type": "string"
           }
         },
         "required": [

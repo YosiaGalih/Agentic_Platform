@@ -3,6 +3,7 @@ assets the API cannot create yet (render outputs are written by the media worker
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -77,3 +78,36 @@ async def insert_render_output(admin_db: asyncpg.Connection, unit: uuid.UUID) ->
         unit,
     )
     return asset_id
+
+
+async def insert_upload_version(
+    admin_db: asyncpg.Connection, asset_id: uuid.UUID, unit: uuid.UUID, user_id: uuid.UUID, number: int
+) -> uuid.UUID:
+    """A newer version of an uploaded video, still being scanned, with the completed intent it came from.
+    (The API makes new versions of an asset only from renders, from M2 on.)"""
+    intent, version = uuid.uuid4(), uuid.uuid4()
+    digest = hashlib.sha256(intent.bytes).hexdigest()
+    await admin_db.execute(
+        "INSERT INTO app.upload_intents (id, business_unit_id, kind, status, filename, extension, mime_type, "
+        "size_bytes, sha256, title, source, idempotency_key, request_fingerprint, asset_id, created_by, "
+        "created_at, expires_at, completed_at) VALUES ($1, $2, 'VIDEO', 'COMPLETED', 'klip-baru.mp4', 'mp4', "
+        "'video/mp4', 1000, $3, 'Klip baru', 'OWN', $4, $3, $5, $6, now(), now() + interval '1 day', now())",
+        intent,
+        unit,
+        digest,
+        f"key-{intent}",
+        asset_id,
+        user_id,
+    )
+    await admin_db.execute(
+        "INSERT INTO app.asset_versions (id, business_unit_id, asset_id, version_number, provenance, "
+        "upload_intent_id, sha256, size_bytes, mime_type, extension, scan_status, created_at, updated_at) "
+        "VALUES ($1, $2, $3, $4, 'UPLOAD', $5, $6, 1000, 'video/mp4', 'mp4', 'SCANNING', now(), now())",
+        version,
+        unit,
+        asset_id,
+        number,
+        intent,
+        digest,
+    )
+    return version

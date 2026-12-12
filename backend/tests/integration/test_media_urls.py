@@ -25,6 +25,7 @@ from tests.support.assets import (
     error_of,
     fetch_signed,
     insert_render_output,
+    insert_upload_version,
     last_denial,
     signed_query,
 )
@@ -277,16 +278,37 @@ async def test_files_that_are_not_clean_have_no_urls(
     infected = (FIXTURES / "photo.png").read_bytes() + QUARANTINE_MARKER
     quarantined = await uploader.upload(infected, "Etalase.png", "image/png", "IMAGE")
     assert await MediaWorker(make_context()).run_once()
+    rejected = await uploader.upload(b"bukan video" * 10, "Palsu.mp4", "video/mp4", "VIDEO")
+    assert await MediaWorker(make_context()).run_once()
     clip = (FIXTURES / "clip_b.mp4").read_bytes()
     processing = await uploader.upload(clip, "Antre.mp4", "video/mp4", "VIDEO")  # the worker has not run
 
-    for upload, status in ((quarantined, "QUARANTINED"), (processing, "PROCESSING")):
+    for upload, status in ((quarantined, "QUARANTINED"), (rejected, "REJECTED"), (processing, "PROCESSING")):
         asset = (await uploader.client.get(f"{ASSETS}/{upload.asset_id}")).json()
         assert (asset["status"], asset["thumbnail"]) == (status, None)
         thumbnail = await _preview(uploader.client, upload.asset_id, "thumbnail")
         assert error_of(thumbnail) == (409, "ASSET_NOT_READY")
         assert error_of(await _original(uploader.client, upload.asset_id)) == (409, "ASSET_NOT_READY")
         assert await asset_events(admin_db, upload.asset_id, ISSUED) == []
+
+
+async def test_an_asset_shows_its_newest_version_and_serves_the_one_the_worker_accepted(
+    uploader: Uploader, make_context: Factory, admin_db: asyncpg.Connection
+) -> None:
+    upload = await _video(uploader, make_context)
+    newer = await insert_upload_version(admin_db, upload.asset_id, upload.unit, uploader.user_id, number=2)
+
+    shown = (await uploader.client.get(f"{ASSETS}/{upload.asset_id}")).json()
+    page = (await uploader.client.get(ASSETS)).json()
+    [listed] = [item for item in page["items"] if item["id"] == str(upload.asset_id)]
+    for asset in (shown, listed):
+        latest = asset["latest_version"]
+        assert (latest["id"], latest["version_number"], latest["scan_status"]) == (str(newer), 2, "SCANNING")
+        # The thumbnail and the files are still those of version 1, the clean one.
+        assert f"/{upload.version_id}/thumb.jpg" in urlsplit(asset["thumbnail"]["url"]).path
+    original = await _original(uploader.client, upload.asset_id)
+    assert original.status_code == 200, original.text
+    assert urlsplit(original.json()["url"]).path.endswith(f"/{upload.version_id}/original.mp4")
 
 
 async def test_render_outputs_are_not_served_as_uploads(

@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal
 
 import email_validator
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PlainSerializer
+from pydantic.json_schema import WithJsonSchema
 from pydantic_core import PydanticCustomError
 
 from app.core.text import TextRejected, clean_multi_line, clean_single_line
@@ -708,19 +709,25 @@ class AssetPageOut(BaseModel):
 
 class AssetUpdate(RequestModel):
     """Only the fields present in the body change; ``description`` and ``license_note`` may be set to null.
-    The source of an upload cannot change. Changing the license note of an asset whose rights were decided
-    puts them back to UNCONFIRMED."""
+    The source of an upload cannot change. Changing the license note of an asset whose rights were confirmed
+    puts them back to UNCONFIRMED; revoked rights stay revoked."""
 
     expected_version: Annotated[int, Field(ge=1, strict=True)]
-    title: Annotated[str, Field(max_length=1000), _single_line(200)] | None = None
+    # Title and tags may be left out but not set to null (400 null_not_allowed): their schemas show no null.
+    # The type stays optional for validation: a union with a schema-less None would change the error paths.
+    title: Annotated[
+        Annotated[str, Field(max_length=1000), _single_line(200)] | None,
+        WithJsonSchema({"type": "string", "maxLength": 1000}),
+    ] = None
     description: Annotated[str | None, Field(max_length=8000), _multi_line(2000)] = None
-    tags: (
+    tags: Annotated[
         Annotated[
             list[Annotated[str, Field(max_length=400), AfterValidator(_tag)]],
             Field(max_length=50),  # at most 10 remain once blanks and repeats are dropped
         ]
-        | None
-    ) = None
+        | None,
+        WithJsonSchema({"type": "array", "items": {"type": "string", "maxLength": 400}, "maxItems": 50}),
+    ] = None
     license_note: Annotated[str | None, Field(max_length=4000), _multi_line(1000)] = None
 
 

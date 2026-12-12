@@ -44,6 +44,9 @@ class AuditEntryView:
     metadata: dict[str, Any]
 
 
+_MAX_SEQ = 2**63 - 1  # audit_log.seq is a bigint: a larger number would fail in the driver, not here
+
+
 def encode_cursor(seq: int) -> str:
     return base64.urlsafe_b64encode(json.dumps({"s": seq}).encode()).rstrip(b"=").decode()
 
@@ -57,7 +60,7 @@ def decode_cursor(cursor: str) -> int:
         seq = data["s"]
     except (ValueError, KeyError, TypeError, UnicodeEncodeError, binascii.Error) as exc:
         raise invalid from exc
-    if not isinstance(seq, int) or isinstance(seq, bool) or seq < 1:
+    if not isinstance(seq, int) or isinstance(seq, bool) or not 1 <= seq <= _MAX_SEQ:
         raise invalid
     return seq
 
