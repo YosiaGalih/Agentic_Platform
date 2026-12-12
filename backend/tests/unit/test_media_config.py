@@ -105,6 +105,8 @@ def test_media_limits_may_not_be_raised_or_disabled(field: str, value: int) -> N
         ({"upload_url_ttl_seconds": 3600}, "UPLOAD_URL_TTL_SECONDS"),
         ({"upload_intent_ttl_seconds": 7 * 86_400}, "UPLOAD_INTENT_TTL_SECONDS"),
         ({"media_url_rate_limit_per_hour": 0}, "MEDIA_URL_RATE_LIMIT_PER_HOUR"),
+        ({"upload_intents_per_user_per_hour": 0}, "UPLOAD_INTENTS_PER_USER_PER_HOUR"),
+        ({"upload_intents_per_user_per_hour": 1001}, "UPLOAD_INTENTS_PER_USER_PER_HOUR"),
         ({"delivery_redeem_rate_limit_per_ip": 0}, "DELIVERY_REDEEM_RATE_LIMIT_PER_IP"),
     ],
 )

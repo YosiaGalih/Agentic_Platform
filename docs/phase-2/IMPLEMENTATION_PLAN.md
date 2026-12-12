@@ -195,6 +195,10 @@ tests `integration/test_storage.py`, `unit/test_content_disposition.py`.
 - `UploadService(authorizer, storage, clock, settings)`: `create_intent(uow, principal, body, idempotency_key)
   -> UploadIntentOut{intent_id, upload_url, method="PUT", headers{"Content-Type"}, expires_at}`;
   `complete(uow, principal, intent_id) -> AssetOut`. Jendela complete 24 jam sejak intent dibuat.
+  *As-built:* `UploadService(authorizer, storage, clock, settings, limiter)`;
+  `create_intent(uow, principal, NewUpload) -> CreatedIntent(intent: UploadIntentView, replayed)`;
+  `UploadIntentOut{id, upload_url, method, headers, upload_url_expires_at, expires_at, ...}`; kuota baru
+  `UPLOAD_INTENTS_PER_USER_PER_HOUR` (default 120, Redis, gagal-tertutup; replay tidak dihitung).
 - Route: `POST /api/v1/assets/upload-intents` (header `Idempotency-Key` wajib),
   `POST /api/v1/assets/upload-intents/{intent_id}/complete`.
 
@@ -203,9 +207,11 @@ tests `integration/test_storage.py`, `unit/test_content_disposition.py`.
 - [ ] Test API: Creative Op di unitnya → 201, URL ber-path `/kbt-incoming/<intent_id>`; Marketing Op → 403;
   unit lain → 403 `SCOPE_DENIED`; `CLIENT_PROVIDED` tanpa `project_id` → 400; proyek unit lain → 404; kunci
   idempotensi sama + body sama → intent sama; body beda → 409 `IDEMPOTENCY_KEY_REUSED`.
-- [ ] Test complete: sebelum PUT → 409 `UPLOAD_NOT_FOUND`; objek berukuran lain → 409 `UPLOAD_SIZE_MISMATCH`;
-  > 24 jam → 409 `UPLOAD_INTENT_EXPIRED`; user lain → 404; sukses → aset PROCESSING, versi SCANNING, satu job
-  INGEST, audit `asset.upload_intent.created` + `asset.upload.completed`; complete ulang → aset yang sama.
+- [ ] Test complete: > 24 jam → 409 `UPLOAD_INTENT_EXPIRED`; user lain → 404; sukses → aset PROCESSING, versi
+  SCANNING, satu job INGEST, audit `asset.upload_intent.created` + `asset.upload.completed`; complete ulang →
+  aset yang sama. *As-built:* `complete` tidak melakukan `HEAD` (API tidak berada di jaringan storage dan
+  akunnya tidak punya `GetObject` di incoming; Task 2), jadi objek yang belum ada atau berukuran lain ditolak
+  oleh media worker (Task 5) sebelum discan atau disimpan.
 - [ ] Test antrean: klaim SKIP LOCKED, lease diperbarui tidak diambil alih, lease basi diklaim ulang, DEAD
   setelah 3 kegagalan transien.
 - [ ] Commit `feat(phase-2): upload intents, upload completion and the media job queue`.
@@ -285,7 +291,9 @@ sandbox, total < 300 KB, di-commit); tests `unit/test_magic.py`, `unit/test_scan
   output 5 GiB sparse) → `SANDBOX_RESULT_INVALID`; ruang spool kurang → `SpoolFull` sebelum menyalin input.
 - [ ] Test integrasi (S3 + clamd + sandbox nyata): klip → CLEAN, probe tersimpan, `thumb.jpg`/`preview.mp4` ada,
   incoming terhapus, audit `asset.scan.clean`, notifikasi; EICAR (dirakit saat runtime) → QUARANTINED, objek di
-  karantina saja; sha256 beda → `SHA256_MISMATCH`; PNG bernama `.mp4` + `video/mp4` → `TYPE_MISMATCH`;
+  karantina saja; objek incoming tidak ada → `REJECTED` kode `UPLOAD_NOT_FOUND`; ukuran beda →
+  `UPLOAD_SIZE_MISMATCH` (keduanya dipindah dari Task 3); sha256 beda → `SHA256_MISMATCH`; PNG bernama `.mp4` +
+  `video/mp4` → `TYPE_MISMATCH`;
   polyglot JPEG+HTML → REJECTED; `.mp4` berisi playlist → REJECTED; clamd mati → retry, versi tetap SCANNING
   sampai habis; signature kedaluwarsa dengan `APP_ENV=staging` → tidak pernah CLEAN.
 - [ ] Test purge: intent PENDING > 24 jam → EXPIRED + objek incoming dihapus; karantina > 30 hari dihapus;

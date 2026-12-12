@@ -472,7 +472,9 @@ class AssetVersion(Base):
     extension: Mapped[str] = mapped_column(String(5))
     scan_status: Mapped[str] = mapped_column(String(20))
     reason_code: Mapped[str | None] = mapped_column(String(60))
-    probe: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # none_as_null: Python None is SQL NULL, not the JSON value null (the CHECK constraints require an
+    # object or SQL NULL).
+    probe: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     duration_seconds: Mapped[Decimal | None] = mapped_column(Numeric(9, 3))
     display_width: Mapped[int | None] = mapped_column(Integer)
     display_height: Mapped[int | None] = mapped_column(Integer)
@@ -548,8 +550,8 @@ class RenderJob(Base):
     profile: Mapped[str] = mapped_column(String(30))
     status: Mapped[str] = mapped_column(String(20))
     output_version_id: Mapped[uuid.UUID | None] = _uuid()
-    qa_report: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
-    tool_versions: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    qa_report: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    tool_versions: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     failure_code: Mapped[str | None] = mapped_column(String(60))
     requested_by: Mapped[uuid.UUID] = _uuid("app.users.id")
     created_at: Mapped[datetime] = _ts()

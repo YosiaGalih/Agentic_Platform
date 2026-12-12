@@ -544,8 +544,11 @@ def upgrade() -> None:
             last_error_code varchar(60) CHECK (last_error_code IS NULL OR last_error_code {CODE}),
             created_at timestamptz NOT NULL,
             updated_at timestamptz NOT NULL,
+            -- A purge spans every unit and has no target; every other job names both (the worker needs the
+            -- unit for its row-level security context).
             CONSTRAINT ck_media_jobs_target CHECK (
-                (kind = 'PURGE') = (target_id IS NULL AND business_unit_id IS NULL)
+                CASE WHEN kind = 'PURGE' THEN target_id IS NULL AND business_unit_id IS NULL
+                     ELSE target_id IS NOT NULL AND business_unit_id IS NOT NULL END
             ),
             CONSTRAINT ck_media_jobs_lease CHECK (
                 status <> 'RUNNING' OR (locked_by IS NOT NULL AND locked_until IS NOT NULL AND lease_token IS NOT NULL)

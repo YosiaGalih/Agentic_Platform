@@ -102,8 +102,9 @@ class ObjectStorage:
         disposition: Disposition,
         filename: str | None,
     ) -> str:
-        """URL for GET/HEAD of one object. Storage answers with the signed Content-Type and
-        Content-Disposition, whatever was uploaded."""
+        """URL for GET of one object. Storage answers with the signed Content-Type and
+        Content-Disposition, whatever was uploaded. The method is part of the signature: a HEAD with this
+        URL is refused (403), so a client that needs HEAD must be given a URL signed for it."""
         return self._signer.generate_presigned_url(
             "get_object",
             Params={

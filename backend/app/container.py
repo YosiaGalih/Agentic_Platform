@@ -15,6 +15,7 @@ from app.domains.agents.approvals import ApprovalService
 from app.domains.agents.controls import AgentControlService
 from app.domains.agents.notifications import NotificationService
 from app.domains.agents.runs import RunService
+from app.domains.assets.uploads import UploadService
 from app.domains.audit.service import AuditWriter
 from app.domains.identity.admin import UserAdminService
 from app.domains.identity.authz import Authorizer
@@ -49,6 +50,7 @@ class Services:
     agent_runs: RunService
     notifications: NotificationService
     activity: ActivityService
+    uploads: UploadService
 
     @classmethod
     def build(
@@ -124,6 +126,9 @@ class Services:
             ),
             notifications=NotificationService(clock=clock),
             activity=ActivityService(authorizer=authorizer),
+            uploads=UploadService(
+                authorizer=authorizer, storage=storage, clock=clock, settings=settings, limiter=limiter
+            ),
         )
 
     async def aclose(self) -> None:

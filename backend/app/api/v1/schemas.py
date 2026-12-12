@@ -585,6 +585,75 @@ class MarkedCount(BaseModel):
     marked: int
 
 
+# ---------------------------------------------------------------------- assets
+MediaKindName = Literal["VIDEO", "IMAGE", "AUDIO"]
+UploadSourceName = Literal["OWN", "CLIENT_PROVIDED", "LICENSED", "AI_GENERATED"]
+
+
+class UploadIntentCreate(RequestModel):
+    """What the browser is about to upload. The file name, MIME type, size and SHA-256 are checked in the
+    domain (``media.declarations``), which reports every problem as a field error."""
+
+    business_unit_id: uuid.UUID
+    kind: MediaKindName
+    filename: Annotated[str, Field(min_length=1, max_length=1024)]
+    mime_type: Annotated[str, Field(min_length=1, max_length=100)]
+    size_bytes: Annotated[int, Field(strict=True)]
+    sha256: Annotated[str, Field(min_length=1, max_length=128)]
+    title: Annotated[str, Field(max_length=1000), _single_line(200)]
+    source: UploadSourceName
+    license_note: Annotated[str | None, Field(default=None, max_length=4000), _multi_line(1000)] = None
+    project_id: uuid.UUID | None = None
+
+
+class UploadIntentOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    kind: str
+    status: str
+    filename: str
+    mime_type: str
+    size_bytes: int
+    upload_url: str  # signed for one PUT of exactly size_bytes with the Content-Type in headers
+    method: Literal["PUT"]
+    headers: dict[str, str]
+    upload_url_expires_at: datetime
+    expires_at: datetime  # complete the upload before this time
+    created_at: datetime
+
+
+class AssetVersionOut(BaseModel):
+    id: uuid.UUID
+    version_number: int
+    scan_status: str
+    reason_code: str | None
+    mime_type: str
+    size_bytes: int
+    created_at: datetime
+    processed_at: datetime | None
+
+
+class AssetOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    kind: str
+    title: str
+    description: str | None
+    tags: list[str]
+    status: str
+    source: str
+    license_note: str | None
+    rights_status: str
+    bound_project_id: uuid.UUID | None
+    original_filename: str | None
+    created_by: UserRef | None
+    created_at: datetime
+    updated_at: datetime
+    archived_at: datetime | None
+    version: int
+    latest_version: AssetVersionOut | None
+
+
 # ---------------------------------------------------------------------- health
 class HealthOut(BaseModel):
     status: Literal["ok"]
