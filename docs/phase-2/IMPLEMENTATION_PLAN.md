@@ -254,7 +254,7 @@ e2e: `docker compose exec -T media-sandbox python -m app.media_sandbox.selfcheck
 2. Stream data (`tmcd`, `mebx`, `gpmd`) **diabaikan** dengan peringatan `DATA_STREAMS_IGNORED`, tidak ditolak
    seperti tertulis di DESIGN §6.1. Alasannya: stream ini umum pada rekaman ponsel dan kamera, dan tidak pernah
    di-map atau di-decode (`-dn`). Attachment dan tipe stream tak dikenal tetap `STREAM_NOT_ALLOWED`; cover art
-   (`attached_pic`) diabaikan. *Menunggu konfirmasi pemilik produk.*
+   (`attached_pic`) diabaikan. *Disetujui pemilik produk 2026-12-12; DESIGN §6.1 sudah diperbarui.*
 3. `JobResult` punya `code` tingkat job: `OK`, `JOB_INVALID`, atau `SANDBOX_ERROR`.
 4. Ada modul tambahan `commands.py`: path biner, prefix argv, dan opsi input bersama.
 5. ffprobe 9.1 tidak mengenal `-nostdin`, jadi hanya ffmpeg yang memakainya. Stdin setiap proses adalah

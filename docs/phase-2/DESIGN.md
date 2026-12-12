@@ -239,7 +239,11 @@ sehingga riwayat versi tetap dalam satu proyek.
 
 ### 6.1 Aturan validasi
 - Ekstensi, MIME yang dideklarasikan, magic bytes, dan hasil `ffprobe` harus konsisten; satu yang beda → `REJECTED`.
-- Stream `attachment`/`data` ditolak; stream subtitle diabaikan (tidak ikut ke derivatif).
+- Stream `attachment` dan tipe stream tak dikenal ditolak (`STREAM_NOT_ALLOWED`). Stream `data` (timecode dan
+  metadata kamera/ponsel seperti `tmcd`, `mebx`, `gpmd`), subtitle, dan cover art diabaikan: tidak pernah
+  di-decode dan tidak ikut ke derivatif. Stream `data` memberi peringatan `DATA_STREAMS_IGNORED`. (Diubah
+  2026-12-12 atas persetujuan pemilik produk; semula stream `data` juga ditolak, yang akan menolak hampir
+  semua rekaman ponsel dan kamera.)
 - Nama file asli disimpan hanya sebagai metadata teks (dinormalisasi, karakter tak terlihat/bidi ditolak);
   semua kunci storage dibuat server dari UUID.
 
