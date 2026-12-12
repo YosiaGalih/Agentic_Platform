@@ -628,10 +628,25 @@ upload/storage, dan media. Temuan yang diterima dikerjakan sebelum M2; status di
      40 operasi, padahal API menjawab 400 `VALIDATION_FAILED` dengan `ErrorResponse` (`app/core/errors.py`).
      `TaskUpdate.title` juga diiklankan nullable, padahal route-nya menolak null. Perbaikannya ada di pembuatan
      OpenAPI, dan `test_api_surface.py` perlu memeriksanya.
-6. **Log dan upload** (berikutnya):
-   - URL bertanda tangan tidak boleh masuk error log nginx.
-   - Logger botocore/urllib3 ditahan di WARNING.
-   - Kuota diambil setelah pemeriksaan proyek.
+6. **Log dan upload** (selesai):
+   - nginx menulis request line lengkap, termasuk query string, ke setiap pesan error. Karena itu error di
+     `/kbt-incoming/`, `/kbt-media/`, dan callback OIDC tidak dicatat (`error_log ... crit`); kegagalannya tetap
+     terlihat di access log lewat status dan `upstream_status`. Diverifikasi dengan container nginx yang dipatok:
+     dengan config lama, dua request yang gagal ke upstream menulis tanda tangan dan kode OIDC ke error log;
+     dengan config baru tidak ada, sedangkan error route API lain tetap tercatat. Edge juga tidak meneruskan
+     header `Authorization` ke storage. Runbook: MEDIA_OPERATIONS §2, INCIDENT_RESPONSE §2.
+   - Logger `boto3`, `botocore`, `s3transfer`, dan `urllib3` tidak pernah di bawah WARNING. Pada level DEBUG,
+     botocore menulis tanda tangan setiap request yang ditandatanganinya, termasuk URL presigned. Tes unit
+     membuat URL presigned saat DEBUG aktif dan memastikan tanda tangannya tidak ada di log (tes ini gagal pada
+     kode lama).
+   - Kuota diambil paling akhir, setelah pemeriksaan proyek. Sebelumnya, request dengan proyek yang tidak
+     ditemukan (404) tetap memakai kuota.
+   - Dibuat, menggantikan rencana awal untuk sekadar mencatatnya sebagai risiko sisa: policy RLS restrictive
+     untuk INSERT role API pada `assets` dan `asset_versions` (DESIGN §9). Saat triase, temuannya hanya "API
+     boleh INSERT versi apa pun". Pemeriksaan lebih lanjut menunjukkan role API juga bisa menyisipkan aset
+     `READY` yang langsung menunjuk sebuah versi. Tes baru di `test_media_db_roles.py`: upload biasa diterima,
+     dan 10 bentuk baris yang hanya boleh ditulis worker ditolak. Sebelum policy dipasang, 9 di antaranya
+     diterima.
 
 ---
 

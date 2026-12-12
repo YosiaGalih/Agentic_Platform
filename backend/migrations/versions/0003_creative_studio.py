@@ -53,6 +53,25 @@ UNIT_TABLES = (
     "delivery_links",
     "delivery_downloads",
 )
+# What the media worker alone finds out about a version: the API inserts versions with all of it empty.
+WORKER_VERSION_COLUMNS = (
+    "reason_code",
+    "probe",
+    "duration_seconds",
+    "display_width",
+    "display_height",
+    "has_audio",
+    "hdr",
+    "storage_key",
+    "thumbnail_key",
+    "preview_key",
+    "quarantine_key",
+    "scanner_engine",
+    "scanner_signatures",
+    "scanner_signature_date",
+    "ffmpeg_version",
+    "processed_at",
+)
 OLD_NOTIFICATION_KINDS = "'APPROVAL_REQUESTED', 'APPROVAL_DECIDED', 'RUN_COMPLETED', 'RUN_FAILED'"
 NOTIFICATION_KINDS = (
     OLD_NOTIFICATION_KINDS
@@ -604,6 +623,22 @@ def upgrade() -> None:
             f"USING ({IN_UNIT}) WITH CHECK ({IN_UNIT})"
         )
 
+    # The API starts uploads; only the media worker decides what a version is and what an asset shows.
+    # Grants cannot say which values an INSERT writes, so these restrictive policies (ANDed with the unit
+    # policy) hold the API role to the rows an upload starts with: a PROCESSING upload asset with no current
+    # version and undecided rights, and a SCANNING upload version with nothing the worker finds filled in.
+    # The worker roles are not affected; the API role has no UPDATE on any of these columns.
+    op.execute(
+        f'CREATE POLICY assets_api_inserts_new_uploads ON app.assets AS RESTRICTIVE FOR INSERT TO "{runtime}" '
+        "WITH CHECK (kind <> 'RENDER_OUTPUT' AND status = 'PROCESSING' AND current_version_id IS NULL "
+        "AND rights_status = 'UNCONFIRMED' AND rights_decided_by IS NULL AND rights_decided_at IS NULL)"
+    )
+    unset = " AND ".join(f"{column} IS NULL" for column in WORKER_VERSION_COLUMNS)
+    op.execute(
+        "CREATE POLICY asset_versions_api_inserts_new_uploads ON app.asset_versions AS RESTRICTIVE FOR INSERT "
+        f"TO \"{runtime}\" WITH CHECK (provenance = 'UPLOAD' AND scan_status = 'SCANNING' AND {unset})"
+    )
+
     for statement in _runtime_grants(runtime) + _media_grants(media) + _agent_worker_grants(agent):
         op.execute(statement)
 
@@ -653,9 +688,7 @@ def _media_grants(role: str) -> list[str]:
         f"GRANT SELECT, INSERT ON app.assets TO {r}",
         f"GRANT UPDATE (status, current_version_id, updated_at, version) ON app.assets TO {r}",
         f"GRANT SELECT, INSERT ON app.asset_versions TO {r}",
-        "GRANT UPDATE (scan_status, reason_code, probe, duration_seconds, display_width, display_height, has_audio, "
-        "hdr, storage_key, thumbnail_key, preview_key, quarantine_key, scanner_engine, scanner_signatures, "
-        f"scanner_signature_date, ffmpeg_version, updated_at, processed_at) ON app.asset_versions TO {r}",
+        f"GRANT UPDATE (scan_status, {', '.join(WORKER_VERSION_COLUMNS)}, updated_at) ON app.asset_versions TO {r}",
         f"GRANT SELECT, INSERT ON app.version_inputs TO {r}",
         f"GRANT SELECT ON app.creative_projects TO {r}",
         f"GRANT UPDATE (status, output_asset_id, updated_at, version) ON app.creative_projects TO {r}",

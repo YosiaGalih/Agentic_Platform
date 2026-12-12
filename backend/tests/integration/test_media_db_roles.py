@@ -7,7 +7,8 @@ row-level security keeps business units apart, and constraints keep cross-unit l
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import asyncpg
@@ -529,6 +530,142 @@ async def test_runtime_role_cannot_rewrite_media_history(app_db: asyncpg.Connect
     # "permission denied" (a missing grant), not a row-level security refusal, which shares the SQLSTATE.
     with pytest.raises(Denied, match="permission denied"):
         await app_db.execute(statement)
+
+
+def _insert(table: str, row: dict[str, Any]) -> tuple[str, ...]:
+    placeholders = ", ".join(f"${number}" for number in range(1, len(row) + 1))
+    return (f"INSERT INTO app.{table} ({', '.join(row)}) VALUES ({placeholders})", *row.values())
+
+
+def _upload(unit: uuid.UUID, user: uuid.UUID) -> dict[str, dict[str, Any]]:
+    """The rows ``UploadService.complete`` writes for a new upload: its intent, a PROCESSING asset without a
+    current version and a SCANNING version with nothing the media worker finds filled in."""
+    intent, asset, version, now = uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), datetime.now(UTC)
+    return {
+        "upload_intents": {
+            "id": intent,
+            "business_unit_id": unit,
+            "kind": "VIDEO",
+            "status": "PENDING",
+            "filename": "clip.mp4",
+            "extension": "mp4",
+            "mime_type": "video/mp4",
+            "size_bytes": 1000,
+            "sha256": HASH,
+            "title": "Clip",
+            "source": "OWN",
+            "idempotency_key": f"key-{intent}",
+            "request_fingerprint": HASH,
+            "created_by": user,
+            "created_at": now,
+            "expires_at": now + timedelta(days=1),
+        },
+        "assets": {
+            "id": asset,
+            "business_unit_id": unit,
+            "kind": "VIDEO",
+            "title": "Clip",
+            "status": "PROCESSING",
+            "source": "OWN",
+            "created_by": user,
+            "created_at": now,
+            "updated_at": now,
+        },
+        "asset_versions": {
+            "id": version,
+            "business_unit_id": unit,
+            "asset_id": asset,
+            "version_number": 1,
+            "provenance": "UPLOAD",
+            "upload_intent_id": intent,
+            "sha256": HASH,
+            "size_bytes": 1000,
+            "mime_type": "video/mp4",
+            "extension": "mp4",
+            "scan_status": "SCANNING",
+            "created_at": now,
+            "updated_at": now,
+        },
+    }
+
+
+async def test_runtime_role_starts_an_upload(app_db: asyncpg.Connection, studio: dict[str, Any]) -> None:
+    stock = studio["units"]["STOCK_VIDEO"]
+    rows = _upload(stock["unit"], studio["user"])
+    async with app_db.transaction():
+        await _in_unit(app_db, stock["unit"])
+        for table, row in rows.items():
+            await app_db.execute(*_insert(table, row))
+    version = rows["asset_versions"]["id"]
+    async with app_db.transaction():
+        await _in_unit(app_db, stock["unit"])
+        assert await app_db.fetchval("SELECT scan_status FROM app.asset_versions WHERE id = $1", version) == (
+            "SCANNING"
+        )
+
+
+Overrides = Callable[[dict[str, Any], datetime], dict[str, Any]]
+WORKER_DECISIONS: dict[str, tuple[str, Overrides]] = {
+    # What an asset shows: the media worker sets these once a version is clean.
+    "a ready asset": ("assets", lambda unit, now: {"status": "READY"}),
+    "an asset showing a version": ("assets", lambda unit, now: {"current_version_id": unit["version"]}),
+    "a render output": ("assets", lambda unit, now: {"kind": "RENDER_OUTPUT", "source": "RENDERED"}),
+    # Rights start undecided; deciding them is an update, audited by the rights route.
+    "confirmed rights": (
+        "assets",
+        lambda unit, now: {
+            "rights_status": "CONFIRMED",
+            "rights_decided_by": unit["decider"],
+            "rights_decided_at": now,
+        },
+    ),
+    # What a version is: only the scan and the sandbox decide it.
+    "a clean version": (
+        "asset_versions",
+        lambda unit, now: {
+            "scan_status": "CLEAN",
+            "storage_key": f"{unit['unit']}/{uuid.uuid4()}/{uuid.uuid4()}/original.mp4",
+            "probe": "{}",
+            "processed_at": now,
+        },
+    ),
+    "a rejected version": (
+        "asset_versions",
+        lambda unit, now: {"scan_status": "REJECTED", "reason_code": "TOO_LONG", "processed_at": now},
+    ),
+    "a stored file": (
+        "asset_versions",
+        lambda unit, now: {"storage_key": f"{unit['unit']}/{uuid.uuid4()}/{uuid.uuid4()}/original.mp4"},
+    ),
+    "a thumbnail": (
+        "asset_versions",
+        lambda unit, now: {"thumbnail_key": f"{unit['unit']}/{uuid.uuid4()}/{uuid.uuid4()}/thumb.jpg"},
+    ),
+    "a probe": ("asset_versions", lambda unit, now: {"probe": "{}", "duration_seconds": 4.5}),
+    "a rendered version": (
+        "asset_versions",
+        lambda unit, now: {"provenance": "RENDER", "upload_intent_id": None, "render_job_id": uuid.uuid4()},
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(WORKER_DECISIONS))
+async def test_runtime_role_cannot_insert_what_the_media_worker_decides(
+    app_db: asyncpg.Connection, studio: dict[str, Any], case: str
+) -> None:
+    """Grants cannot say which values an INSERT writes: a restrictive row-level policy holds the API role
+    to the rows an upload starts with, so no bug in the API can create a clean, shown or decided upload."""
+    table, overrides = WORKER_DECISIONS[case]
+    stock = studio["units"]["STOCK_VIDEO"]
+    rows = _upload(stock["unit"], studio["user"])
+    rows[table] |= overrides({**stock, "decider": studio["user"]}, datetime.now(UTC))
+    async with app_db.transaction():
+        await _in_unit(app_db, stock["unit"])
+        await app_db.execute(*_insert("upload_intents", rows["upload_intents"]))
+        if table == "asset_versions":
+            await app_db.execute(*_insert("assets", rows["assets"]))
+        with pytest.raises(Denied, match="row-level security policy"):
+            await app_db.execute(*_insert(table, rows[table]))
 
 
 async def test_delivery_link_unit_reveals_only_the_unit(

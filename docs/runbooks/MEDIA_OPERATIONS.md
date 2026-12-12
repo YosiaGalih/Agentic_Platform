@@ -26,6 +26,11 @@ docker compose logs -f media-worker         # log JSON media worker
 docker compose ps media-worker media-sandbox clamav
 ```
 
+Upload atau unduhan yang gagal di edge tidak muncul di error log edge. nginx menulis request line lengkap,
+termasuk tanda tangan di query string, ke setiap pesan error, jadi error di `/kbt-incoming/` dan `/kbt-media/`
+tidak dicatat. Cari status dan `upstream_status` request itu di access log (`docker compose logs edge`, path
+tanpa query), lalu penyebabnya di `docker compose logs storage`.
+
 Healthcheck:
 - `media-worker` menulis `/tmp/media-worker-heartbeat` tiap 5 s, dan dianggap unhealthy bila file itu lebih
   tua dari 60 s.
@@ -152,8 +157,11 @@ menulis satu audit `media.purged` berisi jumlah per jenis. Bila storage tidak te
 ## 9. Database lokal dengan migrasi `0003` lama
 
 `0003_creative_studio` diubah di tempat selama Phase 2, karena belum dirilis. Database lokal yang sudah
-menerapkan versi lama tidak punya kolom barunya (misalnya `upload_intents.incoming_purged_at`), sehingga media
-worker gagal dengan galat "column does not exist". Untuk memperbaikinya (data Phase 2 lokal akan hilang):
+menerapkan versi lama tidak punya kolom atau policy barunya. Kolom yang hilang (misalnya
+`upload_intents.incoming_purged_at`) membuat media worker gagal dengan galat "column does not exist". Policy yang
+hilang (misalnya policy INSERT role API pada `assets` dan `asset_versions`, dari review M1) tidak menimbulkan
+galat apa pun, jadi database lokal diam-diam berjalan tanpa penjagaan itu. Jalankan langkah ini setiap kali
+`0003` berubah (data Phase 2 lokal akan hilang):
 
 ```bash
 docker compose run --rm --no-deps migrate alembic downgrade 0002_agents

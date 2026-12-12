@@ -119,6 +119,10 @@ Browser ─▶ edge ─┬─ /api/ ──────────▶ api ──
   `/kbt-media/` hanya `GET`/`HEAD`; metode lain 405. Header `Host` diteruskan apa adanya (tanda tangan SigV4
   mengikat host). Log edge sudah memakai `$uri` tanpa query, jadi tanda tangan tidak tercatat. Batas 1 MiB
   untuk `/api/` tidak berubah.
+  *As-built (review M1):* error log nginx menulis request line lengkap, termasuk query string. Karena itu error
+  di `/kbt-incoming/`, `/kbt-media/`, dan callback OIDC (`code`, `state`) tidak dicatat (`error_log ... crit`).
+  Kegagalannya tetap terlihat di access log lewat status dan `upstream_status`. Edge juga tidak meneruskan header
+  `Authorization` ke storage, jadi storage hanya menerima request yang diautentikasi tanda tangan di URL.
 - **Spool**: volume Docker bernama (bukan bind mount host). Dispatcher menulis `jobs/<id>/job.json` + input;
   sandbox menulis `result.json` + output; dispatcher menghapus direktori di `finally`. Sandbox membangun argv
   sendiri dari `job.json` (validasi ulang) — tidak pernah mengeksekusi argv dari file.
@@ -380,6 +384,19 @@ Role DB baru:
 - `kbt_agent_worker`: tabel agent + tabel draf studio yang dibutuhkan tool.
 
 `kbt_app` tetap untuk API. Downgrade migrasi: drop tabel dan role (objek storage tidak disentuh; runbook).
+
+*As-built (review M1):* grant tidak bisa membatasi nilai yang ditulis INSERT. Karena itu dua policy RLS
+*restrictive* (di-AND dengan policy unit) membatasi INSERT role API pada baris awal sebuah upload:
+- `assets`: bukan `RENDER_OUTPUT`, status `PROCESSING`, tanpa `current_version_id`, hak pakai `UNCONFIRMED` tanpa
+  pemutus;
+- `asset_versions`: provenance `UPLOAD`, status `SCANNING`, dan setiap kolom yang ditemukan media worker masih
+  kosong (kunci storage, probe, durasi, alasan, scanner, `processed_at`).
+
+Role API juga tidak punya UPDATE pada kolom-kolom itu. Jadi bug di API tidak bisa membuat versi yang tampak bersih,
+aset yang menampilkan versi, atau hak pakai yang sudah diputuskan; hanya media worker yang menulis keadaan itu. Role
+worker tidak terkena policy ini. Penjagaan ini ada di database, jadi tetap berlaku walaupun API dikuasai
+penyerang. Namun API seperti itu tetap bisa menandatangani URL untuk file mana pun di `kbt-media`, karena API
+memegang kunci tanda tangan storage.
 
 ## 10. Permission dan role (perubahan kebijakan — disetujui bersama dokumen ini)
 

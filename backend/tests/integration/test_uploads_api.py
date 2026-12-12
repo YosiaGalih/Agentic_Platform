@@ -366,6 +366,25 @@ async def test_new_intents_are_rate_limited_per_user(
     assert (await create(colleague, payload, key="quota-key-0003")).status_code == 201
 
 
+async def test_a_request_refused_for_its_project_does_not_use_the_quota(
+    make_harness: HarnessFactory,
+    seed_user: SeedUser,
+    business_units: dict[str, uuid.UUID],
+    admin_db: asyncpg.Connection,
+) -> None:
+    harness = await make_harness(upload_intents_per_user_per_hour=1)
+    user, client = await signed_in(harness, seed_user, "creative", ("creative_operator", "CLIENT_SERVICES"))
+    unit = business_units["CLIENT_SERVICES"]
+    for attempt in range(3):
+        missing = body(unit, source="CLIENT_PROVIDED", project_id=str(uuid.uuid4()))
+        assert _error(await create(client, missing, key=f"no-project-{attempt:04d}")) == (404, "NOT_FOUND")
+
+    project = await _project(admin_db, unit, user.id)
+    found = body(unit, source="CLIENT_PROVIDED", project_id=str(project))
+    assert (await create(client, found, key="with-project-0001")).status_code == 201
+    assert _error(await create(client, found, key="with-project-0002")) == (429, "RATE_LIMITED")
+
+
 async def test_no_new_upload_url_is_issued_without_redis(
     make_harness: HarnessFactory,
     seed_user: SeedUser,

@@ -155,9 +155,10 @@ class UploadService:
         replay = await self._replay(uow, principal, new.idempotency_key, fingerprint)
         if replay is not None:
             return replay
-        await self._take_quota(principal)
         if new.project_id is not None:
             await self._require_project(uow, new.business_unit_id, new.project_id)
+        # Last check before the intent is written: a request refused for any other reason uses no quota.
+        await self._take_quota(principal)
 
         now = self._clock.now()
         intent = UploadIntent(
