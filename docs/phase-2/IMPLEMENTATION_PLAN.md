@@ -804,13 +804,65 @@ tests `unit/test_storyboard_spec.py`, `integration/test_storyboards.py`.
   pertama kali → BRIEF_APPROVED→PLANNED; butuh status ≥ BRIEF_APPROVED.
 - Route: `GET/POST /…/{id}/storyboards`, `GET /…/{id}/storyboards/{storyboard_id}`.
 
-- [ ] Test skema: field asing, 31 adegan, teks 3 baris, teks dengan U+202E, `in_s ≥ out_s`, IMAGE tanpa
+- [x] Test skema: field asing, 31 adegan, teks 3 baris, teks dengan U+202E, `in_s ≥ out_s`, IMAGE tanpa
   `duration_s` → ditolak.
-- [ ] Test bisnis: `out_s` > durasi aset; total > 180 s setelah overlap crossfade; crossfade lebih panjang dari
+- [x] Test bisnis: `out_s` > durasi aset; total > 180 s setelah overlap crossfade; crossfade lebih panjang dari
   adegan tetangga; aset tidak dipilih / unit lain / QUARANTINED / RENDER_OUTPUT / `CLIENT_PROVIDED` proyek lain;
   musik bukan AUDIO → kode spesifik beserta indeks adegan.
-- [ ] Test hash stabil terhadap urutan kunci; versi immutable (tidak ada route ubah).
-- [ ] Commit `feat(phase-2): typed storyboards with business validation`.
+- [x] Test hash stabil terhadap urutan kunci; versi immutable (tidak ada route ubah).
+- [x] Commit `feat(phase-2): typed storyboards with business validation`.
+
+*As-built (Task 9):*
+1. **Nama dan bentuk.** `load_catalog(session, project, *, lock=False)` menerima baris proyek (unitnya ikut
+   dari situ), bukan `project_id`. `ValidatedStoryboard` juga membawa `timings` (awal dan panjang tiap adegan)
+   untuk builder render. `StoryboardService.create(uow, principal, project_id, spec)` tidak punya
+   `created_by_run_id`: API tidak pernah menerimanya. Task 10 menulis lewat `add_storyboard_version(...,
+   run_id=...)`, satu-satunya jalan menulis versi storyboard (seperti `add_brief_version`).
+2. **Kontrak error.** Masalah bisnis menjadi 409 `STORYBOARD_INVALID` dengan `field_errors` `{field, code}`
+   untuk semua masalah sekaligus (maks. 50), misalnya `scenes.2.out_s` `beyond_asset_duration`, bukan
+   `StoryboardInvalid(code, scene_index)`. Indeks adegan ada di path field, dan bentuknya sama dengan 400
+   `VALIDATION_FAILED`, jadi UI dan hasil tool agent bisa menunjuk adegan yang salah. Kode:
+   `asset_not_in_project` (versi tak dikenal, milik unit lain, tidak dipilih, atau bukan versi terkini sengaja
+   tidak dibedakan), `asset_archived`, `asset_not_ready`, `asset_bound_to_other_project`, `kind_mismatch`,
+   `beyond_asset_duration`, `scene_too_short`, `crossfade_too_long`, `total_too_long`, `fades_too_long`,
+   `inputs_too_large`. Status: `DRAFT` → 409 `BRIEF_NOT_APPROVED`; `APPROVED`/`DELIVERED` → `PROJECT_FINALIZED`;
+   `GENERATING` (dicadangkan) → `INVALID_PROJECT_TRANSITION`. Di `EDITING`/`QA`/`REVIEW` versi baru boleh dan
+   statusnya tetap; hanya versi pertama yang memindahkan `BRIEF_APPROVED → PLANNED` (versi proyek +1).
+3. **Ketegasan tipe per field, bukan `strict` untuk seluruh model.** FastAPI memvalidasi body dalam mode Python,
+   dan `strict=True` di level model menolak UUID berbentuk string. Boolean memakai `strict` (`"true"` ditolak).
+   Detik dan volume memakai validator sendiri yang hanya menerima angka JSON: string atau boolean →
+   `decimal_type`; `NaN`, `±Infinity`, dan `1e999` (dibaca Python sebagai tak hingga) → `finite_number`.
+   Nilai dibulatkan ke 0,01 (setengah ke atas) lalu diperiksa rentangnya. Di JSON, angka dikirim sebagai angka
+   (OpenAPI `number` dengan minimum/maksimum), bukan string. `scenes` berupa list, karena tuple dengan
+   `min_length` memberi error kedua yang menyesatkan.
+4. **Aturan tambahan di luar §7** (DESIGN §19 #17): `transition` adalah cara adegan menyambung dari adegan
+   sebelumnya, jadi adegan pertama harus `CUT` (`first_scene_crossfade`); adegan minimal 0,5 detik; crossfade
+   masuk + keluar sebuah adegan lebih pendek dari adegan itu; fade musik muat di bagian musik yang benar-benar
+   diputar; total ukuran input (setiap versi dihitung sekali) ≤ `MEDIA_RENDER_MAX_INPUT_BYTES` sudah diperiksa
+   saat menulis. Tanpa `out_s`, klip diputar sampai durasi hasil decode dibulatkan ke bawah ke 0,01 detik.
+   Total tepat 180,00 detik diterima.
+5. **Katalog dan kunci.** Katalog = versi terkini setiap aset yang dipilih ke proyek di unitnya. Katalog dibaca
+   setelah kunci baris proyek, dengan baris aset dikunci `FOR SHARE` (`lock=True`): arsip yang berjalan bersamaan
+   terlihat (409 `asset_archived`) atau menunggu sampai storyboard tertulis. Menghapus `lock=True` membuat
+   `test_an_asset_archived_while_a_storyboard_is_written_is_refused` gagal (diperiksa dengan mutasi). Nomor
+   versi = maks + 1 di bawah kunci baris proyek; tiga penulis bersamaan mendapat 1, 2, 3 dan hanya satu transisi
+   ke `PLANNED`. Hak pakai tidak diperiksa (hanya delivery, §5.5). Materi klien milik proyek itu sendiri boleh;
+   milik proyek lain ditolak, bahkan bila masuk `project_assets` tanpa lewat API.
+6. **Teks overlay.** `clean_visible_text` di `app/core/text.py`: NFC, ≤ 120 karakter, ≤ 2 baris; karakter
+   kontrol, bidi, dan format tak terlihat ditolak, kecuali ZWNJ/ZWJ (dibutuhkan beberapa aksara dan emoji).
+   Metakarakter filtergraph disimpan apa adanya, karena builder tidak pernah memasukkan teks ke filtergraph (§7).
+7. **Hash.** `spec_hash` = SHA-256 dari JSON kanonik (kunci terurut, ringkas, UTF-8) storyboard yang sudah
+   diperiksa, dengan semua field terisi. Hasilnya sama untuk timeline yang sama, apa pun urutan kunci, bentuk
+   angka, atau field opsional yang dihilangkan. Klien bisa menghitung ulang dari `spec` yang dikembalikan API
+   (dites).
+8. **Audit.** `creative.storyboard.created` mencatat id, nomor versi, hash, jumlah adegan, durasi total, status
+   sebelum dan sesudah, serta versi proyek. Teks overlay tidak dicatat. Daftar dan baca tidak diaudit (sama
+   dengan brief).
+9. **Tes:** `unit/test_storyboard_spec.py` (57: bentuk, teks, ketegasan tipe, hash, kecocokan dengan katalog,
+   termasuk `RENDER_OUTPUT`), `integration/test_storyboards.py` (27: siklus versi dan audit, hash, aturan
+   status, izin diizinkan dan ditolak dengan audit penolakan, unit/proyek lain 404, semua masalah katalog
+   sekaligus, timeline dan batas, 400 untuk bentuk salah dan angka tak hingga, tidak ada route ubah (405),
+   konkurensi).
 
 ### Task 10: Tool agent `draft_creative_brief` dan `draft_storyboard` + katalog aset
 

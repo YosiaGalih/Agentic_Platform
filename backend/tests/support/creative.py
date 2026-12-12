@@ -8,10 +8,14 @@ import hashlib
 import uuid
 from collections.abc import Awaitable, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
 import asyncpg
 import httpx
+
+from tests.conftest import Harness, SeededUser, SeedUser
+from tests.support.agents import signed_in
 
 PROJECTS = "/api/v1/creative-projects"
 
@@ -30,6 +34,22 @@ class StoredAsset:
     version_id: uuid.UUID
 
 
+@dataclass(frozen=True)
+class Member:
+    """A signed-in user with one role in one unit (an owner holds every unit)."""
+
+    user: SeededUser
+    client: httpx.AsyncClient
+    unit: uuid.UUID
+
+
+async def member(
+    harness: Harness, seed_user: SeedUser, units: dict[str, uuid.UUID], name: str, role: str, unit: str
+) -> Member:
+    user, client = await signed_in(harness, seed_user, name, (role, None if role == "owner" else unit))
+    return Member(user, client, units[unit])
+
+
 async def insert_asset(
     admin_db: asyncpg.Connection,
     unit: uuid.UUID,
@@ -42,6 +62,8 @@ async def insert_asset(
     rights: str = "UNCONFIRMED",
     archived: bool = False,
     title: str = "Klip kedai",
+    duration: Decimal | None = Decimal("12.5"),
+    size_bytes: int = 1000,
 ) -> StoredAsset:
     """An uploaded asset as the media worker leaves it: READY with a clean current version, PROCESSING while
     its version is scanned, QUARANTINED or REJECTED with a reason. ``project_id`` binds client material."""
@@ -95,8 +117,9 @@ async def insert_asset(
         "INSERT INTO app.asset_versions (id, business_unit_id, asset_id, version_number, provenance, "
         "upload_intent_id, sha256, size_bytes, mime_type, extension, scan_status, reason_code, probe, "
         "duration_seconds, storage_key, processed_at, created_at, updated_at) VALUES ($1, $2, $3, 1, "
-        "'UPLOAD', $4, $5, 1000, $6, $7, $8, $9::varchar, CASE WHEN $10::boolean THEN '{}'::jsonb END, "
-        "CASE WHEN $10::boolean THEN 12.5 END, $11::varchar, "
+        "'UPLOAD', $4, $5, $13::bigint, $6, $7, $8, $9::varchar, "
+        "CASE WHEN $10::boolean THEN '{}'::jsonb END, "
+        "CASE WHEN $10::boolean THEN $12::numeric END, $11::varchar, "
         "CASE WHEN $10::boolean OR $9::varchar IS NOT NULL THEN now() END, now(), now())",
         version_id,
         unit,
@@ -109,6 +132,8 @@ async def insert_asset(
         None if clean or scan_status == "SCANNING" else "TEST_REASON",
         clean,
         f"{unit}/{asset_id}/{version_id}/original.{extension}" if clean else None,
+        duration,
+        size_bytes,
     )
     if clean:
         await admin_db.execute(
@@ -145,6 +170,15 @@ async def create_brief(client: httpx.AsyncClient, project_id: str, **overrides: 
     response = await client.post(f"{PROJECTS}/{project_id}/briefs", json=brief_body(**overrides))
     assert response.status_code == 201, response.text
     return dict(response.json())
+
+
+async def finalize(admin_db: asyncpg.Connection, project_id: str, version_id: uuid.UUID) -> None:
+    """Stand in for an approved review (Task 14): the project's content is frozen until it is reopened."""
+    await admin_db.execute(
+        "UPDATE app.creative_projects SET status = 'APPROVED', approved_version_id = $2 WHERE id = $1",
+        uuid.UUID(project_id),
+        version_id,
+    )
 
 
 async def project_events(

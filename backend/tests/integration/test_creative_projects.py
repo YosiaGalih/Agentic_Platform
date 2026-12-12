@@ -7,7 +7,6 @@ from __future__ import annotations
 import re
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
@@ -17,16 +16,19 @@ import pytest
 from app.domains.creative.profiles import RenderProfile
 from app.domains.creative.status import ProjectStatus
 
-from tests.conftest import Harness, SeededUser, SeedUser, TestDatabase
+from tests.conftest import Harness, SeedUser, TestDatabase
 from tests.support.agents import create_task, signed_in
 from tests.support.assets import error_of, field_errors, insert_render_output, last_denial
 from tests.support.creative import (
     PROJECTS,
+    Member,
     StoredAsset,
     brief_body,
     create_brief,
     create_project,
+    finalize,
     insert_asset,
+    member,
     project_events,
     released_together,
 )
@@ -34,35 +36,19 @@ from tests.support.creative import (
 BIDI = "\u202e"  # RIGHT-TO-LEFT OVERRIDE, built from an escape (make unicode-scan)
 
 
-@dataclass(frozen=True)
-class Member:
-    user: SeededUser
-    client: httpx.AsyncClient
-    unit: uuid.UUID
-
-
-async def _member(
-    harness: Harness, seed_user: SeedUser, units: dict[str, uuid.UUID], name: str, role: str, unit: str
-) -> Member:
-    user, client = await signed_in(harness, seed_user, name, (role, None if role == "owner" else unit))
-    return Member(user, client, units[unit])
-
-
 @pytest.fixture
 async def creative(harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]) -> Member:
-    return await _member(
-        harness, seed_user, business_units, "kreatif", "creative_operator", "CLIENT_SERVICES"
-    )
+    return await member(harness, seed_user, business_units, "kreatif", "creative_operator", "CLIENT_SERVICES")
 
 
 @pytest.fixture
 async def owner(harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]) -> Member:
-    return await _member(harness, seed_user, business_units, "pemilik", "owner", "CLIENT_SERVICES")
+    return await member(harness, seed_user, business_units, "pemilik", "owner", "CLIENT_SERVICES")
 
 
 @pytest.fixture
 async def marketing(harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]) -> Member:
-    return await _member(
+    return await member(
         harness, seed_user, business_units, "pemasaran", "marketing_operator", "CLIENT_SERVICES"
     )
 
@@ -70,7 +56,7 @@ async def marketing(harness: Harness, seed_user: SeedUser, business_units: dict[
 @pytest.fixture
 async def stock(harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]) -> Member:
     """A creative producer of another unit."""
-    return await _member(harness, seed_user, business_units, "stok", "stock_operator", "STOCK_VIDEO")
+    return await member(harness, seed_user, business_units, "stok", "stock_operator", "STOCK_VIDEO")
 
 
 async def _get(client: httpx.AsyncClient, path: str) -> dict[str, Any]:
@@ -93,15 +79,6 @@ async def _selected(client: httpx.AsyncClient, project_id: str) -> list[str]:
 
 async def _approve(client: httpx.AsyncClient, project_id: str, brief_id: str) -> httpx.Response:
     return await client.post(f"{PROJECTS}/{project_id}/briefs/{brief_id}/approve")
-
-
-async def _finalize(admin_db: asyncpg.Connection, project_id: str, version_id: uuid.UUID) -> None:
-    """Stand in for an approved review (Task 14): the project's content is frozen until it is reopened."""
-    await admin_db.execute(
-        "UPDATE app.creative_projects SET status = 'APPROVED', approved_version_id = $2 WHERE id = $1",
-        uuid.UUID(project_id),
-        version_id,
-    )
 
 
 # ---------------------------------------------------------------------- projects
@@ -436,7 +413,7 @@ async def test_the_content_of_an_approved_project_is_frozen(
     asset, newer = await _asset(admin_db, creative), await _asset(admin_db, creative)
     assert (await _select(creative.client, project["id"], asset.id)).status_code == 201
     brief = await create_brief(creative.client, project["id"])
-    await _finalize(admin_db, project["id"], asset.version_id)
+    await finalize(admin_db, project["id"], asset.version_id)
     path = f"{PROJECTS}/{project['id']}"
 
     for response in (

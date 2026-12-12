@@ -355,7 +355,8 @@ scene: { asset_version_id, kind VIDEO|IMAGE, in_s?, out_s?, duration_s 0.5..60 (
          text?: { content ≤120 char ≤2 baris, position TOP|CENTER|BOTTOM, size S|M|L } }
 ```
 - Validasi bisnis di service: aset satu unit dengan proyek, `CLEAN`, dipilih ke proyek, jenis cocok,
-  `in_s < out_s ≤ durasi aset`, total durasi ≤ 180 detik setelah crossfade.
+  `in_s < out_s ≤ durasi aset`, total durasi ≤ 180 detik setelah crossfade. As-built Task 9: aturan tambahan
+  di §19 #17; semua masalah dilaporkan sekaligus sebagai 409 `STORYBOARD_INVALID` dengan `field_errors`.
 - **Argv builder** hanya menerima enum, angka yang sudah dibatasi, dan path workspace yang ia buat sendiri.
   Teks overlay ditulis ke file workspace dan dipakai lewat `drawtext=textfile=…:expansion=none` dengan font
   yang dibundel di image (lisensi OFL disertakan) — teks tidak pernah menjadi bagian filtergraph. Filtergraph
@@ -485,7 +486,8 @@ Sumber kebenaran: `policy.py` → `sync-rbac`; matrix test diperbarui.
     `license_note` berubah setelah hak pakai dikonfirmasi; hak pakai yang dicabut tidak di-reset),
     `media_url_issued` (resolusi penuh: hasil render dan file asli);
   - creative: `project.created`, `project.updated` (as-built Task 8: judul atau deskripsi berubah; yang dicatat
-    hanya nama field dan versi baru), `project.reopened`, `brief.approved`, `storyboard.created`,
+    hanya nama field dan versi baru), `project.reopened`, `brief.approved`, `storyboard.created` (as-built Task 9: id,
+    versi, hash, jumlah adegan, durasi, status; tanpa teks overlay),
     `render.requested`, `render.succeeded`, `render.failed`, `review.comment`, `review.decided`;
   - delivery: `link.created`, `link.revoked` (alasan manual/`SUPERSEDED`), `link.redeemed`,
     `link.redeem_denied` (via `record_independent`), `link.locked`;
@@ -609,6 +611,17 @@ Sumber kebenaran: `policy.py` → `sync-rbac`; matrix test diperbarui.
     ditinggalkan dalam sekitar satu detik (§4), jadi timeout dengan heartbeat segar berarti sandbox memang
     rusak. Requeue tanpa memakai percobaan tidak dibuat. Akibatnya, sandbox yang rusak menolak upload setelah
     tiga percobaan, bukan menahannya tanpa batas.
+17. **Aturan storyboard tambahan** (Task 9), di luar §7:
+    - `transition` adalah cara adegan menyambung dari adegan sebelumnya, jadi adegan pertama harus `CUT`;
+    - setiap adegan minimal 0,5 detik, dan crossfade masuk + keluar sebuah adegan lebih pendek dari adegan itu;
+    - fade musik muat di bagian musik yang benar-benar diputar;
+    - total ukuran input (setiap versi dihitung sekali) ≤ batas render 8 GiB sudah diperiksa saat storyboard
+      ditulis, bukan baru saat render;
+    - angka detik dan volume dibulatkan ke 0,01 (setengah ke atas);
+    - storyboard baru boleh ditulis dari `BRIEF_APPROVED` sampai `REVIEW`; hanya versi pertama yang mengubah
+      status (→ `PLANNED`).
+
+    Hak pakai tidak diperiksa saat menyusun storyboard (§5.5).
 
 ## 20. Pertanyaan pemilik produk yang sudah dijawab
 Pemeriksaan desain oleh pembaca independen menghasilkan dua pertanyaan kebijakan. Pada 2026-12-12 pemilik

@@ -23,10 +23,15 @@ from app.api.v1.schemas import (
     ProjectStatusName,
     SelectedAssetListOut,
     SelectedAssetOut,
+    StoryboardCreatedOut,
+    StoryboardOut,
+    StoryboardPageOut,
     UserRef,
 )
 from app.domains.creative.briefs import BriefContent, BriefView
 from app.domains.creative.projects import NewProject, ProjectView, SelectedAsset
+from app.domains.creative.storyboard import StoryboardSpec
+from app.domains.creative.storyboards import StoryboardView
 
 router = APIRouter(prefix="/creative-projects", tags=["creative-projects"])
 
@@ -80,6 +85,21 @@ def brief_out(brief: BriefView) -> BriefOut:
             else None
         ),
         approved_at=brief.approved_at,
+    )
+
+
+def storyboard_out(storyboard: StoryboardView) -> StoryboardOut:
+    return StoryboardOut(
+        id=storyboard.id,
+        project_id=storyboard.project_id,
+        version_number=storyboard.version_number,
+        spec=storyboard.spec,
+        spec_hash=storyboard.spec_hash,
+        profile=storyboard.profile,
+        total_duration_seconds=float(storyboard.total_duration_s),
+        created_by=UserRef(id=storyboard.created_by_id, display_name=storyboard.created_by_name),
+        created_by_run_id=storyboard.created_by_run_id,
+        created_at=storyboard.created_at,
     )
 
 
@@ -226,3 +246,41 @@ async def approve_brief(
     approval = await services.creative_briefs.approve(uow, principal, project_id, brief_id)
     await uow.commit()
     return BriefApprovalOut(brief=brief_out(approval.brief), project=project_out(approval.project))
+
+
+# ---------------------------------------------------------------------- storyboards
+@router.get("/{project_id}/storyboards", response_model=StoryboardPageOut)
+async def list_storyboards(
+    project_id: uuid.UUID,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    cursor: Annotated[str | None, Query(max_length=200)] = None,
+) -> StoryboardPageOut:
+    page = await services.creative_storyboards.list(uow, principal, project_id, limit=limit, cursor=cursor)
+    return StoryboardPageOut(items=[storyboard_out(s) for s in page.items], next_cursor=page.next_cursor)
+
+
+@router.post("/{project_id}/storyboards", status_code=201, response_model=StoryboardCreatedOut)
+async def create_storyboard(
+    project_id: uuid.UUID, body: StoryboardSpec, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+) -> StoryboardCreatedOut:
+    """A new storyboard version. A timeline that does not fit the project's assets or the render limits is
+    a 409 ``STORYBOARD_INVALID`` whose ``field_errors`` name each problem (``scenes.2.out_s``)."""
+    created = await services.creative_storyboards.create(uow, principal, project_id, body)
+    await uow.commit()
+    return StoryboardCreatedOut(
+        storyboard=storyboard_out(created.storyboard), project=project_out(created.project)
+    )
+
+
+@router.get("/{project_id}/storyboards/{storyboard_id}", response_model=StoryboardOut)
+async def get_storyboard(
+    project_id: uuid.UUID,
+    storyboard_id: uuid.UUID,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+) -> StoryboardOut:
+    return storyboard_out(await services.creative_storyboards.get(uow, principal, project_id, storyboard_id))

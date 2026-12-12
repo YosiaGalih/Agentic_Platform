@@ -2274,6 +2274,43 @@
         "title": "ModelUsageOut",
         "type": "object"
       },
+      "Music": {
+        "additionalProperties": false,
+        "description": "A music track under the whole video, cut at its end.",
+        "properties": {
+          "asset_version_id": {
+            "format": "uuid",
+            "title": "Asset Version Id",
+            "type": "string"
+          },
+          "fade_in_s": {
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Fade In S",
+            "type": "number"
+          },
+          "fade_out_s": {
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Fade Out S",
+            "type": "number"
+          },
+          "volume": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Volume",
+            "type": "number"
+          }
+        },
+        "required": [
+          "asset_version_id",
+          "volume",
+          "fade_in_s",
+          "fade_out_s"
+        ],
+        "title": "Music",
+        "type": "object"
+      },
       "NotificationOut": {
         "properties": {
           "approval_id": {
@@ -2529,6 +2566,15 @@
         },
         "title": "ReasonBody",
         "type": "object"
+      },
+      "RenderProfile": {
+        "enum": [
+          "landscape_1080p",
+          "vertical_1080p",
+          "square_1080"
+        ],
+        "title": "RenderProfile",
+        "type": "string"
       },
       "RequiredReasonBody": {
         "additionalProperties": false,
@@ -2859,6 +2905,117 @@
         "title": "RunEventOut",
         "type": "object"
       },
+      "Scene": {
+        "additionalProperties": false,
+        "description": "One clip of the timeline. VIDEO scenes take an optional trim (``in_s``/``out_s``, the whole clip by\ndefault); IMAGE scenes a ``duration_s``. ``transition`` is how the scene follows the previous one.",
+        "properties": {
+          "asset_version_id": {
+            "format": "uuid",
+            "title": "Asset Version Id",
+            "type": "string"
+          },
+          "audio_volume": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Audio Volume",
+            "type": "number"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "maximum": 60.0,
+                "minimum": 0.5,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "fit": {
+            "enum": [
+              "FIT",
+              "FILL"
+            ],
+            "title": "Fit",
+            "type": "string"
+          },
+          "in_s": {
+            "anyOf": [
+              {
+                "maximum": 600.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In S"
+          },
+          "keep_audio": {
+            "title": "Keep Audio",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "VIDEO",
+              "IMAGE"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "out_s": {
+            "anyOf": [
+              {
+                "maximum": 600.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Out S"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TextOverlay"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transition": {
+            "enum": [
+              "CUT",
+              "CROSSFADE"
+            ],
+            "title": "Transition",
+            "type": "string"
+          },
+          "transition_s": {
+            "maximum": 2.0,
+            "minimum": 0.25,
+            "title": "Transition S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "asset_version_id",
+          "kind",
+          "fit",
+          "keep_audio",
+          "audio_volume",
+          "transition",
+          "transition_s"
+        ],
+        "title": "Scene",
+        "type": "object"
+      },
       "ScopeType": {
         "enum": [
           "GLOBAL",
@@ -3134,6 +3291,151 @@
           "finished_at"
         ],
         "title": "StepOut",
+        "type": "object"
+      },
+      "StoryboardCreatedOut": {
+        "properties": {
+          "project": {
+            "$ref": "#/components/schemas/CreativeProjectOut"
+          },
+          "storyboard": {
+            "$ref": "#/components/schemas/StoryboardOut"
+          }
+        },
+        "required": [
+          "storyboard",
+          "project"
+        ],
+        "title": "StoryboardCreatedOut",
+        "type": "object"
+      },
+      "StoryboardOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "created_by_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Run Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "profile": {
+            "title": "Profile",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/StoryboardSpec"
+          },
+          "spec_hash": {
+            "title": "Spec Hash",
+            "type": "string"
+          },
+          "total_duration_seconds": {
+            "title": "Total Duration Seconds",
+            "type": "number"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "version_number",
+          "spec",
+          "spec_hash",
+          "profile",
+          "total_duration_seconds",
+          "created_by",
+          "created_by_run_id",
+          "created_at"
+        ],
+        "title": "StoryboardOut",
+        "type": "object"
+      },
+      "StoryboardPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StoryboardOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "StoryboardPageOut",
+        "type": "object"
+      },
+      "StoryboardSpec": {
+        "additionalProperties": false,
+        "description": "The timeline of a video (docs/phase-2/DESIGN.md section 7).",
+        "properties": {
+          "music": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Music"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile": {
+            "$ref": "#/components/schemas/RenderProfile"
+          },
+          "scenes": {
+            "items": {
+              "$ref": "#/components/schemas/Scene"
+            },
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Scenes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "profile",
+          "scenes"
+        ],
+        "title": "StoryboardSpec",
         "type": "object"
       },
       "TaskCreate": {
@@ -3418,6 +3720,42 @@
           "expected_version"
         ],
         "title": "TaskUpdate",
+        "type": "object"
+      },
+      "TextOverlay": {
+        "additionalProperties": false,
+        "description": "Plain text drawn over the scene: at most 120 characters on at most 2 lines, nothing invisible.",
+        "properties": {
+          "content": {
+            "maxLength": 1000,
+            "title": "Content",
+            "type": "string"
+          },
+          "position": {
+            "enum": [
+              "TOP",
+              "CENTER",
+              "BOTTOM"
+            ],
+            "title": "Position",
+            "type": "string"
+          },
+          "size": {
+            "enum": [
+              "S",
+              "M",
+              "L"
+            ],
+            "title": "Size",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "position",
+          "size"
+        ],
+        "title": "TextOverlay",
         "type": "object"
       },
       "ToolInfoOut": {
@@ -6150,6 +6488,183 @@
           }
         },
         "summary": "Approve Brief",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/storyboards": {
+      "get": {
+        "operationId": "list_storyboards_api_v1_creative_projects__project_id__storyboards_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoryboardPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Storyboards",
+        "tags": [
+          "creative-projects"
+        ]
+      },
+      "post": {
+        "description": "A new storyboard version. A timeline that does not fit the project's assets or the render limits is\na 409 ``STORYBOARD_INVALID`` whose ``field_errors`` name each problem (``scenes.2.out_s``).",
+        "operationId": "create_storyboard_api_v1_creative_projects__project_id__storyboards_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoryboardSpec"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoryboardCreatedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Storyboard",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/storyboards/{storyboard_id}": {
+      "get": {
+        "operationId": "get_storyboard_api_v1_creative_projects__project_id__storyboards__storyboard_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "storyboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Storyboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoryboardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Storyboard",
         "tags": [
           "creative-projects"
         ]

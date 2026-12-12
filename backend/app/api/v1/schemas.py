@@ -17,6 +17,7 @@ from pydantic.json_schema import WithJsonSchema
 from pydantic_core import PydanticCustomError
 
 from app.core.text import TextRejected, clean_multi_line, clean_single_line
+from app.domains.creative.storyboard import StoryboardSpec
 from app.domains.identity.policy import RoleCode, ScopeType
 
 _USD_SCALE = Decimal("0.00000001")  # the scale of every numeric(20, 8) money column
@@ -851,6 +852,29 @@ class BriefPageOut(BaseModel):
 class BriefApprovalOut(BaseModel):
     brief: BriefOut
     project: CreativeProjectOut
+
+
+class StoryboardOut(BaseModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    version_number: int
+    spec: StoryboardSpec  # as checked and stored: seconds and volumes in hundredths
+    spec_hash: str  # SHA-256 of the canonical JSON of ``spec``
+    profile: str
+    total_duration_seconds: float  # the scenes minus the crossfade overlaps
+    created_by: UserRef
+    created_by_run_id: uuid.UUID | None  # set when an agent run drafted the version
+    created_at: datetime
+
+
+class StoryboardPageOut(BaseModel):
+    items: list[StoryboardOut]
+    next_cursor: str | None
+
+
+class StoryboardCreatedOut(BaseModel):
+    storyboard: StoryboardOut
+    project: CreativeProjectOut  # the first storyboard moves the project to PLANNED
 
 
 # ---------------------------------------------------------------------- health

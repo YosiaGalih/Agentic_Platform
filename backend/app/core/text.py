@@ -13,6 +13,8 @@ import unicodedata
 _CONTROL_SINGLE_LINE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _CONTROL_MULTI_LINE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 _BIDI_CONTROLS = re.compile("[\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]")  # escapes: keep source ASCII
+# Joiners keep emoji sequences and some scripts intact; every other format character is invisible.
+_VISIBLE_FORMAT_CHARACTERS = frozenset("\u200c\u200d")
 
 
 class TextRejected(ValueError):
@@ -42,6 +44,34 @@ def clean_multi_line(value: str, *, max_length: int) -> str:
         raise TextRejected("bidi_control_characters")
     if len(text) > max_length:
         raise TextRejected("too_long")
+    return text
+
+
+def clean_visible_text(value: str, *, max_length: int, max_lines: int) -> str:
+    """Short text drawn where people read it, such as a video overlay: what is stored is what is seen.
+
+    Line breaks are the only control characters allowed. Bidi controls, other format characters (zero-width
+    spaces, word joiners, byte order marks; the zero-width joiners aside) and line or paragraph separators
+    are rejected, and so is text that is empty, longer than ``max_length`` or on more than ``max_lines``
+    lines.
+    """
+    text = unicodedata.normalize("NFC", value).replace("\r\n", "\n").strip()
+    for char in text:
+        if char == "\n":
+            continue
+        category = unicodedata.category(char)
+        if category in ("Cc", "Cs", "Zl", "Zp"):
+            raise TextRejected("control_characters")
+        if _BIDI_CONTROLS.match(char):
+            raise TextRejected("bidi_control_characters")
+        if category == "Cf" and char not in _VISIBLE_FORMAT_CHARACTERS:
+            raise TextRejected("invisible_characters")
+    if not text:
+        raise TextRejected("too_short")
+    if len(text) > max_length:
+        raise TextRejected("too_long")
+    if text.count("\n") >= max_lines:
+        raise TextRejected("too_many_lines")
     return text
 
 
