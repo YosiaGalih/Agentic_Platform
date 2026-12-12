@@ -9,7 +9,7 @@ import { fieldErrorText } from '@/lib/fieldErrors';
 import { useFocusFirstInvalid } from '@/lib/hooks';
 import { PERMISSIONS } from '@/lib/permissions';
 import { useSession } from '@/lib/session';
-import type { Asset, UploadIntent } from '@/lib/types';
+import type { Asset, AssetSource, UploadIntent } from '@/lib/types';
 import {
   ACCEPTED_FILE_TYPES,
   defaultTitle,
@@ -23,6 +23,12 @@ import {
 import { buttonClass, ErrorBanner, FieldHint, inputClass, labelClass, Panel, SuccessBanner } from '../ui';
 
 type UploadSourceOption = (typeof UPLOAD_SOURCES)[number];
+
+/** The creative project client material is uploaded for: it is bound to that project (DESIGN §5.5). */
+export interface UploadProject {
+  id: string;
+  businessUnitId: string;
+}
 type Stage = 'idle' | 'hashing' | 'declaring' | 'uploading' | 'completing';
 
 const STAGE_LABELS: Record<Exclude<Stage, 'idle'>, string> = {
@@ -93,23 +99,30 @@ function localProblem(file: File): string | null {
  * Upload form (docs/phase-2/DESIGN.md §4): hash the file in slices, declare it (one Idempotency-Key per
  * declared upload, so a retry reuses the same intent), PUT it to the signed URL, then complete it. The new
  * asset appears as "Diproses" until the media worker has scanned it.
+ *
+ * With `project`, the form uploads client material for that creative project: the unit is the project's
+ * and the source is CLIENT_PROVIDED, so the asset can only be used in that project.
  */
 export function UploadPanel({
   onUploaded,
   onAlreadyCompleted,
+  project,
 }: {
   onUploaded: (asset: Asset) => void;
   /** A retried declaration found the upload already completed (its response was lost): reload the list. */
   onAlreadyCompleted: () => void;
+  project?: UploadProject;
 }) {
   const { busWith } = useSession();
   const { selected } = useBusinessUnit();
-  const units = busWith(PERMISSIONS.assetsUpload);
+  const uploadUnits = busWith(PERMISSIONS.assetsUpload);
+  const units = project ? uploadUnits.filter((unit) => unit.id === project.businessUnitId) : uploadUnits;
   const preferred = units.find((unit) => unit.id === selected)?.id ?? units[0]?.id ?? '';
+  const initialSource: AssetSource = project ? 'CLIENT_PROVIDED' : 'OWN';
   const [unitId, setUnitId] = useState(preferred);
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState('');
-  const [source, setSource] = useState<UploadSourceOption>('OWN');
+  const [source, setSource] = useState<AssetSource>(initialSource);
   const [licenseNote, setLicenseNote] = useState('');
   const [stage, setStage] = useState<Stage>('idle');
   const [progress, setProgress] = useState(0);
@@ -157,7 +170,7 @@ export function UploadPanel({
     setFile(null);
     setTitle('');
     setLicenseNote('');
-    setSource('OWN');
+    setSource(initialSource);
     setIdempotencyKey(newKey());
     if (fileInput.current) {
       fileInput.current.value = '';
@@ -202,6 +215,7 @@ export function UploadPanel({
             title: title.trim(),
             source,
             license_note: licenseNote.trim() ? licenseNote : undefined,
+            project_id: project?.id,
           },
           { idempotencyKey: current.key, signal: abort.signal },
         );
@@ -250,7 +264,11 @@ export function UploadPanel({
   const message = describeUploadError(error, Boolean(titleError || licenseError || fileError));
 
   return (
-    <Panel title="Upload aset" titleId="upload-heading" data-testid="upload-panel">
+    <Panel
+      title={project ? 'Upload materi klien' : 'Upload aset'}
+      titleId="upload-heading"
+      data-testid={project ? 'client-upload-panel' : 'upload-panel'}
+    >
       <form ref={formRef} className="grid gap-4 md:grid-cols-2" onSubmit={submit} noValidate>
         <div className="md:col-span-2">
           <label htmlFor="upload-file" className={labelClass}>
@@ -284,7 +302,7 @@ export function UploadPanel({
             id="upload-bu"
             className={inputClass}
             value={unitId}
-            disabled={busy}
+            disabled={busy || Boolean(project)}
             onChange={(event) => changed(setUnitId)(event.target.value)}
           >
             {units.map((unit) => (
@@ -302,18 +320,20 @@ export function UploadPanel({
             id="upload-source"
             className={inputClass}
             value={source}
-            disabled={busy}
+            disabled={busy || Boolean(project)}
             onChange={(event) => changed(setSource)(event.target.value as UploadSourceOption)}
             aria-describedby="upload-source-hint"
           >
-            {UPLOAD_SOURCES.map((value) => (
+            {(project ? (['CLIENT_PROVIDED'] as const) : UPLOAD_SOURCES).map((value) => (
               <option key={value} value={value}>
                 {ASSET_SOURCE_LABELS[value]}
               </option>
             ))}
           </select>
           <p id="upload-source-hint" className="mt-1 text-xs text-slate-500">
-            {SOURCE_HINTS[source]} Materi dari klien diunggah melalui proyek kreatifnya.
+            {project
+              ? 'Materi dari klien hanya dapat dipakai di proyek ini. Hak pakainya tetap perlu dikonfirmasi sebelum delivery.'
+              : `${SOURCE_HINTS[source] ?? ''} Materi dari klien diunggah melalui proyek kreatifnya.`}
           </p>
         </div>
         <div className="md:col-span-2">
@@ -378,7 +398,13 @@ export function UploadPanel({
           ) : null}
           {message ? <ErrorBanner message={message} /> : null}
           {uploaded ? (
-            <SuccessBanner message="File terkirim. Aset sedang dipindai dan diproses; statusnya diperbarui otomatis." />
+            <SuccessBanner
+              message={
+                project
+                  ? 'File terkirim. Materi sedang dipindai dan diproses; pilih dari Asset Library di atas setelah siap (tekan Muat ulang).'
+                  : 'File terkirim. Aset sedang dipindai dan diproses; statusnya diperbarui otomatis.'
+              }
+            />
           ) : null}
         </div>
       </form>

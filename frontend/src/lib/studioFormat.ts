@@ -1,6 +1,12 @@
 import { ApiError, describeApiError } from './api';
 import type { Tone } from './format';
+import { visibleText } from './safeText';
 import type { ProjectStatus, RenderProfile, RenderStatus } from './types';
+
+/** `map[key]` for the map's own keys only: a code such as "constructor" is not a message. */
+export function own(map: Record<string, string>, key: string): string | undefined {
+  return Object.hasOwn(map, key) ? map[key] : undefined;
+}
 
 /**
  * Indonesian labels and messages for the Creative Studio. Lookups fall back to the raw value (shown as
@@ -34,6 +40,9 @@ export const PROJECT_STATUS_TONES: Record<ProjectStatus, Tone> = {
 /** Statuses whose content (selection, briefs, storyboards, renders) is frozen until the project is reopened. */
 export const FINALIZED_STATUSES: ReadonlySet<string> = new Set(['APPROVED', 'DELIVERED']);
 
+/** Where a storyboard may be written (an approved brief, not finalized; the API checks again). */
+export const PLANNABLE_STATUSES: ReadonlySet<string> = new Set(['BRIEF_APPROVED', 'PLANNED', 'EDITING', 'QA', 'REVIEW']);
+
 /** Where a render may be requested from (the API checks again). */
 export const RENDERABLE_STATUSES: ReadonlySet<string> = new Set(['PLANNED', 'EDITING', 'REVIEW']);
 
@@ -42,6 +51,11 @@ export const PROFILE_LABELS: Record<RenderProfile, string> = {
   vertical_1080p: 'Vertikal 1080 × 1920',
   square_1080: 'Persegi 1080 × 1080',
 };
+
+/** The label of a render profile; an unknown value is shown as visible text. */
+export function profileLabel(value: string): string {
+  return own(PROFILE_LABELS, value) ?? visibleText(value);
+}
 
 export const BRIEF_STATUS_LABELS: Record<string, string> = {
   DRAFT: 'Draf',
@@ -93,7 +107,7 @@ export function renderFailureMessage(code: string | null | undefined): string {
   if (!code) {
     return 'Alasannya tidak tercatat.';
   }
-  return RENDER_FAILURE_MESSAGES[code] ?? QA_MESSAGES[code] ?? `Kode: ${code}.`;
+  return own(RENDER_FAILURE_MESSAGES, code) ?? own(QA_MESSAGES, code) ?? `Kode: ${visibleText(code)}.`;
 }
 
 /** QA failures and warnings (DESIGN §8). */
@@ -115,7 +129,7 @@ const QA_MESSAGES: Record<string, string> = {
 };
 
 export function qaMessage(code: string): string {
-  return QA_MESSAGES[code] ?? `Kode: ${code}.`;
+  return own(QA_MESSAGES, code) ?? `Kode: ${visibleText(code)}.`;
 }
 
 /** Field error codes of a storyboard (`scenes.N.field`, `music`, ...), in the editor's words. */
@@ -138,6 +152,7 @@ const STORYBOARD_ERROR_TEXT: Record<string, string> = {
   fades_too_long: 'Fade in dan fade out lebih panjang dari video.',
   greater_than_equal: 'Nilai terlalu kecil.',
   less_than_equal: 'Nilai terlalu besar.',
+  missing: 'Wajib diisi.',
   decimal_type: 'Isi dengan angka.',
   finite_number: 'Isi dengan angka.',
   too_many_lines: 'Teks maksimal 2 baris.',
@@ -154,11 +169,11 @@ const LENGTH_TEXT: Record<string, { list: string; text: string }> = {
 };
 
 export function storyboardErrorText(code: string, field = ''): string {
-  const length = LENGTH_TEXT[code];
+  const length = Object.hasOwn(LENGTH_TEXT, code) ? LENGTH_TEXT[code] : undefined;
   if (length) {
     return field.endsWith('content') ? length.text : length.list;
   }
-  return STORYBOARD_ERROR_TEXT[code] ?? 'Nilai tidak valid.';
+  return own(STORYBOARD_ERROR_TEXT, code) ?? 'Nilai tidak valid.';
 }
 
 /** Like `describeApiError`, in the studio's words for the codes its actions return. */
