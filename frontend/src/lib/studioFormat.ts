@@ -1,0 +1,187 @@
+import { ApiError, describeApiError } from './api';
+import type { Tone } from './format';
+import type { ProjectStatus, RenderProfile, RenderStatus } from './types';
+
+/**
+ * Indonesian labels and messages for the Creative Studio. Lookups fall back to the raw value (shown as
+ * text), so a new backend state or code never breaks a page.
+ */
+
+export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
+  DRAFT: 'Draf',
+  BRIEF_APPROVED: 'Brief disetujui',
+  PLANNED: 'Terencana',
+  GENERATING: 'Dibuat AI',
+  EDITING: 'Penyuntingan',
+  QA: 'Pemeriksaan QA',
+  REVIEW: 'Review',
+  APPROVED: 'Disetujui',
+  DELIVERED: 'Terkirim',
+};
+
+export const PROJECT_STATUS_TONES: Record<ProjectStatus, Tone> = {
+  DRAFT: 'neutral',
+  BRIEF_APPROVED: 'info',
+  PLANNED: 'info',
+  GENERATING: 'violet',
+  EDITING: 'violet',
+  QA: 'warning',
+  REVIEW: 'warning',
+  APPROVED: 'success',
+  DELIVERED: 'success',
+};
+
+/** Statuses whose content (selection, briefs, storyboards, renders) is frozen until the project is reopened. */
+export const FINALIZED_STATUSES: ReadonlySet<string> = new Set(['APPROVED', 'DELIVERED']);
+
+/** Where a render may be requested from (the API checks again). */
+export const RENDERABLE_STATUSES: ReadonlySet<string> = new Set(['PLANNED', 'EDITING', 'REVIEW']);
+
+export const PROFILE_LABELS: Record<RenderProfile, string> = {
+  landscape_1080p: 'Landscape 1920 × 1080',
+  vertical_1080p: 'Vertikal 1080 × 1920',
+  square_1080: 'Persegi 1080 × 1080',
+};
+
+export const BRIEF_STATUS_LABELS: Record<string, string> = {
+  DRAFT: 'Draf',
+  APPROVED: 'Disetujui',
+};
+
+export const RENDER_STATUS_LABELS: Record<RenderStatus, string> = {
+  QUEUED: 'Antre',
+  RENDERING: 'Dirender',
+  QA: 'Diperiksa (QA)',
+  SUCCEEDED: 'Berhasil',
+  QA_FAILED: 'Gagal QA',
+  FAILED: 'Gagal',
+};
+
+export const RENDER_STATUS_TONES: Record<RenderStatus, Tone> = {
+  QUEUED: 'info',
+  RENDERING: 'violet',
+  QA: 'warning',
+  SUCCEEDED: 'success',
+  QA_FAILED: 'danger',
+  FAILED: 'danger',
+};
+
+/** A render the media worker has not finished yet. */
+export const ACTIVE_RENDER_STATUSES: ReadonlySet<string> = new Set(['QUEUED', 'RENDERING', 'QA']);
+
+/** Why a render failed (`failure_code`, docs/runbooks/MEDIA_OPERATIONS.md §10). */
+const RENDER_FAILURE_MESSAGES: Record<string, string> = {
+  ASSET_UNAVAILABLE: 'Salah satu aset diarsip, ditolak, atau dikeluarkan dari proyek setelah render diminta.',
+  STORYBOARD_INVALID: 'Storyboard tidak lagi memenuhi aturan. Perbarui storyboard lalu render ulang.',
+  PROJECT_STATUS_CHANGED: 'Status proyek berubah selama render.',
+  INPUT_NOT_FOUND: 'File asli salah satu aset tidak ditemukan di penyimpanan.',
+  INPUT_INTEGRITY_FAILED: 'File asli salah satu aset berbeda dari yang diterima saat upload.',
+  RENDER_OUTPUT_INFECTED: 'Pemindai antivirus menandai hasil render. Tim operasional sudah diberi tahu.',
+  RENDER_OUTPUT_UNSCANNABLE: 'Hasil render tidak dapat dipindai antivirus.',
+  RENDER_PLAN_INVALID: 'Rencana render ditolak oleh sandbox.',
+  SANDBOX_RESULT_INVALID: 'Hasil dari sandbox tidak valid.',
+  RENDER_UNAVAILABLE: 'Layanan render sedang tidak tersedia. Coba render lagi beberapa saat lagi.',
+  RENDER_ERROR: 'Render gagal karena kesalahan sistem.',
+  RENDER_FAILED: 'Proses render gagal.',
+  RENDER_TIMEOUT: 'Render melewati batas waktu.',
+  RENDER_OUTPUT_TOO_LARGE: 'Hasil render melebihi batas ukuran.',
+  OUTPUT_INVALID: 'Hasil render tidak valid.',
+  QA_FAILED: 'Hasil render tidak lulus pemeriksaan QA.',
+};
+
+export function renderFailureMessage(code: string | null | undefined): string {
+  if (!code) {
+    return 'Alasannya tidak tercatat.';
+  }
+  return RENDER_FAILURE_MESSAGES[code] ?? QA_MESSAGES[code] ?? `Kode: ${code}.`;
+}
+
+/** QA failures and warnings (DESIGN §8). */
+const QA_MESSAGES: Record<string, string> = {
+  QA_CONTAINER_INVALID: 'Struktur file MP4 tidak sesuai.',
+  QA_NOT_FASTSTART: 'Indeks video tidak berada di awal file.',
+  QA_VIDEO_INVALID: 'Track video bukan H.264 High yuv420p.',
+  QA_RESOLUTION_MISMATCH: 'Resolusi tidak sama dengan profil.',
+  QA_FRAME_RATE_MISMATCH: 'Frame rate bukan 30 fps.',
+  QA_AUDIO_INVALID: 'Track audio bukan AAC 48 kHz stereo.',
+  QA_DURATION_MISMATCH: 'Durasi berbeda lebih dari 0,1 detik dari rencana.',
+  QA_TOO_MUCH_BLACK: 'Lebih dari separuh video berwarna hitam.',
+  QA_TOO_MUCH_FROZEN:
+    'Lebih dari separuh bagian yang seharusnya bergerak tampak diam. Shot yang memang diam juga terbaca begini; periksa videonya.',
+  QA_LOUDNESS_OUT_OF_RANGE: 'Kenyaringan audio di luar −23…−9 LUFS (peringatan, bukan kegagalan).',
+  QA_ANALYSIS_FAILED: 'Analisis QA gagal dijalankan.',
+  QA_PROBE_FAILED: 'File hasil render tidak dapat dibaca oleh pemeriksa QA.',
+  QA_TIMEOUT: 'Pemeriksaan QA melewati batas waktu.',
+};
+
+export function qaMessage(code: string): string {
+  return QA_MESSAGES[code] ?? `Kode: ${code}.`;
+}
+
+/** Field error codes of a storyboard (`scenes.N.field`, `music`, ...), in the editor's words. */
+const STORYBOARD_ERROR_TEXT: Record<string, string> = {
+  asset_not_in_project: 'Aset ini tidak dipilih di proyek.',
+  asset_archived: 'Aset ini sudah diarsip.',
+  asset_not_ready: 'Aset ini belum siap atau versinya sudah diganti.',
+  asset_bound_to_other_project: 'Materi klien ini milik proyek lain.',
+  kind_mismatch: 'Jenis aset tidak cocok dengan adegan ini.',
+  duration_required: 'Isi durasi tampil gambar.',
+  duration_not_allowed: 'Durasi hanya untuk gambar; potong klip dengan awal dan akhir.',
+  trim_not_allowed: 'Gambar tidak dapat dipotong; isi durasinya.',
+  out_not_after_in: 'Akhir harus setelah awal.',
+  beyond_asset_duration: 'Melebihi durasi klip.',
+  scene_too_short: 'Adegan terlalu pendek.',
+  crossfade_too_long: 'Crossfade harus lebih pendek dari kedua adegan yang disambungnya.',
+  first_scene_crossfade: 'Adegan pertama harus dimulai dengan potongan (CUT).',
+  total_too_long: 'Total durasi melebihi 180 detik.',
+  inputs_too_large: 'Total ukuran file aset melebihi batas satu render.',
+  fades_too_long: 'Fade in dan fade out lebih panjang dari video.',
+  greater_than_equal: 'Nilai terlalu kecil.',
+  less_than_equal: 'Nilai terlalu besar.',
+  decimal_type: 'Isi dengan angka.',
+  finite_number: 'Isi dengan angka.',
+  too_many_lines: 'Teks maksimal 2 baris.',
+  bidi_control_characters: 'Teks mengandung karakter pengubah arah yang tidak diizinkan.',
+  control_characters: 'Teks mengandung karakter kontrol yang tidak diizinkan.',
+  invisible_characters: 'Teks mengandung karakter tak terlihat yang tidak diizinkan.',
+};
+
+/** Length codes mean different things on the scene list and on overlay text. */
+const LENGTH_TEXT: Record<string, { list: string; text: string }> = {
+  too_long: { list: 'Terlalu banyak adegan (maksimal 30).', text: 'Teks maksimal 120 karakter.' },
+  string_too_long: { list: 'Terlalu panjang.', text: 'Teks maksimal 120 karakter.' },
+  too_short: { list: 'Tambahkan minimal satu adegan.', text: 'Teks tidak boleh kosong.' },
+};
+
+export function storyboardErrorText(code: string, field = ''): string {
+  const length = LENGTH_TEXT[code];
+  if (length) {
+    return field.endsWith('content') ? length.text : length.list;
+  }
+  return STORYBOARD_ERROR_TEXT[code] ?? 'Nilai tidak valid.';
+}
+
+/** Like `describeApiError`, in the studio's words for the codes its actions return. */
+const STUDIO_ERRORS: Record<string, string> = {
+  VERSION_CONFLICT: 'Proyek ini telah diubah oleh orang lain. Muat ulang halaman untuk melihat versi terbaru.',
+  PROJECT_FINALIZED: 'Proyek sudah disetujui atau dikirim; isinya tidak dapat diubah sampai dibuka kembali.',
+  BRIEF_NOT_LATEST: 'Hanya versi brief terbaru yang dapat disetujui. Muat ulang halaman.',
+  BRIEF_NOT_APPROVED: 'Setujui brief lebih dulu sebelum menyusun storyboard.',
+  STORYBOARD_INVALID: 'Storyboard tidak memenuhi aturan. Periksa isian yang ditandai.',
+  RENDER_ALREADY_ACTIVE: 'Render proyek ini masih berjalan. Tunggu sampai selesai.',
+  INVALID_PROJECT_TRANSITION: 'Tindakan ini tidak diizinkan pada status proyek saat ini.',
+  PROJECT_ASSET_LIMIT: 'Jumlah aset proyek sudah mencapai batas.',
+  ASSET_ARCHIVED: 'Aset ini sudah diarsip.',
+  ASSET_NOT_READY: 'Aset ini belum siap dipakai.',
+  ASSET_BOUND_TO_OTHER_PROJECT: 'Materi klien ini milik proyek lain.',
+  RENDER_OUTPUT_NOT_SELECTABLE: 'Hasil render tidak dapat dipilih sebagai aset proyek.',
+  TASK_ALREADY_HAS_PROJECT: 'Task ini sudah memiliki proyek kreatif.',
+};
+
+export function describeStudioError(error: unknown): string {
+  if (error instanceof ApiError && Object.hasOwn(STUDIO_ERRORS, error.code)) {
+    const base = STUDIO_ERRORS[error.code] as string;
+    return error.requestId ? `${base} (ID permintaan: ${error.requestId})` : base;
+  }
+  return describeApiError(error);
+}

@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 
-import type { AgentsOverview, Asset, AssetVersion, Me, MeBusinessUnit, SignedUrl } from '@/lib/types';
+import type { AgentsOverview, Asset, AssetVersion, CreativeProject, Me, MeBusinessUnit, SignedUrl } from '@/lib/types';
 
 export const BU = {
   stock: { id: '11111111-1111-4111-8111-111111111111', code: 'STOCK_VIDEO', name: 'Stock Video Business' },
@@ -171,6 +171,37 @@ export function assetFixture(overrides: Partial<Asset> = {}): Asset {
     version: 2,
     latest_version: assetVersion(),
     thumbnail: signed('thumb.jpg'),
+    ...overrides,
+  };
+}
+
+export const PROJECT_ID = '44444444-4444-4444-8444-444444444444';
+
+/** The client creative operator, who edits creative projects in Client Video Services. */
+export const CLIENT_CREATIVE: Me['user'] = {
+  id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+  email: 'client@kbt.test',
+  display_name: 'Client Creative Demo',
+  status: 'ACTIVE',
+};
+
+/** A creative project in Client Video Services, still a draft. */
+export function projectFixture(overrides: Partial<CreativeProject> = {}): CreativeProject {
+  return {
+    id: PROJECT_ID,
+    business_unit_id: BU.client.id,
+    title: 'Video profil kebun kopi',
+    description: null,
+    status: 'DRAFT',
+    task_id: null,
+    revision_round: 0,
+    approved_brief_id: null,
+    approved_version_id: null,
+    output_asset_id: null,
+    created_by: { id: CLIENT_CREATIVE.id, display_name: CLIENT_CREATIVE.display_name },
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    version: 1,
     ...overrides,
   };
 }

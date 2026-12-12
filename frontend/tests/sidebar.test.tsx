@@ -25,13 +25,27 @@ function disabledEntry(label: string): HTMLElement {
 }
 
 describe('Sidebar modules in Phase 2', () => {
-  it('says the Creative Studio is being built, and when later modules arrive', () => {
+  it('says when later modules arrive', () => {
     render(<NavList me={makeMe()} />);
 
-    expect(disabledEntry('Creative Studio')).toHaveAttribute('title', 'Sedang dibangun pada Phase 2');
-    expect(disabledEntry('Creative Studio')).toHaveTextContent('Phase 2');
     expect(disabledEntry('Stock Video Business')).toHaveAttribute('title', 'Tersedia pada Phase 3');
-    expect(screen.queryByRole('link', { name: /Creative Studio/ })).not.toBeInTheDocument();
+    expect(disabledEntry('Stock Video Business')).toHaveTextContent('Phase 3');
+  });
+
+  it('links the Creative Studio for a reader and marks it current on a project page', () => {
+    pathname.current = '/studio/7d1f5c1e-3c55-4d3c-9a43-6f0b1f4e2a10';
+    render(<NavList me={makeMe({ global_permissions: [], business_units: [unit(BU.kopi, MEDIA_VIEWER_PERMISSIONS)] })} />);
+
+    const link = screen.getByRole('link', { name: 'Creative Studio' });
+    expect(link).toHaveAttribute('href', '/studio');
+    expect(link).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('lists the Creative Studio without a link for a user who may not read creative projects', () => {
+    render(<NavList me={makeMe({ global_permissions: [], business_units: [unit(BU.kopi)] })} />);
+
+    expect(screen.queryByRole('link', { name: 'Creative Studio' })).not.toBeInTheDocument();
+    expect(disabledEntry('Creative Studio')).toHaveAttribute('title', 'Anda tidak memiliki akses ke modul ini');
   });
 
   it('does not invent a phase for the Knowledge Base', () => {

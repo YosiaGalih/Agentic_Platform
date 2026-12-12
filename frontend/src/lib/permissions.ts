@@ -29,6 +29,7 @@ export const PERMISSIONS = {
   assetsArchive: 'assets.archive',
   assetsDownloadOriginal: 'assets.download_original',
   creativeRead: 'creative.read',
+  creativeEdit: 'creative.edit',
   creativeApprove: 'creative.approve',
 } as const;
 

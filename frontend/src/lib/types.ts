@@ -519,3 +519,231 @@ export interface UploadIntent {
   expires_at: string;
   created_at: string;
 }
+
+// Phase 2: Creative Studio (docs/phase-2/DESIGN.md §5.2–§5.3). Seconds unless a name ends in _ms.
+
+export const PROJECT_STATUSES = [
+  'DRAFT',
+  'BRIEF_APPROVED',
+  'PLANNED',
+  'GENERATING',
+  'EDITING',
+  'QA',
+  'REVIEW',
+  'APPROVED',
+  'DELIVERED',
+] as const;
+export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+
+export const RENDER_PROFILES = ['landscape_1080p', 'vertical_1080p', 'square_1080'] as const;
+export type RenderProfile = (typeof RENDER_PROFILES)[number];
+
+export interface CreativeProject {
+  id: string;
+  business_unit_id: string;
+  title: string;
+  description: string | null;
+  status: ProjectStatus | string;
+  task_id: string | null;
+  revision_round: number;
+  approved_brief_id: string | null;
+  approved_version_id: string | null;
+  output_asset_id: string | null;
+  created_by: UserRef;
+  created_at: string;
+  updated_at: string;
+  /** Optimistic-concurrency version; a title or description edit sends it back as `expected_version`. */
+  version: number;
+}
+
+export interface SelectedAsset {
+  asset: Asset;
+  added_by: UserRef;
+  added_at: string;
+}
+
+export interface Brief {
+  id: string;
+  project_id: string;
+  version_number: number;
+  objective: string;
+  audience: string;
+  key_messages: string[];
+  target_duration_seconds: number;
+  profile: RenderProfile | string;
+  style_notes: string | null;
+  /** DRAFT or APPROVED. */
+  status: string;
+  created_by: UserRef;
+  /** Set when an agent run wrote this version (`draft_creative_brief`). */
+  created_by_run_id: string | null;
+  created_at: string;
+  approved_by: UserRef | null;
+  approved_at: string | null;
+}
+
+export interface BriefApproval {
+  brief: Brief;
+  project: CreativeProject;
+}
+
+export const TEXT_POSITIONS = ['TOP', 'CENTER', 'BOTTOM'] as const;
+export type TextPosition = (typeof TEXT_POSITIONS)[number];
+export const TEXT_SIZES = ['S', 'M', 'L'] as const;
+export type TextSize = (typeof TEXT_SIZES)[number];
+
+export interface TextOverlay {
+  content: string;
+  position: TextPosition;
+  size: TextSize;
+}
+
+/** One scene of a storyboard: a whole or trimmed clip, or a still image shown for `duration_s`. */
+export interface Scene {
+  asset_version_id: string;
+  kind: 'VIDEO' | 'IMAGE';
+  in_s?: number | null;
+  out_s?: number | null;
+  duration_s?: number | null;
+  fit: 'FIT' | 'FILL';
+  keep_audio: boolean;
+  audio_volume: number;
+  transition: 'CUT' | 'CROSSFADE';
+  transition_s: number;
+  text?: TextOverlay | null;
+}
+
+export interface Music {
+  asset_version_id: string;
+  volume: number;
+  fade_in_s: number;
+  fade_out_s: number;
+}
+
+/** What the API accepts as a storyboard (`StoryboardSpec`, no other keys). */
+export interface StoryboardSpec {
+  profile: RenderProfile;
+  scenes: Scene[];
+  music?: Music | null;
+}
+
+export interface Storyboard {
+  id: string;
+  project_id: string;
+  version_number: number;
+  profile: RenderProfile | string;
+  spec: StoryboardSpec;
+  spec_hash: string;
+  total_duration_seconds: number;
+  created_by: UserRef;
+  created_by_run_id: string | null;
+  created_at: string;
+}
+
+export interface StoryboardCreated {
+  project: CreativeProject;
+  storyboard: Storyboard;
+}
+
+export const RENDER_STATUSES = ['QUEUED', 'RENDERING', 'QA', 'SUCCEEDED', 'QA_FAILED', 'FAILED'] as const;
+export type RenderStatus = (typeof RENDER_STATUSES)[number];
+
+export interface QaFormat {
+  container: string;
+  video_streams: number;
+  audio_streams: number;
+  other_streams: number;
+  video_codec: string | null;
+  video_profile: string | null;
+  pixel_format: string | null;
+  width: number | null;
+  height: number | null;
+  square_pixels: boolean;
+  frame_rate: string | null;
+  nominal_frame_rate: string | null;
+  audio_codec: string | null;
+  sample_rate: number | null;
+  channels: number | null;
+}
+
+/** The QA report of a render (DESIGN §8): fixed codes and measures, written by the sandbox, checked again. */
+export interface QaReport {
+  expected_duration_ms: number;
+  still_ms: number;
+  duration_ms?: number | null;
+  failures?: string[];
+  warnings?: string[];
+  boxes?: string[];
+  format?: QaFormat | null;
+  analysis?: { black_ms: number; frozen_ms: number; loudness_lufs: number } | null;
+}
+
+export interface RenderJob {
+  id: string;
+  project_id: string;
+  storyboard_id: string;
+  storyboard_version: number;
+  profile: RenderProfile | string;
+  status: RenderStatus | string;
+  failure_code: string | null;
+  qa_report: QaReport | null;
+  output_version_id: string | null;
+  output_version_number: number | null;
+  requested_by: UserRef;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  updated_at: string;
+}
+
+export interface RenderRequested {
+  project: CreativeProject;
+  render: RenderJob;
+}
+
+/** One version of a project's output: what one successful render made. */
+export interface Version {
+  id: string;
+  project_id: string;
+  asset_id: string;
+  version_number: number;
+  render_id: string;
+  storyboard_id: string;
+  storyboard_version: number;
+  profile: RenderProfile | string;
+  size_bytes: number;
+  duration_seconds: number | null;
+  display_width: number | null;
+  display_height: number | null;
+  has_audio: boolean | null;
+  approved: boolean;
+  /** The output asset's current version: the newest render. */
+  latest: boolean;
+  requested_by: UserRef;
+  created_at: string;
+  thumbnail?: SignedUrl | null;
+}
+
+/** An input of a version: rights and archive state as they are now, source and licence note as rendered. */
+export interface VersionInput {
+  asset_id: string;
+  asset_title: string;
+  version_id: string;
+  version_number: number;
+  kind: MediaKind;
+  source: AssetSource;
+  license_note: string | null;
+  rights_status: RightsStatus;
+  archived: boolean;
+}
+
+export interface VersionDetail extends Version {
+  qa_report: QaReport | null;
+  tool_versions: Record<string, string>;
+  scanner_engine: string | null;
+  scanner_signatures: string | null;
+  scanner_signature_date: string | null;
+  inputs: VersionInput[];
+  /** Active delivery links to other versions that approving this one would revoke. */
+  active_links_to_supersede: number;
+}

@@ -60,8 +60,7 @@ describe('NAV_MODULES', () => {
     expect(NAV_MODULES.find((module) => module.key === 'agents')?.href).toBe('/agents');
     expect(NAV_MODULES.find((module) => module.key === 'approvals')?.href).toBe('/approvals');
     expect(NAV_MODULES.find((module) => module.key === 'assets')?.href).toBe('/assets');
-    // The Creative Studio is live in Phase 2 but has no page until its milestone lands.
-    expect(NAV_MODULES.find((module) => module.key === 'creative')?.href).toBeUndefined();
+    expect(NAV_MODULES.find((module) => module.key === 'creative')?.href).toBe('/studio');
     for (const entry of NAV_MODULES.filter((candidate) => !isLive(candidate))) {
       expect(entry.href).toBeUndefined();
       expect(entry.children).toBeUndefined();
@@ -106,6 +105,19 @@ describe('navigationFor', () => {
   it('shows only Sessions to a user without permissions or without a session', () => {
     expect(childHrefs(makeMe({ global_permissions: [], business_units: [] }))).toEqual(['/settings/sessions']);
     expect(childHrefs(null)).toEqual(['/settings/sessions']);
+  });
+
+  it('links the Creative Studio only for users who may read creative projects in a unit', () => {
+    const studio = (me: Me | null) => {
+      const entry = navigationFor(me).find((module) => module.key === 'creative');
+      return entry?.locked ? 'locked' : entry?.href;
+    };
+    expect(studio(makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['creative.read'])] }))).toBe(
+      '/studio',
+    );
+    expect(studio(makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['assets.read'])] }))).toBe('locked');
+    expect(studio(makeMe({ global_permissions: ['creative.read'], business_units: [] }))).toBe('locked');
+    expect(studio(null)).toBe('locked');
   });
 
   it('links the Asset Library only for users who may read assets in a unit', () => {
