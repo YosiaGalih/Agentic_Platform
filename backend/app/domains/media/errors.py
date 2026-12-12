@@ -19,7 +19,8 @@ def _checked(code: str) -> str:
 
 
 class TransientMediaError(Exception):
-    """Worth retrying: the job is requeued with backoff, and rejected as INGEST_UNAVAILABLE at the end."""
+    """Worth retrying: the job is requeued with backoff; when its attempts run out, the upload is rejected
+    (INGEST_UNAVAILABLE) or the render fails (RENDER_UNAVAILABLE)."""
 
     def __init__(self, code: str) -> None:
         self.code = _checked(code)

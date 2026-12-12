@@ -297,6 +297,23 @@ def test_links_and_fifos_are_not_read_as_a_render(tmp_path: Path) -> None:
     assert qa.top_level_boxes(fifo) == qa.Boxes((), None, complete=False)
 
 
+def test_the_worker_reads_the_boxes_of_its_own_copy_through_its_descriptor(tmp_path: Path) -> None:
+    with open(tmp_path / "copy.mp4", "w+b") as handle:
+        handle.write(FASTSTART)
+        handle.seek(5)
+
+        assert qa.boxes_of(handle.fileno()) == qa.Boxes(
+            ("ftyp", "moov", "free", "mdat"), "isom", complete=True
+        )
+        assert handle.tell() == 5  # read with pread: the position the worker uploads from does not move
+    read, write = os.pipe()
+    try:
+        assert qa.boxes_of(read) == qa.Boxes((), None, complete=False)
+    finally:
+        os.close(read)
+        os.close(write)
+
+
 # -------------------------------------------------------------------------------------- analysis
 def test_the_analysis_argv_reads_the_render_once_within_its_limits() -> None:
     argv = qa.analysis_argv(Path("/spool/jobs/x/in/render.mp4"), 4000, SandboxLimits())

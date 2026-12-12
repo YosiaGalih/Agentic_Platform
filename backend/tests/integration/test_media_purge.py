@@ -22,7 +22,7 @@ from app.domains.media.jobs import MediaJobKind
 from app.domains.media.purge import PurgeService
 from app.domains.media.spool import HEARTBEAT_FILE
 from app.infrastructure.storage import BUCKETS
-from app.media_worker import INGEST_READY, PURGE_ONLY, MediaWorker
+from app.media_worker import PURGE_ONLY, SANDBOX_READY, MediaWorker
 
 from tests.conftest import Harness, SeedUser
 from tests.support.agents import signed_in
@@ -451,13 +451,13 @@ async def test_a_weak_spool_refuses_uploads_in_staging_and_purges_go_on(
 
     local = MediaWorker(make_context(media_spool_dir=str(spool)))
     await local.start()
-    assert await local.ready_kinds() == INGEST_READY
+    assert await local.ready_kinds() == SANDBOX_READY
 
     for directory in (spool, spool / "jobs"):
         os.chmod(directory, SPOOL_MODE)
     fixed = MediaWorker(make_context(app_env="staging", media_spool_dir=str(spool)))
     await fixed.start()
-    assert await fixed.ready_kinds() == INGEST_READY
+    assert await fixed.ready_kinds() == SANDBOX_READY
     rows = await admin_db.fetch("SELECT status FROM app.media_jobs WHERE kind = 'PURGE'")
     assert "DONE" in {row["status"] for row in rows}
 

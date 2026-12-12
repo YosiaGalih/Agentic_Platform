@@ -226,6 +226,19 @@ def _text(value: str | None) -> str | None:
     return value[:_TEXT_COLUMN] if value else None
 
 
+async def scanner_version(ctx: MediaContext) -> ClamdVersion:
+    """clamd's version, asked before every scan; signatures older than the setting (or of unknown age) fail
+    closed in staging and production, and are logged elsewhere."""
+    version = await ctx.clamd.version()
+    age = version.signature_age_days(ctx.clock.now())
+    limit = ctx.settings.clamav_max_signature_age_days
+    if age is None or age > limit:
+        if ctx.settings.app_env.is_hardened:
+            raise ScannerUnavailable("CLAMAV_SIGNATURES_STALE")
+        log.warning("clamav_signatures_stale", age_days=None if age is None else round(age, 1))
+    return version
+
+
 class IngestProcessor:
     def __init__(self, ctx: MediaContext) -> None:
         self.ctx = ctx
@@ -395,16 +408,7 @@ class IngestProcessor:
             raise MediaRejected("EMBEDDED_MARKUP")
 
     async def _scanner(self) -> ClamdVersion:
-        """clamd's version; signatures older than the setting (or of unknown age) fail closed in staging and
-        production, and are logged elsewhere."""
-        version = await self.ctx.clamd.version()
-        age = version.signature_age_days(self.ctx.clock.now())
-        limit = self.ctx.settings.clamav_max_signature_age_days
-        if age is None or age > limit:
-            if self.ctx.settings.app_env.is_hardened:
-                raise ScannerUnavailable("CLAMAV_SIGNATURES_STALE")
-            log.warning("clamav_signatures_stale", age_days=None if age is None else round(age, 1))
-        return version
+        return await scanner_version(self.ctx)
 
     async def _run_sandbox(
         self, workspace: Workspace, kind: MediaKind, demuxer: str, source: str, limits: MediaLimits

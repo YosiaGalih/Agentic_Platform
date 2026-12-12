@@ -28,9 +28,11 @@ from app.domains.media.spool import (
     _copy_exactly,
 )
 from app.media_sandbox.protocol import MAX_RESULT_FILE_BYTES, JobEnvelope, JobLayout
+from app.media_sandbox.render import OUTPUT_LIMIT_BYTES
 
 THUMB = b"\xff\xd8\xff\xe0 a thumbnail"
 PREVIEW = b"\x00\x00\x00\x18ftypmp42 a preview"
+RENDERED = b"\x00\x00\x00\x18ftypisom a rendered video"
 VIDEO_OUTPUTS = {"thumb.jpg": THUMB, "preview.mp4": PREVIEW}
 INPUTS = {
     "VIDEO": ("original.mp4", "mov"),
@@ -408,6 +410,105 @@ async def test_a_failed_derivatives_step_reports_no_outputs(
     run = await client.run(workspace, envelope, wait_s=5)
     assert run.result.steps[2].code == "THUMBNAIL_FAILED"
     assert run.outputs == {}
+
+
+def render_envelope(workspace: Workspace) -> JobEnvelope:
+    """A render of one still: the job the media worker hands the sandbox for a storyboard."""
+    step = {
+        "op": "render",
+        "profile": "square_1080",
+        "inputs": [
+            {
+                "name": "input-1.png",
+                "kind": "IMAGE",
+                "demuxer": "png_pipe",
+                "display_width": 64,
+                "display_height": 48,
+                "has_audio": False,
+            }
+        ],
+        "scenes": [
+            {
+                "input": "input-1.png",
+                "start_ms": 0,
+                "length_ms": 1000,
+                "fit": "FIT",
+                "keep_audio": False,
+                "audio_volume_pct": 0,
+                "transition": "CUT",
+                "transition_ms": 0,
+            }
+        ],
+        "timeout_s": 120,
+    }
+    document = {"version": 1, "job_id": str(workspace.job_id), "steps": [step], "limits": {}}
+    return JobEnvelope.model_validate_json(json.dumps(document))
+
+
+def render_result(envelope: JobEnvelope, outputs: Mapping[str, bytes], **changes: Any) -> dict[str, Any]:
+    document = result_for(envelope)
+    document["steps"][0].update(
+        report={"frames": 30, "segments": 1},
+        outputs=[{"name": name, "size": len(data)} for name, data in outputs.items()],
+        **changes,
+    )
+    return document
+
+
+async def test_a_render_reports_its_video_alone_and_the_worker_keeps_a_private_copy(
+    client: SpoolClient, root: Path, workspace: Workspace, sandbox: FakeSandbox
+) -> None:
+    envelope = render_envelope(workspace)
+    outputs = {"render.mp4": RENDERED}
+    sandbox.finish(render_result(envelope, outputs), outputs)
+
+    run = await client.run(workspace, envelope, wait_s=5)
+
+    assert set(run.outputs) == {"render.mp4"}
+    assert run.outputs["render.mp4"].handle.read() == RENDERED
+    sandbox.rewrite("render.mp4", b"<script>")
+    run.outputs["render.mp4"].handle.seek(0)
+    assert run.outputs["render.mp4"].handle.read() == RENDERED
+    assert os.listdir(layout_of(root, workspace).directory / PRIVATE_DIR) == []
+
+
+@pytest.mark.parametrize(
+    ("outputs", "changes"),
+    [
+        pytest.param({"render.mp4": RENDERED, "thumb.jpg": THUMB}, {}, id="more than the video"),
+        pytest.param({"preview.mp4": RENDERED}, {}, id="another name"),
+        pytest.param({}, {}, id="no video"),
+        pytest.param({"render.mp4": RENDERED}, {"ok": False, "code": "RENDER_FAILED"}, id="a failed render"),
+    ],
+)
+async def test_a_render_with_other_outputs_is_refused(
+    client: SpoolClient,
+    workspace: Workspace,
+    sandbox: FakeSandbox,
+    outputs: dict[str, bytes],
+    changes: dict[str, Any],
+) -> None:
+    envelope = render_envelope(workspace)
+    sandbox.finish(render_result(envelope, outputs, **changes), outputs)
+    with pytest.raises(SandboxResultInvalid) as raised:
+        await client.run(workspace, envelope, wait_s=5)
+    assert_refused(raised, "the render step reports unexpected outputs")
+
+
+async def test_a_render_above_its_cap_is_refused_before_it_is_copied(
+    client: SpoolClient, workspace: Workspace, sandbox: FakeSandbox
+) -> None:
+    envelope = render_envelope(workspace)
+    size = MAX_OUTPUT_BYTES["render.mp4"] + 1
+    assert MAX_OUTPUT_BYTES["render.mp4"] == OUTPUT_LIMIT_BYTES  # the sandbox's -fs, 1 GiB
+    sandbox.claim()
+    sandbox.sparse_output("render.mp4", size)
+    document = render_result(envelope, {"render.mp4": b""})
+    document["steps"][0]["outputs"][0]["size"] = size
+    sandbox.result(document)
+    with pytest.raises(SandboxResultInvalid) as raised:
+        await client.run(workspace, envelope, wait_s=5)
+    assert_refused(raised, "render.mp4")
 
 
 async def test_an_envelope_of_another_workspace_is_refused(

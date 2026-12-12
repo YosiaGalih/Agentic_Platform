@@ -48,11 +48,14 @@ from app.media_sandbox.protocol import (
     JOBS_DIR,
     MAX_RESULT_FILE_BYTES,
     OUTPUT_DIR,
+    RENDER_OUTPUT,
     RESULT_FILE,
     DerivativesStep,
     JobEnvelope,
     JobResult,
+    RenderStep,
 )
+from app.media_sandbox.render import OUTPUT_LIMIT_BYTES
 
 log = get_logger("kbt.media.spool")
 
@@ -69,8 +72,7 @@ OUTPUT_DIR_MODE = 0o3770
 PRIVATE_DIR_MODE = 0o700
 FILE_MODE = 0o640
 
-# The outputs a successful derivatives step must report, by kind (derivatives.MAX_OUTPUT_BYTES: the most each
-# may weigh).
+# The outputs a successful derivatives step must report, by kind. A successful render reports its video alone.
 EXPECTED_OUTPUTS: Mapping[str, frozenset[str]] = MappingProxyType(
     {
         "VIDEO": frozenset({derivatives.THUMBNAIL_NAME, derivatives.PREVIEW_NAME}),
@@ -78,9 +80,14 @@ EXPECTED_OUTPUTS: Mapping[str, frozenset[str]] = MappingProxyType(
         "AUDIO": frozenset(),
     }
 )
-MAX_OUTPUT_BYTES = derivatives.MAX_OUTPUT_BYTES
-# Room a job needs besides its input: the outputs and their private copies.
-OUTPUT_ALLOWANCE_BYTES = 2 * sum(MAX_OUTPUT_BYTES.values())
+RENDER_OUTPUTS = frozenset({RENDER_OUTPUT})
+# The most each output may weigh: the derivatives' own caps, and the render's (``-fs``).
+MAX_OUTPUT_BYTES: Mapping[str, int] = MappingProxyType(
+    {**derivatives.MAX_OUTPUT_BYTES, RENDER_OUTPUT: OUTPUT_LIMIT_BYTES}
+)
+# Room a job with derivatives needs besides its input: the derivatives and their private copies. A render
+# job sizes its own room (``app.domains.media.render``).
+OUTPUT_ALLOWANCE_BYTES = 2 * sum(derivatives.MAX_OUTPUT_BYTES.values())
 
 _DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 # The spool and its jobs directory: sticky (the sandbox cannot rename or delete what the worker made in them)
@@ -392,6 +399,8 @@ class SpoolClient:
             expected: frozenset[str] = frozenset()
             if isinstance(asked, DerivativesStep) and step.ok:
                 expected = EXPECTED_OUTPUTS[asked.kind]
+            elif isinstance(asked, RenderStep) and step.ok:
+                expected = RENDER_OUTPUTS
             if len(names) != len(set(names)) or set(names) != expected:
                 raise SandboxResultInvalid(f"the {step.op} step reports unexpected outputs")
         return result

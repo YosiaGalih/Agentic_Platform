@@ -231,34 +231,40 @@ def top_level_boxes(path: Path) -> Boxes:
     O_NONBLOCK: a FIFO swapped in for the file must not hang the sandbox (it is not a regular file)."""
     descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
     try:
-        info = os.fstat(descriptor)
-        if not stat.S_ISREG(info.st_mode):
-            return Boxes((), None, complete=False)
-        size, offset = info.st_size, 0
-        types: list[str] = []
-        brand = None
-        while offset < size and len(types) < MAX_TOP_LEVEL_BOXES:
-            header = os.pread(descriptor, 16, offset)
-            if len(header) < 8:
-                break
-            length, header_size = int.from_bytes(header[:4], "big"), 8
-            if length == 1:  # a 64-bit size follows the type
-                if len(header) < 16:
-                    break
-                length, header_size = int.from_bytes(header[8:16], "big"), 16
-            elif length == 0:  # the box runs to the end of the file
-                length = size - offset
-            if length < header_size or offset + length > size:
-                break
-            kind = header[4:8].decode("ascii") if _BOX_TYPE.fullmatch(header[4:8]) else "unknown"
-            if kind == "ftyp" and not types and length >= header_size + 4:
-                major = os.pread(descriptor, 4, offset + header_size)
-                brand = major.decode("ascii") if _BOX_TYPE.fullmatch(major) else None
-            types.append(kind)
-            offset += length
-        return Boxes(tuple(types), brand, complete=offset == size)
+        return boxes_of(descriptor)
     finally:
         os.close(descriptor)
+
+
+def boxes_of(descriptor: int) -> Boxes:
+    """``top_level_boxes`` of an open file: the media worker reads its own copy of a render through the
+    descriptor it wrote it with, never by name. Reads with ``pread``: the file position does not move."""
+    info = os.fstat(descriptor)
+    if not stat.S_ISREG(info.st_mode):
+        return Boxes((), None, complete=False)
+    size, offset = info.st_size, 0
+    types: list[str] = []
+    brand = None
+    while offset < size and len(types) < MAX_TOP_LEVEL_BOXES:
+        header = os.pread(descriptor, 16, offset)
+        if len(header) < 8:
+            break
+        length, header_size = int.from_bytes(header[:4], "big"), 8
+        if length == 1:  # a 64-bit size follows the type
+            if len(header) < 16:
+                break
+            length, header_size = int.from_bytes(header[8:16], "big"), 16
+        elif length == 0:  # the box runs to the end of the file
+            length = size - offset
+        if length < header_size or offset + length > size:
+            break
+        kind = header[4:8].decode("ascii") if _BOX_TYPE.fullmatch(header[4:8]) else "unknown"
+        if kind == "ftyp" and not types and length >= header_size + 4:
+            major = os.pread(descriptor, 4, offset + header_size)
+            brand = major.decode("ascii") if _BOX_TYPE.fullmatch(major) else None
+        types.append(kind)
+        offset += length
+    return Boxes(tuple(types), brand, complete=offset == size)
 
 
 def box_failures(boxes: Boxes) -> list[str]:
