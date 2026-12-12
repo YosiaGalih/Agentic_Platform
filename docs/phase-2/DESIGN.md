@@ -1,6 +1,7 @@
 # Phase 2 — Creative Studio & Asset Library: Design
 
-- **Status:** Draf final — menunggu persetujuan dokumen oleh pemilik produk
+- **Status:** Disetujui pemilik produk (2026-12-12, "ya setuju, lanjut implementasi"); rencana kerja di
+  `docs/phase-2/IMPLEMENTATION_PLAN.md`
 - **Tanggal:** 2026-12-12
 - **Dasar:** `docs/END_TO_END_DESIGN.md` §3.4B, §3.4J, §4.1–4.2, §7, §9.6–9.8, §12.2 (Media), §13 Phase 2, §14 #4/#6/#10;
   `CLAUDE.md`; `security/SECURITY_CHECKLIST.md`; `security/THREAT_MODEL_PHASE1.md` §6; ADR-008…011
