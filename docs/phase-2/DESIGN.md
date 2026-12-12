@@ -105,16 +105,20 @@ Browser ─▶ edge ─┬─ /api/ ──────────▶ api ──
 |---|---|---|---|
 | `api` | otorisasi, upload intent (presign PUT), presign GET preview, CRUD studio, review, delivery | data, storage | DB `kbt_app`, presign storage (bucket incoming tulis, media baca) |
 | `storage` | VersityGW (IAM internal), tiga bucket privat: `kbt-incoming`, `kbt-media`, `kbt-quarantine` | storage (internal) | kunci root storage (hanya storage + init) |
-| `media-worker` | klaim `media_jobs`, unduh/unggah objek, scan, serahkan kerja ke sandbox, validasi hasil, tulis status + audit, purge retensi | data, storage, scan | DB `kbt_media`, storage (baca/hapus incoming, tulis media, tulis/hapus quarantine), kunci audit |
+| `media-worker` | klaim `media_jobs`, unduh/unggah objek, scan, serahkan kerja ke sandbox, validasi hasil, tulis status + audit, purge retensi | data, storage, scan | DB `kbt_media`, storage (baca/hapus incoming, tulis/baca/hapus media, tulis/hapus quarantine), kunci audit |
 | `clamav` | `clamd`, signature dari image | scan (internal) | — |
 | `media-sandbox` | menjalankan `ffprobe`/`ffmpeg` dari spesifikasi bertipe di spool | **none** | — |
 | `worker` | agent (Phase 1) dengan role DB sendiri | data | DB `kbt_agent_worker`, kunci audit, kunci model (override) |
 
 - **Kredensial storage per layanan** (bucket policy, sudah diuji di VersityGW [Pasti]): akun `api` hanya
   `PutObject` di `kbt-incoming` dan `GetObject` di `kbt-media` (tidak bisa list/delete/baca incoming); akun
-  `media` hanya `Get/DeleteObject` di `kbt-incoming`, `Put/GetObject` di `kbt-media`, `Put/DeleteObject` di
-  `kbt-quarantine` (hapus setelah retensi 30 hari §15; `DeleteObject` ditambahkan di Task 5). Kunci root
+  `media` hanya `Get/DeleteObject` di `kbt-incoming`, `Put/Get/DeleteObject` di `kbt-media`, `Put/DeleteObject`
+  di `kbt-quarantine` (hapus setelah retensi 30 hari §15; `DeleteObject` ditambahkan di Task 5). Kunci root
   storage hanya dipakai container init untuk membuat bucket dan policy.
+  *As-built (review M1):* `DeleteObject` di `kbt-media` ditambahkan untuk menghapus sisa percobaan ingest yang
+  hasilnya tidak pernah tercatat, bila versinya berakhir REJECTED atau QUARANTINED (§5.1). Akun `media` sudah
+  bisa menimpa objek yang sama, jadi izin hapus tidak menambah risiko integritas. `storage-init` menerapkan
+  ulang semua policy pada setiap start.
 - **Edge**: `/kbt-incoming/` hanya `PUT`, `client_max_body_size 2g`, `proxy_request_buffering off`;
   `/kbt-media/` hanya `GET`/`HEAD`; metode lain 405. Header `Host` diteruskan apa adanya (tanda tangan SigV4
   mengikat host). Log edge sudah memakai `$uri` tanpa query, jadi tanda tangan tidak tercatat. Batas 1 MiB
@@ -137,6 +141,12 @@ Browser ─▶ edge ─┬─ /api/ ──────────▶ api ──
     clamd menjawab, dan (staging/production) izin spool sesuai. Volume lama yang modenya lebih lemah: lihat
     `docs/runbooks/MEDIA_OPERATIONS.md`.
   - Satu dispatcher per spool: saat start, dispatcher menghapus semua direktori job miliknya.
+  - *As-built (review M1):* sandbox mengawasi direktori job yang diklaimnya (`JobWatch`). Bila dispatcher
+    menghapusnya (timeout, lease hilang, restart), sandbox menghentikan tool dan process group-nya dalam sekitar
+    satu detik, tidak menulis hasil, lalu mengambil job berikutnya. Direktori yang hilang, klaim yang gagal,
+    dan hasil yang tidak bisa ditulis dicatat dan tidak menghentikan sandbox. Error saat memproses job menjadi
+    hasil `SANDBOX_ERROR`. Loop utama sengaja tanpa penangkap exception umum: error tak terduga di luar job
+    menghentikan sandbox, sehingga heartbeat-nya basi dan worker berhenti mengklaim upload (gagal tertutup).
 - **Platform**: seperti Phase 0/1, target Phase 2 adalah Docker Compose (lokal dan CI, ADR-007). Pemetaan
   "tanpa jaringan + volume bersama" di atas hanya berlaku pada satu host Docker. ADR-013 mencatat **sifat**
   yang wajib dipertahankan di produksi: sandbox tanpa jaringan, tanpa secret, rootfs read-only, batas sumber
@@ -166,6 +176,17 @@ Browser ─▶ edge ─┬─ /api/ ──────────▶ api ──
    → salin ke `kbt-media/<unit>/<asset>/<version>/…` → hapus dari incoming → `CLEAN`.
    Gagal deteksi malware/heuristik → objek ke `kbt-quarantine`, status `QUARANTINED`. Gagal validasi →
    `REJECTED` (objek dihapus, alasan disimpan sebagai kode). Notifikasi ke pengunggah.
+   *As-built (review M1):*
+   - Versi yang job INGEST-nya mati langsung ditolak: `INGEST_UNAVAILABLE` setelah percobaan transien habis
+     atau lease hilang, `INGEST_FAILED` untuk bug.
+   - Bila penolakan itu gagal (worker berhenti, database gagal), reclaim berkala (setiap 60 detik) menolak versi
+     UPLOAD yang masih `SCANNING` tanpa job INGEST yang QUEUED atau RUNNING, dengan `INGEST_UNAVAILABLE`.
+     Penyebabnya tetap ada di `media_jobs.last_error_code`. Dengan begitu tidak ada upload yang tertahan di
+     `SCANNING` selamanya.
+   - Versi yang berakhir REJECTED atau QUARANTINED tidak menyimpan file asli dan derivatif di `kbt-media` dari
+     percobaan yang hasilnya tidak tercatat. Versi REJECTED juga tidak menyimpan salinan karantina, karena
+     tidak ada yang merujuknya. Penghapusannya best effort; storage yang down dicatat `media_leftovers_kept`.
+     Versi CLEAN tidak pernah kehilangan file.
 
 ### 5.2 Brief → storyboard → render → QA
 Status proyek (blueprint §3.4B): `DRAFT → BRIEF_APPROVED → PLANNED → (GENERATING, dicadangkan) → EDITING → QA →
@@ -474,6 +495,8 @@ Sumber kebenaran: `policy.py` → `sync-rbac`; matrix test diperbarui.
 ## 15. Retensi (§14 #10 — default, dapat dikonfigurasi, dicatat di ADR)
 - Upload intent yang tak diselesaikan dan objek di incoming: dihapus setelah 24 jam.
 - Objek karantina: dihapus setelah 30 hari. Catatan audit tetap disimpan.
+- Objek `kbt-media` milik versi yang berakhir REJECTED atau QUARANTINED: dihapus saat keputusan itu dibuat
+  (best effort, §5.1).
 - Workspace sandbox dihapus di akhir setiap job. Saat start, sisa workspace lama dibersihkan.
 - Aset bersih dan hasil render disimpan sampai diarsip. Aset yang diarsip **tidak** dihapus otomatis di
   Phase 2.
@@ -563,6 +586,10 @@ Sumber kebenaran: `policy.py` → `sync-rbac`; matrix test diperbarui.
     pemetaannya mengikuti keputusan hosting (§4).
 14. **Satu sandbox, satu job pada satu waktu**; total input per render dibatasi 8 GiB (§4).
 15. **Tanpa salinan kerja 1080p**: render membaca file asli, dan ingest mendekode penuh setiap video (§6.2).
+16. **Timeout klaim sandbox tetap memakai satu percobaan** (review M1). Sandbox kini melepas job yang
+    ditinggalkan dalam sekitar satu detik (§4), jadi timeout dengan heartbeat segar berarti sandbox memang
+    rusak. Requeue tanpa memakai percobaan tidak dibuat. Akibatnya, sandbox yang rusak menolak upload setelah
+    tiga percobaan, bukan menahannya tanpa batas.
 
 ## 20. Pertanyaan pemilik produk yang sudah dijawab
 Pemeriksaan desain oleh pembaca independen menghasilkan dua pertanyaan kebijakan. Pada 2026-12-12 pemilik

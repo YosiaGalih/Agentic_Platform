@@ -286,6 +286,11 @@ def upgrade() -> None:
         "CREATE INDEX ix_asset_versions_quarantined ON app.asset_versions (processed_at) "
         "WHERE scan_status = 'QUARANTINED' AND quarantine_key IS NOT NULL"
     )
+    # The media worker's sweep for versions no job will finish (IngestProcessor.stranded), every minute.
+    op.execute(
+        "CREATE INDEX ix_asset_versions_scanning ON app.asset_versions (created_at) "
+        "WHERE scan_status = 'SCANNING'"
+    )
     op.execute(
         "ALTER TABLE app.assets ADD CONSTRAINT fk_assets_current_version_same_unit "
         "FOREIGN KEY (current_version_id, business_unit_id) "

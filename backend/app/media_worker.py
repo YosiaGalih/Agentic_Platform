@@ -101,7 +101,9 @@ class MediaWorker:
             await session.commit()
 
     async def reclaim(self) -> None:
-        """Requeue jobs of a worker that died; a version whose job used every attempt is rejected."""
+        """Requeue the jobs of a worker that died (a version whose job used every attempt is rejected), then
+        reject the uploads no job will finish: their job died and the rejection that should have followed
+        did not happen (the worker stopped or the database failed in between)."""
         async with self.ctx.database.session() as session:
             expired = await jobs.reclaim_expired_media_leases(session, now=self.ctx.clock.now())
             await session.commit()
@@ -109,6 +111,9 @@ class MediaWorker:
             log.warning("media_job_lease_expired", kind=lease.kind.value, dead=lease.dead)
             if lease.dead and lease.kind is MediaJobKind.INGEST:
                 await self._fail_target(lease.business_unit_id, lease.target_id, "INGEST_UNAVAILABLE")
+        for unit_id, version_id in await self.ingest.stranded():
+            log.warning("media_version_stranded", version_id=str(version_id))
+            await self._fail_target(unit_id, version_id, "INGEST_UNAVAILABLE")
 
     # ------------------------------------------------------------------ claiming
     async def ready_kinds(self) -> tuple[MediaJobKind, ...]:
@@ -227,8 +232,8 @@ class MediaWorker:
             return
         try:
             await self.ingest.fail(business_unit_id=unit_id, version_id=version_id, code=code)
-        except Exception as exc:  # noqa: BLE001 - the purge and the next reclaim are the safety net
-            log.error("media_fail_target_error", error=type(exc).__name__)
+        except Exception as exc:  # noqa: BLE001 - the next reclaim rejects the version (``stranded``)
+            log.error("media_fail_target_error", version_id=str(version_id), error=type(exc).__name__)
 
     # ------------------------------------------------------------------ the loop
     async def run_forever(self, stop: asyncio.Event) -> None:

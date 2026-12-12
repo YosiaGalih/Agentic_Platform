@@ -24,9 +24,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import get_logger
 from app.domains.audit.service import ActorType, AuditEvent, Outcome
-from app.domains.media.context import MediaContext
+from app.domains.media.context import MediaContext, all_units
 from app.infrastructure.db import RlsContext
-from app.infrastructure.models import AssetVersion, BusinessUnit, DeliveryDownload, UploadIntent
+from app.infrastructure.models import AssetVersion, DeliveryDownload, UploadIntent
 from app.infrastructure.storage import BUCKETS, StorageUnavailable
 
 log = get_logger("kbt.media.purge")
@@ -70,7 +70,7 @@ class PurgeService:
         report.spool_wiped = self.ctx.spool.wipe_stale(
             older_than_s=settings.media_sandbox_timeout_seconds + STALE_SPOOL_MARGIN_SECONDS
         )
-        rls = await self._all_units()
+        rls = await all_units(self.ctx.database)
         if rls is not None:
             report.intents_expired = await self._expire_intents(rls, now)
             await self._remove_incoming(rls, now, report)
@@ -80,12 +80,6 @@ class PurgeService:
             await self._audit(report)
         log.info("media_purge_done", **report.counts(), errors=report.errors)
         return report
-
-    async def _all_units(self) -> RlsContext | None:
-        """The purge spans every business unit: its RLS context lists them all (the role reads no more)."""
-        async with self.ctx.database.session() as session:
-            units = frozenset((await session.execute(select(BusinessUnit.id))).scalars())
-        return RlsContext(user_id=None, business_unit_ids=units) if units else None
 
     async def _expire_intents(self, rls: RlsContext, now: datetime) -> int:
         async with self.ctx.database.session(rls=rls) as session:

@@ -365,7 +365,8 @@ memakai volume temp sendiri; fixture media sudah ada sejak Task 4); tests `unit/
     (exception lain) → job `DEAD` dengan kode dari nama kelas exception (mis. `KEY_ERROR`), versi `REJECTED`
     kode `INGEST_FAILED`. Objek incoming dari job mati dibiarkan untuk purge (24 jam). `SandboxResultInvalid`
     → `REJECTED` kode `SANDBOX_RESULT_INVALID` plus log error, karena sandbox yang melanggar protokol mungkin
-    sudah disusupi.
+    sudah disusupi. (Sejak review M1, reclaim juga menolak versi yang job-nya mati tanpa penolakan, dan sisa
+    objek versi yang ditolak dihapus; lihat "Review independen M1" butir 3.)
 11. **Job palsu:** job untuk versi yang sudah diputuskan, atau yang unit bisnisnya tidak cocok dengan
     versinya → `SKIPPED`; tidak ada yang dibaca atau ditulis (diuji).
 12. `EMBEDDED_MARKUP` hanya memeriksa 1445 byte pertama, yaitu *resource header* WHATWG MIME Sniffing (bagian
@@ -601,8 +602,54 @@ upload/storage, dan media. Temuan yang diterima dikerjakan sebelum M2; status di
    - Fixture baru `clip_size_switch.mp4` (resolusinya berubah di tengah stream). File bermusuhan lain dibuat oleh
      tes sendiri (`tests/support/media_files.py`): PNG yang ditempel, dan MP4 yang header-nya mengklaim durasi
      lebih pendek dari isinya.
-3. **Pemulihan worker** (berikutnya). Job INGEST yang mati membuat versi tertahan di `SCANNING`. Job sandbox yang
-   ditinggalkan menahan ingest sekitar 52 menit. Objek `kbt-media` juga tidak dihapus bila job gagal.
+3. **Pemulihan worker** (selesai). Tiga temuan: job INGEST yang mati bisa meninggalkan versi di `SCANNING`
+   selamanya, job sandbox yang ditinggalkan worker menahan sandbox sampai langkahnya selesai, dan objek
+   `kbt-media` tidak dihapus bila job akhirnya gagal.
+   - **Sandbox melepas job yang ditinggalkan** (`app/media_sandbox/runner.py`, `JobWatch`). Direktori job dibuka
+     saat diklaim. Setiap langkah, dan setiap tick tool yang sedang berjalan, memeriksa bahwa `job.json` masih
+     ada dan path-nya masih menunjuk direktori yang sama. Bila worker menghapus workspace (timeout, lease hilang,
+     atau `wipe_stale` saat worker mulai), sandbox menghentikan tool beserta process group-nya, tidak menulis
+     hasil, lalu mengambil job berikutnya dalam sekitar satu detik. Sebelumnya, job yang ditinggalkan menahan
+     sandbox sampai langkahnya habis: hingga 45 menit untuk decode audio. Direktori yang hilang tepat setelah
+     klaim, klaim yang gagal, dan hasil yang tidak bisa ditulis (mis. `ENOSPC`) kini dicatat, lalu sandbox
+     lanjut. Sebelumnya runner berhenti dengan `FileNotFoundError` (direproduksi pada kode lama). Loop utama
+     sengaja tidak diberi penangkap exception umum, karena penangkap itu akan menjaga heartbeat tetap segar
+     saat runner rusak (gagal terbuka). Tes unit memakai proses nyata, termasuk cucu proses yang menggantung.
+     Tidak ada tes di level container, karena langkah yang cukup lambat tidak bisa dibuat dari sisi host. Tes
+     container yang ada lulus dengan image baru.
+   - **Keputusan: requeue di sisi worker tanpa memakai attempt tidak dibuat.** Reviewer menawarkannya sebagai
+     alternatif. Dengan perbaikan di atas, sandbox melepas job yang ditinggalkan dalam sekitar satu detik di
+     setiap jalur ketika worker berhenti menunggu. Jadi timeout klaim dengan heartbeat segar berarti sandbox
+     memang rusak, dan percobaan yang dibatasi (gagal tertutup) adalah perilaku yang benar.
+   - **Sweep versi terdampar.** `MediaWorker.reclaim()` (setiap 60 detik) kini juga menolak versi UPLOAD yang
+     masih `SCANNING` tanpa job INGEST yang QUEUED atau RUNNING (`IngestProcessor.stranded`), dengan kode
+     `INGEST_UNAVAILABLE`. Paling banyak 50 versi per putaran, yang tertua dulu, di semua unit. Konteks RLS
+     semua unit (`all_units` di `app/domains/media/context.py`) kini dipakai bersama dengan purge. Penyebab
+     matinya job tetap tersimpan di `media_jobs.last_error_code`. Ini jaring pengaman bila penolakan yang
+     seharusnya menyusul job mati gagal (worker berhenti atau database gagal di antaranya). Penolakan langsung
+     saat job mati tetap ada. Index parsial baru: `ix_asset_versions_scanning` di 0003. Versi RENDER tidak
+     disentuh (lihat Task 12).
+   - **Sisa objek dihapus** (`IngestProcessor._discard`). Versi yang berakhir REJECTED atau QUARANTINED tidak
+     menyimpan apa pun yang ditulis percobaan yang hasilnya tidak pernah tercatat. File asli dan derivatif di
+     `kbt-media` dihapus. Untuk versi REJECTED, salinan karantina juga dihapus, karena tidak ada yang
+     merujuknya dan purge retensi tidak akan pernah menghapusnya. Hal yang sama berlaku ketika run yang sudah
+     menyimpan hasil CLEAN mendapati versinya sudah diputuskan (lease hilang atau diputuskan di tengah jalan).
+     Versi CLEAN tidak pernah kehilangan file. Penghapusan bersifat best effort: bila storage sedang down,
+     objek tetap ada dan dicatat `media_leftovers_kept`.
+   - **Perubahan izin:** akun storage `media` kini punya `s3:DeleteObject` di `kbt-media` (DESIGN §4). Akun itu
+     sudah bisa menimpa objek yang sama (`PutObject`), jadi izin hapus tidak menambah risiko integritas.
+     Dampaknya pada ketersediaan sama dengan menimpa objek. `storage-init` menerapkan ulang policy pada setiap
+     `make up`.
+   - **Risiko sisa yang diterima:** worker yang dibatalkan di tengah upload setelah kehilangan lease masih bisa
+     menyelesaikan upload itu di thread-nya setelah pembersihan berjalan. Objek tersebut tetap tersimpan,
+     tetapi privat dan tanpa rujukan; tidak ada layanan yang menandatangani URL untuk versi yang tidak CLEAN.
+   - Tes baru:
+     - `test_sandbox_runner.py`: job dihapus saat tool berjalan atau di antara langkah, `JobWatch`, klaim yang
+       gagal, hasil yang tidak bisa ditulis, dan `main` yang melepas satu job lalu menjawab job berikutnya.
+     - `test_media_ingest.py`: job mati atau hilang ditolak pada reclaim berikutnya, termasuk skenario reviewer
+       (penolakan gagal saat job mati); job QUEUED/RUNNING tidak disentuh; sweep mencakup semua unit; sisa
+       objek dihapus untuk REJECTED dan QUARANTINED, tidak untuk CLEAN; storage down dicatat.
+     - Matriks akses di `test_storage.py` dan `test_storage_admin.py`.
 4. **Purge `kbt-incoming`** (berikutnya). Objek yang dibuat ulang lewat URL PUT yang masih berlaku setelah ingest
    tidak pernah dihapus.
 5. **Temuan API** (selesai):
@@ -788,6 +835,10 @@ tests `unit/test_storyboard_spec.py`, `integration/test_storyboards.py`.
   dan job → FAILED `ASSET_UNAVAILABLE`; `result.json` palsu → FAILED `SANDBOX_RESULT_INVALID`; dua request
   bersamaan → satu 409.
 - [ ] Test media-url: Marketing Op (`creative.read`) → 200 + audit; Finance → 403; unit lain → 404.
+- [ ] Sisa objek (review M1 #3): objek yang diunggah untuk render yang hasilnya tidak pernah tercatat
+  dihapus saat render berakhir FAILED, seperti `IngestProcessor._discard`. Sweep versi terdampar
+  (`IngestProcessor.stranded`) hanya mencakup versi UPLOAD. Versi RENDER yang pernah `SCANNING` butuh
+  aturannya sendiri.
 - [ ] Commit `feat(phase-2): render pipeline with QA, versions and recorded inputs`.
 
 ### Task 13: Frontend Creative Studio + E2E M2

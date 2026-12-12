@@ -73,8 +73,9 @@ class ProvisionReport:
 def bucket_policies(*, api: str, media: str) -> dict[str, dict[str, Any]]:
     """The access matrix of DESIGN section 4, one policy per bucket. The API account only signs URLs:
     browsers PUT uploads into incoming and GET media through it, nothing else (no list, no delete, no
-    read of unscanned files). The media worker reads and removes uploads, writes and reads media, and can
-    write into quarantine and remove from it (the 30-day retention of section 15), never read it back."""
+    read of unscanned files). The media worker reads and removes uploads, writes, reads and removes media
+    (what an unrecorded attempt left for a version that was then rejected or quarantined), and can write
+    into quarantine and remove from it (the 30-day retention of section 15), never read it back."""
     grants: Mapping[str, tuple[tuple[str, str, tuple[str, ...]], ...]] = {
         BUCKETS.incoming: (
             ("ApiSignsUploads", api, ("s3:PutObject",)),
@@ -82,7 +83,7 @@ def bucket_policies(*, api: str, media: str) -> dict[str, dict[str, Any]]:
         ),
         BUCKETS.media: (
             ("ApiSignsDownloads", api, ("s3:GetObject",)),
-            ("MediaWorkerStores", media, ("s3:GetObject", "s3:PutObject")),
+            ("MediaWorkerStores", media, ("s3:GetObject", "s3:PutObject", "s3:DeleteObject")),
         ),
         BUCKETS.quarantine: (("MediaWorkerQuarantines", media, ("s3:PutObject", "s3:DeleteObject")),),
     }

@@ -14,7 +14,13 @@ One job, in order, each step failing closed:
 6. The original and the derivatives are stored in ``kbt-media``; one transaction then finishes the job (only
    while this claim holds the lease), updates the version and the asset, notifies the uploader and appends
    the audit event.
-7. The incoming object is removed (the retention purge catches what this misses).
+7. The incoming object is removed (the retention purge catches what this misses). A version that ends
+   otherwise than CLEAN keeps nothing an earlier attempt stored for it (``_discard``): retries overwrite the
+   same keys, so only an attempt whose outcome was never recorded leaves objects behind.
+
+A version whose job dies (retries used up, a bug, a lost worker) is rejected by ``fail``, at once by the
+worker that saw it die; ``stranded`` finds the versions that rejection missed (the worker stopped in between)
+and the worker's periodic reclaim rejects them too, so no uploaded version stays SCANNING for good.
 
 Transient failures (storage, clamd, the sandbox, the spool) raise ``TransientMediaError`` and the job is
 retried; every other failure of the file is a rejection with its code.
@@ -32,7 +38,7 @@ from enum import StrEnum
 from typing import Any, BinaryIO
 
 from pydantic import ValidationError
-from sqlalchemy import select, update
+from sqlalchemy import exists, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import get_logger
@@ -40,7 +46,7 @@ from app.domains.agents.notifications import NotificationKind, asset_link, notif
 from app.domains.audit.service import ActorType, AuditEvent, Outcome
 from app.domains.audit.unit_of_work import UnitOfWork
 from app.domains.media import magic
-from app.domains.media.context import MediaContext, unit_context
+from app.domains.media.context import MediaContext, all_units, unit_context
 from app.domains.media.declarations import FORMATS, MediaKind
 from app.domains.media.errors import (
     LeaseLost,
@@ -50,11 +56,11 @@ from app.domains.media.errors import (
     ScannerUnavailable,
     StorageUnreachable,
 )
-from app.domains.media.jobs import ClaimedMediaJob, finish
+from app.domains.media.jobs import ClaimedMediaJob, MediaJobKind, MediaJobStatus, finish
 from app.domains.media.limits import MediaLimits
 from app.domains.media.scanner import ClamdVersion, ScanKind
 from app.domains.media.spool import OUTPUT_ALLOWANCE_BYTES, SandboxRun, SpoolFile, Workspace
-from app.infrastructure.models import Asset, AssetVersion, UploadIntent
+from app.infrastructure.models import Asset, AssetVersion, MediaJob, UploadIntent
 from app.infrastructure.storage import BUCKETS, ObjectNotFound, ObjectTooLarge, StorageUnavailable
 from app.media_sandbox import derivatives
 from app.media_sandbox.decode import DecodeReport, check_decode
@@ -82,6 +88,10 @@ _OUTPUT_FORMATS = {
     derivatives.THUMBNAIL_NAME: ("jpeg", "image/jpeg"),
     derivatives.PREVIEW_NAME: ("mp4", "video/mp4"),
 }
+
+
+# Stranded versions rejected per reclaim (every minute); a backlog drains over a few of them.
+STRANDED_BATCH = 50
 
 
 class IngestOutcome(StrEnum):
@@ -187,6 +197,10 @@ def media_prefix(target: Target) -> str:
     return f"{target.business_unit_id}/{target.asset_id}/{target.version_id}"
 
 
+def quarantine_key(target: Target) -> str:
+    return f"{target.business_unit_id}/{target.version_id}"
+
+
 def _digest_and_head(handle: BinaryIO) -> tuple[str, bytes]:
     handle.seek(0)
     digest = hashlib.sha256()
@@ -233,13 +247,18 @@ class IngestProcessor:
                 # A sandbox that breaks the protocol may be compromised: worth an operator's attention.
                 log.error("sandbox_result_invalid", version_id=str(target.version_id), detail=exc.detail)
             result = Rejected(exc.code)
-        async with self.ctx.database.session(rls=unit_context(target.business_unit_id)) as session:
-            await self._finish(session, job)
-            uow = UnitOfWork(session, self.ctx.audit)
-            applied = await self._apply(uow, target, result)
-            await uow.commit()
+        try:
+            applied = await self._record(job, target, result)
+        except LeaseLost:
+            if isinstance(result, Clean):
+                await self._discard_if_decided(target)  # what this run stored may belong to no version
+            raise
         outcome = _outcome(result) if applied else IngestOutcome.SKIPPED
         log.info("ingest_done", version_id=str(target.version_id), outcome=outcome, code=_code(result))
+        if applied and not isinstance(result, Clean):
+            await self._discard(target, rejected=isinstance(result, Rejected))
+        elif not applied and isinstance(result, Clean):
+            await self._discard_if_decided(target)
         await self._purge_incoming(target)
         return outcome
 
@@ -254,12 +273,45 @@ class IngestProcessor:
             applied = await self._apply(uow, target, Rejected(code))
             await uow.commit()
         log.warning("ingest_failed", version_id=str(version_id), code=code, applied=applied)
+        if applied:
+            await self._discard(target, rejected=True)
         return applied
+
+    async def stranded(self, *, limit: int = STRANDED_BATCH) -> list[tuple[uuid.UUID, uuid.UUID]]:
+        """Uploaded versions still SCANNING that no INGEST job will finish (none is QUEUED or RUNNING: it died
+        and its rejection did not follow, or it is gone), oldest first, as ``(business_unit_id, version_id)``.
+        The API inserts a version and its job in one transaction, so a live upload always has its job."""
+        rls = await all_units(self.ctx.database)
+        if rls is None:
+            return []
+        live_job = exists().where(
+            MediaJob.kind == MediaJobKind.INGEST.value,
+            MediaJob.target_id == AssetVersion.id,
+            MediaJob.status.in_((MediaJobStatus.QUEUED.value, MediaJobStatus.RUNNING.value)),
+        )
+        async with self.ctx.database.session(rls=rls) as session:
+            rows = await session.execute(
+                select(AssetVersion.business_unit_id, AssetVersion.id)
+                .where(AssetVersion.scan_status == "SCANNING", AssetVersion.provenance == "UPLOAD", ~live_job)
+                .order_by(AssetVersion.created_at)
+                .limit(limit)
+            )
+            return [(unit_id, version_id) for unit_id, version_id in rows.all()]
 
     async def _finish(self, session: AsyncSession, job: ClaimedMediaJob) -> None:
         """Mark the job DONE in the transaction that records its outcome, only while this claim holds it."""
         if not await finish(session, job, now=self.ctx.clock.now()):
             raise LeaseLost()
+
+    async def _record(self, job: ClaimedMediaJob, target: Target, result: Result) -> bool:
+        """Finish the job and record its outcome in one transaction. False: the version was already decided
+        (its outcome is someone else's)."""
+        async with self.ctx.database.session(rls=unit_context(target.business_unit_id)) as session:
+            await self._finish(session, job)
+            uow = UnitOfWork(session, self.ctx.audit)
+            applied = await self._apply(uow, target, result)
+            await uow.commit()
+        return applied
 
     async def _load_target(self, business_unit_id: uuid.UUID, version_id: uuid.UUID) -> Target | None:
         async with self.ctx.database.session(rls=unit_context(business_unit_id)) as session:
@@ -306,7 +358,7 @@ class IngestProcessor:
             verdict = await self.ctx.clamd.scan(original, max_bytes=target.size_bytes)
             if verdict.kind is not ScanKind.CLEAN:
                 code = "MALWARE_DETECTED" if verdict.kind is ScanKind.INFECTED else "SCAN_LIMIT_EXCEEDED"
-                key = f"{target.business_unit_id}/{target.version_id}"
+                key = quarantine_key(target)
                 await self._store(BUCKETS.quarantine, key, original, "application/octet-stream")
                 return Quarantined(code, verdict.signature, key, scanner)
             limits = self.ctx.settings.media_limits
@@ -557,6 +609,32 @@ class IngestProcessor:
         )
 
     # ------------------------------------------------------------------ after the outcome
+    async def _discard(self, target: Target, *, rejected: bool) -> None:
+        """Best effort, once the version is decided otherwise than CLEAN (a decision is final): remove what an
+        attempt whose outcome was never recorded may have stored for it, the original and derivatives in
+        kbt-media and, for a REJECTED version, a quarantine copy (nothing refers to it, so the retention
+        purge never would). A QUARANTINED version keeps its quarantine copy for that purge."""
+        prefix = media_prefix(target)
+        names = [f"original.{target.extension}", *_OUTPUT_FORMATS]
+        leftovers = [(BUCKETS.media, f"{prefix}/{name}") for name in names]
+        if rejected:
+            leftovers.append((BUCKETS.quarantine, quarantine_key(target)))
+        for bucket, key in leftovers:
+            try:
+                await self.ctx.storage.delete(bucket, key)
+            except StorageUnavailable as exc:
+                # The message is an error code or class name only (StorageError).
+                log.warning("media_leftovers_kept", prefix=prefix, bucket=bucket, error=str(exc)[:60])
+                return
+
+    async def _discard_if_decided(self, target: Target) -> None:
+        """After a run that stored a CLEAN result could not record it: if the version was decided otherwise
+        meanwhile (a REJECTED or QUARANTINED version never becomes CLEAN), what the run stored is removed.
+        A version still SCANNING keeps the objects: its next attempt overwrites the same keys."""
+        current = await self._load_target(target.business_unit_id, target.version_id)
+        if current is not None and current.scan_status in ("REJECTED", "QUARANTINED"):
+            await self._discard(current, rejected=current.scan_status == "REJECTED")
+
     async def _purge_incoming(self, target: Target) -> None:
         """Best effort: the retention purge removes whatever this misses."""
         if target.upload_intent_id is None:

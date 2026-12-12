@@ -12,11 +12,18 @@ derivatives of a video are timed by the decoded duration, not by the one the hea
 Nothing the job file says is trusted beyond its validated fields: input files must be regular files (not
 links) inside ``in/``; outputs are written under fixed names into ``out/`` and reported only if they are
 regular files with a single link, created by this run.
+
+The dispatcher removes a job's directory whenever it stops waiting for the job (its timeout, a lost lease, a
+restart). The runner watches the directory it claimed (``JobWatch``): between steps, and about once a second
+while a tool runs, so the tool of an abandoned job is stopped at once and no result is written. Without that,
+an abandoned decode held the sandbox until its limit while every upload claimed meanwhile timed out. A job
+directory that vanishes, or a result that cannot be written, is logged and never stops the sandbox.
 """
 
 from __future__ import annotations
 
 import contextlib
+import errno
 import functools
 import json
 import math
@@ -27,7 +34,7 @@ import stat
 import sys
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from types import FrameType, MappingProxyType
@@ -48,6 +55,7 @@ from app.media_sandbox.limits import (
 )
 from app.media_sandbox.probe import ProbeReport, check_probe, parse_probe, probe_argv, warnings
 from app.media_sandbox.protocol import (
+    JOB_FILE,
     JOBS_DIR,
     MAX_JOB_FILE_BYTES,
     MAX_RESULT_FILE_BYTES,
@@ -71,10 +79,20 @@ _ADDRESS = re.compile(r" @ 0x[0-9a-f]+")
 _UNPRINTABLE = re.compile(r"[^\x20-\x7e]")
 _VERSION = re.compile(r"^(?:ffmpeg|ffprobe) version (\S{1,64})")
 _TOOL_VERSION = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$")
+_DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+
+Check = Callable[[], None]
+# Builds the tools of one job from the job's check, which ``run_process`` calls about once a second while a
+# tool runs (``main`` adds the heartbeat to it).
+Executor = Callable[[Check], Execute]
 
 
 class JobInvalid(Exception):
     pass
+
+
+class JobAbandoned(Exception):
+    """The dispatcher no longer waits for the job: its directory was emptied, removed or replaced."""
 
 
 class _OutputInvalid(Exception):
@@ -107,15 +125,57 @@ def job_id_of(directory: Path) -> uuid.UUID | None:
 def _is_regular(path: Path) -> bool:
     try:
         return stat.S_ISREG(os.lstat(path).st_mode)
-    except FileNotFoundError:
+    except OSError:
         return False
 
 
 def _is_directory(path: Path) -> bool:
     try:
         return stat.S_ISDIR(os.lstat(path).st_mode)
-    except FileNotFoundError:
+    except OSError:
         return False
+
+
+def _os_error(exc: OSError) -> str:
+    """An OS error for the log: its errno name (``ENOSPC``), else its class."""
+    return errno.errorcode.get(exc.errno or 0, type(exc).__name__)
+
+
+def _nothing() -> None:
+    return None
+
+
+class JobWatch:
+    """Whether the dispatcher still waits for a claimed job.
+
+    The directory is opened once, right after the claim. The job is abandoned once its job file is gone
+    from that directory (``SpoolClient.remove`` empties a directory before it removes it) or the directory's
+    name no longer leads to it. Use it as a context manager: it holds the directory open."""
+
+    def __init__(self, directory: Path) -> None:
+        self._path = directory
+        self._fd = os.open(directory, _DIRECTORY_FLAGS)
+        info = os.fstat(self._fd)
+        self._identity = (info.st_dev, info.st_ino)
+
+    def __enter__(self) -> JobWatch:
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        os.close(self._fd)
+
+    def abandoned(self) -> bool:
+        try:
+            os.stat(JOB_FILE, dir_fd=self._fd, follow_symlinks=False)
+            named = os.stat(self._path, follow_symlinks=False)
+        except OSError:
+            return True
+        return (named.st_dev, named.st_ino) != self._identity
+
+    def check(self) -> None:
+        """Raise ``JobAbandoned`` once nobody waits for the job."""
+        if self.abandoned():
+            raise JobAbandoned()
 
 
 def read_job(layout: JobLayout, job_id: uuid.UUID) -> JobEnvelope:
@@ -258,9 +318,11 @@ def process_job_dir(
     *,
     execute: Execute,
     tool_versions: Mapping[str, str] = MappingProxyType({}),
+    check: Check = _nothing,
 ) -> JobResult:
     """Run one claimed job and return its result (the caller writes it). ``job_dir`` must be named after a job
-    id; ``execute`` runs one argv under limits (``limits.run_process`` in the container, a fake in tests)."""
+    id; ``execute`` runs one argv under limits (``limits.run_process`` in the container, a fake in tests).
+    ``check`` runs before every step and raises ``JobAbandoned`` once nobody waits for the job."""
     job_id = job_id_of(job_dir)
     if job_id is None:
         raise ValueError("a job directory is named after its job id")
@@ -275,6 +337,7 @@ def process_job_dir(
     results: list[StepResult] = []
     probes: dict[str, ProbeReport] = {}
     for step in envelope.steps:
+        check()
         if results and not results[-1].ok:
             results.append(_step_result(step.op, "SKIPPED"))
             continue
@@ -317,61 +380,119 @@ def write_result(layout: JobLayout, result: JobResult) -> None:
 
 
 def claim(layout: JobLayout) -> bool:
+    """Take the job: ``claim`` is created exclusively, so one sandbox runs it. False when another sandbox was
+    faster, or when the job cannot be claimed (its directory went away, for one)."""
     try:
-        descriptor = os.open(layout.claim_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o660)
+        descriptor = os.open(
+            layout.claim_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o660
+        )
     except FileExistsError:
         return False
+    except OSError as exc:
+        _log("sandbox.claim_failed", job_id=layout.directory.name, error=_os_error(exc))
+        return False
     try:
-        os.write(descriptor, f"{os.getpid()} {datetime.now(UTC).isoformat()}\n".encode())
+        with contextlib.suppress(OSError):  # who took the job and when, for people reading the spool
+            os.write(descriptor, f"{os.getpid()} {datetime.now(UTC).isoformat()}\n".encode())
     finally:
         os.close(descriptor)
     return True
 
 
 def pending_jobs(spool: Path) -> list[JobLayout]:
-    """Unclaimed jobs with a job file, oldest first. Links and oddly named entries are ignored."""
+    """Unclaimed jobs with a job file, oldest first. Links, oddly named entries and entries removed while they
+    are listed are ignored."""
     jobs_dir = spool / JOBS_DIR
     if not _is_directory(jobs_dir):
         return []
+    try:
+        entries = list(os.scandir(jobs_dir))
+    except OSError:
+        return []
     found = []
-    for entry in os.scandir(jobs_dir):
+    for entry in entries:
         directory = Path(entry.path)
         if job_id_of(directory) is None or not entry.is_dir(follow_symlinks=False):
             continue
         layout = JobLayout(directory)
         if (
-            _is_regular(layout.job_file)
-            and not os.path.lexists(layout.claim_file)
-            and not os.path.lexists(layout.result_file)
+            not _is_regular(layout.job_file)
+            or os.path.lexists(layout.claim_file)
+            or os.path.lexists(layout.result_file)
         ):
+            continue
+        try:
             found.append((entry.stat(follow_symlinks=False).st_mtime, layout))
+        except OSError:
+            continue
     return [layout for _, layout in sorted(found, key=lambda item: item[0])]
 
 
-def run_once(spool: Path, *, execute: Execute, tool_versions: Mapping[str, str]) -> uuid.UUID | None:
-    """Claim and run the oldest pending job; returns its id, or ``None`` when there was nothing to do."""
+def _results_of(
+    layout: JobLayout,
+    job_id: uuid.UUID,
+    *,
+    execute: Execute,
+    check: Check,
+    tool_versions: Mapping[str, str],
+) -> JobResult:
+    try:
+        return process_job_dir(layout.directory, execute=execute, tool_versions=tool_versions, check=check)
+    except JobAbandoned:
+        raise
+    except Exception as exc:  # noqa: BLE001 - every claimed job gets a result, whatever went wrong
+        _log("sandbox.job_error", job_id=str(job_id), error=type(exc).__name__)
+        return JobResult(
+            version=PROTOCOL_VERSION,
+            job_id=job_id,
+            code="SANDBOX_ERROR",
+            tool_versions=dict(tool_versions),
+        )
+
+
+def _elapsed_ms(started: float) -> int:
+    return round((time.monotonic() - started) * 1000)
+
+
+def run_once(spool: Path, *, executor: Executor, tool_versions: Mapping[str, str]) -> uuid.UUID | None:
+    """Claim and run the oldest pending job; returns its id, or ``None`` when there was nothing to do.
+
+    A job the dispatcher abandons (``JobWatch``) is dropped as soon as the check sees it: the running tool is
+    stopped, no later step runs and no result is written. A result that cannot be written is only logged; the
+    dispatcher times the job out."""
     for layout in pending_jobs(spool):
         job_id = job_id_of(layout.directory)
         if job_id is None or not claim(layout):
-            continue  # another sandbox was faster
+            continue  # another sandbox was faster, or the job is gone
         started = time.monotonic()
         try:
-            result = process_job_dir(layout.directory, execute=execute, tool_versions=tool_versions)
-        except Exception as exc:  # noqa: BLE001 - every claimed job gets a result, whatever went wrong
-            _log("sandbox.job_error", job_id=str(job_id), error=type(exc).__name__)
-            result = JobResult(
-                version=PROTOCOL_VERSION,
-                job_id=job_id,
-                code="SANDBOX_ERROR",
-                tool_versions=dict(tool_versions),
-            )
-        write_result(layout, result)
+            watch = JobWatch(layout.directory)
+        except OSError:
+            _log("sandbox.job_abandoned", job_id=str(job_id), duration_ms=_elapsed_ms(started))
+            return job_id
+        with watch:
+            try:
+                result = _results_of(
+                    layout,
+                    job_id,
+                    execute=executor(watch.check),
+                    check=watch.check,
+                    tool_versions=tool_versions,
+                )
+                watch.check()
+                write_result(layout, result)
+            except JobAbandoned:
+                _log("sandbox.job_abandoned", job_id=str(job_id), duration_ms=_elapsed_ms(started))
+                return job_id
+            except OSError as exc:
+                _log("sandbox.result_not_written", job_id=str(job_id), error=_os_error(exc))
+                return job_id
         _log(
             "sandbox.job_done",
             job_id=str(job_id),
             code=result.code,
             steps=[f"{step.op}:{step.code}" for step in result.steps],
-            duration_ms=round((time.monotonic() - started) * 1000),
+            duration_ms=_elapsed_ms(started),
         )
         return job_id
     return None
@@ -413,12 +534,22 @@ def main() -> int:
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-    execute: Execute = functools.partial(run_process, on_tick=heartbeat)
-    tool_versions = detect_tool_versions(execute)
+
+    def executor(check: Check) -> Execute:
+        """The tools of one job: every tick touches the heartbeat, then stops the tool if the job was
+        abandoned."""
+
+        def tick() -> None:
+            heartbeat()
+            check()
+
+        return functools.partial(run_process, on_tick=tick)
+
+    tool_versions = detect_tool_versions(functools.partial(run_process, on_tick=heartbeat))
     _log("sandbox.started", spool=str(spool), tools=tool_versions, protocol=PROTOCOL_VERSION)
     while not stopping:
         heartbeat()
-        if run_once(spool, execute=execute, tool_versions=tool_versions) is None:
+        if run_once(spool, executor=executor, tool_versions=tool_versions) is None:
             time.sleep(POLL_INTERVAL_SECONDS)
     _log("sandbox.stopped")
     return 0

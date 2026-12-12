@@ -14,19 +14,26 @@ from typing import Any
 
 import asyncpg
 import pytest
+import structlog
 from app.core.clock import OffsetClock
+from app.domains.media import ingest as ingest_module
 from app.domains.media import jobs
+from app.domains.media.errors import LeaseLost
 from app.domains.media.ingest import IngestOutcome, IngestProcessor
 from app.domains.media.jobs import MediaJobKind
 from app.domains.media.scanner import ClamdVersion, ScanKind
 from app.domains.media.spool import SpoolClient
 from app.infrastructure.storage import BUCKETS
 from app.media_worker import MediaWorker
+from structlog.testing import CapturingLogger
 
+from tests.conftest import Harness, SeedUser
+from tests.support.agents import signed_in
 from tests.support.media import (
     MP4_HEAD,
     QUARANTINE_MARKER,
     Factory,
+    Upload,
     Uploader,
     asset_of,
     audit_of,
@@ -462,6 +469,261 @@ async def test_an_unexpected_error_buries_the_job_and_rejects_the_version(
     assert (job["status"], job["last_error_code"]) == ("DEAD", "KEY_ERROR")
     version = await version_of(admin_db, upload)
     assert (version["scan_status"], version["reason_code"]) == ("REJECTED", "INGEST_FAILED")
+
+
+# ----------------------------------------------------------------------------------- stranded versions
+async def strand(admin_db: asyncpg.Connection, upload: Upload, job: str) -> None:
+    """Leave a SCANNING version that no job will finish: its job died without the rejection that should
+    have followed (the worker stopped in between), or its job is gone."""
+    if job == "dead":
+        await admin_db.execute(
+            "UPDATE app.media_jobs SET status = 'DEAD', attempts = max_attempts, "
+            "last_error_code = 'CLAMD_UNAVAILABLE' WHERE target_id = $1",
+            upload.version_id,
+        )
+    else:
+        await admin_db.execute("DELETE FROM app.media_jobs WHERE target_id = $1", upload.version_id)
+
+
+@pytest.mark.parametrize("job", ["dead", "missing"])
+async def test_a_version_that_no_job_will_finish_is_rejected_by_the_next_reclaim(
+    uploader: Uploader, make_context: Factory, admin_db: asyncpg.Connection, job: str
+) -> None:
+    upload = await uploader.upload(PHOTO, "Etalase.png", "image/png", "IMAGE")
+    await strand(admin_db, upload, job)
+    worker = MediaWorker(make_context())
+
+    await worker.reclaim()
+
+    version = await version_of(admin_db, upload)
+    assert (version["scan_status"], version["reason_code"]) == ("REJECTED", "INGEST_UNAVAILABLE")
+    assert await asset_of(admin_db, upload) == ("REJECTED", None)
+    [audit] = await audit_of(admin_db, upload)
+    assert audit[:6] == ("asset.ingest.rejected", "FAILED", "INGEST_UNAVAILABLE", "SYSTEM", None, upload.unit)
+    assert [n[:2] for n in await notifications_of(admin_db, upload)] == [("ASSET_REJECTED", "Upload ditolak")]
+    # Once: the next reclaim has nothing left to reject.
+    await worker.reclaim()
+    assert len(await audit_of(admin_db, upload)) == 1
+    assert len(await notifications_of(admin_db, upload)) == 1
+
+
+async def test_a_rejection_that_failed_when_the_job_died_happens_at_the_next_reclaim(
+    uploader: Uploader, make_context: Factory, admin_db: asyncpg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    upload = await uploader.upload(PHOTO, "Etalase.png", "image/png", "IMAGE")
+    ctx = make_context(clamd_port=closed_port())
+    assert isinstance(ctx.clock, OffsetClock)
+    worker = MediaWorker(ctx)
+    fail = worker.ingest.fail
+    calls = 0
+
+    async def fails_once(**kwargs: Any) -> bool:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise ConnectionResetError("the database restarted")
+        return await fail(**kwargs)
+
+    monkeypatch.setattr(worker.ingest, "fail", fails_once)
+    for _ in range(jobs.MAX_ATTEMPTS):
+        await worker.process(await claim(ctx))
+        ctx.clock.advance(timedelta(hours=1))
+    assert (await job_of(admin_db, upload))["status"] == "DEAD"
+    assert (await version_of(admin_db, upload))["scan_status"] == "SCANNING"  # stranded
+
+    await worker.reclaim()
+
+    assert calls == 2
+    version = await version_of(admin_db, upload)
+    assert (version["scan_status"], version["reason_code"]) == ("REJECTED", "INGEST_UNAVAILABLE")
+    assert await asset_of(admin_db, upload) == ("REJECTED", None)
+    assert len(await audit_of(admin_db, upload)) == 1
+
+
+async def test_the_sweep_leaves_versions_whose_job_is_queued_or_running(
+    uploader: Uploader, make_context: Factory, admin_db: asyncpg.Connection
+) -> None:
+    uploads = [await uploader.upload(PHOTO, "Etalase.png", "image/png", "IMAGE") for _ in range(2)]
+    ctx = make_context()
+    running = (await claim(ctx)).target_id
+
+    await MediaWorker(ctx).reclaim()
+
+    for upload in uploads:
+        expected = "RUNNING" if upload.version_id == running else "QUEUED"
+        assert (await job_of(admin_db, upload))["status"] == expected
+        assert (await version_of(admin_db, upload))["scan_status"] == "SCANNING"
+        assert await audit_of(admin_db, upload) == []
+        assert await notifications_of(admin_db, upload) == []
+
+
+async def test_the_sweep_spans_every_business_unit(
+    harness: Harness,
+    seed_user: SeedUser,
+    business_units: dict[str, uuid.UUID],
+    make_context: Factory,
+    admin_db: asyncpg.Connection,
+    test_storage: TestStorage,
+) -> None:
+    owner, client = await signed_in(harness, seed_user, "owner", ("owner", None))
+    everywhere = Uploader(client, owner.id, business_units["STOCK_VIDEO"], test_storage)
+    uploads = [
+        await everywhere.upload(PHOTO, "Etalase.png", "image/png", "IMAGE", unit=business_units[code])
+        for code in ("STOCK_VIDEO", "KOPI_RETAIL")
+    ]
+    for upload in uploads:
+        await strand(admin_db, upload, "dead")
+
+    await MediaWorker(make_context()).reclaim()
+
+    for upload in uploads:
+        version = await version_of(admin_db, upload)
+        assert (version["scan_status"], version["reason_code"]) == ("REJECTED", "INGEST_UNAVAILABLE")
+        [audit] = await audit_of(admin_db, upload)
+        assert audit[5] == upload.unit
+
+
+# ------------------------------------------------------------------------------------------- leftovers
+def leave(test_storage: TestStorage, upload: Upload) -> list[tuple[str, str]]:
+    """What attempts whose outcome was never recorded leave behind: an original and a derivative in
+    kbt-media (a run that stored a CLEAN result, then lost its lease) and a quarantine copy (a run that found
+    malware, then failed to record it)."""
+    root = test_storage.s3(test_storage.root)
+    left = [(BUCKETS.media, f"{upload.prefix}/{name}") for name in ("original.png", "thumb.jpg")]
+    left.append((BUCKETS.quarantine, f"{upload.unit}/{upload.version_id}"))
+    for bucket, key in left:
+        root.put_object(Bucket=bucket, Key=key, Body=b"left", ContentType="application/octet-stream")
+    return left
+
+
+def remaining(test_storage: TestStorage, objects: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    return [(bucket, key) for bucket, key in objects if read_object(test_storage, bucket, key) is not None]
+
+
+async def test_a_rejection_of_a_dead_job_removes_what_unrecorded_attempts_left(
+    uploader: Uploader, make_context: Factory, test_storage: TestStorage
+) -> None:
+    upload = await uploader.upload(PHOTO, "Etalase.png", "image/png", "IMAGE")
+    left = await asyncio.to_thread(leave, test_storage, upload)
+
+    assert await IngestProcessor(make_context()).fail(
+        business_unit_id=upload.unit, version_id=upload.version_id, code="INGEST_UNAVAILABLE"
+    )
+
+    assert await asyncio.to_thread(remaining, test_storage, left) == []
+    # The upload itself is the retention purge's.
+    assert (
+        await asyncio.to_thread(read_object, test_storage, BUCKETS.incoming, str(upload.intent_id))
+        == upload.data
+    )
+
+
+@pytest.mark.parametrize(
+    ("data", "options", "status"),
+    [
+        pytest.param(PHOTO + QUARANTINE_MARKER, {}, "QUARANTINED", id="quarantined"),
+        pytest.param(PHOTO, {"store": False, "stored_instead": PHOTO + b"!"}, "REJECTED", id="rejected"),
+    ],
+)
+async def test_an_outcome_other_than_clean_removes_what_earlier_attempts_left(
+    uploader: Uploader,
+    make_context: Factory,
+    admin_db: asyncpg.Connection,
+    test_storage: TestStorage,
+    data: bytes,
+    options: dict[str, Any],
+    status: str,
+) -> None:
+    upload = await uploader.upload(data, "Etalase.png", "image/png", "IMAGE", **options)
+    await asyncio.to_thread(leave, test_storage, upload)
+
+    assert await MediaWorker(make_context()).run_once()
+
+    assert (await version_of(admin_db, upload))["scan_status"] == status
+    assert await asyncio.to_thread(keys_under, test_storage, BUCKETS.media, upload.prefix) == []
+    quarantined = await asyncio.to_thread(
+        read_object, test_storage, BUCKETS.quarantine, f"{upload.unit}/{upload.version_id}"
+    )
+    # A QUARANTINED version keeps its quarantine copy (this run's) for the retention purge.
+    assert quarantined == (data if status == "QUARANTINED" else None)
+
+
+async def test_a_clean_version_keeps_its_files_whatever_comes_late(
+    uploader: Uploader, make_context: Factory, admin_db: asyncpg.Connection, test_storage: TestStorage
+) -> None:
+    upload = await uploader.upload(PHOTO, "Etalase.png", "image/png", "IMAGE")
+    ctx = make_context()
+    assert await MediaWorker(ctx).run_once()
+    stored = await asyncio.to_thread(keys_under, test_storage, BUCKETS.media, upload.prefix)
+    assert stored == [f"{upload.prefix}/original.png", f"{upload.prefix}/thumb.jpg"]
+
+    # A late rejection (a reclaim, the sweep) changes nothing: the decision is final, and so are its files.
+    assert not await IngestProcessor(ctx).fail(
+        business_unit_id=upload.unit, version_id=upload.version_id, code="INGEST_UNAVAILABLE"
+    )
+
+    assert (await version_of(admin_db, upload))["scan_status"] == "CLEAN"
+    assert await asyncio.to_thread(keys_under, test_storage, BUCKETS.media, upload.prefix) == stored
+
+
+@pytest.mark.parametrize("lease", ["held", "lost"])
+async def test_a_run_whose_version_was_rejected_meanwhile_removes_what_it_stored(
+    uploader: Uploader,
+    make_context: Factory,
+    admin_db: asyncpg.Connection,
+    test_storage: TestStorage,
+    monkeypatch: pytest.MonkeyPatch,
+    lease: str,
+) -> None:
+    upload = await uploader.upload(PHOTO, "Etalase.png", "image/png", "IMAGE")
+    ctx = make_context()
+    processor = IngestProcessor(ctx)
+    job = await claim(ctx)
+    process = processor._process
+
+    async def rejected_meanwhile(target: Any) -> Any:
+        if lease == "lost":  # this worker stalled past its lease, and the job was reclaimed as dead
+            await admin_db.execute("UPDATE app.media_jobs SET status = 'DEAD' WHERE id = $1", job.id)
+        # The version is rejected before this run stores its files.
+        assert await processor.fail(
+            business_unit_id=upload.unit, version_id=upload.version_id, code="INGEST_UNAVAILABLE"
+        )
+        return await process(target)
+
+    monkeypatch.setattr(processor, "_process", rejected_meanwhile)
+    if lease == "held":
+        assert await processor.handle(job) is IngestOutcome.SKIPPED
+    else:
+        with pytest.raises(LeaseLost):
+            await processor.handle(job)
+
+    assert await asyncio.to_thread(keys_under, test_storage, BUCKETS.media, upload.prefix) == []
+    version = await version_of(admin_db, upload)
+    assert (version["scan_status"], version["reason_code"]) == ("REJECTED", "INGEST_UNAVAILABLE")
+    assert len(await audit_of(admin_db, upload)) == 1
+
+
+async def test_leftovers_a_storage_outage_keeps_are_logged_and_the_rejection_stands(
+    uploader: Uploader,
+    make_context: Factory,
+    admin_db: asyncpg.Connection,
+    test_storage: TestStorage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    upload = await uploader.upload(PHOTO, "Etalase.png", "image/png", "IMAGE")
+    left = await asyncio.to_thread(leave, test_storage, upload)
+    captured = CapturingLogger()
+    monkeypatch.setattr(ingest_module, "log", structlog.wrap_logger(captured, processors=[]))
+    down = make_context(storage_endpoint_url=f"http://127.0.0.1:{closed_port()}")
+
+    assert await IngestProcessor(down).fail(
+        business_unit_id=upload.unit, version_id=upload.version_id, code="INGEST_UNAVAILABLE"
+    )
+
+    assert (await version_of(admin_db, upload))["scan_status"] == "REJECTED"
+    assert await asyncio.to_thread(remaining, test_storage, left) == left
+    [kept] = [call.kwargs for call in captured.calls if call.kwargs["event"] == "media_leftovers_kept"]
+    assert (kept["prefix"], kept["bucket"]) == (upload.prefix, BUCKETS.media)
 
 
 async def test_the_spool_keeps_what_the_sandbox_cannot_reach(make_context: Factory) -> None:

@@ -237,7 +237,7 @@ ALLOWED = {
     ("api", BUCKETS.media): {"get", "head"},
     ("api", BUCKETS.quarantine): set(),
     ("media", BUCKETS.incoming): {"get", "head", "delete"},
-    ("media", BUCKETS.media): {"put", "get", "head"},
+    ("media", BUCKETS.media): {"put", "get", "head", "delete"},  # delete: leftovers of a rejected version
     ("media", BUCKETS.quarantine): {"put", "delete"},  # delete: the 30-day retention purge (section 15)
 }
 OPERATIONS = ("put", "get", "head", "delete", "list", "get-policy", "put-policy", "delete-policy")

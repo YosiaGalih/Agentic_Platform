@@ -7,6 +7,7 @@ processes. ``tests/integration/test_sandbox_container.py`` runs the real tools i
 from __future__ import annotations
 
 import copy
+import errno
 import json
 import os
 import resource
@@ -31,6 +32,7 @@ from app.media_sandbox.limits import (
     PROBE_LIMITS,
     VERSION_LIMITS,
     CompletedRun,
+    Execute,
     ProcessLimits,
     decode_limits,
     run_process,
@@ -173,6 +175,11 @@ class FakeTools:
             return self.decode
         target = Path(command[-1].removeprefix("file:"))
         return self.writers.get(target.name, writes())(target)
+
+
+def without_ticks(tools: Execute) -> runner.Executor:
+    """An executor whose tools never tick: the job's check runs only between steps."""
+    return lambda check: tools
 
 
 def codes(result: JobResult) -> list[tuple[str, str, bool]]:
@@ -714,12 +721,12 @@ def test_pending_jobs_are_unclaimed_job_directories_oldest_first(tmp_path: Path)
 
 def test_run_once_claims_runs_and_answers_one_job(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     layout = make_job(tmp_path)
-    job_id = runner.run_once(tmp_path, execute=FakeTools(), tool_versions={"ffmpeg": "9.1"})
+    job_id = runner.run_once(tmp_path, executor=without_ticks(FakeTools()), tool_versions={"ffmpeg": "9.1"})
     assert job_id == runner.job_id_of(layout.directory)
     assert layout.claim_file.exists()
     result = JobResult.model_validate_json(layout.result_file.read_bytes())
     assert (result.code, result.tool_versions) == ("OK", {"ffmpeg": "9.1"})
-    assert runner.run_once(tmp_path, execute=FakeTools(), tool_versions={}) is None
+    assert runner.run_once(tmp_path, executor=without_ticks(FakeTools()), tool_versions={}) is None
     done = json.loads(capsys.readouterr().out.splitlines()[-1])
     assert (done["event"], done["job_id"], done["code"]) == ("sandbox.job_done", str(job_id), "OK")
     assert done["steps"] == ["probe:OK", "decode:OK", "derivatives:OK"]
@@ -728,7 +735,7 @@ def test_run_once_claims_runs_and_answers_one_job(tmp_path: Path, capsys: pytest
 def test_an_invalid_or_failing_job_still_gets_a_result(tmp_path: Path) -> None:
     invalid = make_job(tmp_path)
     invalid.job_file.write_text("[]")
-    runner.run_once(tmp_path, execute=FakeTools(), tool_versions={})
+    runner.run_once(tmp_path, executor=without_ticks(FakeTools()), tool_versions={})
     assert JobResult.model_validate_json(invalid.result_file.read_bytes()).code == "JOB_INVALID"
 
     failing = make_job(tmp_path)
@@ -736,9 +743,187 @@ def test_an_invalid_or_failing_job_still_gets_a_result(tmp_path: Path) -> None:
     def broken(argv: Sequence[str], limits: ProcessLimits) -> CompletedRun:
         raise OSError("the tool vanished")
 
-    runner.run_once(tmp_path, execute=broken, tool_versions={})
+    runner.run_once(tmp_path, executor=without_ticks(broken), tool_versions={})
     result = JobResult.model_validate_json(failing.result_file.read_bytes())
     assert (result.code, result.steps) == ("SANDBOX_ERROR", ())
+
+
+# Jobs the dispatcher abandons, and a spool that changes underneath ------------------------------------------
+#
+# The dispatcher removes a job's directory whenever it stops waiting for the job: its own timeout, a lost
+# lease, a restart (``wipe_stale`` at start). Before review M1 the sandbox went on with such a job until its
+# step's limit (up to 45 minutes for a decode) while its heartbeat stayed fresh, so every upload claimed
+# meanwhile timed out waiting for a claim; and writing the result then raised and stopped the runner.
+
+
+def _last_event(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
+    event: dict[str, Any] = json.loads(capsys.readouterr().out.splitlines()[-1])
+    return event
+
+
+def _removing(layout: JobLayout, tools: FakeTools, *, tick: bool) -> runner.Executor:
+    """Tools that remove ``layout``'s job directory during their first call (the probe), as the dispatcher
+    does when it stops waiting; with ``tick``, the tool then ticks as ``run_process`` does every second."""
+
+    def executor(check: Callable[[], None]) -> Execute:
+        def execute(argv: Sequence[str], limits: ProcessLimits) -> CompletedRun:
+            run = tools(argv, limits)
+            if len(tools.calls) == 1:
+                shutil.rmtree(layout.directory)
+                if tick:
+                    check()
+            return run
+
+        return execute
+
+    return executor
+
+
+@pytest.mark.parametrize("tick", [True, False], ids=["while-a-tool-runs", "between-steps"])
+def test_a_job_removed_by_the_dispatcher_is_dropped_without_a_result(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], tick: bool
+) -> None:
+    layout = make_job(tmp_path)
+    tools = FakeTools()
+    job_id = runner.run_once(tmp_path, executor=_removing(layout, tools, tick=tick), tool_versions={})
+    assert job_id == runner.job_id_of(layout.directory)
+    assert [Path(argv[0]).name for argv, _ in tools.calls] == ["ffprobe"]  # no decode, no derivatives
+    assert not layout.directory.exists()
+    event = _last_event(capsys)
+    assert (event["event"], event["job_id"]) == ("sandbox.job_abandoned", str(job_id))
+
+
+def test_the_sandbox_takes_the_next_job_after_dropping_one(tmp_path: Path) -> None:
+    abandoned, waiting = make_job(tmp_path), make_job(tmp_path)
+    os.utime(abandoned.directory, (1_000, 1_000))
+    os.utime(waiting.directory, (2_000, 2_000))
+    runner.run_once(tmp_path, executor=_removing(abandoned, FakeTools(), tick=True), tool_versions={})
+    assert runner.run_once(tmp_path, executor=without_ticks(FakeTools()), tool_versions={}) == (
+        runner.job_id_of(waiting.directory)
+    )
+    assert JobResult.model_validate_json(waiting.result_file.read_bytes()).code == "OK"
+
+
+def test_a_job_watch_sees_its_job_abandoned(tmp_path: Path) -> None:
+    removed, emptied, replaced = make_job(tmp_path), make_job(tmp_path), make_job(tmp_path)
+    with (
+        runner.JobWatch(removed.directory) as gone,
+        runner.JobWatch(emptied.directory) as empty,
+        runner.JobWatch(replaced.directory) as other,
+    ):
+        for watch in (gone, empty, other):
+            assert not watch.abandoned()
+            watch.check()  # wanted: nothing raised
+        shutil.rmtree(removed.directory)
+        emptied.job_file.unlink()  # the dispatcher empties a directory before it removes it
+        replaced.directory.rename(tmp_path / "moved")
+        replaced.directory.mkdir()
+        (replaced.directory / "job.json").write_text("{}")  # another directory under the same name
+        for watch in (gone, empty, other):
+            assert watch.abandoned()
+            with pytest.raises(runner.JobAbandoned):
+                watch.check()
+
+
+def test_a_job_that_vanishes_right_after_its_claim_is_dropped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    layout = make_job(tmp_path)
+    claim = runner.claim
+
+    def claim_then_vanish(job: JobLayout) -> bool:
+        claimed = claim(job)
+        shutil.rmtree(job.directory)
+        return claimed
+
+    monkeypatch.setattr(runner, "claim", claim_then_vanish)
+    tools = FakeTools()
+    job_id = runner.run_once(tmp_path, executor=without_ticks(tools), tool_versions={})
+    assert job_id == runner.job_id_of(layout.directory)
+    assert tools.calls == []
+    assert _last_event(capsys)["event"] == "sandbox.job_abandoned"
+
+
+def test_a_job_removed_after_it_was_listed_is_not_claimed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    layout = make_job(tmp_path)
+    listed = runner.pending_jobs(tmp_path)
+    shutil.rmtree(layout.directory)
+    monkeypatch.setattr(runner, "pending_jobs", lambda spool: listed)
+    tools = FakeTools()
+    assert runner.run_once(tmp_path, executor=without_ticks(tools), tool_versions={}) is None
+    assert tools.calls == []
+    event = _last_event(capsys)
+    assert (event["event"], event["error"]) == ("sandbox.claim_failed", "ENOENT")
+
+
+def test_a_claim_whose_note_cannot_be_written_still_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout = make_job(tmp_path)
+
+    def full(descriptor: int, data: bytes) -> int:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(runner.os, "write", full)
+    assert runner.claim(layout) is True
+    monkeypatch.undo()
+    assert layout.claim_file.exists()
+    assert runner.claim(layout) is False
+
+
+def test_a_result_that_cannot_be_written_is_logged_and_the_sandbox_goes_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    layout = make_job(tmp_path)
+
+    def full(job: JobLayout, result: JobResult) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(runner, "write_result", full)
+    job_id = runner.run_once(tmp_path, executor=without_ticks(FakeTools()), tool_versions={})
+    assert job_id == runner.job_id_of(layout.directory)
+    event = _last_event(capsys)
+    assert (event["event"], event["job_id"], event["error"]) == (
+        "sandbox.result_not_written",
+        str(job_id),
+        "ENOSPC",
+    )
+
+
+class _VanishingEntry:
+    """A directory entry whose directory is removed between the listing and its ``stat``."""
+
+    def __init__(self, entry: os.DirEntry[str]) -> None:
+        self.path, self.name = entry.path, entry.name
+        self._entry = entry
+
+    def is_dir(self, *, follow_symlinks: bool = True) -> bool:
+        return self._entry.is_dir(follow_symlinks=follow_symlinks)
+
+    def stat(self, *, follow_symlinks: bool = True) -> os.stat_result:
+        raise FileNotFoundError(errno.ENOENT, "No such file or directory", self.path)
+
+
+def test_pending_jobs_skip_entries_removed_while_they_are_listed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kept, vanishing = make_job(tmp_path), make_job(tmp_path)
+    scandir = os.scandir
+
+    def racing_scandir(path: Path) -> list[Any]:
+        with scandir(path) as entries:
+            return [_VanishingEntry(e) if e.name == vanishing.directory.name else e for e in entries]
+
+    monkeypatch.setattr(runner.os, "scandir", racing_scandir)
+    assert runner.pending_jobs(tmp_path) == [kept]
+
+    def unreadable(path: Path) -> list[Any]:
+        raise PermissionError(errno.EACCES, "Permission denied", str(path))
+
+    monkeypatch.setattr(runner.os, "scandir", unreadable)
+    assert runner.pending_jobs(tmp_path) == []
 
 
 def _versions(argv: Sequence[str], limits: ProcessLimits) -> CompletedRun:
@@ -787,25 +972,25 @@ def test_the_heartbeat_is_touched_at_most_every_few_seconds(
     runner._Heartbeat(None)()  # no heartbeat file configured
 
 
-def test_main_answers_jobs_until_it_is_stopped(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    layout = make_job(tmp_path)
-    tools = FakeTools()
+def _main_until_idle(spool: Path, monkeypatch: pytest.MonkeyPatch, tools: Execute) -> tuple[int, set[int]]:
+    """Run ``runner.main`` with ``tools`` in place of the real ones until it first has nothing to do (its
+    first sleep stops it, as SIGTERM would). Every tool ticks once. Returns main's umask and the signals it
+    handles."""
     handlers: dict[int, Any] = {}
 
     def fake_run_process(
         argv: Sequence[str], limits: ProcessLimits, *, on_tick: Callable[[], None] | None = None
     ) -> CompletedRun:
         assert on_tick is not None
+        run = _versions(argv, limits) if argv[-1] == "-version" else tools(argv, limits)
         on_tick()
-        return _versions(argv, limits) if argv[-1] == "-version" else tools(argv, limits)
+        return run
 
     def stop_instead_of_sleeping(seconds: float) -> None:
         handlers[signal.SIGTERM](signal.SIGTERM, None)
 
-    monkeypatch.setenv("MEDIA_SPOOL_DIR", str(tmp_path))
-    monkeypatch.setenv("SANDBOX_HEARTBEAT_FILE", str(tmp_path / "heartbeat"))
+    monkeypatch.setenv("MEDIA_SPOOL_DIR", str(spool))
+    monkeypatch.setenv("SANDBOX_HEARTBEAT_FILE", str(spool / "heartbeat"))
     monkeypatch.setattr(runner, "run_process", fake_run_process)
     monkeypatch.setattr(
         runner, "time", SimpleNamespace(monotonic=time.monotonic, sleep=stop_instead_of_sleeping)
@@ -821,12 +1006,44 @@ def test_main_answers_jobs_until_it_is_stopped(
         umask = os.umask(previous)
     finally:
         os.umask(previous)
+    return umask, set(handlers)
+
+
+def test_main_answers_jobs_until_it_is_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    layout = make_job(tmp_path)
+    umask, handled = _main_until_idle(tmp_path, monkeypatch, FakeTools())
     assert umask == 0o007
-    assert set(handlers) == {signal.SIGTERM, signal.SIGINT}
+    assert handled == {signal.SIGTERM, signal.SIGINT}
     assert JobResult.model_validate_json(layout.result_file.read_bytes()).code == "OK"
     assert (tmp_path / "heartbeat").exists()
     events = [json.loads(line)["event"] for line in capsys.readouterr().out.splitlines()]
     assert events == ["sandbox.started", "sandbox.job_done", "sandbox.stopped"]
+
+
+def test_main_stops_the_tool_of_an_abandoned_job_and_answers_the_next(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    abandoned, waiting = make_job(tmp_path), make_job(tmp_path)
+    os.utime(abandoned.directory, (1_000, 1_000))
+    os.utime(waiting.directory, (2_000, 2_000))
+    tools = FakeTools()
+
+    def dispatcher_gives_up(argv: Sequence[str], limits: ProcessLimits) -> CompletedRun:
+        run = tools(argv, limits)
+        if any(str(abandoned.directory) in arg for arg in argv):
+            shutil.rmtree(abandoned.directory, ignore_errors=True)  # the tool then ticks
+        return run
+
+    _main_until_idle(tmp_path, monkeypatch, dispatcher_gives_up)
+    probes_of_the_abandoned_job = [
+        argv for argv, _ in tools.calls if any(str(abandoned.directory) in arg for arg in argv)
+    ]
+    assert len(probes_of_the_abandoned_job) == 1
+    assert JobResult.model_validate_json(waiting.result_file.read_bytes()).code == "OK"
+    events = [json.loads(line)["event"] for line in capsys.readouterr().out.splitlines()]
+    assert events == ["sandbox.started", "sandbox.job_abandoned", "sandbox.job_done", "sandbox.stopped"]
 
 
 # run_process with real processes -------------------------------------------------------------------------
@@ -980,6 +1197,35 @@ def test_on_tick_runs_while_the_tool_runs() -> None:
     run = run_process(python("import time; time.sleep(1.5)"), QUICK, on_tick=lambda: ticks.append(1.0))
     assert run.succeeded
     assert ticks
+
+
+SPAWN_RECORD_AND_HANG = """
+import os, subprocess, sys, time
+grandchild = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(60)"])
+with open(sys.argv[1] + ".tmp", "w") as record:
+    record.write(f"{os.getpid()} {grandchild.pid}")
+os.replace(sys.argv[1] + ".tmp", sys.argv[1])
+time.sleep(60)
+"""
+
+
+def test_a_raising_tick_stops_the_tool_and_everything_it_started(tmp_path: Path) -> None:
+    """How the tool of an abandoned job stops: the job's check raises in the tick, and ``run_process`` kills
+    the tool's process group on the way out, within about a second instead of at the step's limit."""
+    record = tmp_path / "pids"
+
+    def tick() -> None:
+        if record.exists():
+            raise runner.JobAbandoned()
+
+    limits = ProcessLimits(timeout_s=60, cpu_seconds=60, max_processes=100_000)
+    started = time.monotonic()
+    with pytest.raises(runner.JobAbandoned):
+        run_process(python(SPAWN_RECORD_AND_HANG, str(record)), limits, on_tick=tick)
+    assert time.monotonic() - started < 10
+    child, grandchild = (int(pid) for pid in record.read_text().split())
+    assert _gone(child)
+    assert _gone(grandchild)
 
 
 def test_decode_limits_follow_the_timeout() -> None:

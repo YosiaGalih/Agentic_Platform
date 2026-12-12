@@ -16,13 +16,19 @@
 | `clamav` | clamd (INSTREAM). Signature berasal dari image yang dipatok; freshclam tidak berjalan. | — |
 
 Hanya boleh ada **satu media worker per spool**. Saat start, worker menghapus semua direktori job miliknya di
-spool. Job yang terputus diklaim ulang setelah lease-nya habis.
+spool. Job yang terputus diklaim ulang setelah lease-nya habis. Sandbox melepas job yang direktorinya dihapus
+worker dalam sekitar satu detik (`sandbox.job_abandoned`): tool-nya dihentikan dan tidak ada hasil yang ditulis.
+
+Akses storage akun `media` (DESIGN §4): baca/hapus `kbt-incoming`, tulis/baca/hapus `kbt-media`, tulis/hapus
+`kbt-quarantine`. `storage-init` menerapkan ulang policy setiap `make up`, jadi perubahan matriks berlaku setelah
+`make up` berikutnya.
 
 ## 2. Menjalankan dan membaca log
 
 ```bash
 make up                                     # termasuk media-worker, media-sandbox, clamav
 docker compose logs -f media-worker         # log JSON media worker
+docker compose logs -f media-sandbox        # log JSON sandbox (event sandbox.*)
 docker compose ps media-worker media-sandbox clamav
 ```
 
@@ -49,6 +55,11 @@ Healthcheck:
 | `ingest_failed` | Job mati, dan versinya menjadi REJECTED (`INGEST_UNAVAILABLE` atau `INGEST_FAILED`). | §7 |
 | `sandbox_result_invalid` (error) | Sandbox melanggar protokol, jadi mungkin sudah disusupi. | §7, `INCIDENT_RESPONSE.md` |
 | `media_job_lease_expired` | Worker mati di tengah job, dan job diantrikan ulang. | Cek kenapa worker restart. |
+| `media_fail_target_error` (error) | Versi yang job-nya mati gagal ditolak (biasanya database). Reclaim berikutnya, paling lama sekitar 60 s kemudian, menolaknya lewat sweep. | Bila berulang, periksa database. |
+| `media_version_stranded` | Reclaim menemukan versi upload yang masih `SCANNING` tanpa job INGEST aktif, lalu menolaknya `INGEST_UNAVAILABLE`. | Cari `media_fail_target_error` sebelumnya dan `last_error_code` job-nya (§4). |
+| `media_leftovers_kept` | Storage tidak terjangkau saat menghapus sisa objek versi REJECTED/QUARANTINED. Objek di `prefix` tetap ada. | §8 |
+| `sandbox.job_abandoned` | Sandbox melepas job yang direktorinya dihapus worker (timeout, lease hilang, worker restart). | Sesekali wajar. Bila sering, cari `media_job_transient_failure` di log worker. |
+| `sandbox.claim_failed`, `sandbox.result_not_written` | Sandbox tidak bisa mengklaim job atau menulis hasilnya. Field `error` berisi nama errno, misalnya `ENOSPC`. Worker menganggapnya timeout dan mencoba ulang. | Periksa ruang dan izin volume spool (§5). |
 | `media_purge_done` | Hasil purge: jumlah per jenis, plus `errors`. | Bila `errors` tidak kosong → §8 |
 | `incoming_purge_deferred` | Storage tidak terjangkau saat menghapus objek incoming. Purge berikutnya akan menyelesaikannya. | — |
 
@@ -65,6 +76,10 @@ Upload tetap `SCANNING` dan tidak pernah dianggap bersih.
    `docker compose restart media-sandbox`.
 4. Kegagalan sementara dicoba ulang sampai 3 kali dengan backoff. Setelah itu versi menjadi `REJECTED` dengan
    kode `INGEST_UNAVAILABLE`, dan pengunggah harus mengunggah ulang.
+5. Versi yang job-nya sudah mati tetapi masih `SCANNING` (penolakannya gagal, `media_fail_target_error`) ditolak
+   otomatis oleh reclaim berikutnya, sekitar satu menit setelah worker berjalan (`media_version_stranded`).
+   Jadi upload yang tetap `SCANNING` selagi worker sehat selalu punya job `QUEUED` atau `RUNNING`: periksa
+   antreannya dengan query di bawah. Job yang mati tidak perlu diantrikan ulang secara manual.
 
 Untuk melihat antrean di lokal (psql sebagai superuser database lokal; nilai password tidak dicetak):
 
@@ -130,7 +145,9 @@ Kode alasan tersimpan di versi aset (`reason_code`) dan di audit (`asset.ingest.
   sering muncul untuk file yang wajar, periksa beban host sandbox sebelum menaikkan batas apa pun.
 - `SANDBOX_RESULT_INVALID`: perlakukan sebagai insiden (`INCIDENT_RESPONSE.md`). Simpan log worker dan sandbox,
   buat ulang container sandbox (`docker compose up -d --force-recreate media-sandbox`), lalu periksa image-nya.
-- `INGEST_UNAVAILABLE`: retry habis karena clamd, sandbox, atau storage tidak tersedia.
+- `INGEST_UNAVAILABLE`: retry habis karena clamd, sandbox, atau storage tidak tersedia; atau versinya
+  ditolak reclaim karena job-nya mati tanpa penolakan (§4 langkah 5). Penyebabnya ada di `last_error_code`
+  job tersebut.
 - `INGEST_FAILED`: bug di worker. Job menjadi `DEAD`, dan `last_error_code` berisi nama kelas exception. Baca log
   error worker.
 
@@ -149,10 +166,16 @@ walaupun clamd atau sandbox mati.
 | File karantina | 30 hari. Status dan alasan versi tetap disimpan. | `MEDIA_QUARANTINE_RETENTION_DAYS` |
 | Catatan unduhan delivery | 365 hari | `DELIVERY_DOWNLOAD_RETENTION_DAYS` |
 | Direktori job basi di spool | Lebih tua dari `MEDIA_SANDBOX_TIMEOUT_SECONDS` + 10 menit | — |
+| Objek `kbt-media` milik versi REJECTED/QUARANTINED (sisa percobaan yang hasilnya tidak tercatat), dan salinan karantina milik versi REJECTED | Saat keputusan dibuat, oleh worker, best effort (bukan job `PURGE`) | — |
 
 Objek incoming dari versi yang masih `SCANNING` tidak pernah dihapus. Setiap purge yang mengubah sesuatu
 menulis satu audit `media.purged` berisi jumlah per jenis. Bila storage tidak terjangkau, purge menulis audit
 `FAILED` dengan `STORAGE_UNAVAILABLE`, dan purge berikutnya melanjutkan sisanya.
+
+Sisa objek versi REJECTED/QUARANTINED yang gagal dihapus (`media_leftovers_kept`) tidak diulang otomatis.
+Objek itu privat dan tidak dirujuk versi mana pun, karena API hanya menandatangani URL untuk versi CLEAN. Bila
+perlu dibersihkan, hapus `original.*`, `thumb.jpg`, dan `preview.mp4` di bawah `kbt-media/<prefix>/` (nilai
+`prefix` ada di log) dengan kunci root storage. Jangan menghapus prefix milik versi CLEAN.
 
 ## 9. Database lokal dengan migrasi `0003` lama
 
