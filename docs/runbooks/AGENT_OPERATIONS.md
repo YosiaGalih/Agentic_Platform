@@ -146,8 +146,9 @@ Hanya dengan persetujuan Owner. Angka di bawah dihitung dengan `pricing.py` untu
   ditambah 1.000, dihargai sebagai cache write plafon + 8.000 token output plafon, ×2 percobaan karena
   fallback penolakan aktif; ±US$0,24 bila `AGENT_REFUSAL_FALLBACK=false`). Deskripsi terpanjang (10.000
   karakter 4-byte) memberi ±US$0,98, masih di bawah budget run. Reservasi diganti biaya aktual saat settle;
-- biaya aktual panggilan tipikal (±4.000 token input, ±2.500 token output Opus 5.5) **±US$0,07**. Token
-  *thinking* ikut dihitung sebagai output, jadi angka nyata bisa lebih tinggi (perkiraan, belum diukur).
+- biaya aktual terukur (smoke test 2026-12-12, dua rencana Orchestrator): ±310 token input, ±1.900 token output
+  (termasuk *thinking*), 2.104 token cache write untuk system prompt + tool → **±US$0,05 per rencana**. Cache
+  write hanya terjadi bila rencana sebelumnya lebih dari 5 menit lalu; dalam 5 menit prefix dibaca dari cache.
 
 Akibatnya budget run $1 menampung paling banyak dua reservasi yang belum di-settle sekaligus: dua panggilan
 yang timeout (ditagih penuh pada nilai reservasi) membuat panggilan ketiga ditolak `BUDGET_EXCEEDED`.
@@ -159,5 +160,8 @@ yang muncul, periksa DNS, CA, dan proxy worker, bukan kuncinya. Contoh nyata: di
 1. `make anthropic-key`, lalu `make up-anthropic`; pastikan `docker compose ps worker` healthy dan log
    `worker_started` menyebut provider `anthropic`.
 2. Buat task KOPI uji, jalankan **Rencana saja**; tunggu status *Selesai* atau kode kegagalan.
-3. Periksa `/agents` → biaya hari ini, dan audit `agent.model.call` (token, biaya, `stop_reason`, request id).
+3. Periksa `/agents` → biaya hari ini, dan audit `agent.model.call` (`usage`, `cost_usd`, `stop_reason`,
+   `provider_request_id`). Bila TLS ke api.anthropic.com dicegat (proxy perusahaan, sandbox), worker gagal
+   dengan `connect_failed`: pasang CA pencegat ke worker lewat override Compose lokal (volume file CA dan
+   `SSL_CERT_FILE`), jangan matikan verifikasi TLS.
 4. Kembali ke scripted: `make up`; hapus kunci lokal bila tidak dipakai lagi (`scripts/anthropic-key.sh --remove`).

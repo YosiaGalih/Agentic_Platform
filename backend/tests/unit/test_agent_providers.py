@@ -6,12 +6,14 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable
+from decimal import Decimal
 from typing import Any
 
 import httpx2
 import pytest
 import structlog
 from app.core.logging import configure_logging
+from app.domains.agents.budget import billed_usage
 from app.domains.agents.pricing import SCRIPTED_MODEL_ID, TokenUsage, cost_of, price_for
 from app.domains.agents.prompts import render_task_brief, system_prompt
 from app.domains.agents.providers import claude as claude_module
@@ -153,6 +155,51 @@ async def test_fallback_attempts_are_reported_per_model() -> None:
         ("claude-opus-5-5", TokenUsage(900, 20)),
         ("claude-opus-4-8", TokenUsage(1200, 300)),
     )
+
+
+@pytest.mark.parametrize(
+    ("iterations", "expected"),
+    [
+        # Shape of the first live response (2026-12-12): the primary iteration carries no model id.
+        (
+            [
+                {
+                    "type": "message",
+                    "input_tokens": 315,
+                    "output_tokens": 1927,
+                    "cache_creation_input_tokens": 2104,
+                    "cache_read_input_tokens": 0,
+                }
+            ],
+            (("claude-opus-5-5", TokenUsage(315, 1927, 0, 2104)),),
+        ),
+        (
+            [
+                {"type": "message", "input_tokens": 900, "output_tokens": 20},
+                {
+                    "type": "fallback_message",
+                    "model": "claude-opus-4-8",
+                    "input_tokens": 1200,
+                    "output_tokens": 300,
+                },
+            ],
+            (("claude-opus-5-5", TokenUsage(900, 20)), ("claude-opus-4-8", TokenUsage(1200, 300))),
+        ),
+    ],
+)
+async def test_an_iteration_without_a_model_is_priced_as_the_requested_model(
+    iterations: list[dict[str, Any]], expected: tuple[tuple[str, TokenUsage], ...]
+) -> None:
+    usage = _message()["usage"] | {"iterations": iterations}
+    served = "claude-opus-4-8" if len(iterations) > 1 else "claude-opus-5-5"
+    recorder = Recorder(lambda r: httpx2.Response(200, json=_message(model=served, usage=usage)))
+    provider = _provider(recorder)
+    response = await provider.plan(_request())
+    await provider.aclose()
+    assert response.attempts == expected
+    if len(iterations) == 1:
+        # Opus 5.5 rates ($4 / $20 / $5 cache write per MTok), not the ceiling that gave $0.0629 live.
+        assert billed_usage(response)[0] == Decimal("0.05032000")
 
 
 @pytest.mark.parametrize("stop_reason", ["refusal", "max_tokens", "end_turn"])

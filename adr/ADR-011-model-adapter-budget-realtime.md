@@ -17,7 +17,9 @@ server, dan perilaku Claude Opus 5.5 berbeda dari model lama: thinking tidak bis
    `max_tokens` 8000, timeout 120 detik, SDK `max_retries=0` (retry dikelola antrean agar setiap percobaan
    tercatat dan dibatasi), tool `strict: true`, `tool_choice: auto`, cache control pada system prompt.
 3. Fallback penolakan sisi server aktif default (`fallbacks: "default"`, beta
-   `server-side-fallback-2026-07-01`); biaya respons fallback dihitung dengan harga tertinggi.
+   `server-side-fallback-2026-07-01`); biaya dihitung per iterasi di `usage.iterations` dengan harga model
+   iterasi itu; iterasi tanpa nama model (API menghilangkannya pada iterasi utama) dihargai sebagai model yang
+   diminta; model yang tidak ada di tabel harga dihargai plafon.
 4. Reservasi biaya terburuk di ledger sebelum setiap panggilan, di bawah advisory lock; settle dengan usage
    aktual; reservasi basi diselesaikan pada nilai reservasi. Hari budget = WIB (UTC+7).
    Panggilan yang gagal: respons HTTP berstatus error → reservasi dilepas (biaya 0); tidak ada respons

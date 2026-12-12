@@ -113,7 +113,8 @@ class ClaudeProvider:
             model_id=message.model,
             request_id=request_id,
             fallback_used=any(it.type == "fallback_message" for it in iterations),
-            attempts=tuple((getattr(it, "model", None), _usage(it)) for it in iterations),
+            # The API omits the model on the primary iteration (seen live): that one is the requested model.
+            attempts=tuple((getattr(it, "model", None) or request.model, _usage(it)) for it in iterations),
         )
 
     @staticmethod

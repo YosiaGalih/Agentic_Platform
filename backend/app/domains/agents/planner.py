@@ -301,10 +301,13 @@ class Planner:
                     metadata={
                         "model": response.model_id,
                         "stop_reason": response.stop_reason,
-                        "input_tokens": usage.input_tokens,
-                        "output_tokens": usage.output_tokens,
-                        "cache_read_tokens": usage.cache_read_tokens,
-                        "cache_write_tokens": usage.cache_write_tokens,
+                        # Key names avoid "token": the audit redacts such keys as secrets.
+                        "usage": {
+                            "input": usage.input_tokens,
+                            "output": usage.output_tokens,
+                            "cache_read": usage.cache_read_tokens,
+                            "cache_write": usage.cache_write_tokens,
+                        },
                         "cost_usd": str(cost),
                         "fallback_used": response.fallback_used,
                         "ledger_settled": settled,

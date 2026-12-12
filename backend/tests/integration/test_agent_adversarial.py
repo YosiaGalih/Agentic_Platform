@@ -19,6 +19,7 @@ import pytest
 from app.domains.agents import budget as budget_module
 from app.domains.agents import executor as executor_module
 from app.domains.agents.canonical import payload_hash
+from app.domains.agents.pricing import TokenUsage
 from app.domains.agents.providers.base import ProviderError
 from app.domains.agents.tools import TOOLS, ToolContext
 from app.worker import Worker
@@ -697,6 +698,23 @@ async def test_the_sweeper_records_only_reservations_it_settled(
     assert (report.reservations_settled, report.errors) == (0, [])
     calls = await _audit(admin_db, started.run_id, "agent.model.call")
     assert [r["reason_code"] for r in calls] == [None]
+
+
+async def test_the_model_call_audit_keeps_token_counts_readable(
+    harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID], admin_db: asyncpg.Connection
+) -> None:
+    # Token *counts* are not secrets; the audit must not redact them as if they were (found live 2026-12-12).
+    usage = TokenUsage(input_tokens=315, output_tokens=1927, cache_read_tokens=0, cache_write_tokens=2104)
+    started = await _start(harness, seed_user, business_units, FakeProvider(plan(SUBTASK, usage=usage)))
+    await drain(started.worker)
+    [call] = await _audit(admin_db, started.run_id, "agent.model.call")
+    assert call["safe_metadata"]["usage"] == {
+        "input": 315,
+        "output": 1927,
+        "cache_read": 0,
+        "cache_write": 2104,
+    }
+    assert "[REDACTED]" not in json.dumps(call["safe_metadata"])
 
 
 async def test_a_run_past_its_deadline_is_stopped(
