@@ -13,6 +13,7 @@ from tests.conftest import (
     HarnessFactory,
     TestDatabase,
     cli_env,
+    sync_agents,
     sync_rbac,
 )
 from tests.support.cli import run_cli
@@ -37,10 +38,41 @@ async def test_not_ready_when_rbac_mirror_drifts(
         assert response.status_code == 503
         assert response.json() == {
             "status": "not_ready",
-            "checks": {"database": True, "redis": True, "rbac_mirror": False},
+            "checks": {"database": True, "redis": True, "rbac_mirror": False, "agent_registry": True},
         }
     finally:
         await sync_rbac(test_database.migrator_url)
+    assert (await harness.client().get("/readyz")).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "drift",
+    [
+        "UPDATE app.agent_definitions SET max_turns = 30 WHERE key = 'orchestrator'",
+        "UPDATE app.agent_definitions SET allowed_tools = allowed_tools || '{run_sql}' "
+        "WHERE key = 'orchestrator'",
+        "INSERT INTO app.agent_definitions SELECT 'rogue', name, description, version, model_alias, "
+        "prompt_version, allowed_tools, max_turns, max_tool_calls, max_runtime_seconds, true, now(), NULL "
+        "FROM app.agent_definitions WHERE key = 'orchestrator'",
+    ],
+)
+async def test_not_ready_when_the_agent_registry_drifts(
+    harness: Harness, admin_db: asyncpg.Connection, test_database: TestDatabase, drift: str
+) -> None:
+    assert (await harness.client().get("/readyz")).status_code == 200
+    await admin_db.execute(drift)
+    try:
+        response = await harness.client().get("/readyz")
+        assert response.status_code == 503
+        assert response.json()["checks"]["agent_registry"] is False
+    finally:
+        await admin_db.execute("DELETE FROM app.agent_definitions WHERE key = 'rogue'")
+        await sync_agents(test_database.migrator_url)
+    assert (await harness.client().get("/readyz")).status_code == 200
+
+
+async def test_disabling_an_agent_is_not_drift(harness: Harness, admin_db: asyncpg.Connection) -> None:
+    await admin_db.execute("UPDATE app.agent_definitions SET is_enabled = false")
     assert (await harness.client().get("/readyz")).status_code == 200
 
 
@@ -86,6 +118,22 @@ async def test_sync_rbac_is_idempotent(test_database: TestDatabase) -> None:
         assert result.code == 0, result.output
         assert result.report["ok"] is True
     assert test_database.migrator_url.split("@")[0].split(":")[-1] not in result.output  # no DSN password
+
+
+async def test_sync_agents_restores_the_registry_but_never_enables(
+    test_database: TestDatabase, admin_db: asyncpg.Connection
+) -> None:
+    await admin_db.execute(
+        "UPDATE app.agent_definitions SET max_turns = 30, is_enabled = false WHERE key = 'orchestrator'"
+    )
+    for _ in range(2):
+        result = await run_cli("sync-agents", env=cli_env(test_database))
+        assert result.code == 0, result.output
+        assert result.report["ok"] is True
+    row = await admin_db.fetchrow(
+        "SELECT max_turns, is_enabled FROM app.agent_definitions WHERE key = 'orchestrator'"
+    )
+    assert (row["max_turns"], row["is_enabled"]) == (3, False)  # a disabled agent stays disabled
 
 
 async def test_bootstrap_owner(test_database: TestDatabase, admin_db: asyncpg.Connection) -> None:

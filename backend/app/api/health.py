@@ -9,6 +9,7 @@ from sqlalchemy import text
 from app.api.deps import ServicesDep
 from app.api.v1.schemas import HealthOut, ReadinessOut
 from app.core.logging import get_logger
+from app.domains.agents import registry as agent_registry
 from app.domains.identity import rbac_sync
 
 log = get_logger("kbt.health")
@@ -22,12 +23,14 @@ async def healthz() -> HealthOut:
 
 @router.get("/readyz", response_model=ReadinessOut, responses={503: {"model": ReadinessOut}})
 async def readyz(services: ServicesDep) -> JSONResponse:
-    checks = {"database": False, "redis": False, "rbac_mirror": False}
+    checks = {"database": False, "redis": False, "rbac_mirror": False, "agent_registry": False}
     try:
         async with services.database.session() as session:
             await session.execute(text("SELECT 1"))
             checks["database"] = True
             checks["rbac_mirror"] = await rbac_sync.in_sync(session)
+            # The worker refuses runs whose definition differs from the code; so does readiness.
+            checks["agent_registry"] = await agent_registry.in_sync(session)
     except Exception as exc:  # noqa: BLE001 - a probe reports, it does not raise
         log.warning("readiness_database_failed", error_type=type(exc).__name__)
     try:

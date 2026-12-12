@@ -1,4 +1,4 @@
-"""Tasks: the Phase 0 vehicle for business-unit isolation (list/get/create of draft tasks).
+"""Tasks: list, read, create and edit (optimistic locking, explicit status transitions).
 
 Isolation is enforced twice: the service filters on the units the principal is authorized for,
 and PostgreSQL row-level security limits every query to the units in the transaction's RLS context.
@@ -6,17 +6,17 @@ and PostgreSQL row-level security limits every query to the units in the transac
 
 from __future__ import annotations
 
-import base64
-import binascii
-import json
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import select, tuple_
 
 from app.core.clock import Clock
-from app.core.errors import FieldError, NotFound, ValidationFailed
+from app.core.errors import Conflict, FieldError, NotFound, PermissionDenied, ValidationFailed
+from app.core.pagination import decode_cursor, encode_cursor
+from app.domains.agents.lifecycle import ActorRef, cancel_active_run_for_task
 from app.domains.audit.service import ActorType, AuditEvent, Outcome
 from app.domains.audit.unit_of_work import UnitOfWork
 from app.domains.identity.authz import Authorizer
@@ -36,6 +36,20 @@ TASK_STATUSES = (
     "CANCELLED",
 )
 CLOSED_STATUSES = frozenset({"COMPLETED", "FAILED", "CANCELLED"})
+TERMINAL_STATUSES = frozenset({"COMPLETED", "CANCELLED"})
+# Explicit, reviewed transitions; anything else is a 409. FAILED can be reopened, the others cannot.
+TRANSITIONS: dict[str, frozenset[str]] = {
+    "DRAFT": frozenset({"QUEUED", "CANCELLED"}),
+    "QUEUED": frozenset({"DRAFT", "IN_PROGRESS", "CANCELLED"}),
+    "ASSIGNED": frozenset({"IN_PROGRESS", "QUEUED", "CANCELLED"}),
+    "IN_PROGRESS": frozenset({"WAITING_APPROVAL", "BLOCKED", "COMPLETED", "FAILED", "CANCELLED"}),
+    "WAITING_APPROVAL": frozenset({"IN_PROGRESS", "BLOCKED", "CANCELLED"}),
+    "BLOCKED": frozenset({"IN_PROGRESS", "CANCELLED"}),
+    "FAILED": frozenset({"QUEUED"}),
+    "COMPLETED": frozenset(),
+    "CANCELLED": frozenset(),
+}
+EDITABLE_FIELDS = frozenset({"title", "description", "priority", "due_at", "status"})
 TASK_TYPES = ("GENERAL",)
 MAX_PAGE_SIZE = 100
 
@@ -61,36 +75,18 @@ class TaskView:
     priority: int
     requested_by_id: uuid.UUID
     requested_by_name: str
+    assigned_agent_key: str | None
+    parent_task_id: uuid.UUID | None
     due_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    version: int
 
 
 @dataclass(frozen=True)
 class TaskPage:
     items: list[TaskView]
     next_cursor: str | None
-
-
-def encode_cursor(created_at: datetime, task_id: uuid.UUID) -> str:
-    raw = json.dumps({"t": created_at.astimezone(UTC).isoformat(), "i": str(task_id)}, separators=(",", ":"))
-    return base64.urlsafe_b64encode(raw.encode()).rstrip(b"=").decode()
-
-
-def decode_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
-    invalid = ValidationFailed(field_errors=[FieldError(field="cursor", code="invalid_cursor")])
-    if len(cursor) > 200:
-        raise invalid
-    try:
-        padded = cursor + "=" * (-len(cursor) % 4)
-        data = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")))
-        created_at = datetime.fromisoformat(data["t"])
-        task_id = uuid.UUID(data["i"])
-    except (ValueError, KeyError, TypeError, UnicodeEncodeError, binascii.Error) as exc:
-        raise invalid from exc
-    if created_at.tzinfo is None:
-        raise invalid
-    return created_at, task_id
 
 
 def _view(task: Task, requester_name: str) -> TaskView:
@@ -104,9 +100,12 @@ def _view(task: Task, requester_name: str) -> TaskView:
         priority=task.priority,
         requested_by_id=task.requested_by,
         requested_by_name=requester_name,
+        assigned_agent_key=task.assigned_agent_key,
+        parent_task_id=task.parent_task_id,
         due_at=task.due_at,
         created_at=task.created_at,
         updated_at=task.updated_at,
+        version=task.version,
     )
 
 
@@ -186,6 +185,7 @@ class TaskService:
             due_at=new.due_at.astimezone(UTC) if new.due_at else None,
             created_at=now,
             updated_at=now,
+            version=1,
         )
         uow.session.add(task)
         await uow.session.flush()
@@ -203,3 +203,111 @@ class TaskService:
             )
         )
         return _view(task, principal.display_name)
+
+    async def update_task(
+        self,
+        uow: UnitOfWork,
+        principal: Principal,
+        task_id: uuid.UUID,
+        *,
+        expected_version: int,
+        changes: dict[str, Any],
+    ) -> TaskView:
+        """Edit fields and/or move the status. ``changes`` holds only the fields the client sent.
+
+        The task row is locked first (lock order: task, then its run), so an edit and a run creation on
+        the same task serialise. Closing a task cancels its active agent run in the same transaction.
+        """
+        unknown = set(changes) - EDITABLE_FIELDS
+        if unknown or not changes:
+            raise ValidationFailed(
+                field_errors=[FieldError(field=f, code="not_editable") for f in sorted(unknown)]
+                or [FieldError(field="body", code="no_changes")]
+            )
+        readable = principal.business_units_with(Permission.TASKS_READ)
+        # NO KEY UPDATE, not UPDATE: closing the task then locks its run, and a step holding that run may be
+        # inserting a subtask whose foreign key takes KEY SHARE on this row (lock order in agents.lifecycle).
+        task = (
+            await uow.session.execute(
+                select(Task)
+                .where(Task.id == task_id, Task.business_unit_id.in_(readable))
+                .with_for_update(key_share=True)
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+        if task is None:
+            raise NotFound()
+        if not principal.can_in_business_unit(Permission.TASKS_UPDATE, task.business_unit_id):
+            raise await self._authorizer.deny(
+                principal,
+                action="task.update",
+                reason="permission_denied",
+                error=PermissionDenied(),
+                permission=Permission.TASKS_UPDATE,
+                business_unit_id=task.business_unit_id,
+                resource_type="task",
+                resource_id=str(task.id),
+            )
+        if task.version != expected_version:
+            raise Conflict(
+                "The task was changed by someone else. Reload and try again.", code="VERSION_CONFLICT"
+            )
+        if task.status in TERMINAL_STATUSES:
+            raise Conflict("The task is closed.", code="TASK_CLOSED")
+        if "priority" in changes and not (
+            isinstance(changes["priority"], int) and 1 <= changes["priority"] <= 5
+        ):
+            raise ValidationFailed(field_errors=[FieldError(field="priority", code="out_of_range")])
+        if "title" in changes and not changes["title"]:
+            raise ValidationFailed(field_errors=[FieldError(field="title", code="required")])
+        previous_status = task.status
+        target = changes.get("status", task.status)
+        if target != task.status and target not in TRANSITIONS.get(task.status, frozenset()):
+            raise Conflict(
+                f"A task cannot move from {task.status} to {target}.", code="INVALID_STATUS_TRANSITION"
+            )
+        changed: list[str] = []
+        for name in sorted(changes):
+            value = changes[name]
+            if name == "due_at" and value is not None:
+                value = value.astimezone(UTC)
+            if getattr(task, name) != value:
+                setattr(task, name, value)
+                changed.append(name)
+        now = self._clock.now()
+        cancelled_run: uuid.UUID | None = None
+        if changed:
+            task.version += 1
+            task.updated_at = now
+            if "status" in changed and target in CLOSED_STATUSES:
+                cancelled_run = await cancel_active_run_for_task(
+                    uow,
+                    task.id,
+                    now=now,
+                    actor=ActorRef(ActorType.USER, principal.user_id, principal.session.id),
+                    reason=f"task_{target.lower()}",
+                )
+            await uow.session.flush()
+            uow.record(
+                AuditEvent(
+                    action="task.update",
+                    resource_type="task",
+                    resource_id=str(task.id),
+                    outcome=Outcome.SUCCESS,
+                    actor_type=ActorType.USER,
+                    actor_user_id=principal.user_id,
+                    actor_session_id=principal.session.id,
+                    business_unit_id=task.business_unit_id,
+                    metadata={
+                        "fields": changed,
+                        "status_from": previous_status,
+                        "status_to": task.status,
+                        "version": task.version,
+                        "cancelled_run_id": str(cancelled_run) if cancelled_run else None,
+                    },
+                )
+            )
+        requester = (
+            await uow.session.execute(select(User.display_name).where(User.id == task.requested_by))
+        ).scalar_one()
+        return _view(task, requester)

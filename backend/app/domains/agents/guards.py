@@ -1,0 +1,48 @@
+"""Checks the worker repeats before every model call and every tool execution (fail closed): the kill
+switch, the agent's enabled flag, the run deadline and the requester's *current* permissions."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domains.agents.registry import AGENTS, AgentSpec
+from app.domains.agents.states import FailureCode
+from app.domains.identity.policy import Permission
+from app.domains.identity.principal import Actor, effective_grants
+from app.domains.identity.sessions import active_business_unit_ids, load_grants
+from app.infrastructure.models import AgentControl, AgentDefinition, AgentRun, User
+
+
+async def requester_actor(session: AsyncSession, run: AgentRun) -> Actor | None:
+    """The requester's permissions now (not at request time). MFA-only roles count only if the session that
+    requested the run was MFA-authenticated. None when the user no longer exists or is not ACTIVE."""
+    user = (await session.execute(select(User).where(User.id == run.requested_by))).scalar_one_or_none()
+    if user is None or user.status != "ACTIVE":
+        return None
+    grants = effective_grants(
+        await load_grants(session, run.requested_by), mfa_authenticated=run.requester_mfa
+    )
+    return Actor(run.requested_by, grants, await active_business_unit_ids(session))
+
+
+async def preflight(
+    session: AsyncSession, run: AgentRun, now: datetime
+) -> tuple[FailureCode | None, AgentSpec | None, Actor | None]:
+    controls = (await session.execute(select(AgentControl).where(AgentControl.id == 1))).scalar_one()
+    if controls.all_runs_paused:
+        return FailureCode.AGENTS_PAUSED, None, None
+    spec = AGENTS.get(run.agent_key)
+    definition = (
+        await session.execute(select(AgentDefinition).where(AgentDefinition.key == run.agent_key))
+    ).scalar_one_or_none()
+    if spec is None or definition is None or not definition.is_enabled or definition.version != spec.version:
+        return FailureCode.AGENT_DISABLED, None, None
+    if run.deadline_at is not None and now >= run.deadline_at:
+        return FailureCode.DEADLINE_EXCEEDED, spec, None
+    actor = await requester_actor(session, run)
+    if actor is None or not actor.can_in_business_unit(Permission.AGENT_RUNS_CREATE, run.business_unit_id):
+        return FailureCode.REQUESTER_NOT_AUTHORIZED, spec, None
+    return None, spec, actor

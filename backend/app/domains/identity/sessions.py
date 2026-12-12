@@ -96,25 +96,42 @@ def _clean_user_agent(value: str | None) -> str | None:
     return cleaned[:_MAX_USER_AGENT] or None
 
 
-async def load_grants(db: AsyncSession, user_id: uuid.UUID) -> tuple[RoleGrant, ...]:
-    """Role grants of a user.
+def grant_from_row(row: UserRole) -> RoleGrant | None:
+    """A role grant, or None for rows that violate the policy (unknown role, a global-only role scoped
+    to a unit): those are ignored (fail closed)."""
+    try:
+        role = RoleCode(row.role_code)
+        scope = ScopeType(row.scope_type)
+    except ValueError:
+        return None
+    if ROLES[role].global_only and scope is not ScopeType.GLOBAL:
+        return None
+    return RoleGrant(grant_id=row.id, role=role, scope_type=scope, business_unit_id=row.business_unit_id)
 
-    Rows that violate the policy (unknown role, a global-only role scoped to a unit) are ignored.
-    """
+
+async def load_grants(db: AsyncSession, user_id: uuid.UUID) -> tuple[RoleGrant, ...]:
+    """Role grants of a user (policy-violating rows ignored)."""
     rows = (await db.execute(select(UserRole).where(UserRole.user_id == user_id))).scalars().all()
-    grants: list[RoleGrant] = []
-    for row in rows:
-        try:
-            role = RoleCode(row.role_code)
-            scope = ScopeType(row.scope_type)
-        except ValueError:
-            continue
-        if ROLES[role].global_only and scope is not ScopeType.GLOBAL:
-            continue
-        grants.append(
-            RoleGrant(grant_id=row.id, role=role, scope_type=scope, business_unit_id=row.business_unit_id)
+    return tuple(grant for row in rows if (grant := grant_from_row(row)) is not None)
+
+
+async def load_grants_of_active_users(db: AsyncSession) -> dict[uuid.UUID, tuple[RoleGrant, ...]]:
+    """Role grants of every ACTIVE user (used to find who may decide an approval)."""
+    rows = (
+        (
+            await db.execute(
+                select(UserRole).join(User, User.id == UserRole.user_id).where(User.status == "ACTIVE")
+            )
         )
-    return tuple(grants)
+        .scalars()
+        .all()
+    )
+    grants: dict[uuid.UUID, list[RoleGrant]] = {}
+    for row in rows:
+        grant = grant_from_row(row)
+        if grant is not None:
+            grants.setdefault(row.user_id, []).append(grant)
+    return {user_id: tuple(items) for user_id, items in grants.items()}
 
 
 async def active_business_unit_ids(db: AsyncSession) -> frozenset[uuid.UUID]:

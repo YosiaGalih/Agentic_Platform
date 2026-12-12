@@ -9,9 +9,11 @@ The application never reads ``.env`` files.
 from __future__ import annotations
 
 import os
+import re
+from decimal import Decimal
 from enum import StrEnum
 from functools import cached_property
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from urllib.parse import parse_qs, urlsplit
 
 from pydantic import SecretStr, field_validator
@@ -26,6 +28,7 @@ _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0", "dev-idp"}
 _RESERVED_TEST_SUFFIXES = (".localhost", ".local", ".test", ".invalid", ".example")
 _TLS_SSL_VALUES = frozenset({"require", "verify-ca", "verify-full", "true"})
 MIN_SECRET_LENGTH = 16
+_MODEL_ID = re.compile(r"^claude-[a-z0-9][a-z0-9.-]{1,60}$")
 
 
 class AppEnv(StrEnum):
@@ -56,25 +59,102 @@ def _split_csv(value: Any) -> Any:
     return value
 
 
-class Settings(BaseSettings):
+class BaseAppSettings(BaseSettings):
+    """Settings shared by the API and the agent worker (database, audit, AI limits)."""
+
     model_config = SettingsConfigDict(case_sensitive=False, extra="ignore", frozen=True)
 
     # --- application
     app_env: AppEnv = AppEnv.LOCAL
-    app_base_url: str = "http://localhost:3000"
-    allowed_hosts: Annotated[list[str], NoDecode] = ["localhost", "127.0.0.1"]
-    enable_api_docs: bool | None = None
     log_level: str = "INFO"
     log_json: bool = True
-    max_request_body_bytes: int = 1_048_576
 
-    # --- database / cache (secrets)
+    # --- database (secret)
     database_url: SecretStr
-    migration_database_url: SecretStr | None = None
     db_runtime_role: str = "kbt_app"
     db_pool_size: int = 10
     db_max_overflow: int = 5
     db_statement_timeout_ms: int = 15_000
+
+    # --- audit (secret)
+    audit_hmac_keys: SecretStr
+
+    # --- AI agents (docs/phase-1/DESIGN.md section 8). Money is Decimal USD, never float.
+    agent_model_planner: str = "claude-opus-5-5"
+    agent_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
+    agent_max_output_tokens: int = 8000
+    agent_request_timeout_seconds: float = 120.0
+    agent_refusal_fallback: bool = True
+    agent_daily_budget_usd: Decimal = Decimal("5.00")
+    agent_run_budget_usd: Decimal = Decimal("1.00")
+    agent_budget_utc_offset_minutes: int = 420  # WIB (Asia/Jakarta, no daylight saving time)
+    agent_runs_per_user_per_hour: int = 20
+    agent_approval_ttl_seconds: int = 86_400
+    agent_job_max_attempts: int = 3  # worker claims per job before it is dead-lettered (run FAILED)
+
+    @cached_property
+    def audit_keyring(self) -> Keyring:
+        return Keyring.parse(self.audit_hmac_keys.get_secret_value())
+
+    @property
+    def async_database_url(self) -> str:
+        return to_asyncpg_url(self.database_url.get_secret_value())
+
+    def _common_problems(self) -> list[str]:
+        problems: list[str] = []
+        try:
+            Keyring.parse(self.audit_hmac_keys.get_secret_value())
+        except SecretFormatError as exc:
+            problems.append(f"AUDIT_HMAC_KEYS invalid: {exc}")
+        if not _MODEL_ID.fullmatch(self.agent_model_planner):
+            problems.append("AGENT_MODEL_PLANNER must be a Claude model id (claude-...)")
+        if not 1024 <= self.agent_max_output_tokens <= 32_000:
+            problems.append("AGENT_MAX_OUTPUT_TOKENS must be between 1024 and 32000")
+        if not 5 <= self.agent_request_timeout_seconds <= 600:
+            problems.append("AGENT_REQUEST_TIMEOUT_SECONDS must be between 5 and 600")
+        if self.agent_daily_budget_usd <= 0 or self.agent_run_budget_usd <= 0:
+            problems.append("AGENT_DAILY_BUDGET_USD and AGENT_RUN_BUDGET_USD must be positive")
+        elif self.agent_run_budget_usd > self.agent_daily_budget_usd:
+            problems.append("AGENT_RUN_BUDGET_USD must not exceed AGENT_DAILY_BUDGET_USD")
+        if not -720 <= self.agent_budget_utc_offset_minutes <= 840:
+            problems.append("AGENT_BUDGET_UTC_OFFSET_MINUTES must be between -720 and 840")
+        if not 1 <= self.agent_runs_per_user_per_hour <= 1000:
+            problems.append("AGENT_RUNS_PER_USER_PER_HOUR must be between 1 and 1000")
+        if not 1 <= self.agent_job_max_attempts <= 10:
+            problems.append("AGENT_JOB_MAX_ATTEMPTS must be between 1 and 10")
+        if not 300 <= self.agent_approval_ttl_seconds <= 7 * 86_400:
+            problems.append("AGENT_APPROVAL_TTL_SECONDS must be between 300 and 604800")
+        if self.app_env.is_hardened:
+            db_url = self.database_url.get_secret_value()
+            if not _dsn_requires_tls(db_url):
+                problems.append("DATABASE_URL must require TLS (ssl=require|verify-ca|verify-full)")
+            problems.extend(_secret_strength("DATABASE_URL password", dsn_password(db_url)))
+            if looks_like_placeholder(self.audit_hmac_keys.get_secret_value()):
+                problems.append("AUDIT_HMAC_KEYS looks like a placeholder")
+        return problems
+
+    def problems(self) -> list[str]:
+        """Return human-readable configuration problems. Never includes secret values."""
+        return self._common_problems()
+
+    def ensure_valid(self) -> Any:
+        problems = self.problems()
+        if problems:
+            raise ConfigurationError(problems)
+        return self
+
+
+class Settings(BaseAppSettings):
+    """API settings."""
+
+    # --- application
+    app_base_url: str = "http://localhost:3000"
+    allowed_hosts: Annotated[list[str], NoDecode] = ["localhost", "127.0.0.1"]
+    enable_api_docs: bool | None = None
+    max_request_body_bytes: int = 1_048_576
+
+    # --- database / cache (secrets)
+    migration_database_url: SecretStr | None = None
     redis_url: SecretStr
 
     # --- OIDC
@@ -101,9 +181,6 @@ class Settings(BaseSettings):
     # --- rate limits
     rate_limit_login_per_minute: int = 20
     rate_limit_api_per_minute_per_ip: int = 600
-
-    # --- audit (secret)
-    audit_hmac_keys: SecretStr
 
     @field_validator(
         "allowed_hosts",
@@ -149,28 +226,15 @@ class Settings(BaseSettings):
         # __Host- cookies require Secure. Browsers treat http://localhost as a secure context.
         return True
 
-    @cached_property
-    def audit_keyring(self) -> Keyring:
-        return Keyring.parse(self.audit_hmac_keys.get_secret_value())
-
-    @property
-    def async_database_url(self) -> str:
-        return to_asyncpg_url(self.database_url.get_secret_value())
-
     # ------------------------------------------------------------------ validation
     def problems(self) -> list[str]:
         """Return human-readable configuration problems. Never includes secret values."""
-        problems: list[str] = []
+        problems = self._common_problems()
         base = urlsplit(self.app_base_url)
         if base.scheme not in ("http", "https") or not base.hostname:
             problems.append("APP_BASE_URL must be an absolute http(s) URL")
         if base.path not in ("", "/"):
             problems.append("APP_BASE_URL must be an origin without a path")
-
-        try:
-            Keyring.parse(self.audit_hmac_keys.get_secret_value())
-        except SecretFormatError as exc:
-            problems.append(f"AUDIT_HMAC_KEYS invalid: {exc}")
 
         unsafe_algs = sorted(set(self.oidc_allowed_algorithms) - SAFE_JWS_ALGORITHMS)
         if unsafe_algs or not self.oidc_allowed_algorithms:
@@ -219,24 +283,51 @@ class Settings(BaseSettings):
         if self.enable_api_docs:
             problems.append("ENABLE_API_DOCS must be false in staging/production")
 
-        db_url = self.database_url.get_secret_value()
-        if not _dsn_requires_tls(db_url):
-            problems.append("DATABASE_URL must require TLS (ssl=require|verify-ca|verify-full)")
-        problems.extend(_secret_strength("DATABASE_URL password", dsn_password(db_url)))
-
         redis_url = self.redis_url.get_secret_value()
         if urlsplit(redis_url).scheme != "rediss":
             problems.append("REDIS_URL must use rediss:// (TLS) in staging/production")
         problems.extend(_secret_strength("REDIS_URL password", dsn_password(redis_url)))
         problems.extend(_secret_strength("OIDC_CLIENT_SECRET", self.oidc_client_secret.get_secret_value()))
-        if looks_like_placeholder(self.audit_hmac_keys.get_secret_value()):
-            problems.append("AUDIT_HMAC_KEYS looks like a placeholder")
         return problems
 
     def ensure_valid(self) -> Settings:
-        problems = self.problems()
-        if problems:
-            raise ConfigurationError(problems)
+        super().ensure_valid()
+        return self
+
+
+class WorkerSettings(BaseAppSettings):
+    """Agent worker settings. Only the worker ever receives the Anthropic API key."""
+
+    agent_provider: Literal["scripted", "anthropic"] = "scripted"
+    anthropic_api_key: SecretStr | None = None
+    worker_id: str | None = None
+    worker_poll_interval_seconds: float = 1.0
+    worker_job_lease_seconds: int = 300
+    worker_heartbeat_file: str | None = None
+
+    def problems(self) -> list[str]:
+        problems = self._common_problems()
+        if self.agent_provider == "anthropic" and self.anthropic_api_key is None:
+            problems.append(
+                "ANTHROPIC_API_KEY (secret file anthropic_api_key) is required for AGENT_PROVIDER=anthropic"
+            )
+        if not 0.1 <= self.worker_poll_interval_seconds <= 60:
+            problems.append("WORKER_POLL_INTERVAL_SECONDS must be between 0.1 and 60")
+        if not self.agent_request_timeout_seconds + 30 <= self.worker_job_lease_seconds <= 3600:
+            problems.append("WORKER_JOB_LEASE_SECONDS must exceed the model timeout by 30s and be <= 3600")
+        if self.app_env.is_hardened:
+            if self.agent_provider != "anthropic":
+                problems.append(
+                    "AGENT_PROVIDER=scripted is a local/test simulator; use anthropic in staging/production"
+                )
+            if self.anthropic_api_key is not None:
+                problems.extend(
+                    _secret_strength("ANTHROPIC_API_KEY", self.anthropic_api_key.get_secret_value())
+                )
+        return problems
+
+    def ensure_valid(self) -> WorkerSettings:
+        super().ensure_valid()
         return self
 
 
@@ -270,6 +361,12 @@ def to_asyncpg_url(dsn: str) -> str:
 
 
 def load_settings(**overrides: Any) -> Settings:
-    """Load settings from the environment and the secrets directory (``KBT_SECRETS_DIR``)."""
+    """Load API settings from the environment and the secrets directory (``KBT_SECRETS_DIR``)."""
     secrets_dir = os.environ.get("KBT_SECRETS_DIR") or None
     return Settings(_secrets_dir=secrets_dir, **overrides)
+
+
+def load_worker_settings(**overrides: Any) -> WorkerSettings:
+    """Load agent-worker settings (environment + ``KBT_SECRETS_DIR``)."""
+    secrets_dir = os.environ.get("KBT_SECRETS_DIR") or None
+    return WorkerSettings(_secrets_dir=secrets_dir, **overrides)

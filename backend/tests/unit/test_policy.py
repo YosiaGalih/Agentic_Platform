@@ -1,4 +1,5 @@
-"""The permission matrix of docs/phase-0/DESIGN.md section 7, and its effective-grant rules."""
+"""The permission matrix (docs/phase-0/DESIGN.md section 7, docs/phase-1/DESIGN.md section 10) and its
+effective-grant rules."""
 
 from __future__ import annotations
 
@@ -10,15 +11,27 @@ from app.domains.identity.policy import ROLES, Permission, RoleCode, ScopeType
 from app.domains.identity.principal import Principal, RoleGrant, SessionInfo, effective_grants
 
 P = Permission
+OPERATOR = {
+    P.OFFICE_OVERVIEW_READ,
+    P.TASKS_READ,
+    P.TASKS_CREATE,
+    P.TASKS_UPDATE,
+    P.AGENTS_READ,
+    P.AGENT_RUNS_READ,
+    P.AGENT_RUNS_CREATE,
+    P.APPROVALS_READ,
+    P.APPROVALS_DECIDE,
+}
+OBSERVER = {P.AGENTS_READ, P.AGENT_RUNS_READ, P.APPROVALS_READ, P.AGENT_USAGE_READ}
 EXPECTED = {
     RoleCode.OWNER: set(Permission),
     RoleCode.ADMINISTRATOR: set(Permission) - {P.ROLES_ASSIGN_PRIVILEGED},
-    RoleCode.CREATIVE_OPERATOR: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.TASKS_CREATE},
-    RoleCode.STOCK_OPERATOR: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.TASKS_CREATE},
-    RoleCode.MARKETING_OPERATOR: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.TASKS_CREATE},
-    RoleCode.SALES_CS: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.TASKS_CREATE},
-    RoleCode.FINANCE: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ},
-    RoleCode.VIEWER_AUDITOR: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.AUDIT_READ},
+    RoleCode.CREATIVE_OPERATOR: OPERATOR,
+    RoleCode.STOCK_OPERATOR: OPERATOR,
+    RoleCode.MARKETING_OPERATOR: OPERATOR | {P.SOCIAL_POSTS_PUBLISH},
+    RoleCode.SALES_CS: OPERATOR | {P.CLIENT_MESSAGES_SEND},
+    RoleCode.FINANCE: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ} | OBSERVER,
+    RoleCode.VIEWER_AUDITOR: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.AUDIT_READ} | OBSERVER,
 }
 UNIT_A, UNIT_B, UNIT_C = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
 NOW = datetime(2026, 12, 11, tzinfo=UTC)
@@ -83,3 +96,24 @@ def test_scope_type_misuse_raises() -> None:
 def test_inactive_units_are_not_granted() -> None:
     grant = _grant(RoleCode.STOCK_OPERATOR, uuid.uuid4())  # unit not in active_business_unit_ids
     assert _principal(grant).business_units_with(P.TASKS_READ) == frozenset()
+
+
+def test_only_owner_and_administrator_decide_high_risk_or_manage_agents() -> None:
+    for permission in (P.APPROVALS_DECIDE_HIGH, P.AGENTS_MANAGE):
+        holders = {code for code, role in ROLES.items() if permission in role.permissions}
+        assert holders == {RoleCode.OWNER, RoleCode.ADMINISTRATOR}, permission
+
+
+def test_external_side_effect_permissions_are_role_specific() -> None:
+    publishers = {code for code, role in ROLES.items() if P.SOCIAL_POSTS_PUBLISH in role.permissions}
+    senders = {code for code, role in ROLES.items() if P.CLIENT_MESSAGES_SEND in role.permissions}
+    assert publishers == {RoleCode.OWNER, RoleCode.ADMINISTRATOR, RoleCode.MARKETING_OPERATOR}
+    assert senders == {RoleCode.OWNER, RoleCode.ADMINISTRATOR, RoleCode.SALES_CS}
+
+
+def test_observers_cannot_start_runs_or_decide() -> None:
+    for code in (RoleCode.FINANCE, RoleCode.VIEWER_AUDITOR):
+        permissions = ROLES[code].permissions
+        assert P.AGENT_RUNS_CREATE not in permissions
+        assert P.APPROVALS_DECIDE not in permissions
+        assert P.TASKS_UPDATE not in permissions

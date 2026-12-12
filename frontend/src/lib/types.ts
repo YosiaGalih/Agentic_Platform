@@ -1,6 +1,10 @@
 /**
- * API shapes for /api/v1 (docs/phase-0/DESIGN.md §10). The backend is the
- * source of truth; these types only describe what the UI reads.
+ * API shapes for /api/v1 (docs/phase-0/DESIGN.md §10, docs/phase-1/DESIGN.md §11).
+ * The backend is the source of truth; these types only describe what the UI
+ * reads. Status fields are typed as the values known today, but every label
+ * helper falls back to the raw value, so a new backend state never breaks a page.
+ * Money arrives as decimal strings (e.g. "0.25000000") and is never parsed into
+ * a binary float.
  */
 
 export type BusinessUnitCode = 'STOCK_VIDEO' | 'CLIENT_SERVICES' | 'KOPI_RETAIL';
@@ -90,10 +94,12 @@ export interface OfficeOverview {
     task_counts: TaskCounts;
     open_task_count: number;
   };
-  agents: {
-    enabled: boolean;
-    phase: number;
-  };
+  agents: AgentsOverview;
+}
+
+export interface UserRef {
+  id: string;
+  display_name: string;
 }
 
 export interface Task {
@@ -104,10 +110,14 @@ export interface Task {
   task_type: string;
   status: TaskStatus;
   priority: number;
-  requested_by: { id: string; display_name: string };
+  requested_by: UserRef;
   due_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Optimistic-concurrency version; PATCH must send it back as `expected_version`. */
+  version: number;
+  assigned_agent_key: string | null;
+  parent_task_id: string | null;
 }
 
 export interface SessionInfo {
@@ -158,4 +168,269 @@ export interface AuditEntry {
   reason_code: string | null;
   request_id: string | null;
   metadata: Record<string, unknown>;
+}
+
+// ---------------------------------------------------------------------------
+// Phase 1: agents, runs, approvals, notifications, activity
+// ---------------------------------------------------------------------------
+
+export type RunStatus =
+  | 'RECEIVED'
+  | 'PLANNING'
+  | 'POLICY_CHECK'
+  | 'WAITING_APPROVAL'
+  | 'RUNNING'
+  | 'WAITING_EXTERNAL'
+  | 'VERIFYING'
+  | 'COMPLETED'
+  | 'REJECTED'
+  | 'FAILED'
+  | 'CANCELLED'
+  | 'EXPIRED';
+
+export const RUN_MODES = ['PLAN_ONLY', 'PLAN_AND_EXECUTE'] as const;
+export type RunMode = (typeof RUN_MODES)[number];
+
+export type StepStatus = 'PROPOSED' | 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'DENIED' | 'SKIPPED' | 'CANCELLED';
+export type PolicyDecision = 'ALLOW' | 'DENY' | 'REQUIRES_APPROVAL';
+export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED' | 'CANCELLED' | 'CONSUMED';
+export type RiskLevel = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+export type TrustLevel = 'SYSTEM' | 'USER' | 'UNTRUSTED' | 'VERIFIED_TOOL_RESULT';
+export type RosterState =
+  | 'IDLE'
+  | 'PLANNING'
+  | 'WORKING'
+  | 'WAITING_APPROVAL'
+  | 'BLOCKED'
+  | 'FAILED'
+  | 'PAUSED'
+  | 'DISABLED';
+
+/** A JSON object whose values come from the server (and, for plans, from the model): data, never markup. */
+export type JsonObject = Record<string, unknown>;
+
+export interface AgentRun {
+  id: string;
+  business_unit_id: string;
+  task_id: string;
+  task_title: string;
+  agent_key: string;
+  agent_version: number;
+  prompt_version: string;
+  model_alias: string;
+  model_id: string | null;
+  mode: RunMode;
+  status: RunStatus;
+  requested_by: UserRef;
+  plan_summary: string | null;
+  result_summary: string | null;
+  failure_code: string | null;
+  model_calls: number;
+  tool_call_count: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: string;
+  can_cancel: boolean;
+  created_at: string;
+  updated_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface RunStep {
+  id: string;
+  step_index: number;
+  tool_name: string;
+  tool_version: number;
+  risk_level: RiskLevel;
+  policy_decision: PolicyDecision;
+  policy_reason: string | null;
+  requires_approval: boolean;
+  status: StepStatus;
+  input: JsonObject;
+  input_hash: string;
+  output: JsonObject | null;
+  error_code: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface RunEvent {
+  seq: number;
+  event_type: string;
+  trust_level: TrustLevel;
+  actor_type: string;
+  actor_user_id: string | null;
+  payload: JsonObject;
+  created_at: string;
+}
+
+export interface ModelUsage {
+  id: string;
+  status: string;
+  outcome: string | null;
+  model_id: string | null;
+  reserved_usd: string;
+  cost_usd: string | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cache_read_tokens: number | null;
+  cache_write_tokens: number | null;
+  stop_reason: string | null;
+  created_at: string;
+  settled_at: string | null;
+}
+
+export interface Approval {
+  id: string;
+  business_unit_id: string;
+  run_id: string;
+  step_id: string;
+  task_id: string;
+  task_title: string;
+  tool_name: string;
+  risk_level: RiskLevel;
+  status: ApprovalStatus;
+  summary: string;
+  /** Exactly what will be executed; rendered as text only. */
+  payload: JsonObject;
+  /** SHA-256 of the canonical payload; approving sends it back unchanged. */
+  payload_hash: string;
+  requested_by: UserRef;
+  requested_at: string;
+  expires_at: string;
+  decided_by: UserRef | null;
+  decided_at: string | null;
+  decision_reason: string | null;
+  requires_step_up: boolean;
+  self_approval: boolean;
+  /** The server's answer to "may the current user decide this?" (the API checks again on submit). */
+  can_decide: boolean;
+}
+
+export interface AgentRunDetail {
+  run: AgentRun;
+  steps: RunStep[];
+  approvals: Approval[];
+  events: RunEvent[];
+  usage: ModelUsage[];
+}
+
+export interface ToolInfo {
+  name: string;
+  description: string;
+  risk_level: RiskLevel;
+  requires_approval: boolean;
+  permission: string;
+  version: number;
+}
+
+export interface AgentInfo {
+  key: string;
+  name: string;
+  description: string;
+  version: number;
+  model_alias: string;
+  model_id: string;
+  prompt_version: string;
+  max_turns: number;
+  max_tool_calls: number;
+  max_runtime_seconds: number;
+  is_enabled: boolean;
+  prohibited_actions: string[];
+  tools: ToolInfo[];
+  updated_at: string | null;
+}
+
+export interface AgentControls {
+  all_runs_paused: boolean;
+  reason: string | null;
+  updated_at: string;
+  updated_by_name: string | null;
+}
+
+export interface UnitSpend {
+  business_unit_id: string;
+  code: string;
+  model_calls: number;
+  spent_usd: string;
+}
+
+export interface AgentUsage {
+  day_start: string;
+  day_end: string;
+  daily_budget_usd: string;
+  run_budget_usd: string;
+  spent_today_usd: string;
+  remaining_today_usd: string;
+  by_business_unit: UnitSpend[];
+}
+
+export interface RosterEntry {
+  key: string;
+  name: string;
+  enabled: boolean;
+  state: RosterState;
+  active_runs: number;
+  waiting_approval_runs: number;
+  last_run_status: RunStatus | null;
+  last_run_at: string | null;
+}
+
+export interface WorkerStatus {
+  alive: boolean;
+  last_seen_at: string | null;
+  provider: string | null;
+}
+
+export interface AgentsOverview {
+  /** False while the global kill switch pauses every run. */
+  enabled: boolean;
+  paused_reason: string | null;
+  phase: number;
+  pending_approvals: number;
+  roster: RosterEntry[];
+  runs_by_status: Partial<Record<RunStatus, number>>;
+  worker: WorkerStatus;
+}
+
+export interface ActivityItem {
+  seq: number;
+  run_id: string;
+  task_id: string;
+  task_title: string;
+  agent_key: string;
+  business_unit_id: string;
+  event_type: string;
+  trust_level: TrustLevel;
+  actor_type: string;
+  payload: JsonObject;
+  created_at: string;
+}
+
+export interface AppNotification {
+  id: string;
+  business_unit_id: string;
+  kind: string;
+  title: string;
+  body: string | null;
+  link_path: string;
+  run_id: string | null;
+  approval_id: string | null;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface NotificationPage extends Page<AppNotification> {
+  unread_count: number;
+}
+
+export interface NotificationSummary {
+  unread_count: number;
+  pending_approvals: number;
+}
+
+export interface MarkedCount {
+  marked: number;
 }

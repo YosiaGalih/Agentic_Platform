@@ -10,6 +10,11 @@ from redis.asyncio import Redis
 from app.core.clock import Clock, SystemClock
 from app.core.config import Settings
 from app.core.ratelimit import RateLimiter
+from app.domains.agents.activity import ActivityService
+from app.domains.agents.approvals import ApprovalService
+from app.domains.agents.controls import AgentControlService
+from app.domains.agents.notifications import NotificationService
+from app.domains.agents.runs import RunService
 from app.domains.audit.service import AuditWriter
 from app.domains.identity.admin import UserAdminService
 from app.domains.identity.authz import Authorizer
@@ -37,6 +42,11 @@ class Services:
     users: UserAdminService
     tasks: TaskService
     office: OfficeOverviewService
+    agent_controls: AgentControlService
+    approvals: ApprovalService
+    agent_runs: RunService
+    notifications: NotificationService
+    activity: ActivityService
 
     @classmethod
     def build(
@@ -70,6 +80,13 @@ class Services:
         authorizer = Authorizer(audit)
         sessions = SessionService(SessionPolicy.from_settings(settings), clock)
         oidc = OidcClient(settings, http, clock)
+        limiter = RateLimiter(redis, clock)
+        approvals = ApprovalService(
+            authorizer=authorizer,
+            clock=clock,
+            max_job_attempts=settings.agent_job_max_attempts,
+            has_fresh_mfa=sessions.has_fresh_mfa,
+        )
         return cls(
             settings=settings,
             clock=clock,
@@ -89,12 +106,19 @@ class Services:
                 sessions=sessions,
                 clock=clock,
             ),
-            limiter=RateLimiter(redis, clock),
+            limiter=limiter,
             users=UserAdminService(
                 sessions=sessions, authorizer=authorizer, clock=clock, issuer=settings.oidc_issuer
             ),
             tasks=TaskService(authorizer=authorizer, clock=clock),
             office=OfficeOverviewService(authorizer=authorizer, clock=clock),
+            agent_controls=AgentControlService(authorizer=authorizer, clock=clock, settings=settings),
+            approvals=approvals,
+            agent_runs=RunService(
+                authorizer=authorizer, clock=clock, settings=settings, limiter=limiter, approvals=approvals
+            ),
+            notifications=NotificationService(clock=clock),
+            activity=ActivityService(authorizer=authorizer),
         )
 
     async def aclose(self) -> None:

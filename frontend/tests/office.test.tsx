@@ -1,32 +1,55 @@
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { AppShell } from '@/components/AppShell';
 import { OfficeDashboard } from '@/components/office/OfficeDashboard';
 import { setCsrfToken } from '@/lib/api';
 import { SessionProvider } from '@/lib/session';
-import type { OfficeOverview, OfficeOverviewUnit } from '@/lib/types';
+import type { ActivityItem, AgentsOverview, OfficeOverview, OfficeOverviewUnit, RosterState } from '@/lib/types';
 
-import { BU, jsonResponse, makeMe, stubApi } from './fixtures';
+import { agentsOverview, BU, jsonResponse, makeMe, NO_NOTIFICATIONS, OWNER_BU_PERMISSIONS, stubApi, unit } from './fixtures';
 
 function overviewUnit(base: (typeof BU)[keyof typeof BU], counts: OfficeOverviewUnit['task_counts'] = {}): OfficeOverviewUnit {
   const open = Object.values(counts).reduce((sum, value) => sum + (value ?? 0), 0);
   return { ...base, task_counts: counts, open_task_count: open };
 }
 
-function overview(units: OfficeOverviewUnit[]): OfficeOverview {
+function overview(units: OfficeOverviewUnit[], agents: AgentsOverview = agentsOverview()): OfficeOverview {
   return {
     generated_at: '2026-01-01T00:00:00Z',
     business_units: units,
     totals: { task_counts: {}, open_task_count: 0 },
-    agents: { enabled: false, phase: 1 },
+    agents,
   };
 }
 
-function renderOffice(data: OfficeOverview, me = makeMe()) {
+const ownerMe = () =>
+  makeMe({ business_units: [unit(BU.stock, OWNER_BU_PERMISSIONS), unit(BU.client, OWNER_BU_PERMISSIONS), unit(BU.kopi, OWNER_BU_PERMISSIONS)] });
+
+function activity(overrides: Partial<ActivityItem>): ActivityItem {
+  return {
+    seq: 1,
+    run_id: '44444444-4444-4444-8444-444444444444',
+    task_id: '55555555-5555-4555-8555-555555555555',
+    task_title: 'Kampanye kopi susu',
+    agent_key: 'orchestrator',
+    business_unit_id: BU.kopi.id,
+    event_type: 'run.created',
+    trust_level: 'USER',
+    actor_type: 'USER',
+    payload: {},
+    created_at: '2026-01-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+function renderOffice(data: OfficeOverview, me = ownerMe(), items: ActivityItem[] = []) {
   const api = stubApi({
     'GET /api/v1/me': () => jsonResponse(me),
+    'GET /api/v1/notifications/summary': () => jsonResponse(NO_NOTIFICATIONS),
     'GET /api/v1/office/overview': () => jsonResponse(data),
+    'GET /api/v1/office/activity': () => jsonResponse({ items, next_cursor: null }),
     'GET /api/v1/tasks': () => jsonResponse({ items: [], next_cursor: null }),
   });
   render(
@@ -44,19 +67,118 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
+const ROSTER_LABELS: Record<RosterState, string> = {
+  IDLE: 'Idle',
+  PLANNING: 'Menyusun rencana',
+  WORKING: 'Bekerja',
+  WAITING_APPROVAL: 'Menunggu approval',
+  BLOCKED: 'Terblokir',
+  FAILED: 'Gagal',
+  PAUSED: 'Dijeda',
+  DISABLED: 'Nonaktif',
+};
+
 describe('Office dashboard', () => {
-  it('shows the agents as not active yet (Phase 1) without fabricated activity', async () => {
+  it.each(Object.entries(ROSTER_LABELS))('shows the orchestrator in the state the API derived: %s', async (state, label) => {
+    const base = agentsOverview();
+    renderOffice(
+      overview([], agentsOverview({ roster: [{ ...base.roster[0]!, state: state as RosterState, active_runs: 2 }] })),
+    );
+
+    const desk = await screen.findByTestId('roster-entry');
+    expect(desk).toHaveAttribute('data-state', state);
+    expect(within(desk).getByTestId('roster-state')).toHaveTextContent(label);
+    expect(within(desk).getByTestId('active-runs')).toHaveTextContent('2');
+    // Only a desk where something is happening animates (and only when motion is allowed: motion-safe).
+    const busy = within(desk).queryByTestId('busy-indicator');
+    if (state === 'PLANNING' || state === 'WORKING') {
+      expect(busy).toHaveClass('motion-safe:animate-ping');
+    } else {
+      expect(busy).toBeNull();
+    }
+  });
+
+  it('shows an idle office without fabricated activity or numbers', async () => {
     renderOffice(overview([overviewUnit(BU.stock), overviewUnit(BU.client), overviewUnit(BU.kopi)]));
 
     const panel = await screen.findByTestId('agent-panel');
-    expect(await within(panel).findByText('Belum aktif')).toBeInTheDocument();
-    expect(panel).toHaveTextContent('AI agents belum aktif');
-    expect(panel).toHaveTextContent('Phase 1');
-    // Apart from the phase label, the agent panel contains no numbers at all.
-    expect((panel.textContent ?? '').replace('Phase 1', '')).not.toMatch(/\d/);
+    expect(within(panel).getByTestId('roster-state')).toHaveTextContent('Idle');
+    expect(within(panel).getByTestId('pending-count')).toHaveTextContent('Tidak ada approval tertunda');
+    expect(within(panel).getByTestId('worker-status')).toHaveTextContent('Worker aktif');
+    expect(await screen.findByText('Belum ada aktivitas agent.')).toBeInTheDocument();
+    // Department zones are labels with their phase, never invented workloads.
+    expect(panel).toHaveTextContent('Creative Studio');
+    expect(within(panel).getAllByText(/Phase [2-5]/).length).toBeGreaterThan(0);
   });
 
-  it('renders no numbers when every task count is zero', async () => {
+  it('says when the kill switch pauses every run, with the recorded reason', async () => {
+    const base = agentsOverview();
+    renderOffice(
+      overview(
+        [],
+        agentsOverview({
+          enabled: false,
+          paused_reason: 'Insiden \u202Eabc',
+          roster: [{ ...base.roster[0]!, state: 'PAUSED' }],
+        }),
+      ),
+    );
+
+    const panel = await screen.findByTestId('agent-panel');
+    expect(panel).toHaveTextContent('Kill switch aktif');
+    // The reason is shown as text with the bidi override made visible.
+    expect(panel).toHaveTextContent('Alasan: Insiden ⟦U+202E⟧abc');
+    expect(within(panel).getByTestId('roster-state')).toHaveTextContent('Dijeda');
+  });
+
+  it('reports a worker that has not been seen and links pending approvals', async () => {
+    renderOffice(
+      overview(
+        [],
+        agentsOverview({ pending_approvals: 3, worker: { alive: false, last_seen_at: null, provider: null } }),
+      ),
+    );
+
+    const panel = await screen.findByTestId('agent-panel');
+    expect(within(panel).getByTestId('worker-status')).toHaveTextContent('Worker tidak terlihat');
+    const pending = within(panel).getByTestId('pending-count');
+    expect(pending).toHaveTextContent('3 approval tertunda');
+    expect(pending).toHaveAttribute('href', '/approvals');
+  });
+
+  it('offers a list view with the same facts and no animation', async () => {
+    const base = agentsOverview();
+    renderOffice(overview([], agentsOverview({ roster: [{ ...base.roster[0]!, state: 'WORKING' }] })));
+
+    await screen.findByTestId('office-floor');
+    expect(screen.getByTestId('busy-indicator')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Tampilan daftar' }));
+
+    const list = screen.getByTestId('office-list');
+    expect(within(list).getByTestId('roster-state')).toHaveTextContent('Bekerja');
+    expect(screen.queryByTestId('busy-indicator')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Tampilan kantor' })).toHaveAttribute('aria-pressed', 'true');
+    expect(window.localStorage.getItem('kbt.officeView')).toBe('list');
+  });
+
+  it('labels model output in the activity feed as untrusted and reveals hidden characters', async () => {
+    renderOffice(overview([]), ownerMe(), [
+      activity({ seq: 3, event_type: 'step.failed', trust_level: 'SYSTEM', payload: { step_index: 1, tool: 'run\u202E_sql', error: 'x' } }),
+      activity({ seq: 2, event_type: 'plan.recorded', trust_level: 'UNTRUSTED', payload: { steps: 4 } }),
+    ]);
+
+    const items = await screen.findAllByTestId('activity-item');
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent('Langkah gagal · Langkah 1: run⟦U+202E⟧_sql (x)');
+    expect(items[1]).toHaveTextContent('Rencana dicatat · 4 langkah diusulkan');
+    expect(items[1]).toHaveTextContent('Keluaran model (tidak tepercaya)');
+    expect(within(items[1]!).getByRole('link', { name: 'Kampanye kopi susu' })).toHaveAttribute(
+      'href',
+      '/agents/runs/44444444-4444-4444-8444-444444444444',
+    );
+  });
+
+  it('renders no task numbers when every task count is zero', async () => {
     renderOffice(
       overview([
         overviewUnit(BU.stock, { DRAFT: 0, QUEUED: 0 }),
@@ -100,10 +222,17 @@ describe('Office dashboard', () => {
     }
   });
 
-  it('does not request the overview for a user without office.overview.read', async () => {
+  it('does not request the overview or the activity feed without permission', async () => {
     const { calls } = renderOffice(overview([]), makeMe({ global_permissions: [], business_units: [] }));
 
     expect(await screen.findByText('Akses ditolak')).toBeInTheDocument();
-    expect(calls.map((call) => call.url.pathname)).toEqual(['/api/v1/me']);
+    expect(calls.map((call) => call.url.pathname)).toEqual(['/api/v1/me', '/api/v1/notifications/summary']);
+  });
+
+  it('does not request the activity feed for a unit user without agent_runs.read', async () => {
+    const { calls } = renderOffice(overview([]), makeMe({ global_permissions: [], business_units: [unit(BU.stock)] }));
+
+    expect(await screen.findByText('Anda tidak memiliki akses untuk melihat aktivitas agent di unit ini.')).toBeInTheDocument();
+    expect(calls.map((call) => call.url.pathname)).not.toContain('/api/v1/office/activity');
   });
 });

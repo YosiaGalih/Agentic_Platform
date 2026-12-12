@@ -1,9 +1,11 @@
 'use client';
 
+import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 
 import { api, describeApiError, fieldErrorsByName } from '@/lib/api';
 import { useBusinessUnit } from '@/lib/businessUnit';
+import { fieldErrorText } from '@/lib/fieldErrors';
 import { formatDateTime, localDateTimeToIso, TASK_STATUS_LABELS, TASK_STATUS_TONES } from '@/lib/format';
 import { usePaginatedList } from '@/lib/hooks';
 import { businessUnitName, PERMISSIONS } from '@/lib/permissions';
@@ -24,23 +26,6 @@ import {
   Panel,
   SuccessBanner,
 } from '../ui';
-
-const FIELD_ERROR_TEXT: Record<string, string> = {
-  missing: 'Wajib diisi.',
-  string_too_long: 'Terlalu panjang.',
-  string_too_short: 'Terlalu pendek.',
-  string_pattern_mismatch: 'Format tidak valid.',
-  extra_forbidden: 'Field tidak diizinkan.',
-  less_than_equal: 'Nilai terlalu besar.',
-  greater_than_equal: 'Nilai terlalu kecil.',
-};
-
-function fieldErrorText(code: string | undefined): string | undefined {
-  if (!code) {
-    return undefined;
-  }
-  return FIELD_ERROR_TEXT[code] ?? 'Nilai tidak valid.';
-}
 
 function CreateTaskForm({ onCreated }: { onCreated: (task: Task) => void }) {
   const { busWith } = useSession();
@@ -227,7 +212,7 @@ export function TasksView() {
     <div className="space-y-6">
       <PageHeader
         title="Tasks"
-        description="Task draft per unit bisnis. Pada Phase 0 task hanya dapat dibuat sebagai draft; alur kerja dan agent menyusul di Phase 1."
+        description="Task per unit bisnis. Buka sebuah task untuk mengubahnya atau meminta AI Orchestrator menyusun rencana."
       />
 
       <CreateTaskForm
@@ -306,7 +291,12 @@ export function TasksView() {
                   {list.items.map((task) => (
                     <tr key={task.id} data-task-id={task.id}>
                       <td className="max-w-xs py-3 pr-4">
-                        <p className="truncate font-medium text-white">{task.title}</p>
+                        <Link
+                          href={`/tasks/${task.id}`}
+                          className="block truncate font-medium text-white underline-offset-2 hover:underline"
+                        >
+                          {task.title}
+                        </Link>
                         {task.description ? (
                           <p className="truncate text-xs text-slate-400">{task.description}</p>
                         ) : null}

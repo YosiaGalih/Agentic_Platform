@@ -34,6 +34,14 @@ function ModuleEntry({ module, pathname }: { module: NavModule; pathname: string
         >
           {module.label}
         </Link>
+      ) : live && module.locked ? (
+        <span
+          aria-disabled="true"
+          title="Anda tidak memiliki akses ke modul ini"
+          className={cx(linkBase, 'cursor-not-allowed text-slate-500')}
+        >
+          {module.label}
+        </span>
       ) : live ? (
         <span className={cx(linkBase, 'font-medium text-slate-300')}>{module.label}</span>
       ) : (

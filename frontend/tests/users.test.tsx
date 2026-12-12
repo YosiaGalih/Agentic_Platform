@@ -8,7 +8,7 @@ import { setCsrfToken } from '@/lib/api';
 import { SessionProvider } from '@/lib/session';
 import type { RoleDefinition, User } from '@/lib/types';
 
-import { BU, jsonResponse, makeMe, stubApi } from './fixtures';
+import { BU, jsonResponse, makeMe, NO_NOTIFICATIONS, stubApi } from './fixtures';
 
 const ROLES: RoleDefinition[] = [
   { code: 'owner', name: 'Owner', description: '', requires_mfa: true, global_only: true, permissions: [] },
@@ -55,6 +55,7 @@ const USERS: User[] = [
 function renderUsers(me = admin) {
   const api = stubApi({
     'GET /api/v1/me': () => jsonResponse(me),
+    'GET /api/v1/notifications/summary': () => jsonResponse(NO_NOTIFICATIONS),
     'GET /api/v1/users': () => jsonResponse({ items: USERS }),
     'GET /api/v1/roles': () => jsonResponse({ items: ROLES }),
     'POST /api/v1/users/stock-id/suspend': () => jsonResponse({ ...USERS[1], status: 'SUSPENDED' }),
@@ -79,7 +80,8 @@ describe('Users & Roles', () => {
     const { calls } = renderUsers(makeMe({ global_permissions: [] }));
 
     expect(await screen.findByText('Akses ditolak')).toBeInTheDocument();
-    expect(calls.map((call) => call.url.pathname)).toEqual(['/api/v1/me']);
+    // Only the session and the user's own notification counts (the bell in the top bar).
+    expect(calls.map((call) => call.url.pathname)).toEqual(['/api/v1/me', '/api/v1/notifications/summary']);
   });
 
   it('offers no actions on the signed-in user and hides privileged grants from a non-privileged admin', async () => {

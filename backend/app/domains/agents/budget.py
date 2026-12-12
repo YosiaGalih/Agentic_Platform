@@ -1,0 +1,239 @@
+"""AI spend control (ADR-011): every model call is reserved in the usage ledger *before* it is made.
+
+The reservation is the worst case for the call. Workspace-wide reservations serialise on an advisory
+lock, so two workers can never both pass the daily-budget check with the last dollar. The ledger is
+then settled with the provider-reported usage (per attempt when a refusal fallback ran).
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from decimal import Decimal
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domains.agents.pricing import TokenUsage, cost_of, price_for
+from app.domains.agents.providers.base import PlanResponse
+
+BUDGET_LOCK_KEY = 0x6B62_7442_7564_6774  # "kbtBudgt"
+
+
+class LedgerStatus:
+    RESERVED = "RESERVED"
+    SETTLED = "SETTLED"
+    RELEASED = "RELEASED"
+
+
+class BudgetExceeded(Exception):
+    def __init__(self, scope: str) -> None:
+        self.scope = scope  # "daily" or "run"
+        super().__init__(scope)
+
+
+@dataclass(frozen=True)
+class Reservation:
+    ledger_id: uuid.UUID
+    amount: Decimal
+
+
+def budget_day(now: datetime, offset_minutes: int) -> tuple[datetime, datetime]:
+    """The budget day containing ``now`` in the configured fixed offset (UTC+7 / WIB by default)."""
+    shift = timedelta(minutes=offset_minutes)
+    local = now + shift
+    start = local.replace(hour=0, minute=0, second=0, microsecond=0) - shift
+    return start, start + timedelta(days=1)
+
+
+async def day_spend(session: AsyncSession, *, now: datetime, offset_minutes: int) -> Decimal:
+    """Workspace-wide spend of the current budget day (reservations count at their reserved amount)."""
+    start, end = budget_day(now, offset_minutes)
+    value = (
+        await session.execute(
+            text("SELECT app.model_usage_total(:start, :end)"), {"start": start, "end": end}
+        )
+    ).scalar_one()
+    return Decimal(value)
+
+
+async def run_spend(session: AsyncSession, run_id: uuid.UUID) -> Decimal:
+    value = (
+        await session.execute(
+            text(
+                "SELECT COALESCE(SUM(CASE WHEN status = 'RESERVED' THEN reserved_usd ELSE cost_usd END), 0) "
+                "FROM app.model_usage_ledger WHERE run_id = :run_id"
+            ),
+            {"run_id": run_id},
+        )
+    ).scalar_one()
+    return Decimal(value)
+
+
+async def model_calls(session: AsyncSession, run_id: uuid.UUID) -> int:
+    """Model calls attempted for a run, crashed ones included (each was reserved first)."""
+    value = (
+        await session.execute(
+            text("SELECT count(*) FROM app.model_usage_ledger WHERE run_id = :run_id"), {"run_id": run_id}
+        )
+    ).scalar_one()
+    return int(value)
+
+
+async def reserve(
+    session: AsyncSession,
+    *,
+    run_id: uuid.UUID,
+    business_unit_id: uuid.UUID,
+    agent_key: str,
+    requested_by: uuid.UUID,
+    model_alias: str,
+    model_id: str,
+    amount: Decimal,
+    now: datetime,
+    daily_budget: Decimal,
+    run_budget: Decimal,
+    offset_minutes: int,
+) -> Reservation:
+    await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": BUDGET_LOCK_KEY})
+    if await day_spend(session, now=now, offset_minutes=offset_minutes) + amount > daily_budget:
+        raise BudgetExceeded("daily")
+    if await run_spend(session, run_id) + amount > run_budget:
+        raise BudgetExceeded("run")
+    ledger_id = uuid.uuid4()
+    await session.execute(
+        text(
+            "INSERT INTO app.model_usage_ledger (id, business_unit_id, run_id, agent_key, requested_by, "
+            "model_alias, model_id, status, reserved_usd, created_at) "
+            "VALUES (:id, :unit, :run_id, :agent_key, :requested_by, :alias, :model_id, 'RESERVED', "
+            ":amount, :now)"
+        ),
+        {
+            "id": ledger_id,
+            "unit": business_unit_id,
+            "run_id": run_id,
+            "agent_key": agent_key,
+            "requested_by": requested_by,
+            "alias": model_alias,
+            "model_id": model_id,
+            "amount": amount,
+            "now": now,
+        },
+    )
+    return Reservation(ledger_id=ledger_id, amount=amount)
+
+
+def billed_usage(response: PlanResponse) -> tuple[Decimal, TokenUsage]:
+    """Cost and tokens of a response. Per-attempt usage, when reported, is the source of truth (a refusal
+    fallback bills each attempt at its own model's rates); unknown models are priced at the ceiling."""
+    if response.attempts:
+        total = Decimal(0)
+        usage = TokenUsage()
+        for model_id, attempt in response.attempts:
+            total += cost_of(attempt, price_for(model_id))
+            usage = usage + attempt
+        return total, usage
+    return cost_of(response.usage, price_for(response.model_id)), response.usage
+
+
+async def settle(
+    session: AsyncSession,
+    reservation: Reservation,
+    *,
+    cost: Decimal,
+    usage: TokenUsage,
+    model_id: str | None,
+    request_id: str | None,
+    stop_reason: str | None,
+    outcome: str,
+    now: datetime,
+) -> bool:
+    """Settle a reservation with the billed usage. False when it was no longer RESERVED (the sweeper settled
+    it as abandoned first): the caller must then not count the cost again."""
+    result = await session.execute(
+        text(
+            "UPDATE app.model_usage_ledger SET status = 'SETTLED', cost_usd = :cost, "
+            "model_id = COALESCE(:model_id, model_id), input_tokens = :input, output_tokens = :output, "
+            "cache_read_tokens = :cache_read, cache_write_tokens = :cache_write, "
+            "provider_request_id = :request_id, stop_reason = :stop_reason, outcome = :outcome, "
+            "settled_at = :now WHERE id = :id AND status = 'RESERVED'"
+        ),
+        {
+            "id": reservation.ledger_id,
+            "cost": cost,
+            "model_id": model_id[:100] if model_id else None,
+            "input": usage.input_tokens,
+            "output": usage.output_tokens,
+            "cache_read": usage.cache_read_tokens,
+            "cache_write": usage.cache_write_tokens,
+            "request_id": request_id[:120] if request_id else None,
+            "stop_reason": stop_reason[:40] if stop_reason else None,
+            "outcome": outcome[:40],
+            "now": now,
+        },
+    )
+    return int(getattr(result, "rowcount", 0) or 0) == 1
+
+
+async def close_failed_call(
+    session: AsyncSession,
+    reservation: Reservation,
+    *,
+    billable: bool,
+    request_id: str | None,
+    outcome: str,
+    now: datetime,
+) -> Decimal:
+    """A call that returned no message. An HTTP error response is not billed (RELEASED at 0); a timeout
+    or a dropped connection may have been billed, so it is settled at the reserved amount. Returns the cost
+    this call added: 0 when the reservation was already closed (by the sweeper)."""
+    cost = reservation.amount if billable else Decimal(0)
+    result = await session.execute(
+        text(
+            "UPDATE app.model_usage_ledger SET status = :status, cost_usd = :cost, "
+            "provider_request_id = :request_id, outcome = :outcome, settled_at = :now "
+            "WHERE id = :id AND status = 'RESERVED'"
+        ),
+        {
+            "id": reservation.ledger_id,
+            "status": LedgerStatus.SETTLED if billable else LedgerStatus.RELEASED,
+            "cost": cost,
+            "request_id": request_id[:120] if request_id else None,
+            "outcome": outcome[:40],
+            "now": now,
+        },
+    )
+    return cost if int(getattr(result, "rowcount", 0) or 0) == 1 else Decimal(0)
+
+
+async def runs_with_abandoned_reservations(session: AsyncSession, *, older_than: datetime) -> list[uuid.UUID]:
+    rows = (
+        await session.execute(
+            text(
+                "SELECT DISTINCT run_id FROM app.model_usage_ledger "
+                "WHERE status = 'RESERVED' AND created_at < :older_than LIMIT 100"
+            ),
+            {"older_than": older_than},
+        )
+    ).all()
+    return [row.run_id for row in rows]
+
+
+async def settle_abandoned(
+    session: AsyncSession, run_id: uuid.UUID, *, older_than: datetime, now: datetime
+) -> tuple[int, Decimal]:
+    """Reservations whose worker died mid-call are settled at the reserved amount (fail safe).
+    The caller holds the run lock. Returns how many reservations were settled and their total."""
+    rows = (
+        await session.execute(
+            text(
+                "UPDATE app.model_usage_ledger SET status = 'SETTLED', cost_usd = reserved_usd, "
+                "outcome = 'abandoned', settled_at = :now "
+                "WHERE run_id = :run_id AND status = 'RESERVED' AND created_at < :older_than "
+                "RETURNING reserved_usd"
+            ),
+            {"now": now, "older_than": older_than, "run_id": run_id},
+        )
+    ).all()
+    return len(rows), sum((Decimal(row.reserved_usd) for row in rows), Decimal(0))

@@ -1,0 +1,24 @@
+# Opt-in override: the agent worker plans with Claude (Anthropic Messages API) instead of the scripted
+# simulator. LOCAL use only; read docs/runbooks/AGENT_OPERATIONS.md first (cost, budget, kill switch).
+#
+#   make anthropic-key     # once: prompts for the key (not echoed) into .secrets/anthropic_api_key
+#   make up-anthropic      # = docker compose -f docker-compose.yml -f docker-compose.anthropic.yml up -d
+#
+# Only the worker receives the key (file secret, never an environment variable). The worker gets one
+# extra network with egress; the provider pins https://api.anthropic.com and never fetches URLs from
+# model output. Docker cannot restrict egress by host name: in staging/production put the worker
+# behind an egress proxy or firewall that allows api.anthropic.com:443 only (threat model T-AG-08).
+
+services:
+  worker:
+    environment:
+      AGENT_PROVIDER: anthropic
+    secrets: [database_url, audit_hmac_keys, anthropic_api_key]
+    networks: [data, worker_egress]
+
+networks:
+  worker_egress: {}
+
+secrets:
+  anthropic_api_key:
+    file: ./.secrets/anthropic_api_key

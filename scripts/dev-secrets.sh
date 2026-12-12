@@ -13,6 +13,7 @@
 # keeps the old value until it is recreated. The database role passwords are set only when the data
 # volume is initialised: change them with ALTER ROLE as the runbook shows, no reset needed. Never
 # delete audit_hmac_keys: prepend a new key instead, or the existing audit chain cannot be verified.
+# The Anthropic API key is never generated here: scripts/anthropic-key.sh stores a real one on request.
 set -eu
 
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"

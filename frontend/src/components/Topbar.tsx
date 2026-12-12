@@ -6,6 +6,7 @@ import { apiFetch, setCsrfToken } from '@/lib/api';
 import { useBusinessUnit } from '@/lib/businessUnit';
 import type { Me } from '@/lib/types';
 
+import { NotificationBell } from './notifications/NotificationBell';
 import { NavList } from './Sidebar';
 import { buttonClass, Chip, inputClass } from './ui';
 
@@ -54,6 +55,7 @@ export function Topbar({ me }: { me: Me }) {
           </select>
         </div>
         <div className="flex items-center gap-3">
+          <NotificationBell />
           <div className="text-right">
             <p className="text-sm font-medium text-white" data-testid="current-user-name">
               {me.user.display_name}

@@ -130,6 +130,8 @@ jobs:
           echo "79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
       - run: '"$RUNNER_TEMP/gitleaks" git --redact --no-banner --config .gitleaks.toml .'
+      - name: No invisible or bidi-override characters in source files (Trojan Source)
+        run: python3 scripts/check-hidden-unicode.py
 
   e2e:
     name: end-to-end (Docker Compose stack + Playwright)
