@@ -180,6 +180,8 @@ def upgrade() -> None:
             created_at timestamptz NOT NULL,
             expires_at timestamptz NOT NULL,
             completed_at timestamptz,
+            -- Set by the media worker once the object in kbt-incoming is gone (ingest or retention purge).
+            incoming_purged_at timestamptz,
             CONSTRAINT uq_upload_intents_idempotency UNIQUE (created_by, idempotency_key),
             CONSTRAINT uq_upload_intents_id_business_unit UNIQUE (id, business_unit_id),
             CONSTRAINT fk_upload_intents_project_same_unit FOREIGN KEY (project_id, business_unit_id)
@@ -190,12 +192,19 @@ def upgrade() -> None:
             CONSTRAINT ck_upload_intents_completed CHECK (
                 (status = 'COMPLETED') = (asset_id IS NOT NULL AND completed_at IS NOT NULL)
             ),
-            CONSTRAINT ck_upload_intents_expiry CHECK (expires_at > created_at)
+            CONSTRAINT ck_upload_intents_expiry CHECK (expires_at > created_at),
+            CONSTRAINT ck_upload_intents_incoming_purged CHECK (
+                incoming_purged_at IS NULL OR incoming_purged_at >= created_at
+            )
         )
         """
     )
     op.execute(
         "CREATE INDEX ix_upload_intents_pending_expiry ON app.upload_intents (expires_at) WHERE status = 'PENDING'"
+    )
+    op.execute(
+        "CREATE INDEX ix_upload_intents_incoming_unpurged ON app.upload_intents (created_at) "
+        "WHERE incoming_purged_at IS NULL"
     )
 
     op.execute(
@@ -640,7 +649,7 @@ def _media_grants(role: str) -> list[str]:
         f"GRANT SELECT (seq, entry_hash), INSERT ON app.audit_logs TO {r}",
         f"GRANT INSERT ON app.notifications TO {r}",
         f"GRANT SELECT ON app.upload_intents TO {r}",
-        f"GRANT UPDATE (status) ON app.upload_intents TO {r}",
+        f"GRANT UPDATE (status, incoming_purged_at) ON app.upload_intents TO {r}",
         f"GRANT SELECT, INSERT ON app.assets TO {r}",
         f"GRANT UPDATE (status, current_version_id, updated_at, version) ON app.assets TO {r}",
         f"GRANT SELECT, INSERT ON app.asset_versions TO {r}",

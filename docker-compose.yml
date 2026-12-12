@@ -10,9 +10,10 @@
 #   api -> postgres, redis, dev-idp           db-roles, then migrate (one-shots) -> postgres
 #   api signs storage URLs but never connects to storage; storage-init (one-shot) -> storage admin API
 #   worker (AI agents) -> postgres            nothing connects to the worker
-#   clamav (virus scanner, signatures from the image) is reached by the media worker (later in Phase 2)
+#   media-worker -> postgres, storage, clamav  ingests uploads; nothing connects to it
+#   clamav (virus scanner, signatures from the image) is reached by the media worker only
 #   media-sandbox (ffprobe/FFmpeg on untrusted media) has no network at all: it only shares the mediaspool
-#   volume with the media worker (later in Phase 2)
+#   volume with the media worker
 # Only edge and dev-idp publish ports, on 127.0.0.1. The other networks are internal (no egress).
 # The worker runs the scripted planner here (no model, no network, no key). To use Claude, add
 # docker-compose.anthropic.yml (docs/runbooks/AGENT_OPERATIONS.md): only then does the worker get
@@ -331,7 +332,8 @@ services:
     cpus: 2
     environment:
       MEDIA_SPOOL_DIR: /spool
-      SANDBOX_HEARTBEAT_FILE: /tmp/sandbox-heartbeat
+      # In the spool: the media worker claims no upload while this file is stale.
+      SANDBOX_HEARTBEAT_FILE: /spool/sandbox-heartbeat
     tmpfs:
       - /tmp:size=64m,mode=1777
     volumes:
@@ -342,12 +344,69 @@ services:
         - CMD
         - python
         - -c
-        - "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/sandbox-heartbeat') < 30 else 1)"
+        - "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime('/spool/sandbox-heartbeat') < 30 else 1)"
       interval: 15s
       timeout: 5s
       retries: 3
       start_period: 20s
     stop_grace_period: 30s
+    restart: unless-stopped
+
+  media-worker:
+    <<: *hardening
+    image: kbt-api:dev
+    pull_policy: never
+    init: true
+    # Ingest jobs (docs/phase-2/DESIGN.md sections 4 to 6): downloads an upload into the spool, checks it, has
+    # clamd scan it and the sandbox probe and decode it, then stores it in kbt-media (or kbt-quarantine). It
+    # never runs FFmpeg itself. Database role kbt_media, the media storage account, no Redis, no OIDC secret,
+    # no model key. It joins the spool group kbt-media-spool (10100). One media worker per spool.
+    command: ["python", "-m", "app.media_worker"]
+    group_add: ["10100"]
+    environment:
+      APP_ENV: local
+      LOG_LEVEL: INFO
+      LOG_JSON: "true"
+      KBT_SECRETS_DIR: /run/secrets
+      STORAGE_ENDPOINT_URL: http://storage:7070
+      CLAMD_HOST: clamav
+      CLAMD_PORT: "3310"
+      MEDIA_SPOOL_DIR: /spool
+      MEDIA_WORKER_HEARTBEAT_FILE: /tmp/media-worker-heartbeat
+    secrets:
+      - source: media_database_url
+        target: database_url
+      - source: storage_media_credentials
+        target: storage_credentials
+      - audit_hmac_keys
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    volumes:
+      - mediaspool:/spool
+    networks: [data, storage, scan]
+    healthcheck:
+      # Rewritten every few seconds, also during a long job; a stale file means a stuck process.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/media-worker-heartbeat') < 60 else 1)"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    # SIGTERM stops it after the current job; a job cut short is retried once its lease expires.
+    stop_grace_period: 60s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      storage-init:
+        condition: service_completed_successfully
+      # Not "healthy": while clamd or the sandbox is down the worker claims no upload (it checks both).
+      clamav:
+        condition: service_started
+      media-sandbox:
+        condition: service_started
     restart: unless-stopped
 
   web:
@@ -423,7 +482,8 @@ volumes:
   pgdata: {}
   storagedata: {}
   clamavtmp: {}
-  # Created from the sandbox image's /spool (10100:10100, setgid 2770) the first time it is mounted.
+  # Created from the image's /spool (root:10100, sticky and setgid 3770; both images create it alike) the first
+  # time it is mounted. A volume created before that layout keeps its old modes: docs/runbooks/MEDIA_OPERATIONS.md.
   mediaspool: {}
 
 secrets:
@@ -449,6 +509,8 @@ secrets:
     file: ./.secrets/migration_database_url
   agent_worker_database_url:
     file: ./.secrets/agent_worker_database_url
+  media_database_url:
+    file: ./.secrets/media_database_url
   redis_url:
     file: ./.secrets/redis_url
   storage_root_credentials:

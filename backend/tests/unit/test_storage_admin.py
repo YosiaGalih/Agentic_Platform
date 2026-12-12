@@ -122,6 +122,7 @@ def test_bucket_policies_are_exactly_the_section_4_matrix() -> None:
         ("kbt-media", "kbt-media", "s3:GetObject"),
         ("kbt-media", "kbt-media", "s3:PutObject"),
         ("kbt-quarantine", "kbt-media", "s3:PutObject"),
+        ("kbt-quarantine", "kbt-media", "s3:DeleteObject"),  # 30-day retention (section 15); never GetObject
     }
     for bucket, policy in policies.items():
         for statement in policy["Statement"]:

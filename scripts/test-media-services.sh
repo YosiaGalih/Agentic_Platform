@@ -58,10 +58,14 @@ start() {
         'mkdir -p /data/buckets /data/iam && exec /usr/local/bin/versitygw --port :7070 --admin-port :7071 \
             --health /health --quiet --log-level silent --noacl --iam-dir /data/iam \
             posix --dir-perms 0700 --file-perms 0600 /data/buckets' >/dev/null
+    # Besides the image's signatures, a test-only one (tests/fixtures/clamav/kbt-test.ndb) that matches a
+    # marker anywhere in a file: the ingest tests quarantine a valid PNG with it. EICAR is only detected as
+    # a whole file, which no media format check lets through. Never mounted outside the test suite.
     exists "$CLAMD_CONTAINER" || docker run -d --name "$CLAMD_CONTAINER" \
         --read-only --cap-drop ALL --security-opt no-new-privileges:true --user 100:101 \
         --tmpfs /tmp:rw,size=256m,uid=100,gid=101,mode=0700 \
         -v "$repo_root/infra/clamav/clamd.conf:/etc/kbt/clamd.conf:ro" \
+        -v "$repo_root/backend/tests/fixtures/clamav/kbt-test.ndb:/var/lib/clamav/kbt-test.ndb:ro" \
         -p 127.0.0.1:53310:3310 \
         --entrypoint clamd "$CLAMAV_IMAGE" --foreground --config-file=/etc/kbt/clamd.conf >/dev/null
     start_sandbox
@@ -81,9 +85,10 @@ start_sandbox() {
         docker rm -f "$SANDBOX_CONTAINER" >/dev/null
     fi
     # The spool belongs to the caller; the sandbox reaches it through the caller's group (setgid keeps new
-    # files in that group, and the sandbox's umask 007 gives the group read and write).
+    # files in that group, and the sandbox's umask 007 gives the group read and write). Sticky, as in the
+    # images: neither side may rename or remove the other's entries (backend/app/domains/media/spool.py).
     mkdir -p "$SPOOL_DIR/jobs"
-    chmod 2770 "$SPOOL_DIR" "$SPOOL_DIR/jobs"
+    chmod 3770 "$SPOOL_DIR" "$SPOOL_DIR/jobs"
     exists "$SANDBOX_CONTAINER" || docker run -d --name "$SANDBOX_CONTAINER" --init \
         --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
         --user 10100:10100 --group-add "$(id -g)" \
@@ -97,8 +102,9 @@ up() {
     wait_for "$S3_CONTAINER" 60 docker exec "$S3_CONTAINER" wget -q -O /dev/null http://127.0.0.1:7070/health
     # clamd loads its signatures (about 1 GiB of memory) before it answers.
     wait_for "$CLAMD_CONTAINER" 180 sh -c "docker exec $CLAMD_CONTAINER sh -c 'echo PING | nc 127.0.0.1 3310' | grep -q PONG"
-    # The runner touches its heartbeat once it has found its tools and watches the spool.
-    wait_for "$SANDBOX_CONTAINER" 60 docker exec "$SANDBOX_CONTAINER" test -f /tmp/sandbox-heartbeat
+    # The runner touches its heartbeat (in the spool, where the media worker looks) once it has found its
+    # tools and watches the spool.
+    wait_for "$SANDBOX_CONTAINER" 60 test -f "$SPOOL_DIR/sandbox-heartbeat"
     echo "test media services ready on 127.0.0.1:57070/57071 (storage), 127.0.0.1:53310 (clamd)" \
         "and $SPOOL_DIR (media sandbox)"
 }

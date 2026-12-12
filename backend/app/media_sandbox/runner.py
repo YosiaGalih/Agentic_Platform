@@ -4,7 +4,9 @@ It watches ``<spool>/jobs/*/job.json``, claims one job at a time (``claim``, cre
 validates the job, runs its steps in order and writes ``result.json`` atomically (temporary file, rename).
 A step that fails stops the job: later steps are reported as ``SKIPPED``. Every job gets a result, even an
 invalid one (``JOB_INVALID``) or one that hit an unexpected error (``SANDBOX_ERROR``), so the dispatcher never
-waits for nothing.
+waits for nothing. A decode after a probe of the same input gets at most three times the probed duration (at
+least a minute) within the job's own cap: software decoding runs faster than real time, so a slower decode is
+a decoder stuck on hostile input, and it must not hold the sandbox for the whole cap.
 
 Nothing the job file says is trusted beyond its validated fields: input files must be regular files (not
 links) inside ``in/``; outputs are written under fixed names into ``out/`` and reported only if they are
@@ -16,6 +18,7 @@ from __future__ import annotations
 import contextlib
 import functools
 import json
+import math
 import os
 import re
 import signal
@@ -60,6 +63,8 @@ from app.media_sandbox.protocol import (
 
 POLL_INTERVAL_SECONDS = 0.5
 HEARTBEAT_INTERVAL_SECONDS = 5.0
+DECODE_MIN_TIMEOUT_SECONDS = 60
+DECODE_TIME_FACTOR = 3
 _ADDRESS = re.compile(r" @ 0x[0-9a-f]+")
 _UNPRINTABLE = re.compile(r"[^\x20-\x7e]")
 _VERSION = re.compile(r"^(?:ffmpeg|ffprobe) version (\S{1,64})")
@@ -171,8 +176,16 @@ def _probe(
     return _step_result("probe", reasons[0] if reasons else "OK", details), (None if reasons else report)
 
 
-def _decode(step: DecodeStep, source: Path, execute: Execute) -> StepResult:
-    run = execute(commands.decode_argv(source, step.demuxer), decode_limits(step.timeout_s))
+def decode_timeout(step: DecodeStep, report: ProbeReport | None) -> int:
+    """The job's cap, lowered to ``DECODE_TIME_FACTOR`` times the probed duration (at least a minute)."""
+    if report is None or not report.duration_s:
+        return step.timeout_s
+    scaled = max(DECODE_MIN_TIMEOUT_SECONDS, math.ceil(DECODE_TIME_FACTOR * report.duration_s))
+    return min(step.timeout_s, scaled)
+
+
+def _decode(step: DecodeStep, source: Path, report: ProbeReport | None, execute: Execute) -> StepResult:
+    run = execute(commands.decode_argv(source, step.demuxer), decode_limits(decode_timeout(step, report)))
     failure = _failed_run(run, "DECODE")
     # Section 8: a decode passes only with no error at all (ffmpeg logs at the "error" level only).
     if failure is None and run.stderr.strip():
@@ -254,7 +267,7 @@ def process_job_dir(
             if report is not None:
                 probes[step.input] = report
         elif isinstance(step, DecodeStep):
-            result = _decode(step, source, execute)
+            result = _decode(step, source, probes.get(step.input), execute)
         else:
             # The envelope guarantees an earlier probe of this input; it passed, or this step was skipped.
             result = _derivatives(step, source, layout, probes[step.input], execute)

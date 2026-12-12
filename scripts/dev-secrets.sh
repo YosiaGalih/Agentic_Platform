@@ -90,6 +90,7 @@ write_secret database_url "postgresql://kbt_app:$(read_secret db_app_password)@p
 write_secret migration_database_url "postgresql://kbt_migrator:$(read_secret db_migrator_password)@postgres:5432/kbt"
 write_secret agent_worker_database_url \
     "postgresql://kbt_agent_worker:$(read_secret db_agent_worker_password)@postgres:5432/kbt"
+write_secret media_database_url "postgresql://kbt_media:$(read_secret db_media_password)@postgres:5432/kbt"
 write_secret redis_url "redis://kbt_api:$(read_secret redis_password)@redis:6379/0"
-echo "derived   database_url migration_database_url agent_worker_database_url redis_url"
+echo "derived   database_url migration_database_url agent_worker_database_url media_database_url redis_url"
 echo "secrets directory: ${dir} (never commit it; it is listed in .gitignore)"

@@ -454,6 +454,7 @@ class UploadIntent(Base):
     created_at: Mapped[datetime] = _ts()
     expires_at: Mapped[datetime] = _ts()
     completed_at: Mapped[datetime | None] = _ts()
+    incoming_purged_at: Mapped[datetime | None] = _ts()
 
 
 class AssetVersion(Base):

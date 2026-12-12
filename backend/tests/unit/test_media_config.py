@@ -166,6 +166,11 @@ def test_media_worker_is_valid_with_defaults() -> None:
     assert settings.media_job_lease_seconds == 600
     assert settings.media_sandbox_timeout_seconds == 3600
     assert settings.clamd_timeout_seconds == 900  # longer than clamd's MaxScanTime (600 s)
+    # Section 15: incoming 24 hours, quarantine 30 days, delivery downloads one year; purge every hour.
+    assert settings.media_incoming_retention_hours == 24
+    assert settings.media_quarantine_retention_days == 30
+    assert settings.delivery_download_retention_days == 365
+    assert settings.media_purge_interval_seconds == 3600
 
 
 @pytest.mark.parametrize(
@@ -179,6 +184,10 @@ def test_media_worker_is_valid_with_defaults() -> None:
         ({"media_sandbox_timeout_seconds": 10}, "MEDIA_SANDBOX_TIMEOUT_SECONDS"),
         ({"media_poll_interval_seconds": 0}, "MEDIA_POLL_INTERVAL_SECONDS"),
         ({"media_max_audio_seconds": 1000}, "MEDIA_MAX_AUDIO_SECONDS"),
+        ({"media_purge_interval_seconds": 10}, "MEDIA_PURGE_INTERVAL_SECONDS"),
+        ({"media_incoming_retention_hours": 0}, "MEDIA_INCOMING_RETENTION_HOURS"),
+        ({"media_quarantine_retention_days": 0}, "MEDIA_QUARANTINE_RETENTION_DAYS"),
+        ({"delivery_download_retention_days": 7}, "DELIVERY_DOWNLOAD_RETENTION_DAYS"),
     ],
 )
 def test_media_worker_rejects_unsafe_values(overrides: dict[str, Any], expected: str) -> None:

@@ -181,6 +181,7 @@ class UploadService:
             created_at=now,
             expires_at=now + timedelta(seconds=self._settings.upload_intent_ttl_seconds),
             completed_at=None,
+            incoming_purged_at=None,
         )
         try:
             async with uow.session.begin_nested():

@@ -18,7 +18,7 @@ import threading
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, BinaryIO, Literal
 from urllib.parse import quote
 
 import boto3
@@ -133,8 +133,18 @@ class ObjectStorage:
         ``max_bytes`` raises ObjectTooLarge; on any failure the partial file is removed."""
         return await asyncio.to_thread(self._download, bucket, key, dest, max_bytes)
 
+    async def download_into(self, bucket: str, key: str, handle: BinaryIO, *, max_bytes: int) -> int:
+        """Stream the object into an open, empty file and return its size. The caller owns the file: it is
+        never reopened by name (the media worker keeps the descriptor of a file in the shared spool).
+        Larger than ``max_bytes`` raises ObjectTooLarge after at most ``max_bytes`` were written."""
+        return await asyncio.to_thread(self._download_into, bucket, key, handle, max_bytes)
+
     async def upload(self, bucket: str, key: str, src: Path, *, content_type: str) -> None:
         await asyncio.to_thread(self._upload, bucket, key, src, content_type)
+
+    async def upload_from(self, bucket: str, key: str, handle: BinaryIO, *, content_type: str) -> None:
+        """Store the whole content of an open file (from its start), without reopening it by name."""
+        await asyncio.to_thread(self._upload_from, bucket, key, handle, content_type)
 
     async def delete(self, bucket: str, key: str) -> None:
         """Remove the object; an object that is already gone counts as removed."""
@@ -148,6 +158,16 @@ class ObjectStorage:
 
     def _download(self, bucket: str, key: str, dest: Path, max_bytes: int) -> int:
         try:
+            with dest.open("xb") as handle:  # exclusive: never follows or replaces an existing file
+                return self._download_into(bucket, key, handle, max_bytes)
+        except FileExistsError:
+            raise
+        except BaseException:
+            dest.unlink(missing_ok=True)
+            raise
+
+    def _download_into(self, bucket: str, key: str, handle: BinaryIO, max_bytes: int) -> int:
+        try:
             response = self._io.get_object(Bucket=bucket, Key=key)
         except ClientError as error:
             if _error_code(error) in _NOT_FOUND_CODES:
@@ -156,35 +176,30 @@ class ObjectStorage:
         except BotoCoreError as error:
             raise StorageUnavailable(type(error).__name__) from None
         body = response["Body"]
+        written = 0
         try:
             if response["ContentLength"] > max_bytes:
                 raise ObjectTooLarge(key)
-            handle = dest.open("xb")  # exclusive: never follows or replaces an existing file
-        except BaseException:
-            body.close()
-            raise
-        written = 0
-        try:
-            with handle:
-                for chunk in body.iter_chunks(_CHUNK_BYTES):
-                    written += len(chunk)
-                    if written > max_bytes:
-                        raise ObjectTooLarge(key)
-                    handle.write(chunk)
+            for chunk in body.iter_chunks(_CHUNK_BYTES):
+                written += len(chunk)
+                if written > max_bytes:
+                    raise ObjectTooLarge(key)
+                handle.write(chunk)
+            handle.flush()
         except BotoCoreError as error:
-            dest.unlink(missing_ok=True)
             raise StorageUnavailable(type(error).__name__) from None
-        except BaseException:
-            dest.unlink(missing_ok=True)
-            raise
         finally:
             body.close()
         return written
 
     def _upload(self, bucket: str, key: str, src: Path, content_type: str) -> None:
+        with src.open("rb") as handle:
+            self._upload_from(bucket, key, handle, content_type)
+
+    def _upload_from(self, bucket: str, key: str, handle: BinaryIO, content_type: str) -> None:
         try:
-            with src.open("rb") as handle:
-                self._io.put_object(Bucket=bucket, Key=key, Body=handle, ContentType=content_type)
+            handle.seek(0)
+            self._io.put_object(Bucket=bucket, Key=key, Body=handle, ContentType=content_type)
         except ClientError as error:
             raise StorageUnavailable(_error_code(error)) from None
         except BotoCoreError as error:

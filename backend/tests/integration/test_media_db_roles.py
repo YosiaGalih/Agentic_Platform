@@ -372,6 +372,20 @@ async def test_media_role_does_its_job(media_db: asyncpg.Connection, studio: dic
             )
             == "DELETE 0"
         )
+        # The retention purge: an intent's upload removed from storage, an expired intent closed.
+        assert (
+            await media_db.execute(
+                "UPDATE app.upload_intents SET incoming_purged_at = now() WHERE id = $1", stock["intent"]
+            )
+            == "UPDATE 1"
+        )
+        assert (
+            await media_db.execute(
+                "UPDATE app.upload_intents SET status = 'EXPIRED' "
+                "WHERE status = 'PENDING' AND expires_at <= now()"
+            )
+            == "UPDATE 0"
+        )
 
 
 @pytest.mark.parametrize(
@@ -384,6 +398,9 @@ async def test_media_role_does_its_job(media_db: asyncpg.Connection, studio: dic
         "UPDATE app.assets SET rights_status = 'CONFIRMED'",
         "UPDATE app.assets SET source = 'OWN', bound_project_id = NULL",
         "UPDATE app.asset_versions SET sha256 = repeat('c', 64)",
+        "UPDATE app.upload_intents SET sha256 = repeat('c', 64)",
+        "UPDATE app.upload_intents SET size_bytes = 1, asset_id = NULL",
+        "DELETE FROM app.upload_intents",
         "UPDATE app.storyboards SET spec = '{}'::jsonb",
         "UPDATE app.creative_projects SET approved_version_id = NULL",
         "UPDATE app.creative_briefs SET status = 'APPROVED'",

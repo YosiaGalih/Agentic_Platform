@@ -1,0 +1,315 @@
+"""Media worker (dispatcher): ``python -m app.media_worker``, service ``media-worker``, the API's image.
+
+It claims INGEST and PURGE jobs from ``media_jobs`` and runs them (``app.domains.media.ingest`` and
+``purge``). It holds the media storage account and the ``kbt_media`` database role, talks to clamd, and hands
+files to the network-less sandbox through the spool; it never runs FFmpeg itself. One worker per spool
+(docs/runbooks/MEDIA_OPERATIONS.md). SIGTERM stops it after the current job.
+
+Before claiming, the worker checks that clamd answers and that the sandbox's heartbeat is fresh; while either
+is down it claims only PURGE jobs, so an outage delays uploads instead of using up their attempts. A lease
+keeper renews the lease of the running job every minute and cancels the job if the lease was lost.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import os
+import re
+import signal
+import socket
+import sys
+import time
+import uuid
+from collections.abc import Callable
+from pathlib import Path
+
+from app.core.breaker import CircuitBreaker
+from app.core.clock import Clock, SystemClock
+from app.core.config import ConfigurationError, MediaWorkerSettings, load_media_worker_settings
+from app.core.logging import configure_logging, get_logger
+from app.domains.audit.service import AuditWriter
+from app.domains.media import jobs
+from app.domains.media.context import MediaContext
+from app.domains.media.errors import LeaseLost, TransientMediaError
+from app.domains.media.ingest import IngestProcessor
+from app.domains.media.jobs import ClaimedMediaJob, MediaJobKind
+from app.domains.media.purge import PurgeService
+from app.domains.media.scanner import ClamdClient
+from app.domains.media.spool import SpoolClient
+from app.infrastructure.db import Database
+from app.infrastructure.storage import ObjectStorage
+
+log = get_logger("kbt.media_worker")
+
+HEARTBEAT_INTERVAL_SECONDS = 5.0
+LEASE_RENEW_SECONDS = 60.0
+RECLAIM_INTERVAL_SECONDS = 60.0
+READINESS_TTL_SECONDS = 5.0
+INGEST_READY = (MediaJobKind.INGEST, MediaJobKind.PURGE)  # RENDER arrives with the render pipeline
+PURGE_ONLY = (MediaJobKind.PURGE,)
+
+_NOT_CODE = re.compile(r"[^A-Z0-9_]")
+_CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+
+
+def error_code(exc: BaseException) -> str:
+    """An exception's class name as a stored error code (``ValueError`` -> ``VALUE_ERROR``)."""
+    code = _NOT_CODE.sub("_", _CAMEL.sub("_", type(exc).__name__).upper())[:60]
+    return code if code[:1].isalpha() else "WORKER_ERROR"
+
+
+class MediaWorker:
+    def __init__(self, ctx: MediaContext, *, monotonic: Callable[[], float] = time.monotonic) -> None:
+        self.ctx = ctx
+        self.ingest = IngestProcessor(ctx)
+        self.purge = PurgeService(ctx)
+        self.breaker = CircuitBreaker(name="media")
+        self._monotonic = monotonic
+        self._ready: tuple[MediaJobKind, ...] = PURGE_ONLY
+        self._ready_until = 0.0
+        self._spool_safe = True
+
+    # ------------------------------------------------------------------ housekeeping
+    async def heartbeat_forever(self, stop: asyncio.Event) -> None:
+        """Touch the heartbeat file while the process lives, even during a long job (the healthcheck)."""
+        path = self.ctx.settings.media_worker_heartbeat_file
+        while path and not stop.is_set():
+            with contextlib.suppress(OSError):
+                await asyncio.to_thread(Path(path).write_text, self.ctx.clock.now().isoformat(), "utf-8")
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), timeout=HEARTBEAT_INTERVAL_SECONDS)
+
+    async def start(self) -> None:
+        """At start: check the spool's permissions, wipe what a previous run left in it, and queue a purge.
+
+        A spool weaker than its layout refuses uploads in staging and production (purges go on) and is logged
+        elsewhere, as stale ClamAV signatures are."""
+        problems = self.ctx.spool.permission_problems()
+        if problems and self.ctx.settings.app_env.is_hardened:
+            self._spool_safe = False
+            log.error("spool_permissions_weak", problems=list(problems), ingest=False)
+        elif problems:
+            log.warning("spool_permissions_weak", problems=list(problems))
+        wiped = self.ctx.spool.wipe_stale(older_than_s=0)
+        await self.enqueue_purge()
+        log.info("media_worker_started", worker_id=self.ctx.worker_id, spool_wiped=wiped)
+
+    async def enqueue_purge(self) -> None:
+        async with self.ctx.database.session() as session:
+            await jobs.enqueue_purge(session, now=self.ctx.clock.now())
+            await session.commit()
+
+    async def reclaim(self) -> None:
+        """Requeue jobs of a worker that died; a version whose job used every attempt is rejected."""
+        async with self.ctx.database.session() as session:
+            expired = await jobs.reclaim_expired_media_leases(session, now=self.ctx.clock.now())
+            await session.commit()
+        for lease in expired:
+            log.warning("media_job_lease_expired", kind=lease.kind.value, dead=lease.dead)
+            if lease.dead and lease.kind is MediaJobKind.INGEST:
+                await self._fail_target(lease.business_unit_id, lease.target_id, "INGEST_UNAVAILABLE")
+
+    # ------------------------------------------------------------------ claiming
+    async def ready_kinds(self) -> tuple[MediaJobKind, ...]:
+        """INGEST needs clamd, the sandbox and a safe spool; PURGE needs none. Cached for a few seconds."""
+        now = self._monotonic()
+        if now >= self._ready_until:
+            clamd_up = await self.ctx.clamd.ping()
+            sandbox_up = self.ctx.spool.sandbox_alive()
+            ingest = clamd_up and sandbox_up and self._spool_safe
+            ready = INGEST_READY if ingest else PURGE_ONLY
+            if ready != self._ready:
+                log.warning(
+                    "media_readiness_changed",
+                    clamd=clamd_up,
+                    sandbox=sandbox_up,
+                    spool=self._spool_safe,
+                    ingest=ingest,
+                )
+            self._ready, self._ready_until = ready, now + READINESS_TTL_SECONDS
+        return self._ready
+
+    async def claim(self) -> ClaimedMediaJob | None:
+        kinds = await self.ready_kinds() if self.breaker.allow(self._monotonic()) else PURGE_ONLY
+        async with self.ctx.database.session() as session:
+            job = await jobs.claim_media_job(
+                session,
+                worker_id=self.ctx.worker_id,
+                now=self.ctx.clock.now(),
+                lease_seconds=self.ctx.settings.media_job_lease_seconds,
+                kinds=kinds,
+            )
+            await session.commit()
+        return job
+
+    async def run_once(self) -> bool:
+        """Claim and process at most one job. Returns True when a job was processed."""
+        job = await self.claim()
+        if job is None:
+            return False
+        await self.process(job)
+        return True
+
+    # ------------------------------------------------------------------ one job
+    async def process(self, job: ClaimedMediaJob) -> None:
+        handler = asyncio.create_task(self._handle(job))
+        lost = asyncio.Event()
+        keeper = asyncio.create_task(self._keep_lease(job, handler, lost))
+        try:
+            await handler
+        except asyncio.CancelledError:
+            if not lost.is_set():
+                raise  # the worker itself is being cancelled
+            log.warning("media_job_lease_lost", kind=job.kind.value, attempt=job.attempts)
+        finally:
+            keeper.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await keeper
+
+    async def _keep_lease(
+        self, job: ClaimedMediaJob, handler: asyncio.Task[None], lost: asyncio.Event
+    ) -> None:
+        while True:
+            await asyncio.sleep(LEASE_RENEW_SECONDS)
+            try:
+                async with self.ctx.database.session() as session:
+                    held = await jobs.renew_lease(
+                        session,
+                        job,
+                        now=self.ctx.clock.now(),
+                        lease_seconds=self.ctx.settings.media_job_lease_seconds,
+                    )
+                    await session.commit()
+            except Exception as exc:  # noqa: BLE001 - a database hiccup: the lease outlives a few of them
+                log.warning("media_lease_renewal_failed", error=type(exc).__name__)
+                continue
+            if not held:
+                lost.set()
+                handler.cancel()
+                return
+
+    async def _handle(self, job: ClaimedMediaJob) -> None:
+        try:
+            if job.kind is MediaJobKind.INGEST:
+                await self.ingest.handle(job)
+            elif job.kind is MediaJobKind.PURGE:
+                await self.purge.sweep()
+                async with self.ctx.database.session() as session:
+                    if not await jobs.finish(session, job, now=self.ctx.clock.now()):
+                        raise LeaseLost()
+                    await session.commit()
+            else:
+                raise ValueError(f"no handler for {job.kind.value} jobs")
+            self.breaker.success()
+        except TransientMediaError as exc:
+            self.breaker.failure(self._monotonic())
+            log.warning(
+                "media_job_transient_failure", kind=job.kind.value, attempt=job.attempts, code=exc.code
+            )
+            async with self.ctx.database.session() as session:
+                dead = await jobs.retry_or_bury(session, job, error_code=exc.code, now=self.ctx.clock.now())
+                await session.commit()
+            if dead and job.kind is MediaJobKind.INGEST:
+                await self._fail_target(job.business_unit_id, job.target_id, "INGEST_UNAVAILABLE")
+        except LeaseLost:
+            log.warning("media_job_lease_lost", kind=job.kind.value, attempt=job.attempts)
+        except Exception as exc:
+            log.exception("media_job_failed", kind=job.kind.value, error=type(exc).__name__)
+            async with self.ctx.database.session() as session:
+                buried = await jobs.bury(session, job, error_code=error_code(exc), now=self.ctx.clock.now())
+                await session.commit()
+            if buried and job.kind is MediaJobKind.INGEST:
+                await self._fail_target(job.business_unit_id, job.target_id, "INGEST_FAILED")
+
+    async def _fail_target(self, unit_id: uuid.UUID | None, version_id: uuid.UUID | None, code: str) -> None:
+        if unit_id is None or version_id is None:
+            return
+        try:
+            await self.ingest.fail(business_unit_id=unit_id, version_id=version_id, code=code)
+        except Exception as exc:  # noqa: BLE001 - the purge and the next reclaim are the safety net
+            log.error("media_fail_target_error", error=type(exc).__name__)
+
+    # ------------------------------------------------------------------ the loop
+    async def run_forever(self, stop: asyncio.Event) -> None:
+        await self.start()
+        heartbeat = asyncio.create_task(self.heartbeat_forever(stop))
+        next_reclaim = 0.0
+        next_purge = self._monotonic() + self.ctx.settings.media_purge_interval_seconds
+        poll = self.ctx.settings.media_poll_interval_seconds
+        try:
+            while not stop.is_set():
+                try:
+                    now = self._monotonic()
+                    if now >= next_reclaim:
+                        await self.reclaim()
+                        next_reclaim = now + RECLAIM_INTERVAL_SECONDS
+                    if now >= next_purge:
+                        await self.enqueue_purge()
+                        next_purge = now + self.ctx.settings.media_purge_interval_seconds
+                    if await self.run_once():
+                        continue
+                    delay = poll
+                except Exception as exc:  # noqa: BLE001 - e.g. the database is restarting: back off, keep going
+                    log.error("media_worker_loop_error", error=type(exc).__name__)
+                    delay = min(30.0, poll * 5)
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(stop.wait(), timeout=delay)
+        finally:
+            stop.set()
+            await heartbeat
+        log.info("media_worker_stopped", worker_id=self.ctx.worker_id)
+
+
+def build_context(settings: MediaWorkerSettings, *, clock: Clock | None = None) -> MediaContext:
+    clock = clock or SystemClock()
+    database = Database(
+        settings.async_database_url,
+        pool_size=3,
+        max_overflow=2,
+        statement_timeout_ms=settings.db_statement_timeout_ms,
+        application_name="kbt-media-worker",
+    )
+    return MediaContext(
+        database=database,
+        audit=AuditWriter(database, settings.audit_keyring, clock),
+        storage=ObjectStorage(
+            endpoint_url=settings.storage_endpoint_url,
+            public_base_url=settings.storage_endpoint_url,  # the worker signs no URL
+            credentials=settings.storage_credentials,
+            region=settings.storage_region,
+        ),
+        clamd=ClamdClient(settings.clamd_host, settings.clamd_port, timeout=settings.clamd_timeout_seconds),
+        spool=SpoolClient(Path(settings.media_spool_dir), timeout_s=settings.media_sandbox_timeout_seconds),
+        clock=clock,
+        settings=settings,
+        worker_id=(settings.media_worker_id or f"{socket.gethostname()}-{os.getpid()}")[:100],
+    )
+
+
+async def run(settings: MediaWorkerSettings) -> None:
+    ctx = build_context(settings)
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, stop.set)
+    try:
+        await MediaWorker(ctx).run_forever(stop)
+    finally:
+        await ctx.database.dispose()
+
+
+def main() -> int:
+    try:
+        settings = load_media_worker_settings().ensure_valid()
+    except ConfigurationError as exc:
+        print(f"media worker configuration invalid: {'; '.join(exc.problems)}", file=sys.stderr)
+        return 2
+    configure_logging(settings.log_level, json=settings.log_json)
+    os.umask(0o007)  # spool entries are shared with the sandbox through the group, with nobody else
+    asyncio.run(run(settings))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

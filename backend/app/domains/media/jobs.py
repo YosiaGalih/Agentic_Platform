@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import random
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -91,10 +92,33 @@ async def enqueue_media_job(
     return job_id
 
 
+async def enqueue_purge(session: AsyncSession, *, now: datetime) -> bool:
+    """Queue the retention purge unless one is already queued or running. One attempt: a failed purge is
+    not retried, the next one is queued an hour later. Returns True when a job was queued."""
+    result = await session.execute(
+        text(
+            "INSERT INTO app.media_jobs (id, kind, business_unit_id, target_id, status, run_after, attempts, "
+            "max_attempts, created_at, updated_at) VALUES (:id, 'PURGE', NULL, NULL, 'QUEUED', :now, 0, 1, "
+            ":now, :now) ON CONFLICT DO NOTHING"
+        ),
+        {"id": uuid.uuid4(), "now": now},
+    )
+    return _changed(result)
+
+
 async def claim_media_job(
-    session: AsyncSession, *, worker_id: str, now: datetime, lease_seconds: int
+    session: AsyncSession,
+    *,
+    worker_id: str,
+    now: datetime,
+    lease_seconds: int,
+    kinds: Collection[MediaJobKind] = tuple(MediaJobKind),
 ) -> ClaimedMediaJob | None:
-    """Lease the oldest ready job. ``attempts`` counts claims, so a crash loop is bounded too."""
+    """Lease the oldest ready job of one of ``kinds``. ``attempts`` counts claims, so a crash loop is bounded
+    too. The worker narrows ``kinds`` to PURGE while the scanner or the sandbox is down, so that an outage
+    delays uploads instead of using up their attempts."""
+    if not kinds:
+        return None
     token = uuid.uuid4()
     row = (
         await session.execute(
@@ -103,7 +127,8 @@ async def claim_media_job(
                 UPDATE app.media_jobs SET status = 'RUNNING', attempts = attempts + 1, locked_by = :worker,
                     locked_until = :until, lease_token = :token, updated_at = :now
                 WHERE id = (
-                    SELECT id FROM app.media_jobs WHERE status = 'QUEUED' AND run_after <= :now
+                    SELECT id FROM app.media_jobs
+                    WHERE status = 'QUEUED' AND run_after <= :now AND kind = ANY(:kinds)
                     ORDER BY run_after, created_at LIMIT 1 FOR UPDATE SKIP LOCKED
                 )
                 RETURNING id, kind, business_unit_id, target_id, attempts, max_attempts
@@ -114,6 +139,7 @@ async def claim_media_job(
                 "until": now + timedelta(seconds=lease_seconds),
                 "token": token,
                 "now": now,
+                "kinds": sorted(MediaJobKind(kind).value for kind in kinds),
             },
         )
     ).one_or_none()

@@ -18,6 +18,7 @@ from pathlib import Path
 
 from sqlalchemy import text
 
+from app.core.breaker import CircuitBreaker
 from app.core.clock import Clock, SystemClock
 from app.core.config import ConfigurationError, WorkerSettings, load_worker_settings
 from app.core.logging import configure_logging, get_logger
@@ -38,30 +39,6 @@ log = get_logger("kbt.worker")
 WORKER_VERSION = "0.2.0"
 HEARTBEAT_INTERVAL_SECONDS = 5.0
 SWEEP_INTERVAL_SECONDS = 10.0
-
-
-class CircuitBreaker:
-    """Stop claiming jobs for ``cooldown`` seconds after ``threshold`` consecutive transient failures, so a
-    provider outage delays jobs instead of burning their attempts."""
-
-    def __init__(self, *, threshold: int = 5, cooldown_seconds: float = 60.0) -> None:
-        self.threshold = threshold
-        self.cooldown_seconds = cooldown_seconds
-        self.failures = 0
-        self.open_until = 0.0
-
-    def allow(self, now: float) -> bool:
-        return now >= self.open_until
-
-    def success(self) -> None:
-        self.failures = 0
-
-    def failure(self, now: float) -> None:
-        self.failures += 1
-        if self.failures >= self.threshold:
-            self.open_until = now + self.cooldown_seconds
-            self.failures = 0
-            log.warning("circuit_breaker_open", cooldown_seconds=self.cooldown_seconds)
 
 
 def build_provider(settings: WorkerSettings) -> ModelProvider:

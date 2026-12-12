@@ -36,7 +36,7 @@ from app.media_sandbox.limits import (
     run_process,
 )
 from app.media_sandbox.probe import ProbeReport, parse_probe
-from app.media_sandbox.protocol import MAX_RESULT_FILE_BYTES, JobLayout, JobResult, StepResult
+from app.media_sandbox.protocol import MAX_RESULT_FILE_BYTES, DecodeStep, JobLayout, JobResult, StepResult
 
 OK = CompletedRun(0, b"", b"")
 
@@ -179,7 +179,7 @@ def test_a_video_job_is_probed_decoded_and_gets_a_thumbnail_and_a_preview(tmp_pa
     assert [(o.name, o.size) for o in result.steps[2].outputs] == [("thumb.jpg", 1000), ("preview.mp4", 1000)]
     assert [limits for _, limits in tools.calls] == [
         PROBE_LIMITS,
-        decode_limits(300),
+        decode_limits(60),  # a 12 s clip: three times its duration is below the one-minute floor
         DERIVATIVE_LIMITS,
         DERIVATIVE_LIMITS,
     ]
@@ -860,3 +860,47 @@ def test_on_tick_runs_while_the_tool_runs() -> None:
 
 def test_decode_limits_follow_the_timeout() -> None:
     assert decode_limits(300) == ProcessLimits(timeout_s=300, cpu_seconds=660)
+
+
+def _decode_step(timeout_s: int) -> DecodeStep:
+    return DecodeStep(op="decode", input="original", demuxer="mov", timeout_s=timeout_s)
+
+
+@pytest.mark.parametrize(
+    ("duration", "cap", "expected"),
+    [
+        (12.0, 1800, 60),  # the floor: a short clip still gets a minute
+        (100.0, 1800, 300),  # three times the duration
+        (100.4, 1800, 302),  # rounded up
+        (600.0, 1800, 1800),  # the longest video: exactly the cap
+        (900.0, 2700, 2700),  # the longest audio: exactly its cap
+        (700.0, 1800, 1800),  # never above the job's cap, whatever the file claims
+        (12.0, 30, 30),  # nor above a cap below the floor
+    ],
+)
+def test_a_decode_gets_three_times_the_probed_duration_within_the_cap(
+    duration: float, cap: int, expected: int
+) -> None:
+    report = parse_probe(copy.deepcopy(CLIP), "VIDEO").model_copy(update={"duration_s": duration})
+    assert runner.decode_timeout(_decode_step(cap), report) == expected
+
+
+def test_a_decode_without_a_probed_duration_gets_the_cap() -> None:
+    photo = parse_probe(copy.deepcopy(PHOTO), "IMAGE")
+    assert photo.duration_s is None
+    assert runner.decode_timeout(_decode_step(60), photo) == 60
+    assert runner.decode_timeout(_decode_step(300), None) == 300  # no probe of this input
+
+
+def test_the_decode_of_a_long_song_is_limited_by_its_duration(tmp_path: Path) -> None:
+    song_steps = steps("AUDIO", "mp3")[:2]
+    song_steps[1]["timeout_s"] = 2700
+    _, tools = run_job(make_job(tmp_path, song_steps), FakeTools(probe=SONG))
+    assert [limits for _, limits in tools.calls] == [PROBE_LIMITS, decode_limits(540)]  # 3 x 180 s
+
+
+def test_a_decode_without_an_earlier_probe_gets_the_cap(tmp_path: Path) -> None:
+    decode_only = [steps()[1]]
+    result, tools = run_job(make_job(tmp_path, decode_only))
+    assert codes(result) == [("decode", "OK", True)]
+    assert [limits for _, limits in tools.calls] == [decode_limits(300)]

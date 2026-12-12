@@ -251,6 +251,7 @@ e2e: `docker compose exec -T media-sandbox python -m app.media_sandbox.selfcheck
    Container uji: `--user 10100:10100 --group-add $(id -g)`; spool host dimiliki pemanggil, mode 2770.
    **Untuk Task 5:** media worker mendapat `group_add: ["10100"]`, dan image API harus membuat `/spool` yang
    identik (10100:10100, 2770, berisi `jobs/`), supaya volume yang tersalin dari image mana pun sama.
+   *Diganti di Task 5 (as-built Task 5 butir 1): `/spool` dan `jobs/` milik `root:10100`, mode 3770.*
 2. Stream data (`tmcd`, `mebx`, `gpmd`) **diabaikan** dengan peringatan `DATA_STREAMS_IGNORED`, tidak ditolak
    seperti tertulis di DESIGN §6.1. Alasannya: stream ini umum pada rekaman ponsel dan kamera, dan tidak pernah
    di-map atau di-decode (`-dn`). Attachment dan tipe stream tak dikenal tetap `STREAM_NOT_ALLOWED`; cover art
@@ -314,6 +315,80 @@ memakai volume temp sendiri; fixture media sudah ada sejak Task 4); tests `unit/
   tanggal signature; signature lebih tua dari `CLAMAV_MAX_SIGNATURE_AGE_DAYS` → peringatan di local/test,
   `ScannerUnavailable` (gagal-tertutup) di staging/production; notifikasi ke pengunggah;
   retry habis → `REJECTED` kode `INGEST_UNAVAILABLE` (objek incoming dibiarkan untuk purge).
+
+*As-built (Task 5):*
+1. **Tata letak spool diganti** (menggantikan as-built Task 4 butir 1). `/spool` dan `/spool/jobs` milik
+   `root:10100` dengan mode **3770** (sticky + setgid) di image `sandbox` dan `runtime`. Karena sticky bit, sandbox
+   tidak bisa mengganti nama atau menghapus direktori job buatan worker. Per job: direktori 3770, `in/` 2750
+   dengan input 0640 (sandbox hanya bisa membaca), `out/` 3770, `private/` 0700 (hanya worker). Worker memakai
+   umask 007 dan mengakses semuanya lewat descriptor dengan `O_NOFOLLOW`. Nama yang bisa diubah sandbox tidak
+   pernah diikuti.
+2. **Salinan privat output.** Output diterima hanya bila berupa file biasa dengan `st_nlink == 1`, ukurannya
+   sama dengan yang dilaporkan, dan 0 < ukuran ≤ batas (thumbnail 8 MiB, preview 256 MiB). Output lalu disalin
+   lewat descriptor ke `private/` dan dihapus dari `out/`. Jadi yang diunggah ke storage adalah yang sudah
+   divalidasi, walaupun sandbox menulis ulang file sesudahnya.
+3. **Heartbeat sandbox pindah ke spool** (`/spool/sandbox-heartbeat`; sebelumnya di `/tmp` container). Job
+   `INGEST` hanya diklaim bila clamd menjawab `PING`, heartbeat berumur < 30 s, dan izin spool aman (butir 4).
+   Bila tidak, worker hanya mengklaim `PURGE`. Status kesiapan di-cache 5 s.
+4. **Izin spool diperiksa saat start** (`SpoolClient.permission_problems()`). Spool dan `jobs/` harus berupa
+   direktori milik root (atau milik worker itu sendiri, bukan sandbox), sticky + setgid, dan tertutup bagi
+   *others*. Volume yang dibuat sebelum tata letak ini tetap memakai mode lama (2770, milik 10100). Di
+   staging/production, worker lalu tidak menerima upload sampai volume diperbaiki; purge tetap berjalan. Di
+   local/test hanya muncul peringatan `spool_permissions_weak`. Cara memperbaiki ada di
+   `docs/runbooks/MEDIA_OPERATIONS.md`.
+5. **Timeout decode dihitung di sandbox** (`runner.decode_timeout()`), karena durasi baru diketahui setelah
+   probe: `min(timeout_s langkah, max(60, ceil(3 × durasi)))`. Waktu tunggu worker untuk satu job = probe 60 s +
+   batas decode (VIDEO 1800, AUDIO 2700, IMAGE 60) + derivatif (VIDEO 1200, IMAGE 600) + 60 s. Semuanya
+   ≤ `MEDIA_SANDBOX_TIMEOUT_SECONDS` (3600).
+6. **Uji karantina memakai signature khusus test, bukan EICAR.** clamd uji hanya mendeteksi EICAR sebagai file
+   utuh [Pasti, dicoba]. EICAR di dalam atau sesudah header PNG, ID3, atau MP4 lolos sebagai CLEAN. File EICAR
+   utuh sudah ditolak lebih dulu sebagai `TYPE_MISMATCH` oleh pemeriksaan magic (urutan §5.1). Karena itu uji
+   karantina memakai `tests/fixtures/clamav/kbt-test.ndb` (`KBT.Test.QuarantineMarker-1`; clamd melaporkannya
+   sebagai `KBT.Test.QuarantineMarker-1.UNOFFICIAL`). Signature ini hanya dipasang ke clamd uji
+   (`scripts/test-media-services.sh`), tidak pernah ke compose. Test terpisah memastikan clamd nyata
+   mendeteksi EICAR (`Eicar-Test-Signature`), dan EICAR bernama `.mp4` → `TYPE_MISMATCH`.
+7. **Grant storage baru:** akun `media` mendapat `s3:DeleteObject` di `kbt-quarantine`, untuk menghapus file
+   karantina setelah 30 hari (§15). DESIGN §4 sudah diperbarui.
+8. **Migrasi `0003` diubah lagi di tempat** (belum dirilis): kolom `upload_intents.incoming_purged_at` + CHECK
+   + indeks parsial. Role `kbt_media` hanya boleh `UPDATE (status, incoming_purged_at)` pada `upload_intents`;
+   mengubah kolom lain atau `DELETE` ditolak (diuji). Database lokal yang sudah menerapkan `0003` lama harus
+   turun ke `0002_agents` lalu naik lagi (data Phase 2 di dalamnya hilang); perintahnya ada di runbook.
+9. **Purge**: `PurgeService.sweep() -> PurgeReport` (tanpa argumen `now`; memakai jam di konteks). Purge
+   mencakup semua unit lewat konteks RLS, bekerja per batch 500, dan idempoten. Purge yang mengubah sesuatu
+   menulis satu audit `media.purged`; purge tanpa perubahan tidak menulis audit. Gangguan storage → audit
+   `FAILED` dengan `STORAGE_UNAVAILABLE`, lalu purge berikutnya menyelesaikannya. Objek incoming dari versi
+   yang masih `SCANNING` tidak pernah dihapus. Catatan unduhan delivery > 365 hari ikut dihapus. Job `PURGE`
+   diantrikan saat start dan tiap jam, dan hanya satu yang aktif.
+10. **Job yang mati:** retry transien habis (3 percobaan) → versi `REJECTED` kode `INGEST_UNAVAILABLE`. Bug
+    (exception lain) → job `DEAD` dengan kode dari nama kelas exception (mis. `KEY_ERROR`), versi `REJECTED`
+    kode `INGEST_FAILED`. Objek incoming dari job mati dibiarkan untuk purge (24 jam). `SandboxResultInvalid`
+    → `REJECTED` kode `SANDBOX_RESULT_INVALID` plus log error, karena sandbox yang melanggar protokol mungkin
+    sudah disusupi.
+11. **Job palsu:** job untuk versi yang sudah diputuskan, atau yang unit bisnisnya tidak cocok dengan
+    versinya → `SKIPPED`; tidak ada yang dibaca atau ditulis (diuji).
+12. `EMBEDDED_MARKUP` hanya memeriksa 1445 byte pertama, yaitu *resource header* WHATWG MIME Sniffing (bagian
+    yang dibaca browser untuk menebak tipe). Markup sesudahnya tidak membuat browser menganggap file sebagai
+    halaman, dan edge tetap melayani file dengan tipe bertanda tangan, `nosniff`, dan CSP sandbox. MOV tanpa box
+    `ftyp` ditolak (`TYPE_MISMATCH`).
+13. **File dan nama berbeda dari rencana:** tambahan `app/domains/media/errors.py` (hierarki error) dan
+    `app/core/breaker.py` (`CircuitBreaker` dipindah dari `app/worker.py` agar dipakai kedua worker). Nama test:
+    `unit/test_media_{magic,scanner,spool,ingest_units}.py` dan `integration/test_media_{ingest,purge}.py`.
+    Helper ada di `tests/support/media.py`, fixture `make_context`/`uploader` di `tests/integration/conftest.py`.
+14. **API `SpoolClient` berbeda dari rencana:** `SpoolClient(root, *, timeout_s, reserve_bytes,
+    claim_timeout_s, poll_s)`; `open_workspace() -> Workspace` (descriptor direktori job, `in/`, `out/`,
+    `private/`; input ditulis lewat `Workspace.create_input(name)`); `async run(workspace, envelope, *, wait_s)
+    -> SandboxRun(result, outputs)`; `remove(workspace)`; `wipe_stale(*, older_than_s)`;
+    `ensure_space(bytes_needed)`; `sandbox_alive()`; `permission_problems()`.
+15. **Notifikasi** jenis `ASSET_READY`, `ASSET_QUARANTINED`, `ASSET_REJECTED`: judul tetap berbahasa
+    Indonesia; isinya judul aset yang dideklarasikan pengunggah, ditambah kode alasan bila ditolak atau
+    dikarantina. Tidak ada teks yang diambil dari isi file. Labelnya ada di `NotificationsView.tsx`.
+16. **Signature ClamAV basi.** Image clamav yang dipatok membawa signature daily 28196 bertanggal 2026-11-29
+    (13 hari pada 2026-12-12), dan compose tidak menjalankan freshclam. Di local/test ini hanya peringatan
+    `clamav_signatures_stale`. **Di staging/production, ingest akan gagal-tertutup
+    (`CLAMAV_SIGNATURES_STALE`) sampai image dinaikkan atau freshclam diaktifkan** (runbook).
+17. **Smoke compose (2026-12-12):** `photo.png` dan `clip_a.mp4` diunggah lewat API + edge sebagai
+    `client@kbt.test`. Keduanya `READY`/`CLEAN` dalam waktu < 1 s, dengan thumbnail (dan preview untuk klip)
+    tersimpan, objek incoming terhapus, audit `asset.scan.clean`, dan notifikasi `ASSET_READY`.
 
 - [ ] Test magic: brand `ftyp` isom/qt/M4A, PNG, JPEG, ID3/frame-sync MP3, RIFF/WAVE; HTML → `None`.
 - [ ] Test scanner (server clamd palsu): `OK`, `FOUND`, `Heuristics.Limits.Exceeded` → `LIMIT_EXCEEDED`,

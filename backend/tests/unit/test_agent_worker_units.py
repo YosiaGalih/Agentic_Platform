@@ -7,13 +7,14 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from app.core.backoff import backoff_seconds
+from app.core.breaker import CircuitBreaker
 from app.core.config import ConfigurationError, WorkerSettings
 from app.domains.agents.activity import derive_state
 from app.domains.agents.executor import completion_summary
 from app.domains.agents.providers.claude import ClaudeProvider
 from app.domains.agents.providers.scripted import ScriptedProvider
 from app.infrastructure.models import ToolExecution
-from app.worker import CircuitBreaker, build_provider
+from app.worker import build_provider
 
 NOW = datetime(2026, 12, 11, 3, 0, tzinfo=UTC)
 

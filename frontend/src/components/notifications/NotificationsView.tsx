@@ -18,6 +18,9 @@ const KIND_LABELS: Record<string, string> = {
   APPROVAL_DECIDED: 'Approval diputuskan',
   RUN_COMPLETED: 'Run selesai',
   RUN_FAILED: 'Run gagal',
+  ASSET_READY: 'Aset siap',
+  ASSET_REJECTED: 'Upload ditolak',
+  ASSET_QUARANTINED: 'Upload dikarantina',
 };
 
 /** The signed-in user's own in-app notifications (the API never returns anyone else's). */
@@ -56,7 +59,7 @@ export function NotificationsView() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Notifikasi" description="Permintaan approval dan hasil run agent yang ditujukan kepada Anda." />
+      <PageHeader title="Notifikasi" description="Permintaan approval, hasil run agent, dan hasil upload yang ditujukan kepada Anda." />
       <Panel
         title="Kotak masuk"
         titleId="notifications-heading"

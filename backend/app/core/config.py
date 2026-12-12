@@ -410,6 +410,11 @@ class MediaWorkerSettings(BaseAppSettings):
     media_worker_id: str | None = None
     media_worker_heartbeat_file: str | None = None
     media_poll_interval_seconds: float = 2.0
+    # Retention (docs/phase-2/DESIGN.md section 15): defaults of the design, configurable within bounds.
+    media_purge_interval_seconds: int = 3600
+    media_incoming_retention_hours: int = 24
+    media_quarantine_retention_days: int = 30
+    delivery_download_retention_days: int = 365
 
     def problems(self) -> list[str]:
         problems = self._common_problems()
@@ -432,6 +437,14 @@ class MediaWorkerSettings(BaseAppSettings):
             problems.append("MEDIA_JOB_LEASE_SECONDS must be between 120 and 3600")
         if not 0.1 <= self.media_poll_interval_seconds <= 60:
             problems.append("MEDIA_POLL_INTERVAL_SECONDS must be between 0.1 and 60")
+        if not 60 <= self.media_purge_interval_seconds <= 86_400:
+            problems.append("MEDIA_PURGE_INTERVAL_SECONDS must be between 60 and 86400")
+        if not 1 <= self.media_incoming_retention_hours <= 168:
+            problems.append("MEDIA_INCOMING_RETENTION_HOURS must be between 1 and 168")
+        if not 1 <= self.media_quarantine_retention_days <= 365:
+            problems.append("MEDIA_QUARANTINE_RETENTION_DAYS must be between 1 and 365")
+        if not 30 <= self.delivery_download_retention_days <= 3650:
+            problems.append("DELIVERY_DOWNLOAD_RETENTION_DAYS must be between 30 and 3650")
         return problems
 
     def ensure_valid(self) -> MediaWorkerSettings:

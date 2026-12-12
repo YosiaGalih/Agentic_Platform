@@ -62,18 +62,20 @@ RUN --mount=type=secret,id=extra_ca,required=false \
 
 # ---------------------------------------------------------------- media sandbox (--target sandbox)
 # Runs as a user of its own: RLIMIT_NPROC counts processes per user, and no other service is uid 10100. The spool
-# directory belongs to the group kbt-media-spool (10100), which the media worker joins; setgid keeps new files in
-# that group. Only the sandbox package is copied: it imports nothing else from the application.
+# belongs to root and the group kbt-media-spool (10100), which the media worker joins: setgid keeps new entries in
+# that group, and the sticky bit stops either side from renaming or removing the other's entries (both images
+# create it alike, whichever first mounts the volume; app/domains/media/spool.py has the whole layout). Only the
+# sandbox package is copied: it imports nothing else from the application.
 FROM ${PYTHON_IMAGE} AS sandbox
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH=/opt/venv/bin:${PATH} \
     MEDIA_SPOOL_DIR=/spool \
-    SANDBOX_HEARTBEAT_FILE=/tmp/sandbox-heartbeat
+    SANDBOX_HEARTBEAT_FILE=/spool/sandbox-heartbeat
 RUN groupadd --system --gid 10100 kbt-media-spool \
     && useradd --system --uid 10100 --gid 10100 --no-create-home --home-dir /nonexistent \
         --shell /usr/sbin/nologin kbt-sandbox \
-    && mkdir -p /spool/jobs && chown -R 10100:10100 /spool && chmod 2770 /spool /spool/jobs
+    && mkdir -p /spool/jobs && chown root:10100 /spool /spool/jobs && chmod 3770 /spool /spool/jobs
 COPY --from=sandbox-deps /opt/venv /opt/venv
 COPY --from=ffmpeg /ffmpeg /ffprobe /usr/local/bin/
 WORKDIR /app
@@ -92,9 +94,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH=/opt/venv/bin:${PATH} \
     KBT_SECRETS_DIR=/run/secrets
+# The media worker runs this image with the supplementary group kbt-media-spool (compose: group_add 10100).
 RUN groupadd --system --gid 10001 kbt \
     && useradd --system --uid 10001 --gid kbt --no-create-home --home-dir /nonexistent \
-        --shell /usr/sbin/nologin kbt
+        --shell /usr/sbin/nologin kbt \
+    && groupadd --system --gid 10100 kbt-media-spool \
+    && mkdir -p /spool/jobs && chown root:10100 /spool /spool/jobs && chmod 3770 /spool /spool/jobs
 COPY --from=deps /opt/venv /opt/venv
 WORKDIR /app
 # Application files stay owned by root: the runtime user can read but not modify them.

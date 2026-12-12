@@ -105,15 +105,16 @@ Browser ─▶ edge ─┬─ /api/ ──────────▶ api ──
 |---|---|---|---|
 | `api` | otorisasi, upload intent (presign PUT), presign GET preview, CRUD studio, review, delivery | data, storage | DB `kbt_app`, presign storage (bucket incoming tulis, media baca) |
 | `storage` | VersityGW (IAM internal), tiga bucket privat: `kbt-incoming`, `kbt-media`, `kbt-quarantine` | storage (internal) | kunci root storage (hanya storage + init) |
-| `media-worker` | klaim `media_jobs`, unduh/unggah objek, scan, serahkan kerja ke sandbox, validasi hasil, tulis status + audit | data, storage, scan | DB `kbt_media`, storage (baca incoming, tulis media/quarantine), kunci audit |
+| `media-worker` | klaim `media_jobs`, unduh/unggah objek, scan, serahkan kerja ke sandbox, validasi hasil, tulis status + audit, purge retensi | data, storage, scan | DB `kbt_media`, storage (baca/hapus incoming, tulis media, tulis/hapus quarantine), kunci audit |
 | `clamav` | `clamd`, signature dari image | scan (internal) | — |
 | `media-sandbox` | menjalankan `ffprobe`/`ffmpeg` dari spesifikasi bertipe di spool | **none** | — |
 | `worker` | agent (Phase 1) dengan role DB sendiri | data | DB `kbt_agent_worker`, kunci audit, kunci model (override) |
 
 - **Kredensial storage per layanan** (bucket policy, sudah diuji di VersityGW [Pasti]): akun `api` hanya
   `PutObject` di `kbt-incoming` dan `GetObject` di `kbt-media` (tidak bisa list/delete/baca incoming); akun
-  `media` hanya `Get/DeleteObject` di `kbt-incoming`, `Put/GetObject` di `kbt-media`, `PutObject` di
-  `kbt-quarantine`. Kunci root storage hanya dipakai container init untuk membuat bucket dan policy.
+  `media` hanya `Get/DeleteObject` di `kbt-incoming`, `Put/GetObject` di `kbt-media`, `Put/DeleteObject` di
+  `kbt-quarantine` (hapus setelah retensi 30 hari §15; `DeleteObject` ditambahkan di Task 5). Kunci root
+  storage hanya dipakai container init untuk membuat bucket dan policy.
 - **Edge**: `/kbt-incoming/` hanya `PUT`, `client_max_body_size 2g`, `proxy_request_buffering off`;
   `/kbt-media/` hanya `GET`/`HEAD`; metode lain 405. Header `Host` diteruskan apa adanya (tanda tangan SigV4
   mengikat host). Log edge sudah memakai `$uri` tanpa query, jadi tanda tangan tidak tercatat. Batas 1 MiB
@@ -121,6 +122,17 @@ Browser ─▶ edge ─┬─ /api/ ──────────▶ api ──
 - **Spool**: volume Docker bernama (bukan bind mount host). Dispatcher menulis `jobs/<id>/job.json` + input;
   sandbox menulis `result.json` + output; dispatcher menghapus direktori di `finally`. Sandbox membangun argv
   sendiri dari `job.json` (validasi ulang) — tidak pernah mengeksekusi argv dari file.
+  *As-built (Task 5):*
+  - Pemilik dan mode: `/spool` dan `jobs/` milik `root:10100` dengan mode 3770 (sticky + setgid; sandbox uid
+    10100, worker uid 10001 dengan grup tambahan 10100). Per job: direktori 3770, `in/` 2750 dengan input 0640
+    (sandbox hanya membaca), `out/` 3770, `private/` 0700 (hanya dispatcher).
+  - Dispatcher mengakses semuanya lewat descriptor dengan `O_NOFOLLOW`. Output diterima hanya bila berupa file
+    biasa dengan `st_nlink == 1`, ukurannya sama dengan yang dilaporkan, dan 0 < ukuran ≤ batas (thumbnail
+    8 MiB, preview 256 MiB). Output lalu disalin ke `private/` sebelum diunggah.
+  - Sandbox menyentuh `/spool/sandbox-heartbeat`. Dispatcher hanya mengklaim upload bila heartbeat < 30 s,
+    clamd menjawab, dan (staging/production) izin spool sesuai. Volume lama yang modenya lebih lemah: lihat
+    `docs/runbooks/MEDIA_OPERATIONS.md`.
+  - Satu dispatcher per spool: saat start, dispatcher menghapus semua direktori job miliknya.
 - **Platform**: seperti Phase 0/1, target Phase 2 adalah Docker Compose (lokal dan CI, ADR-007). Pemetaan
   "tanpa jaringan + volume bersama" di atas hanya berlaku pada satu host Docker. ADR-013 mencatat **sifat**
   yang wajib dipertahankan di produksi: sandbox tanpa jaringan, tanpa secret, rootfs read-only, batas sumber
@@ -251,7 +263,8 @@ sehingga riwayat versi tetap dalam satu proyek.
 `-nostdin -hide_banner -protocol_whitelist file -f <demuxer dipatok>`, plus batas alokasi (`-max_alloc`). Tidak
 pernah memakai input URL, playlist, `concat` demuxer, atau `image2` dengan pola.
 
-Setiap video juga didekode penuh saat ingest (`-f null`, timeout sebanding durasi). File yang rusak ditolak
+Setiap video juga didekode penuh saat ingest (`-f null`; timeout `max(60, 3 × durasi hasil probe)` detik,
+dibatasi `timeout_s` langkah, dihitung di sandbox). File yang rusak ditolak
 saat itu, tidak baru ketahuan saat render. Render membaca **file asli**, bukan salinan kerja 1080p. Alasannya,
 crop vertikal (`FILL` ke 1080×1920) dari sumber 4K jauh lebih tajam daripada dari salinan 1080p, dan ingest
 tidak perlu mentranskode. Sumber HDR (PQ/HLG) diterima dengan tanda peringatan; konversi warnanya *best
@@ -267,6 +280,10 @@ effort*.
 - `CLAMAV_MAX_SIGNATURE_AGE_DAYS`: di lokal/CI hanya peringatan. Di staging/produksi, melewati batas membuat
   scan gagal-tertutup.
 - Produksi memperbarui signature lewat egress proxy atau rebuild image berkala (runbook).
+- *As-built (Task 5):* compose tidak menjalankan freshclam; signature hanya berasal dari image yang dipatok.
+  Pada 2026-12-12, signature di image itu (daily 28196, 2026-11-29) sudah berumur 13 hari, melewati batas
+  bawaan 7 hari. Lokal hanya menulis peringatan `clamav_signatures_stale`, sedangkan staging/produksi akan
+  menolak setiap ingest (`CLAMAV_SIGNATURES_STALE`) sampai image dinaikkan atau freshclam diaktifkan.
 
 ### 6.5 Batas scan ClamAV
 `StreamMaxLength`/`MaxScanSize` ≥ batas upload dan `AlertExceedsMax yes`. Hasil "melebihi batas" →

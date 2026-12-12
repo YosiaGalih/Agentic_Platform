@@ -1,6 +1,7 @@
 """The media sandbox of the backend tests (``scripts/test-media-services.sh``): a spool directory on this host
-and the container that watches it. Jobs are laid out as the media worker lays them out: inputs and ``out/``
-first, ``job.json`` last and renamed into place, every directory group-writable for the sandbox."""
+and the container that watches it. Jobs are laid out as the media worker lays them out (``SpoolClient``):
+inputs and ``out/`` first, ``job.json`` last and renamed into place; the job directory and ``out/`` are
+group-writable and sticky, ``in/`` is read-only for the sandbox."""
 
 from __future__ import annotations
 
@@ -33,9 +34,10 @@ def submit(
     """Write a job into the spool and return its layout; ``envelope`` replaces the generated job file."""
     job_id = uuid.uuid4()
     layout = JobLayout.of(SPOOL_DIR, job_id)
-    for directory in (layout.directory, layout.input_dir, layout.output_dir):
+    modes = ((layout.directory, 0o3770), (layout.input_dir, 0o2750), (layout.output_dir, 0o3770))
+    for directory, mode in modes:
         directory.mkdir()
-        directory.chmod(0o2770)
+        directory.chmod(mode)
     for name, content in inputs.items():
         target = layout.input(name)
         if isinstance(content, Path):
