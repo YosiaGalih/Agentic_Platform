@@ -9,12 +9,13 @@
 | Secret (nama file = nama field) | Dipakai oleh (Compose) | Format | Catatan |
 |---|---|---|---|
 | `database_url` | `migrate`, `api` | `postgresql://kbt_app:<pw>@host:5432/kbt` | turunan dari `db_app_password` |
+| `agent_worker_database_url` | `worker` (dipasang sebagai `database_url`) | DSN role `kbt_agent_worker` | turunan dari `db_agent_worker_password` (Phase 2) |
 | `migration_database_url` | `migrate` | DSN role `kbt_migrator` | turunan dari `db_migrator_password` |
 | `redis_url` | `migrate`, `api` | `redis://kbt_api:<pw>@redis:6379/0` | turunan dari `redis_password` |
 | `oidc_client_secret` | `dev-idp`, `migrate`, `api` | string acak 48 karakter | produksi: diterbitkan IdP |
-| `audit_hmac_keys` | `migrate`, `api` | `kid:<base64url ≥ 32 byte>[,kid:…]`; kunci pertama aktif | `kid` = `[A-Za-z0-9_-]{1,40}` |
-| `postgres_password` | `postgres` (initdb), `make backup`, `make restore-drill` | acak 40 karakter | superuser, hanya lokal |
-| `db_migrator_password`, `db_app_password` | `postgres` (initdb) | acak 40 karakter | dipakai saat volume dibuat pertama kali |
+| `audit_hmac_keys` | `migrate`, `api`, `worker` | `kid:<base64url ≥ 32 byte>[,kid:…]`; kunci pertama aktif | `kid` = `[A-Za-z0-9_-]{1,40}` |
+| `postgres_password` | `postgres` (initdb), `db-roles`, `make backup`, `make restore-drill` | acak 40 karakter | superuser, hanya lokal |
+| `db_migrator_password`, `db_app_password`, `db_media_password`, `db_agent_worker_password` | `postgres` (initdb), `db-roles` | acak 40 karakter | `db-roles` (`infra/postgres/roles.sh`) membuat role yang belum ada dan menerapkan ulang password setiap `make up` |
 | `redis_password` | `redis` (hash ACL dibuat setiap start) | acak 40 karakter | |
 
 Di repo **tidak ada** API key Anthropic, token OAuth integrasi, atau secret pembayaran. Ketiganya baru
@@ -36,7 +37,7 @@ muncul di Phase 1+ dan wajib mengikuti aturan yang sama.
   TLS, Redis bukan `rediss://`, password/secret < 16 karakter atau berupa placeholder, `ALLOWED_HOSTS` kosong
   atau `*`, atau dokumentasi API aktif.
 - `scripts/dev-secrets.sh` (`make secrets`) hanya membuat file yang belum ada dan **selalu** menurunkan ulang
-  ketiga URL. Penulisan memakai `mv` (inode baru), sehingga container yang sedang jalan tetap melihat nilai
+  keempat URL. Penulisan memakai `mv` (inode baru), sehingga container yang sedang jalan tetap melihat nilai
   lama sampai **dibuat ulang** (`--force-recreate`). `docker compose restart` saja tidak cukup untuk dijadikan
   pegangan.
 
@@ -76,31 +77,34 @@ ditandatangani dengan `kid` baru, dan `audit-verify` memeriksa 43 entri lintas d
 Uji negatif: verifikasi dengan **hanya** kunci baru menghasilkan `first_bad_seq: 1`,
 `unknown hmac key id 'local-20261211'`, kode keluar 2.
 
-### 3.2 Password role runtime database (`db_app_password`) — tervalidasi
+### 3.2 Password role runtime database (`db_app_password`, `db_agent_worker_password`, `db_media_password`)
 
-Password role hanya di-set oleh initdb saat volume dibuat; untuk volume yang sudah ada pakai `ALTER ROLE`
-(tanpa `make reset`, data tetap ada).
+Sejak Phase 2 service sekali jalan `db-roles` (`infra/postgres/roles.sh`) menerapkan ulang password keempat role
+aplikasi dari file secret setiap `make up`, sebelum `migrate`; volume lama tidak perlu di-reset. Rotasi cukup:
 
 ```bash
-rm .secrets/db_app_password
-make secrets                                   # password baru + database_url diturunkan ulang
-docker compose up -d --no-build --force-recreate --wait postgres   # agar container melihat file baru
-docker compose exec -T postgres sh -ec 'PGPASSWORD="$(cat /run/secrets/postgres_password)" exec psql --host=127.0.0.1 --username=postgres --dbname=kbt -v ON_ERROR_STOP=1 -q' <<'SQL'
-\set new_password `cat /run/secrets/db_app_password`
-ALTER ROLE kbt_app PASSWORD :'new_password';
-SQL
-docker compose up -d --no-build --force-recreate --wait migrate api
+rm .secrets/db_app_password                    # atau db_agent_worker_password
+make secrets                                   # password baru + URL turunannya
+docker compose up -d --no-build --force-recreate --wait db-roles migrate api worker
 ```
 
-Hasil validasi: `/readyz` = `ready` (database, redis, rbac_mirror), login dengan password lama ditolak
-(`password authentication failed for user "kbt_app"`), password baru diterima, dan kedua password tidak muncul
-di log container mana pun. Password tidak pernah menjadi argumen proses: psql membacanya dari file di dalam
-container.
+Container yang memasang URL turunan dibuat ulang bersama `db-roles`: `api` dan `migrate` untuk
+`db_app_password`, `worker` untuk `db_agent_worker_password` (tabel §1). Password tidak pernah menjadi argumen
+proses atau variabel lingkungan: psql membaca file secret di dalam container, dan password superuser masuk ke
+file pgpass sementara di tmpfs.
+
+Hasil validasi 2026-12-12 (stack lokal, volume dari Phase 1): `make up` membuat `kbt_media` dan
+`kbt_agent_worker` lewat `db-roles` tanpa reset, `migrate` naik ke `0003_creative_studio`, dan worker terhubung
+sebagai `kbt_agent_worker`. Rotasi `db_agent_worker_password` dengan perintah di atas: worker kembali healthy
+dengan password baru, password lama ditolak (`password authentication failed for user "kbt_agent_worker"`), dan
+tidak satu pun password role atau superuser muncul di log container. Di cluster kosong, initdb dan dua kali
+`db-roles` berturut-turut juga keluar 0 dengan hasil yang sama (idempoten). Prosedur manual Phase 0 (`ALTER ROLE`
+lewat `docker compose exec`) tervalidasi 2026-12-11 dan masih berlaku bila `db-roles` tidak dipakai.
 
 **Perhatian:** bila `ALTER ROLE … PASSWORD` *gagal*, PostgreSQL menulis teks statement (berisi password) ke log
-server (`log_min_error_statement = error`). Bila itu terjadi, anggap password bocor ke log lokal: hapus log
-container (`docker compose up -d --force-recreate postgres`) lalu ulangi rotasi. Di produksi pakai mekanisme
-rotasi layanan database terkelola.
+server (`log_min_error_statement = error`). Bila `db-roles` keluar dengan error, anggap password bocor ke log
+lokal: hapus log container (`docker compose up -d --force-recreate postgres`) lalu ulangi rotasi. Di produksi
+pakai mekanisme rotasi layanan database terkelola.
 
 ### 3.3 Password Redis (`redis_password`) — tervalidasi
 
@@ -125,23 +129,18 @@ docker compose up -d --no-build --force-recreate --wait dev-idp migrate api
 Hasil validasi: login E2E berhasil dengan secret baru. Token endpoint dev IdP menolak secret lama
 (`401 invalid_client`); dengan secret baru, autentikasi klien lolos (`400 invalid_grant` untuk code palsu).
 
-### 3.5 Password migrator (`db_migrator_password`) — tervalidasi
+### 3.5 Password migrator (`db_migrator_password`)
 
-Sama dengan §3.2 dengan role `kbt_migrator`:
+Sama dengan §3.2: `db-roles` menerapkan password baru sebelum `migrate` berjalan.
 
 ```bash
 rm .secrets/db_migrator_password
 make secrets
-docker compose up -d --no-build --force-recreate --wait postgres
-docker compose exec -T postgres sh -ec 'PGPASSWORD="$(cat /run/secrets/postgres_password)" exec psql --host=127.0.0.1 --username=postgres --dbname=kbt -v ON_ERROR_STOP=1 -q' <<'SQL'
-\set new_password `cat /run/secrets/db_migrator_password`
-ALTER ROLE kbt_migrator PASSWORD :'new_password';
-SQL
-docker compose up -d --no-build --force-recreate --wait migrate api
+docker compose up -d --no-build --force-recreate --wait db-roles migrate api
 ```
 
-Hasil validasi: `migrate` (alembic berjalan sebagai `kbt_migrator`) keluar 0, password lama ditolak, password
-baru diterima.
+Riwayat validasi: prosedur manual Phase 0 tervalidasi 2026-12-11 (`migrate` keluar 0, password lama ditolak,
+password baru diterima).
 
 ### 3.6 Password superuser lokal (`postgres_password`) — tervalidasi
 
@@ -161,7 +160,9 @@ unset old_pw
 ```
 
 Hasil validasi: password lama ditolak, dan `make backup` (yang membaca `/run/secrets/postgres_password` di dalam
-container) berhasil dengan password baru. Jangan pakai urutan §3.2 untuk secret ini. Tanpa membuat ulang
+container) berhasil dengan password baru. Selesaikan langkah ini sebelum `make up` berikutnya: `db-roles` login
+sebagai `postgres` dengan file ini, dan sampai `ALTER ROLE` di atas berjalan login itu gagal, sehingga `migrate`
+dan `api` tidak start (gagal tertutup). Jangan pakai urutan §3.2 untuk secret ini. Tanpa membuat ulang
 container dulu, ``cat /run/secrets/...`` di dalam container masih membaca file lama, sehingga password lama
 yang dipasang ulang.
 

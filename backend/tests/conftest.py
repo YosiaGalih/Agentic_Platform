@@ -15,7 +15,7 @@ import os
 import secrets
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -44,6 +44,8 @@ ADMIN_URL = os.environ.get(
 REDIS_URL = os.environ.get("TEST_REDIS_URL", "redis://127.0.0.1:56379/15")
 MIGRATOR_ROLE = "kbt_test_migrator"
 APP_ROLE = "kbt_test_app"
+MEDIA_ROLE = "kbt_test_media"
+AGENT_WORKER_ROLE = "kbt_test_agent_worker"
 APP_ORIGIN = "https://office.kbt.test"
 ISSUER = "https://idp.kbt.test"
 CLIENT_ID = "kbt-office-test"
@@ -68,22 +70,50 @@ class TestDatabase:
     name: str
     admin_url: str  # superuser on the test database (setup, tamper simulation)
     migrator_url: str
-    app_url: str
+    app_url: str  # the API's runtime role
+    media_url: str  # the media worker's role
+    agent_worker_url: str  # the agent worker's role
 
 
-async def _provision(name: str, migrator_pw: str, app_pw: str) -> None:
+@dataclass(frozen=True)
+class RolePasswords:
+    migrator: str
+    app: str
+    media: str
+    agent_worker: str
+
+    @classmethod
+    def generate(cls) -> RolePasswords:
+        return cls(*(secrets.token_urlsafe(18) for _ in range(4)))
+
+    def database(self, name: str) -> TestDatabase:
+        return TestDatabase(
+            name=name,
+            admin_url=_with_credentials(ADMIN_URL, *_admin_credentials(), name),
+            migrator_url=_with_credentials(ADMIN_URL, MIGRATOR_ROLE, self.migrator, name),
+            app_url=_with_credentials(ADMIN_URL, APP_ROLE, self.app, name),
+            media_url=_with_credentials(ADMIN_URL, MEDIA_ROLE, self.media, name),
+            agent_worker_url=_with_credentials(ADMIN_URL, AGENT_WORKER_ROLE, self.agent_worker, name),
+        )
+
+
+async def _provision(name: str, passwords: RolePasswords) -> None:
+    restricted = " NOBYPASSRLS NOCREATEDB NOCREATEROLE"
     conn = await asyncpg.connect(ADMIN_URL)
     try:
         for role, password, extra in (
-            (MIGRATOR_ROLE, migrator_pw, ""),
-            (APP_ROLE, app_pw, " NOBYPASSRLS NOCREATEDB NOCREATEROLE"),
+            (MIGRATOR_ROLE, passwords.migrator, ""),
+            (APP_ROLE, passwords.app, restricted),
+            (MEDIA_ROLE, passwords.media, restricted),
+            (AGENT_WORKER_ROLE, passwords.agent_worker, restricted),
         ):
             exists = await conn.fetchval("SELECT 1 FROM pg_roles WHERE rolname = $1", role)
             verb = "ALTER" if exists else "CREATE"
             await conn.execute(f"{verb} ROLE {role} LOGIN PASSWORD '{password}'{extra}")
         await conn.execute(f'CREATE DATABASE "{name}"')
         await conn.execute(f'REVOKE ALL ON DATABASE "{name}" FROM PUBLIC')
-        await conn.execute(f'GRANT CONNECT ON DATABASE "{name}" TO {MIGRATOR_ROLE}, {APP_ROLE}')
+        roles = ", ".join((MIGRATOR_ROLE, APP_ROLE, MEDIA_ROLE, AGENT_WORKER_ROLE))
+        await conn.execute(f'GRANT CONNECT ON DATABASE "{name}" TO {roles}')
     finally:
         await conn.close()
     db = await asyncpg.connect(_with_credentials(ADMIN_URL, *_admin_credentials(), name))
@@ -113,6 +143,8 @@ def run_migrations(migrator_url: str, target: str = "head", *, downgrade: bool =
     cfg.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
     cfg.attributes["migration_database_url"] = migrator_url
     cfg.attributes["runtime_role"] = APP_ROLE
+    cfg.attributes["media_role"] = MEDIA_ROLE
+    cfg.attributes["agent_worker_role"] = AGENT_WORKER_ROLE
     if downgrade:
         command.downgrade(cfg, target)
     else:
@@ -140,14 +172,9 @@ async def sync_agents(migrator_url: str) -> None:
 @pytest.fixture(scope="session")
 async def test_database() -> AsyncIterator[TestDatabase]:
     name = f"kbt_test_{secrets.token_hex(6)}"
-    migrator_pw, app_pw = secrets.token_urlsafe(18), secrets.token_urlsafe(18)
-    await _provision(name, migrator_pw, app_pw)
-    database = TestDatabase(
-        name=name,
-        admin_url=_with_credentials(ADMIN_URL, *_admin_credentials(), name),
-        migrator_url=_with_credentials(ADMIN_URL, MIGRATOR_ROLE, migrator_pw, name),
-        app_url=_with_credentials(ADMIN_URL, APP_ROLE, app_pw, name),
-    )
+    passwords = RolePasswords.generate()
+    await _provision(name, passwords)
+    database = passwords.database(name)
     try:
         await asyncio.to_thread(run_migrations, database.migrator_url)
         await sync_rbac(database.migrator_url)
@@ -184,8 +211,10 @@ async def _clean_state(request: pytest.FixtureRequest) -> AsyncIterator[None]:
     try:
         # CASCADE also empties every agent table that references tasks/users (runs, steps, approvals,
         # events, ledger, jobs, notifications).
+        # media_jobs references no user or task: it is listed explicitly.
         await conn.execute(
-            "TRUNCATE app.tasks, app.user_sessions, app.user_roles, app.users, app.worker_heartbeats CASCADE"
+            "TRUNCATE app.tasks, app.user_sessions, app.user_roles, app.users, app.worker_heartbeats, "
+            "app.media_jobs CASCADE"
         )
         await conn.execute(
             "UPDATE app.agent_controls SET all_runs_paused = false, reason = NULL, updated_by = NULL"
@@ -252,7 +281,13 @@ class Harness:
     idp: FakeIdentityProvider
     clock: OffsetClock
     app: Any
+    database: TestDatabase
     _clients: list[httpx.AsyncClient]
+    _closers: list[Callable[[], Awaitable[Any]]] = field(default_factory=list)
+
+    def on_close(self, closer: Callable[[], Awaitable[Any]]) -> None:
+        """Release a resource (e.g. a worker's own database engine) when the test ends."""
+        self._closers.append(closer)
 
     def client(self, **headers: str) -> httpx.AsyncClient:
         """A browser-like client with its own cookie jar (same-origin requests by default)."""
@@ -299,6 +334,7 @@ async def make_harness(
             idp=idp,
             clock=clock,
             app=create_app(settings, services=services),
+            database=test_database,
             _clients=[],
         )
         created.append(harness)
@@ -308,6 +344,8 @@ async def make_harness(
     for harness in created:
         for client in harness._clients:
             await client.aclose()
+        for closer in harness._closers:
+            await closer()
         await harness.services.aclose()
 
 

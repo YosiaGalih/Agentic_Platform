@@ -43,6 +43,15 @@ class Permission(StrEnum):
     APPROVALS_DECIDE_HIGH = "approvals.decide_high"
     SOCIAL_POSTS_PUBLISH = "social_posts.publish"
     CLIENT_MESSAGES_SEND = "client_messages.send"
+    # Phase 2: asset library and creative studio (docs/phase-2/DESIGN.md section 10).
+    ASSETS_READ = "assets.read"
+    ASSETS_UPLOAD = "assets.upload"
+    ASSETS_ARCHIVE = "assets.archive"
+    ASSETS_DOWNLOAD_ORIGINAL = "assets.download_original"
+    CREATIVE_READ = "creative.read"
+    CREATIVE_EDIT = "creative.edit"
+    CREATIVE_APPROVE = "creative.approve"
+    DELIVERIES_MANAGE = "deliveries.manage"
 
 
 @dataclass(frozen=True)
@@ -141,6 +150,46 @@ PERMISSIONS: Mapping[Permission, PermissionDefinition] = MappingProxyType(
                 PermissionScope.BUSINESS_UNIT,
                 "Send messages to clients and customers of a business unit.",
             ),
+            PermissionDefinition(
+                Permission.ASSETS_READ,
+                PermissionScope.BUSINESS_UNIT,
+                "Browse the asset library of a business unit and play its previews.",
+            ),
+            PermissionDefinition(
+                Permission.ASSETS_UPLOAD,
+                PermissionScope.BUSINESS_UNIT,
+                "Upload media to a business unit and edit asset details.",
+            ),
+            PermissionDefinition(
+                Permission.ASSETS_ARCHIVE,
+                PermissionScope.BUSINESS_UNIT,
+                "Archive assets of a business unit (soft delete; bytes are kept).",
+            ),
+            PermissionDefinition(
+                Permission.ASSETS_DOWNLOAD_ORIGINAL,
+                PermissionScope.BUSINESS_UNIT,
+                "Play or download the full-resolution original of an asset (audited).",
+            ),
+            PermissionDefinition(
+                Permission.CREATIVE_READ,
+                PermissionScope.BUSINESS_UNIT,
+                "View creative projects, briefs, storyboards and render versions.",
+            ),
+            PermissionDefinition(
+                Permission.CREATIVE_EDIT,
+                PermissionScope.BUSINESS_UNIT,
+                "Create creative projects, edit briefs and storyboards and request renders.",
+            ),
+            PermissionDefinition(
+                Permission.CREATIVE_APPROVE,
+                PermissionScope.BUSINESS_UNIT,
+                "Approve briefs and versions, request changes and confirm asset rights.",
+            ),
+            PermissionDefinition(
+                Permission.DELIVERIES_MANAGE,
+                PermissionScope.BUSINESS_UNIT,
+                "Create and revoke client delivery links for approved versions.",
+            ),
         )
     }
 )
@@ -190,6 +239,20 @@ _AGENT_OBSERVER = frozenset(
         Permission.AGENT_USAGE_READ,
     }
 )
+# Phase 2: those who make videos. Approving work and sending it to clients stays with Owner and
+# Administrator (creative.approve, deliveries.manage).
+_MEDIA_PRODUCER = frozenset(
+    {
+        Permission.ASSETS_READ,
+        Permission.ASSETS_UPLOAD,
+        Permission.ASSETS_ARCHIVE,
+        Permission.ASSETS_DOWNLOAD_ORIGINAL,
+        Permission.CREATIVE_READ,
+        Permission.CREATIVE_EDIT,
+    }
+)
+# Phase 2: those who only look (previews and render outputs, never originals).
+_MEDIA_VIEWER = frozenset({Permission.ASSETS_READ, Permission.CREATIVE_READ})
 
 ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
     {
@@ -220,7 +283,7 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 requires_mfa=False,
                 global_only=False,
                 privileged=False,
-                permissions=_OPERATOR,
+                permissions=_OPERATOR | _MEDIA_PRODUCER,
             ),
             RoleDefinition(
                 RoleCode.STOCK_OPERATOR,
@@ -229,7 +292,7 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 requires_mfa=False,
                 global_only=False,
                 privileged=False,
-                permissions=_OPERATOR,
+                permissions=_OPERATOR | _MEDIA_PRODUCER,
             ),
             RoleDefinition(
                 RoleCode.MARKETING_OPERATOR,
@@ -238,7 +301,7 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 requires_mfa=False,
                 global_only=False,
                 privileged=False,
-                permissions=_OPERATOR | {Permission.SOCIAL_POSTS_PUBLISH},
+                permissions=_OPERATOR | {Permission.SOCIAL_POSTS_PUBLISH} | _MEDIA_VIEWER,
             ),
             RoleDefinition(
                 RoleCode.SALES_CS,
@@ -269,7 +332,8 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 permissions=frozenset(
                     {Permission.OFFICE_OVERVIEW_READ, Permission.TASKS_READ, Permission.AUDIT_READ}
                 )
-                | _AGENT_OBSERVER,
+                | _AGENT_OBSERVER
+                | _MEDIA_VIEWER,
             ),
         )
     }

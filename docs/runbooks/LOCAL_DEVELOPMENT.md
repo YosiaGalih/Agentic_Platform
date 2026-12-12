@@ -26,13 +26,16 @@ make up
 `make up` = `make secrets` (buat secret acak di `./.secrets` bila belum ada) → `make build` (3 image) →
 `docker compose up -d --wait`. Urutan start yang dijaga Compose:
 
-1. `postgres` — saat volume masih kosong, `infra/postgres/initdb/10-roles.sh` membuat role `kbt_migrator`
-   (pemilik schema `app`) dan `kbt_app` (runtime, `NOBYPASSRLS`, limit 50 koneksi).
+1. `postgres`, lalu `db-roles` (sekali jalan) — `infra/postgres/roles.sh` membuat role yang belum ada dan
+   menerapkan ulang atribut serta password-nya: `kbt_migrator` (pemilik schema `app`), `kbt_app` (runtime API,
+   limit 50 koneksi), `kbt_agent_worker` (worker agent) dan `kbt_media` (media worker, Phase 2); ketiga role
+   runtime `NOBYPASSRLS` dan tidak memiliki objek apa pun. Saat volume masih kosong, initdb menjalankan skrip
+   yang sama; volume lama mendapat role baru tanpa `make reset`.
 2. `redis` — `infra/redis/start.sh` menulis konfigurasi ACL (user `default` mati; `kbt_api` hanya boleh
    `oidc:tx:*` dan `rl:*` dengan perintah yang dipakai aplikasi).
 3. `dev-idp` — IdP OpenID Connect lokal (ADR-006).
-4. `migrate` (sekali jalan) — `alembic upgrade head` → `sync-rbac` → `seed-dev` → `audit-verify`. Bila salah
-   satu gagal, `api` tidak start.
+4. `migrate` (sekali jalan, setelah `db-roles`) — `alembic upgrade head` → `sync-rbac` → `sync-agents` →
+   `seed-dev` → `audit-verify`. Bila salah satu gagal, `api` dan `worker` tidak start.
 5. `api`, `web`, lalu `edge` (nginx) yang menjadi satu-satunya pintu masuk aplikasi.
 
 Buka **http://localhost:3000** (harus `localhost`; Host lain, termasuk `127.0.0.1`, dijawab `421` oleh edge),

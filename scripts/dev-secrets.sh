@@ -10,8 +10,8 @@
 #
 # Rotation (docs/runbooks/SECRET_MANAGEMENT.md): delete a password file and run this script again,
 # then recreate the containers that mount it. Files are replaced (new inode), so a running container
-# keeps the old value until it is recreated. The database role passwords are set only when the data
-# volume is initialised: change them with ALTER ROLE as the runbook shows, no reset needed. Never
+# keeps the old value until it is recreated. The database role passwords are applied by the db-roles
+# service (infra/postgres/roles.sh) on every `make up`, so a new one takes effect without a reset. Never
 # delete audit_hmac_keys: prepend a new key instead, or the existing audit chain cannot be verified.
 # The Anthropic API key is never generated here: scripts/anthropic-key.sh stores a real one on request.
 set -eu
@@ -58,6 +58,8 @@ chmod 0700 "$dir"
 ensure_random postgres_password 40
 ensure_random db_migrator_password 40
 ensure_random db_app_password 40
+ensure_random db_media_password 40
+ensure_random db_agent_worker_password 40
 ensure_random redis_password 40
 ensure_random oidc_client_secret 48
 
@@ -71,6 +73,8 @@ fi
 # Connection strings are derived from the passwords above (always rewritten, so they stay in sync).
 write_secret database_url "postgresql://kbt_app:$(read_secret db_app_password)@postgres:5432/kbt"
 write_secret migration_database_url "postgresql://kbt_migrator:$(read_secret db_migrator_password)@postgres:5432/kbt"
+write_secret agent_worker_database_url \
+    "postgresql://kbt_agent_worker:$(read_secret db_agent_worker_password)@postgres:5432/kbt"
 write_secret redis_url "redis://kbt_api:$(read_secret redis_password)@redis:6379/0"
-echo "derived   database_url migration_database_url redis_url"
+echo "derived   database_url migration_database_url agent_worker_database_url redis_url"
 echo "secrets directory: ${dir} (never commit it; it is listed in .gitignore)"

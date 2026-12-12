@@ -6,7 +6,7 @@
 #
 # Topology (docs/runbooks/LOCAL_DEVELOPMENT.md):
 #   browser -> edge (nginx, 127.0.0.1:3000) -> /api/* api:8000 | /* web:3000
-#   api -> postgres, redis, dev-idp           migrate (one-shot) -> postgres
+#   api -> postgres, redis, dev-idp           db-roles, then migrate (one-shots) -> postgres
 #   worker (AI agents) -> postgres            nothing connects to the worker
 # Only edge and dev-idp publish ports, on 127.0.0.1. The other networks are internal (no egress).
 # The worker runs the scripted planner here (no model, no network, no key). To use Claude, add
@@ -51,10 +51,11 @@ services:
       POSTGRES_DB: kbt
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       POSTGRES_INITDB_ARGS: "--auth-local=scram-sha-256 --auth-host=scram-sha-256"
-    secrets: [postgres_password, db_migrator_password, db_app_password]
+    secrets: [postgres_password, db_migrator_password, db_app_password, db_media_password, db_agent_worker_password]
     volumes:
       - pgdata:/var/lib/postgresql
       - ./infra/postgres/initdb:/docker-entrypoint-initdb.d:ro
+      - ./infra/postgres/roles.sh:/opt/kbt/roles.sh:ro
     tmpfs:
       - /var/run/postgresql:size=8m,mode=1777
       - /tmp:size=64m,mode=1777
@@ -111,6 +112,32 @@ services:
     networks: [idp, idp_public]
     restart: unless-stopped
 
+  db-roles:
+    <<: *hardening
+    image: postgres:18.7-alpine
+    user: "70:70"
+    # Applies infra/postgres/roles.sh on every start, as the bootstrap superuser: an existing volume gets the roles
+    # added by later phases (kbt_media, kbt_agent_worker) and any rotated role password, without a reset.
+    entrypoint: ["/bin/sh", "/opt/kbt/roles.sh"]
+    command: []
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGDATABASE: kbt
+      PGCONNECT_TIMEOUT: "10"
+      KBT_SUPERUSER_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password, db_migrator_password, db_app_password, db_media_password, db_agent_worker_password]
+    volumes:
+      - ./infra/postgres/roles.sh:/opt/kbt/roles.sh:ro
+    tmpfs:
+      - /tmp:size=1m,mode=1777
+    networks: [data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   migrate:
     <<: *hardening
     image: kbt-api:dev
@@ -128,13 +155,16 @@ services:
         python -m app.cli audit-verify
     environment:
       <<: *api-environment
+      # Roles the migrations grant privileges to (backend/migrations/env.py); roles.sh creates them.
+      DB_MEDIA_ROLE: kbt_media
+      DB_AGENT_WORKER_ROLE: kbt_agent_worker
     secrets: [migration_database_url, database_url, redis_url, oidc_client_secret, audit_hmac_keys]
     tmpfs:
       - /tmp:size=16m,mode=1777
     networks: [data]
     depends_on:
-      postgres:
-        condition: service_healthy
+      db-roles:
+        condition: service_completed_successfully
     restart: "no"
 
   api:
@@ -171,11 +201,14 @@ services:
       LOG_LEVEL: INFO
       LOG_JSON: "true"
       KBT_SECRETS_DIR: /run/secrets
-      DB_RUNTIME_ROLE: kbt_app
       AGENT_PROVIDER: scripted
       WORKER_HEARTBEAT_FILE: /tmp/worker-heartbeat
-    # The database and the audit key only: no Redis, no OIDC secret, no model key in this file.
-    secrets: [database_url, audit_hmac_keys]
+    # The database and the audit key only: no Redis, no OIDC secret, no model key in this file. The worker connects
+    # as its own role, kbt_agent_worker (agent tables and the few columns it reads; never e-mail addresses).
+    secrets:
+      - source: agent_worker_database_url
+        target: database_url
+      - audit_hmac_keys
     tmpfs:
       - /tmp:size=16m,mode=1777
     networks: [data]
@@ -267,6 +300,10 @@ secrets:
     file: ./.secrets/db_migrator_password
   db_app_password:
     file: ./.secrets/db_app_password
+  db_media_password:
+    file: ./.secrets/db_media_password
+  db_agent_worker_password:
+    file: ./.secrets/db_agent_worker_password
   redis_password:
     file: ./.secrets/redis_password
   oidc_client_secret:
@@ -277,5 +314,7 @@ secrets:
     file: ./.secrets/database_url
   migration_database_url:
     file: ./.secrets/migration_database_url
+  agent_worker_database_url:
+    file: ./.secrets/agent_worker_database_url
   redis_url:
     file: ./.secrets/redis_url

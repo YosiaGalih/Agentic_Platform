@@ -17,6 +17,8 @@ from app.domains.agents.pricing import TokenUsage
 from app.domains.agents.providers.base import PlanRequest, PlanResponse, ToolProposal
 from app.domains.agents.providers.scripted import ScriptedProvider
 from app.domains.agents.runtime import WorkerContext
+from app.domains.audit.service import AuditWriter
+from app.infrastructure.db import Database
 from app.worker import Worker
 
 from tests.conftest import Harness, SeededUser, SeedUser, login
@@ -98,11 +100,12 @@ AGENT_SETTINGS = (
 def make_worker(
     harness: Harness, provider: Any | None = None, *, worker_id: str = "test-worker-1", **overrides: Any
 ) -> Worker:
+    """A worker connected as the agent worker's own database role (its grants are tested by every agent
+    test), sharing the harness clock and audit keys."""
     api = harness.settings
     values: dict[str, Any] = {
         "app_env": "test",
-        "database_url": api.database_url.get_secret_value(),
-        "db_runtime_role": api.db_runtime_role,
+        "database_url": harness.database.agent_worker_url,
         "audit_hmac_keys": api.audit_hmac_keys.get_secret_value(),
         "log_json": True,
         "worker_id": worker_id,
@@ -110,9 +113,13 @@ def make_worker(
     values.update({name: getattr(api, name) for name in AGENT_SETTINGS})
     values.update(overrides)
     settings = WorkerSettings(**values)
+    database = Database(
+        settings.async_database_url, pool_size=2, max_overflow=2, application_name="kbt-worker-test"
+    )
+    harness.on_close(database.dispose)
     ctx = WorkerContext(
-        database=harness.services.database,
-        audit=harness.services.audit,
+        database=database,
+        audit=AuditWriter(database, settings.audit_keyring, harness.clock),
         clock=harness.clock,
         settings=settings,
         provider=provider or ScriptedProvider(),
