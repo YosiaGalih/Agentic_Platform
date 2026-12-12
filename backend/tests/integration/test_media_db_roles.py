@@ -314,23 +314,23 @@ async def test_one_decision_per_version_and_one_active_render_per_project(
     with pytest.raises(asyncpg.exceptions.UniqueViolationError):
         await admin_db.execute(decision, uuid.uuid4(), *args, "REQUEST_CHANGES", studio["user"])
 
-    render = (
-        "INSERT INTO app.render_jobs (id, business_unit_id, project_id, storyboard_id, profile, status, "
-        "requested_by, "
-        "created_at, updated_at) VALUES ($1, $2, $3, $4, 'landscape_1080p', $5, $6, now(), now())"
-    )
-    await admin_db.execute(
-        render, uuid.uuid4(), stock["unit"], stock["project"], stock["storyboard"], "QUEUED", studio["user"]
-    )
+    await admin_db.execute(*_insert("render_jobs", _render(stock, studio["user"])))
+    with pytest.raises(asyncpg.exceptions.UniqueViolationError):
+        await admin_db.execute(*_insert("render_jobs", _render(stock, studio["user"])))
+    # An idempotency key names one request of its user.
+    first = _render(stock, studio["user"]) | {"status": "FAILED", "failure_code": "RENDER_FAILED"}
+    await admin_db.execute(*_insert("render_jobs", first))
     with pytest.raises(asyncpg.exceptions.UniqueViolationError):
         await admin_db.execute(
-            render,
-            uuid.uuid4(),
-            stock["unit"],
-            stock["project"],
-            stock["storyboard"],
-            "QUEUED",
-            studio["user"],
+            *_insert(
+                "render_jobs",
+                _render(stock, studio["user"])
+                | {
+                    "status": "FAILED",
+                    "failure_code": "RENDER_FAILED",
+                    "idempotency_key": first["idempotency_key"],
+                },
+            )
         )
 
 
@@ -705,6 +705,62 @@ async def test_runtime_role_cannot_insert_what_the_media_worker_decides(
             await app_db.execute(*_insert("assets", rows["assets"]))
         with pytest.raises(Denied, match="row-level security policy"):
             await app_db.execute(*_insert(table, rows[table]))
+
+
+def _render(unit: dict[str, Any], user: uuid.UUID) -> dict[str, Any]:
+    """The row ``RenderService.request`` writes: a QUEUED render with nothing the media worker finds out."""
+    render, now = uuid.uuid4(), datetime.now(UTC)
+    return {
+        "id": render,
+        "business_unit_id": unit["unit"],
+        "project_id": unit["project"],
+        "storyboard_id": unit["storyboard"],
+        "profile": "landscape_1080p",
+        "status": "QUEUED",
+        "requested_by": user,
+        "idempotency_key": f"render-{render}",
+        "request_fingerprint": HASH,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+
+async def test_runtime_role_requests_a_render_as_queued(
+    app_db: asyncpg.Connection, studio: dict[str, Any]
+) -> None:
+    stock = studio["units"]["STOCK_VIDEO"]
+    async with app_db.transaction():
+        await _in_unit(app_db, stock["unit"])
+        assert await app_db.execute(*_insert("render_jobs", _render(stock, studio["user"]))) == "INSERT 0 1"
+
+
+RenderOverrides = Callable[[dict[str, Any], datetime], dict[str, Any]]
+RENDER_DECISIONS: dict[str, RenderOverrides] = {
+    "rendering": lambda unit, now: {"status": "RENDERING", "started_at": now},
+    "in QA": lambda unit, now: {"status": "QA"},
+    "succeeded": lambda unit, now: {"status": "SUCCEEDED", "output_version_id": unit["version"]},
+    "failed": lambda unit, now: {"status": "FAILED", "failure_code": "RENDER_FAILED", "finished_at": now},
+    "failed QA": lambda unit, now: {"status": "QA_FAILED", "failure_code": "QA_TOO_MUCH_BLACK"},
+    "a failure code": lambda unit, now: {"failure_code": "RENDER_FAILED"},
+    "a QA report": lambda unit, now: {"qa_report": '{"failures": []}'},
+    "tool versions": lambda unit, now: {"tool_versions": '{"ffmpeg": "9.1"}'},
+    "a start": lambda unit, now: {"started_at": now},
+    "an end": lambda unit, now: {"finished_at": now},
+}
+
+
+@pytest.mark.parametrize("case", list(RENDER_DECISIONS))
+async def test_runtime_role_cannot_insert_how_a_render_ends(
+    app_db: asyncpg.Connection, studio: dict[str, Any], case: str
+) -> None:
+    """How a render goes is the media worker's to say: the API role has no UPDATE on render jobs, and a
+    restrictive policy holds its INSERT to a QUEUED render with nothing found out yet."""
+    stock = studio["units"]["STOCK_VIDEO"]
+    row = _render(stock, studio["user"]) | RENDER_DECISIONS[case](stock, datetime.now(UTC))
+    async with app_db.transaction():
+        await _in_unit(app_db, stock["unit"])
+        with pytest.raises(Denied, match="row-level security policy"):
+            await app_db.execute(*_insert("render_jobs", row))
 
 
 async def test_delivery_link_unit_reveals_only_the_unit(

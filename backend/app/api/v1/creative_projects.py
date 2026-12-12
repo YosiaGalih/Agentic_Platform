@@ -1,12 +1,12 @@
-"""Creative Studio: projects, the assets each one uses, and versioned briefs (docs/phase-2/DESIGN.md sections
-5.2, 5.5 and 12)."""
+"""Creative Studio: projects, the assets each one uses, versioned briefs and storyboards, renders
+(docs/phase-2/DESIGN.md sections 5.2, 5.3, 5.5 and 12)."""
 
 from __future__ import annotations
 
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Header, Query, Response
 
 from app.api.deps import PrincipalDep, ServicesDep, UowDep
 from app.api.v1.assets import asset_out
@@ -21,6 +21,11 @@ from app.api.v1.schemas import (
     CreativeProjectPageOut,
     CreativeProjectUpdate,
     ProjectStatusName,
+    QaReportOut,
+    RenderJobOut,
+    RenderPageOut,
+    RenderRequestedOut,
+    RenderRequestIn,
     SelectedAssetListOut,
     SelectedAssetOut,
     StoryboardCreatedOut,
@@ -30,6 +35,7 @@ from app.api.v1.schemas import (
 )
 from app.domains.creative.briefs import BriefContent, BriefView
 from app.domains.creative.projects import NewProject, ProjectView, SelectedAsset
+from app.domains.creative.renders import RenderView
 from app.domains.creative.storyboard import StoryboardSpec
 from app.domains.creative.storyboards import StoryboardView
 
@@ -100,6 +106,26 @@ def storyboard_out(storyboard: StoryboardView) -> StoryboardOut:
         created_by=UserRef(id=storyboard.created_by_id, display_name=storyboard.created_by_name),
         created_by_run_id=storyboard.created_by_run_id,
         created_at=storyboard.created_at,
+    )
+
+
+def render_out(render: RenderView) -> RenderJobOut:
+    return RenderJobOut(
+        id=render.id,
+        project_id=render.project_id,
+        storyboard_id=render.storyboard_id,
+        storyboard_version=render.storyboard_version,
+        profile=render.profile,
+        status=render.status,  # a CHECK constraint holds it to RenderStatusName
+        failure_code=render.failure_code,
+        qa_report=None if render.qa_report is None else QaReportOut.model_validate(render.qa_report),
+        output_version_id=render.output_version_id,
+        output_version_number=render.output_version_number,
+        requested_by=UserRef(id=render.requested_by_id, display_name=render.requested_by_name),
+        created_at=render.created_at,
+        started_at=render.started_at,
+        finished_at=render.finished_at,
+        updated_at=render.updated_at,
     )
 
 
@@ -284,3 +310,47 @@ async def get_storyboard(
     uow: UowDep,
 ) -> StoryboardOut:
     return storyboard_out(await services.creative_storyboards.get(uow, principal, project_id, storyboard_id))
+
+
+# ---------------------------------------------------------------------- renders
+@router.get("/{project_id}/renders", response_model=RenderPageOut)
+async def list_renders(
+    project_id: uuid.UUID,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    cursor: Annotated[str | None, Query(max_length=200)] = None,
+) -> RenderPageOut:
+    page = await services.creative_renders.list(uow, principal, project_id, limit=limit, cursor=cursor)
+    return RenderPageOut(items=[render_out(r) for r in page.items], next_cursor=page.next_cursor)
+
+
+@router.post("/{project_id}/renders", status_code=202, response_model=RenderRequestedOut)
+async def request_render(
+    project_id: uuid.UUID,
+    body: RenderRequestIn,
+    response: Response,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+    idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=100)],
+) -> RenderRequestedOut:
+    """Queue a render of a storyboard version; the media worker makes it. One render at a time per project
+    (409 ``RENDER_ALREADY_ACTIVE``). The storyboard is checked again against the project's assets as they are
+    now (409 ``STORYBOARD_INVALID`` with ``field_errors``). A retry with the same ``Idempotency-Key`` returns
+    the same render (header ``Idempotent-Replayed: true``)."""
+    requested = await services.creative_renders.request(
+        uow, principal, project_id, body.storyboard_id, idempotency_key
+    )
+    await uow.commit()
+    if requested.replayed:
+        response.headers["Idempotent-Replayed"] = "true"
+    return RenderRequestedOut(render=render_out(requested.render), project=project_out(requested.project))
+
+
+@router.get("/{project_id}/renders/{render_id}", response_model=RenderJobOut)
+async def get_render(
+    project_id: uuid.UUID, render_id: uuid.UUID, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+) -> RenderJobOut:
+    return render_out(await services.creative_renders.get(uow, principal, project_id, render_id))

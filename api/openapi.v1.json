@@ -2523,6 +2523,260 @@
         "title": "OverviewTotals",
         "type": "object"
       },
+      "QaAnalysisOut": {
+        "properties": {
+          "black_ms": {
+            "description": "Black pictures, in intervals of at least half a second.",
+            "title": "Black Ms",
+            "type": "integer"
+          },
+          "frozen_ms": {
+            "description": "Frozen pictures, in intervals of at least half a second.",
+            "title": "Frozen Ms",
+            "type": "integer"
+          },
+          "loudness_lufs": {
+            "description": "Integrated loudness (EBU R128); silence measures -70.",
+            "title": "Loudness Lufs",
+            "type": "number"
+          }
+        },
+        "required": [
+          "black_ms",
+          "frozen_ms",
+          "loudness_lufs"
+        ],
+        "title": "QaAnalysisOut",
+        "type": "object"
+      },
+      "QaFormatOut": {
+        "properties": {
+          "audio_codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Codec"
+          },
+          "audio_streams": {
+            "title": "Audio Streams",
+            "type": "integer"
+          },
+          "channels": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channels"
+          },
+          "container": {
+            "title": "Container",
+            "type": "string"
+          },
+          "frame_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Average frame rate as a fraction, e.g. 30/1.",
+            "title": "Frame Rate"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "nominal_frame_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nominal Frame Rate"
+          },
+          "other_streams": {
+            "title": "Other Streams",
+            "type": "integer"
+          },
+          "pixel_format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pixel Format"
+          },
+          "sample_rate": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Rate"
+          },
+          "square_pixels": {
+            "title": "Square Pixels",
+            "type": "boolean"
+          },
+          "video_codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Codec"
+          },
+          "video_profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Profile"
+          },
+          "video_streams": {
+            "title": "Video Streams",
+            "type": "integer"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "container",
+          "video_streams",
+          "audio_streams",
+          "other_streams",
+          "video_codec",
+          "video_profile",
+          "pixel_format",
+          "width",
+          "height",
+          "square_pixels",
+          "frame_rate",
+          "nominal_frame_rate",
+          "audio_codec",
+          "sample_rate",
+          "channels"
+        ],
+        "title": "QaFormatOut",
+        "type": "object"
+      },
+      "QaReportOut": {
+        "description": "What automatic QA measured on the output (docs/phase-2/DESIGN.md section 8). Each stage runs only if\nthe one before passed, so later fields may be missing. ``failures`` and ``warnings`` are codes such as\n``QA_TOO_MUCH_BLACK``; a warning never fails a render.",
+        "properties": {
+          "analysis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QaAnalysisOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "boxes": {
+            "description": "Top-level MP4 boxes, in file order.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Boxes",
+            "type": "array"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Decoded duration of the output.",
+            "title": "Duration Ms"
+          },
+          "expected_duration_ms": {
+            "title": "Expected Duration Ms",
+            "type": "integer"
+          },
+          "failures": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Failures",
+            "type": "array"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QaFormatOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "still_ms": {
+            "description": "How long the timeline shows still images (not judged as frozen).",
+            "title": "Still Ms",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "expected_duration_ms",
+          "still_ms"
+        ],
+        "title": "QaReportOut",
+        "type": "object"
+      },
       "ReadinessOut": {
         "properties": {
           "checks": {
@@ -2567,6 +2821,174 @@
         "title": "ReasonBody",
         "type": "object"
       },
+      "RenderJobOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a render failed: the first QA failure for QA_FAILED, otherwise e.g. ASSET_UNAVAILABLE, RENDER_FAILED, RENDER_TIMEOUT or RENDER_UNAVAILABLE.",
+            "title": "Failure Code"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "output_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Version Id"
+          },
+          "output_version_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Version Number"
+          },
+          "profile": {
+            "title": "Profile",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "qa_report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QaReportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requested_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "QUEUED",
+              "RENDERING",
+              "QA",
+              "SUCCEEDED",
+              "QA_FAILED",
+              "FAILED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "storyboard_id": {
+            "format": "uuid",
+            "title": "Storyboard Id",
+            "type": "string"
+          },
+          "storyboard_version": {
+            "title": "Storyboard Version",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "storyboard_id",
+          "storyboard_version",
+          "profile",
+          "status",
+          "failure_code",
+          "qa_report",
+          "output_version_id",
+          "output_version_number",
+          "requested_by",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "updated_at"
+        ],
+        "title": "RenderJobOut",
+        "type": "object"
+      },
+      "RenderPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RenderJobOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "RenderPageOut",
+        "type": "object"
+      },
       "RenderProfile": {
         "enum": [
           "landscape_1080p",
@@ -2575,6 +2997,38 @@
         ],
         "title": "RenderProfile",
         "type": "string"
+      },
+      "RenderRequestIn": {
+        "additionalProperties": false,
+        "description": "Render one storyboard version of the project. The render's profile is the storyboard's.",
+        "properties": {
+          "storyboard_id": {
+            "format": "uuid",
+            "title": "Storyboard Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "storyboard_id"
+        ],
+        "title": "RenderRequestIn",
+        "type": "object"
+      },
+      "RenderRequestedOut": {
+        "properties": {
+          "project": {
+            "$ref": "#/components/schemas/CreativeProjectOut"
+          },
+          "render": {
+            "$ref": "#/components/schemas/RenderJobOut"
+          }
+        },
+        "required": [
+          "render",
+          "project"
+        ],
+        "title": "RenderRequestedOut",
+        "type": "object"
       },
       "RequiredReasonBody": {
         "additionalProperties": false,
@@ -6488,6 +6942,194 @@
           }
         },
         "summary": "Approve Brief",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/renders": {
+      "get": {
+        "operationId": "list_renders_api_v1_creative_projects__project_id__renders_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Renders",
+        "tags": [
+          "creative-projects"
+        ]
+      },
+      "post": {
+        "description": "Queue a render of a storyboard version; the media worker makes it. One render at a time per project\n(409 ``RENDER_ALREADY_ACTIVE``). The storyboard is checked again against the project's assets as they are\nnow (409 ``STORYBOARD_INVALID`` with ``field_errors``). A retry with the same ``Idempotency-Key`` returns\nthe same render (header ``Idempotent-Replayed: true``).",
+        "operationId": "request_render_api_v1_creative_projects__project_id__renders_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderRequestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderRequestedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Request Render",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/renders/{render_id}": {
+      "get": {
+        "operationId": "get_render_api_v1_creative_projects__project_id__renders__render_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "render_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Render Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderJobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Render",
         "tags": [
           "creative-projects"
         ]

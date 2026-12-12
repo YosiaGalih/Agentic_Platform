@@ -172,6 +172,52 @@ async def create_brief(client: httpx.AsyncClient, project_id: str, **overrides: 
     return dict(response.json())
 
 
+def video_scene(asset: StoredAsset, **fields: Any) -> dict[str, Any]:
+    """A storyboard scene that plays a whole clip, cut in, with its own sound."""
+    scene: dict[str, Any] = {
+        "asset_version_id": str(asset.version_id),
+        "kind": "VIDEO",
+        "fit": "FILL",
+        "keep_audio": True,
+        "audio_volume": 1,
+        "transition": "CUT",
+        "transition_s": 0.5,
+    }
+    scene.update(fields)
+    return scene
+
+
+async def planned_project(
+    creative: Member, owner: Member, *assets: StoredAsset, spec: dict[str, Any] | None = None
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A project of ``creative``'s unit with ``assets`` selected, its brief approved by ``owner`` and a first
+    storyboard (``spec``; by default each asset played whole). Returns the project, now PLANNED, and the
+    storyboard."""
+    project = await create_project(creative.client, creative.unit)
+    for asset in assets:
+        selected = await creative.client.post(
+            f"{PROJECTS}/{project['id']}/assets", json={"asset_id": str(asset.id)}
+        )
+        assert selected.status_code == 201, selected.text
+    brief = await create_brief(creative.client, project["id"])
+    approved = await owner.client.post(f"{PROJECTS}/{project['id']}/briefs/{brief['id']}/approve")
+    assert approved.status_code == 200, approved.text
+    document = spec or {"profile": "vertical_1080p", "scenes": [video_scene(asset) for asset in assets]}
+    written = await creative.client.post(f"{PROJECTS}/{project['id']}/storyboards", json=document)
+    assert written.status_code == 201, written.text
+    return dict(written.json()["project"]), dict(written.json()["storyboard"])
+
+
+async def request_render(
+    client: httpx.AsyncClient, project_id: str, storyboard_id: str, key: str | None = None
+) -> httpx.Response:
+    return await client.post(
+        f"{PROJECTS}/{project_id}/renders",
+        json={"storyboard_id": storyboard_id},
+        headers={"Idempotency-Key": key or f"render-{uuid.uuid4()}"},
+    )
+
+
 async def finalize(admin_db: asyncpg.Connection, project_id: str, version_id: uuid.UUID) -> None:
     """Stand in for an approved review (Task 14): the project's content is frozen until it is reopened."""
     await admin_db.execute(

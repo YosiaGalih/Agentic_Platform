@@ -21,6 +21,8 @@ const KIND_LABELS: Record<string, string> = {
   ASSET_READY: 'Aset siap',
   ASSET_REJECTED: 'Upload ditolak',
   ASSET_QUARANTINED: 'Upload dikarantina',
+  RENDER_SUCCEEDED: 'Render selesai',
+  RENDER_FAILED: 'Render gagal',
 };
 
 /** The signed-in user's own in-app notifications (the API never returns anyone else's). */

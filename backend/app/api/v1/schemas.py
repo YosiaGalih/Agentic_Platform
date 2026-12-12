@@ -877,6 +877,85 @@ class StoryboardCreatedOut(BaseModel):
     project: CreativeProjectOut  # the first storyboard moves the project to PLANNED
 
 
+class RenderRequestIn(RequestModel):
+    """Render one storyboard version of the project. The render's profile is the storyboard's."""
+
+    storyboard_id: uuid.UUID
+
+
+class QaFormatOut(BaseModel):
+    container: str
+    video_streams: int
+    audio_streams: int
+    other_streams: int
+    video_codec: str | None
+    video_profile: str | None
+    pixel_format: str | None
+    width: int | None
+    height: int | None
+    square_pixels: bool
+    frame_rate: str | None = Field(description="Average frame rate as a fraction, e.g. 30/1.")
+    nominal_frame_rate: str | None
+    audio_codec: str | None
+    sample_rate: int | None
+    channels: int | None
+
+
+class QaAnalysisOut(BaseModel):
+    black_ms: int = Field(description="Black pictures, in intervals of at least half a second.")
+    frozen_ms: int = Field(description="Frozen pictures, in intervals of at least half a second.")
+    loudness_lufs: float = Field(description="Integrated loudness (EBU R128); silence measures -70.")
+
+
+class QaReportOut(BaseModel):
+    """What automatic QA measured on the output (docs/phase-2/DESIGN.md section 8). Each stage runs only if
+    the one before passed, so later fields may be missing. ``failures`` and ``warnings`` are codes such as
+    ``QA_TOO_MUCH_BLACK``; a warning never fails a render."""
+
+    format: QaFormatOut | None = None
+    boxes: list[str] = Field(default_factory=list, description="Top-level MP4 boxes, in file order.")
+    duration_ms: int | None = Field(default=None, description="Decoded duration of the output.")
+    expected_duration_ms: int
+    still_ms: int = Field(description="How long the timeline shows still images (not judged as frozen).")
+    analysis: QaAnalysisOut | None = None
+    failures: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+RenderStatusName = Literal["QUEUED", "RENDERING", "QA", "SUCCEEDED", "QA_FAILED", "FAILED"]
+
+
+class RenderJobOut(BaseModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    storyboard_id: uuid.UUID
+    storyboard_version: int
+    profile: str
+    status: RenderStatusName
+    failure_code: str | None = Field(
+        description="Why a render failed: the first QA failure for QA_FAILED, otherwise e.g. "
+        "ASSET_UNAVAILABLE, RENDER_FAILED, RENDER_TIMEOUT or RENDER_UNAVAILABLE."
+    )
+    qa_report: QaReportOut | None
+    output_version_id: uuid.UUID | None  # the version a SUCCEEDED render made
+    output_version_number: int | None
+    requested_by: UserRef
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    updated_at: datetime
+
+
+class RenderPageOut(BaseModel):
+    items: list[RenderJobOut]
+    next_cursor: str | None
+
+
+class RenderRequestedOut(BaseModel):
+    render: RenderJobOut
+    project: CreativeProjectOut  # PLANNED and REVIEW go to EDITING
+
+
 # ---------------------------------------------------------------------- health
 class HealthOut(BaseModel):
     status: Literal["ok"]

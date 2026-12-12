@@ -404,10 +404,13 @@ def upgrade() -> None:
             ),
             failure_code varchar(60) CHECK (failure_code IS NULL OR failure_code {CODE}),
             requested_by uuid NOT NULL REFERENCES app.users (id) ON DELETE RESTRICT,
+            idempotency_key varchar(100) NOT NULL CHECK (idempotency_key ~ '^[A-Za-z0-9._:-]{{8,100}}$'),
+            request_fingerprint char(64) NOT NULL CHECK (request_fingerprint {SHA256}),
             created_at timestamptz NOT NULL,
             started_at timestamptz,
             finished_at timestamptz,
             updated_at timestamptz NOT NULL,
+            CONSTRAINT uq_render_jobs_idempotency UNIQUE (requested_by, idempotency_key),
             CONSTRAINT uq_render_jobs_id_business_unit UNIQUE (id, business_unit_id),
             CONSTRAINT fk_render_jobs_project_same_unit FOREIGN KEY (project_id, business_unit_id)
                 REFERENCES app.creative_projects (id, business_unit_id) ON DELETE RESTRICT,
@@ -647,6 +650,13 @@ def upgrade() -> None:
     op.execute(
         "CREATE POLICY asset_versions_api_inserts_new_uploads ON app.asset_versions AS RESTRICTIVE FOR INSERT "
         f"TO \"{runtime}\" WITH CHECK (provenance = 'UPLOAD' AND scan_status = 'SCANNING' AND {unset})"
+    )
+    # The API requests renders; only the media worker says how one went. Same reason: the API role inserts
+    # a QUEUED render with nothing the worker finds out, and has no UPDATE on render_jobs at all.
+    op.execute(
+        f'CREATE POLICY render_jobs_api_inserts_queued ON app.render_jobs AS RESTRICTIVE FOR INSERT TO "{runtime}" '
+        "WITH CHECK (status = 'QUEUED' AND output_version_id IS NULL AND qa_report IS NULL "
+        "AND tool_versions IS NULL AND failure_code IS NULL AND started_at IS NULL AND finished_at IS NULL)"
     )
 
     # The agent worker's drafting tools lock the project row and move it from BRIEF_APPROVED to PLANNED, nothing

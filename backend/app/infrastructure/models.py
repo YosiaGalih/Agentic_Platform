@@ -557,6 +557,8 @@ class RenderJob(Base):
     tool_versions: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     failure_code: Mapped[str | None] = mapped_column(String(60))
     requested_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    idempotency_key: Mapped[str] = mapped_column(String(100))
+    request_fingerprint: Mapped[str] = mapped_column(CHAR(64))
     created_at: Mapped[datetime] = _ts()
     started_at: Mapped[datetime | None] = _ts()
     finished_at: Mapped[datetime | None] = _ts()
