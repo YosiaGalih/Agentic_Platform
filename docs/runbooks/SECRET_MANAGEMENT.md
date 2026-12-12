@@ -1,8 +1,9 @@
 # Runbook — Manajemen dan rotasi secret
 
 - **Terkait:** ADR-004, CLAUDE.md aturan #1 dan #10, `INCIDENT_RESPONSE.md` §3, `LOCAL_DEVELOPMENT.md`.
-- **Status validasi:** keenam prosedur di §3 dijalankan di stack lokal pada 2026-12-11, dan hasilnya dicatat di
-  setiap bagian. Belum ada lingkungan produksi, jadi §4 adalah rancangan dan **belum** pernah diuji.
+- **Status validasi:** prosedur §3.1–§3.6 dijalankan di stack lokal pada 2026-12-11 (§3.2 diulang 2026-12-12),
+  dan §3.7 pada 2026-12-12. Hasilnya dicatat di setiap bagian. Belum ada lingkungan produksi, jadi §4 adalah
+  rancangan dan **belum** pernah diuji.
 
 ## 1. Inventaris secret
 
@@ -17,9 +18,14 @@
 | `postgres_password` | `postgres` (initdb), `db-roles`, `make backup`, `make restore-drill` | acak 40 karakter | superuser, hanya lokal |
 | `db_migrator_password`, `db_app_password`, `db_media_password`, `db_agent_worker_password` | `postgres` (initdb), `db-roles` | acak 40 karakter | `db-roles` (`infra/postgres/roles.sh`) membuat role yang belum ada dan menerapkan ulang password setiap `make up` |
 | `redis_password` | `redis` (hash ACL dibuat setiap start) | acak 40 karakter | |
+| `storage_root_credentials` | `storage`, `storage-init` | `kbt-root:<acak 40 karakter>` | akun root VersityGW (admin API dan semua bucket). Tidak dipasang ke service aplikasi mana pun (Phase 2) |
+| `storage_api_credentials` | `storage-init`, `api` (dipasang sebagai `storage_credentials`) | `kbt-api:<acak 40 karakter>` | API hanya menandatangani URL dan tidak pernah terhubung ke storage (tidak ada di jaringan `storage`) |
+| `storage_media_credentials` | `storage-init`; nanti juga media worker (Phase 2, belum ada) | `kbt-media:<acak 40 karakter>` | |
+| `anthropic_api_key` | `worker`, **hanya** dengan override `docker-compose.anthropic.yml` | `sk-ant-…` | dibuat `make anthropic-key`, bukan `make secrets`; lihat `AGENT_OPERATIONS.md` §7 |
 
-Di repo **tidak ada** API key Anthropic, token OAuth integrasi, atau secret pembayaran. Ketiganya baru
-muncul di Phase 1+ dan wajib mengikuti aturan yang sama.
+Kunci Anthropic hanya ada di mesin yang menjalankan `make anthropic-key`, dan tidak pernah masuk Git, image,
+atau container selain `worker`. Token OAuth integrasi dan secret pembayaran belum ada. Saat muncul nanti,
+keduanya wajib mengikuti aturan yang sama.
 
 ## 2. Aturan dan cara aplikasi membaca secret
 
@@ -36,6 +42,9 @@ muncul di Phase 1+ dan wajib mengikuti aturan yang sama.
   validasi gagal tertutup bila: base URL/issuer bukan https, issuer adalah host lokal/dev, DSN database tanpa
   TLS, Redis bukan `rediss://`, password/secret < 16 karakter atau berupa placeholder, `ALLOWED_HOSTS` kosong
   atau `*`, atau dokumentasi API aktif.
+- Kredensial object storage berformat `<access_key>:<secret>`. API (saat start) dan `storage-init` menolak format
+  lain. Di `staging`/`production` keduanya juga menolak secret < 16 karakter atau berupa placeholder, serta
+  endpoint yang bukan https. Pesan error hanya menyebut nama field, bukan nilainya.
 - `scripts/dev-secrets.sh` (`make secrets`) hanya membuat file yang belum ada dan **selalu** menurunkan ulang
   keempat URL. Penulisan memakai `mv` (inode baru), sehingga container yang sedang jalan tetap melihat nilai
   lama sampai **dibuat ulang** (`--force-recreate`). `docker compose restart` saja tidak cukup untuk dijadikan
@@ -166,6 +175,59 @@ dan `api` tidak start (gagal tertutup). Jangan pakai urutan §3.2 untuk secret i
 container dulu, ``cat /run/secrets/...`` di dalam container masih membaca file lama, sehingga password lama
 yang dipasang ulang.
 
+### 3.7 Kredensial object storage (`storage_*_credentials`) — tervalidasi
+
+`storage-init` (`python -m app.cli storage-init`, sekali jalan pada setiap `make up`) memakai akun root untuk
+membuat atau memperbarui akun `api` dan `media` lewat admin API VersityGW (port 7071, hanya di jaringan internal
+`storage`), membuat bucket yang belum ada, dan menerapkan ulang bucket policy. Langkah ini idempoten.
+
+- VersityGW menyimpan **satu** secret per akun, jadi rotasi langsung berlaku tanpa masa tumpang tindih. URL
+  bertanda tangan yang sudah diterbitkan dengan secret lama tetapi belum dipakai langsung ditolak (`403`). Klien
+  harus meminta URL baru.
+- Akun root tidak disimpan di volume. VersityGW membacanya dari secret setiap kali start.
+- **Jangan** menghapus volume `storagedata` untuk rotasi: volume itu menyimpan objek serta akun `api` dan `media`.
+
+```bash
+# Akun API
+rm .secrets/storage_api_credentials
+make secrets
+docker compose up -d --no-build --force-recreate --wait storage-init api
+```
+
+```bash
+# Akun media (selama belum ada media worker, hanya storage-init yang memasangnya)
+rm .secrets/storage_media_credentials
+make secrets
+docker compose run --rm --no-deps storage-init
+```
+
+```bash
+# Akun root: storage dibuat ulang (±10 detik tanpa upload/unduhan), lalu storage-init memakai root baru
+rm .secrets/storage_root_credentials
+make secrets
+docker compose up -d --no-build --force-recreate --wait storage storage-init api
+```
+
+**Perhatian `--wait`:** jangan menjalankan `docker compose up --wait` yang hanya menyebut service sekali jalan
+(`storage-init`, atau `storage storage-init`). Compose 5.7.1 menganggap container sekali jalan yang keluar 0
+sebagai kegagalan bila tidak ada service lain yang menunggunya (`container kbt-office-storage-init-1 exited (0)`,
+kode keluar 1). Sertakan `api`, atau pakai `docker compose run --rm storage-init`, yang meneruskan kode keluar
+`storage-init` (0 bila berhasil, 1 bila gagal).
+
+Hasil validasi 2026-12-12 (stack lokal):
+
+- **API:** `storage-init` melaporkan `"api": "updated"`. URL PUT yang ditandatangani dengan secret baru, dikirim
+  lewat edge, mendapat `200`. Dengan secret lama: `403`. `api` memasang file baru.
+- **Media:** `docker compose run` keluar 0. Dengan secret lama: `SignatureDoesNotMatch`. Dengan secret baru,
+  permintaan diautentikasi (`NoSuchKey` untuk kunci yang memang tidak ada). Tidak ada container `run` yang
+  tertinggal.
+- **Root:** dengan root baru, `storage-init` melaporkan kedua akun `updated`. `ListBuckets` dengan root lama:
+  `SignatureDoesNotMatch`. Dengan root baru: ketiga bucket terlihat. PUT lewat edge setelah storage dibuat ulang
+  mendapat `200`. Perintah tanpa `api` keluar 1 (lihat perhatian di atas); dengan `api` keluar 0 dalam 18 detik.
+- **Gagal tertutup:** `storage-init` dengan endpoint tidak valid keluar 1 dan hanya mencetak nama field
+  (`STORAGE_ENDPOINT_URL must be an http(s) origin`).
+- **Log:** tidak ada satu pun secret storage di log ke-12 service Compose.
+
 ## 4. Produksi (rancangan, belum diuji)
 
 - Sumber secret: secret manager platform hosting (keputusan terbuka di DESIGN §13), disuntikkan sebagai file di
@@ -175,6 +237,10 @@ yang dipasang ulang.
 - **Redis:** gunakan fitur ACL multi-password (`>new` ditambah sebelum `<old` dicabut) agar tanpa jeda.
 - **Client secret OIDC:** gunakan IdP yang mendukung dua secret aktif selama rotasi; bila tidak, jadwalkan
   jendela singkat.
+- **Object storage:** S3 terkelola, atau VersityGW dengan secret dari secret manager. Satu identitas per service:
+  API hanya menandatangani URL, media worker membaca dan menulis. Rotasi memakai dua access key aktif (buat kunci
+  baru, deploy, baru cabut yang lama), karena VersityGW lokal hanya menyimpan satu secret per akun. Akun
+  root/admin tidak dipasang ke service aplikasi mana pun.
 - **Kunci audit:** idealnya di KMS/HSM. Kunci lama tetap disimpan selama entri yang ditandatanganinya masih
   harus diverifikasi; kepala rantai dicatat di luar sistem setiap rotasi (§3.1 langkah 1).
 - Interval rotasi rutin dan pemilik prosedur: **belum ditetapkan** (keputusan Owner).

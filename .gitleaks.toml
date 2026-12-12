@@ -18,6 +18,14 @@ regexes = [
 ]
 
 [[allowlists]]
+description = "Synthetic object-storage keys: the disposable test container (scripts/test-media-services.sh, tests/support/storage.py) and the storage unit tests"
+regexTarget = "secret"
+regexes = [
+  '''^kbt-test-(root|api|media)-secret-0123456789$''',
+  '''^(Root-Secret-7f3c9a1e55b2|Api-Secret-4b7d9e2f1a9c|Media-Secret-8e2a6c4b0d1f)$''',
+]
+
+[[allowlists]]
 description = "Canary values that stand in for server-side secrets during the frontend bundle check (Makefile, CI)"
 regexTarget = "secret"
 regexes = [

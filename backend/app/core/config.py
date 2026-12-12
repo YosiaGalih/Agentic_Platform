@@ -398,7 +398,8 @@ class MediaWorkerSettings(BaseAppSettings):
     storage_region: str = "us-east-1"
     clamd_host: str = "clamav"
     clamd_port: int = 3310
-    clamd_timeout_seconds: float = 300.0
+    # Longer than clamd's MaxScanTime (600 s): a 2 GiB stream took 186 s to scan on 4 vCPUs.
+    clamd_timeout_seconds: float = 900.0
     clamav_max_signature_age_days: int = 7
     media_spool_dir: str = "/spool"
     media_sandbox_timeout_seconds: int = 3600
@@ -435,6 +436,43 @@ class MediaWorkerSettings(BaseAppSettings):
         return self
 
 
+class StorageInitSettings(BaseSettings):
+    """``python -m app.cli storage-init`` (storage-init one-shot): the only settings with the storage root
+    key. No database, no audit key: provisioning storage needs neither."""
+
+    model_config = SettingsConfigDict(case_sensitive=False, extra="ignore", frozen=True)
+
+    app_env: AppEnv = AppEnv.LOCAL
+    storage_endpoint_url: str  # S3 API (health, buckets, policies)
+    storage_admin_url: str  # VersityGW admin API (accounts), a port the edge never forwards
+    storage_region: str = "us-east-1"
+    storage_root_credentials: SecretStr
+    storage_api_credentials: SecretStr
+    storage_media_credentials: SecretStr
+
+    def problems(self) -> list[str]:
+        hardened = self.app_env.is_hardened
+        return [
+            *_storage_origin_problems("STORAGE_ENDPOINT_URL", self.storage_endpoint_url, hardened=hardened),
+            *_storage_origin_problems("STORAGE_ADMIN_URL", self.storage_admin_url, hardened=hardened),
+            *_storage_key_problems(
+                "STORAGE_ROOT_CREDENTIALS", self.storage_root_credentials, hardened=hardened
+            ),
+            *_storage_key_problems(
+                "STORAGE_API_CREDENTIALS", self.storage_api_credentials, hardened=hardened
+            ),
+            *_storage_key_problems(
+                "STORAGE_MEDIA_CREDENTIALS", self.storage_media_credentials, hardened=hardened
+            ),
+        ]
+
+    def ensure_valid(self) -> StorageInitSettings:
+        problems = self.problems()
+        if problems:
+            raise ConfigurationError(problems)
+        return self
+
+
 def storage_credentials_pair(credentials: SecretStr) -> tuple[str, str]:
     """Split ``<access_key_id>:<secret_access_key>`` (validated by the settings classes)."""
     access_key, _, secret = credentials.get_secret_value().partition(":")
@@ -442,20 +480,27 @@ def storage_credentials_pair(credentials: SecretStr) -> tuple[str, str]:
 
 
 def _storage_problems(endpoint: str | None, credentials: SecretStr | None, *, hardened: bool) -> list[str]:
-    problems: list[str] = []
-    parts = urlsplit(endpoint or "")
+    return _storage_origin_problems(
+        "STORAGE_ENDPOINT_URL", endpoint, hardened=hardened
+    ) + _storage_key_problems(
+        "STORAGE_CREDENTIALS (secret file storage_credentials)", credentials, hardened=hardened
+    )
+
+
+def _storage_origin_problems(name: str, url: str | None, *, hardened: bool) -> list[str]:
+    parts = urlsplit(url or "")
     if parts.scheme not in ("http", "https") or not parts.hostname or parts.path not in ("", "/"):
-        problems.append("STORAGE_ENDPOINT_URL must be an http(s) origin")
-    elif hardened and parts.scheme != "https":
-        problems.append("STORAGE_ENDPOINT_URL must use https in staging/production")
+        return [f"{name} must be an http(s) origin"]
+    if hardened and parts.scheme != "https":
+        return [f"{name} must use https in staging/production"]
+    return []
+
+
+def _storage_key_problems(name: str, credentials: SecretStr | None, *, hardened: bool) -> list[str]:
     access_key, separator, secret = (credentials.get_secret_value() if credentials else "").partition(":")
     if not separator or not access_key or not secret:
-        problems.append(
-            "STORAGE_CREDENTIALS (secret file storage_credentials) must be '<access_key>:<secret>'"
-        )
-    elif hardened:
-        problems.extend(_secret_strength("STORAGE_CREDENTIALS secret", secret))
-    return problems
+        return [f"{name} must be '<access_key>:<secret>'"]
+    return _secret_strength(f"{name} secret", secret) if hardened else []
 
 
 def _is_dev_host(host: str) -> bool:
@@ -503,3 +548,9 @@ def load_media_worker_settings(**overrides: Any) -> MediaWorkerSettings:
     """Load media-worker settings (environment + ``KBT_SECRETS_DIR``)."""
     secrets_dir = os.environ.get("KBT_SECRETS_DIR") or None
     return MediaWorkerSettings(_secrets_dir=secrets_dir, **overrides)
+
+
+def load_storage_init_settings(**overrides: Any) -> StorageInitSettings:
+    """Load storage-init settings (environment + ``KBT_SECRETS_DIR``)."""
+    secrets_dir = os.environ.get("KBT_SECRETS_DIR") or None
+    return StorageInitSettings(_secrets_dir=secrets_dir, **overrides)

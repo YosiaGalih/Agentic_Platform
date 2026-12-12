@@ -8,7 +8,7 @@ import httpx
 from redis.asyncio import Redis
 
 from app.core.clock import Clock, SystemClock
-from app.core.config import Settings
+from app.core.config import ConfigurationError, Settings
 from app.core.ratelimit import RateLimiter
 from app.domains.agents.activity import ActivityService
 from app.domains.agents.approvals import ApprovalService
@@ -24,6 +24,7 @@ from app.domains.identity.sessions import SessionPolicy, SessionService
 from app.domains.office.overview import OfficeOverviewService
 from app.domains.tasks.service import TaskService
 from app.infrastructure.db import Database
+from app.infrastructure.storage import ObjectStorage
 
 
 @dataclass
@@ -33,6 +34,7 @@ class Services:
     database: Database
     redis: Redis
     http: httpx.AsyncClient
+    storage: ObjectStorage
     audit: AuditWriter
     authorizer: Authorizer
     sessions: SessionService
@@ -57,8 +59,10 @@ class Services:
         http: httpx.AsyncClient | None = None,
         redis: Redis | None = None,
         database: Database | None = None,
+        storage: ObjectStorage | None = None,
     ) -> Services:
         clock = clock or SystemClock()
+        storage = storage or object_storage(settings)
         database = database or Database(
             settings.async_database_url,
             pool_size=settings.db_pool_size,
@@ -93,6 +97,7 @@ class Services:
             database=database,
             redis=redis,
             http=http,
+            storage=storage,
             audit=audit,
             authorizer=authorizer,
             sessions=sessions,
@@ -125,3 +130,17 @@ class Services:
         await self.http.aclose()
         await self.redis.aclose()
         await self.database.dispose()
+
+
+def object_storage(settings: Settings) -> ObjectStorage:
+    """The API's storage adapter. It only signs URLs for the public origin (APP_BASE_URL, which the edge
+    forwards to storage); the API never connects to storage itself. Fails closed without settings."""
+    problems = settings.storage_problems()
+    if problems or settings.storage_endpoint_url is None or settings.storage_credentials is None:
+        raise ConfigurationError(problems or ["object storage is not configured"])
+    return ObjectStorage(
+        endpoint_url=settings.storage_endpoint_url,
+        public_base_url=settings.app_base_url,
+        credentials=settings.storage_credentials,
+        region=settings.storage_region,
+    )

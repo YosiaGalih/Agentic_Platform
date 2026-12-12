@@ -11,8 +11,9 @@
 # Rotation (docs/runbooks/SECRET_MANAGEMENT.md): delete a password file and run this script again,
 # then recreate the containers that mount it. Files are replaced (new inode), so a running container
 # keeps the old value until it is recreated. The database role passwords are applied by the db-roles
-# service (infra/postgres/roles.sh) on every `make up`, so a new one takes effect without a reset. Never
-# delete audit_hmac_keys: prepend a new key instead, or the existing audit chain cannot be verified.
+# service (infra/postgres/roles.sh) and the object storage account secrets by storage-init on every
+# `make up`, so a new one takes effect without a reset. Never delete audit_hmac_keys: prepend a new
+# key instead, or the existing audit chain cannot be verified.
 # The Anthropic API key is never generated here: scripts/anthropic-key.sh stores a real one on request.
 set -eu
 
@@ -47,6 +48,17 @@ ensure_random() {
     fi
 }
 
+ensure_storage_account() {
+    # ensure_storage_account NAME ACCESS_KEY: "<access_key>:<random secret>" for an object storage account;
+    # an existing value is kept. storage-init applies the secrets on every `make up`.
+    if [ -s "${dir}/${1}" ]; then
+        echo "kept      ${1}"
+    else
+        write_secret "$1" "${2}:$(random_token 40)"
+        echo "generated ${1}"
+    fi
+}
+
 read_secret() {
     cat "${dir}/${1}"
 }
@@ -62,6 +74,9 @@ ensure_random db_media_password 40
 ensure_random db_agent_worker_password 40
 ensure_random redis_password 40
 ensure_random oidc_client_secret 48
+ensure_storage_account storage_root_credentials kbt-root
+ensure_storage_account storage_api_credentials kbt-api
+ensure_storage_account storage_media_credentials kbt-media
 
 if [ -s "${dir}/audit_hmac_keys" ]; then
     echo "kept      audit_hmac_keys"

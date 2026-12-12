@@ -24,10 +24,11 @@ help: ## list the targets
 secrets: ## create missing local secrets in ./.secrets (never committed)
 	@scripts/dev-secrets.sh
 
-build: ## build the api, dev-idp and web images
+build: ## build the api, dev-idp, web and storage images
 	docker build $(BUILD_SECRET) -t kbt-api:dev backend
 	docker build $(BUILD_SECRET) -t kbt-dev-idp:dev tools/dev-idp
 	docker build $(BUILD_SECRET) --build-arg API_INTERNAL_URL=http://api:8000 -t kbt-web:dev frontend
+	docker build -t kbt-storage:dev infra/storage
 
 up: secrets build ## start the whole stack and wait until it is healthy (http://localhost:3000)
 	$(COMPOSE) up -d --no-build --wait --wait-timeout 240
@@ -66,7 +67,7 @@ restore-drill: ## restore the newest backup into a scratch database, verify it, 
 	@scripts/restore-drill.sh
 
 # ---------------------------------------------------------------- tests
-test-services: ## start the throw-away PostgreSQL/Redis used by the backend tests
+test-services: ## start the throw-away PostgreSQL, Redis, object storage and clamd used by the backend tests
 	@docker inspect $(TEST_PG_CONTAINER) >/dev/null 2>&1 || docker run -d --name $(TEST_PG_CONTAINER) \
 		-p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=postgres --tmpfs /var/lib/postgresql postgres:18.7-alpine
 	@docker inspect $(TEST_REDIS_CONTAINER) >/dev/null 2>&1 || docker run -d --name $(TEST_REDIS_CONTAINER) \
@@ -74,9 +75,11 @@ test-services: ## start the throw-away PostgreSQL/Redis used by the backend test
 	@docker start $(TEST_PG_CONTAINER) $(TEST_REDIS_CONTAINER) >/dev/null
 	@until docker exec $(TEST_PG_CONTAINER) pg_isready -U postgres >/dev/null 2>&1; do sleep 1; done
 	@echo "test services ready on 127.0.0.1:55432 (postgres) and 127.0.0.1:56379 (redis)"
+	@scripts/test-media-services.sh up
 
 test-services-down: ## remove the backend test services
 	-docker rm -f $(TEST_PG_CONTAINER) $(TEST_REDIS_CONTAINER)
+	-scripts/test-media-services.sh down
 
 test-backend: test-services ## backend unit + integration tests with branch coverage
 	cd backend && uv run --frozen pytest --cov --cov-report=term --cov-fail-under=85

@@ -6,8 +6,10 @@ import base64
 from typing import Any
 
 import pytest
+from app.container import object_storage
 from app.core.config import ConfigurationError, MediaWorkerSettings, Settings, storage_credentials_pair
 from app.domains.media.limits import GIB, MIB, MediaLimits
+from app.main import create_app
 
 STRONG_KEY = base64.b64encode(b"x" * 32).decode()
 STORAGE_SECRET = "Storage-Secret-4b7d9e2f1a"
@@ -53,7 +55,7 @@ def test_media_limits_default_to_the_design_ceilings() -> None:
     limits = _api().media_limits
     assert limits == MediaLimits()
     assert (limits.video_max_bytes, limits.image_max_bytes, limits.audio_max_bytes) == (
-        2 * GIB,
+        2 * GIB - 3,  # the largest file ClamAV 1.5 scans
         50 * MIB,
         200 * MIB,
     )
@@ -71,6 +73,7 @@ def test_media_limits_may_be_lowered() -> None:
 @pytest.mark.parametrize(
     ("field", "value"),
     [
+        ("media_max_video_bytes", 2 * GIB),
         ("media_max_video_bytes", 2 * GIB + 1),
         ("media_max_image_bytes", 50 * MIB + 1),
         ("media_max_audio_bytes", 200 * MIB + 1),
@@ -116,6 +119,29 @@ def test_storage_is_optional_for_the_cli_but_reported_for_the_api() -> None:
     assert settings.storage_problems()  # the API refuses to serve without it
 
 
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"storage_endpoint_url": None, "storage_credentials": None},
+        {"storage_credentials": None},
+        {"storage_credentials": "kbt-api:short"},
+    ],
+)
+def test_the_api_refuses_to_start_without_usable_storage(overrides: dict[str, Any]) -> None:
+    settings = _api(**overrides)
+    with pytest.raises(ConfigurationError, match="STORAGE_"):
+        create_app(settings)
+    with pytest.raises(ConfigurationError, match="STORAGE_"):
+        object_storage(settings)
+
+
+def test_the_api_signs_urls_for_the_public_origin() -> None:
+    storage = object_storage(_api())
+    url = storage.presign_put("kbt-incoming", "intent-1", size=1, content_type="video/mp4", expires_in=60)
+    assert url.startswith("https://office.kopibukatutup.id/kbt-incoming/intent-1?")
+    assert STORAGE_SECRET not in url
+
+
 def test_storage_secret_never_appears_in_problems_or_repr() -> None:
     settings = _api(storage_endpoint_url="ftp://x", storage_credentials=f"kbt-api:{STORAGE_SECRET}")
     with pytest.raises(ConfigurationError) as excinfo:
@@ -137,6 +163,7 @@ def test_media_worker_is_valid_with_defaults() -> None:
     assert settings.media_spool_dir == "/spool"
     assert settings.media_job_lease_seconds == 600
     assert settings.media_sandbox_timeout_seconds == 3600
+    assert settings.clamd_timeout_seconds == 900  # longer than clamd's MaxScanTime (600 s)
 
 
 @pytest.mark.parametrize(

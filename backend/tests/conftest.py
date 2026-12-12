@@ -4,6 +4,8 @@ an in-process OpenID Provider and helpers to log users in through the real login
 Requires the test services (``make test-services``):
   TEST_DATABASE_ADMIN_URL  default postgresql://postgres:postgres@127.0.0.1:55432/postgres
   TEST_REDIS_URL           default redis://127.0.0.1:56379/15
+  TEST_S3_URL              default http://127.0.0.1:57070 (VersityGW; admin API TEST_S3_ADMIN_URL :57071)
+  TEST_CLAMD_ADDR          default 127.0.0.1:53310
 """
 
 from __future__ import annotations
@@ -35,6 +37,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
+from tests.support import storage as test_s3
 from tests.support.fake_oidc import FakeIdentityProvider, IdpUser
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -269,9 +272,20 @@ def make_settings(database: TestDatabase, **overrides: Any) -> Settings:
         "audit_hmac_keys": f"test2026:{AUDIT_KEY},next2027:{NEXT_AUDIT_KEY}",
         "log_json": True,
         "log_level": "INFO",
+        # The API only signs URLs (it never connects to storage), so API tests need no storage running.
+        "storage_endpoint_url": test_s3.S3_URL,
+        "storage_credentials": test_s3.API_CREDENTIALS,
     }
     values.update(overrides)
     return Settings(**values)
+
+
+@pytest.fixture(scope="session")
+def test_storage() -> test_s3.TestStorage:
+    """The test object storage with the api and media accounts, buckets and policies of production."""
+    storage = test_s3.TestStorage.default()
+    storage.provision()
+    return storage
 
 
 @dataclass

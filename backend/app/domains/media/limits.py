@@ -13,7 +13,11 @@ KIB = 1024
 MIB = 1024 * KIB
 GIB = 1024 * MIB
 
-MAX_VIDEO_BYTES = 2 * GIB
+# ClamAV 1.5 scans files of at most 2 GiB - 3 bytes (measured with clamd 1.5.5 on 2026-12-12: a stream of
+# 2_147_483_645 bytes is scanned, one of 2_147_483_646 is reported as Heuristics.Limits.Exceeded.MaxFileSize).
+# Every accepted upload must be scannable, so the "2 GiB" video ceiling stops 3 bytes short of it.
+CLAMAV_MAX_FILE_BYTES = 2 * GIB - 3
+MAX_VIDEO_BYTES = CLAMAV_MAX_FILE_BYTES
 MAX_IMAGE_BYTES = 50 * MIB
 MAX_AUDIO_BYTES = 200 * MIB
 MAX_VIDEO_SECONDS = 600

@@ -5,9 +5,12 @@
 #   open http://localhost:3000   (dev identity provider: http://localhost:9000)
 #
 # Topology (docs/runbooks/LOCAL_DEVELOPMENT.md):
-#   browser -> edge (nginx, 127.0.0.1:3000) -> /api/* api:8000 | /* web:3000
+#   browser -> edge (nginx, 127.0.0.1:3000) -> /api/* api:8000 | /kbt-incoming/*, /kbt-media/* storage:7070
+#                                              | /* web:3000
 #   api -> postgres, redis, dev-idp           db-roles, then migrate (one-shots) -> postgres
+#   api signs storage URLs but never connects to storage; storage-init (one-shot) -> storage admin API
 #   worker (AI agents) -> postgres            nothing connects to the worker
+#   clamav (virus scanner, signatures from the image) is reached by the media worker (later in Phase 2)
 # Only edge and dev-idp publish ports, on 127.0.0.1. The other networks are internal (no egress).
 # The worker runs the scripted planner here (no model, no network, no key). To use Claude, add
 # docker-compose.anthropic.yml (docs/runbooks/AGENT_OPERATIONS.md): only then does the worker get
@@ -177,12 +180,24 @@ services:
       <<: *api-environment
       # X-Forwarded-For/Proto are honoured only from the edge proxy's fixed address.
       FORWARDED_ALLOW_IPS: ${KBT_EDGE_NET_PREFIX:-10.213.47}.2
-    secrets: [database_url, redis_url, oidc_client_secret, audit_hmac_keys]
+      # The API signs storage URLs for APP_BASE_URL (the edge forwards them) with its storage account,
+      # which may only PutObject into kbt-incoming and GetObject from kbt-media. It is not on the storage
+      # network and never connects to storage; the endpoint is the media worker's.
+      STORAGE_ENDPOINT_URL: http://storage:7070
+    secrets:
+      - database_url
+      - redis_url
+      - oidc_client_secret
+      - audit_hmac_keys
+      - source: storage_api_credentials
+        target: storage_credentials
     tmpfs:
       - /tmp:size=64m,mode=1777
     networks: [edge_api, data, idp]
     depends_on:
       migrate:
+        condition: service_completed_successfully
+      storage-init:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
@@ -229,6 +244,74 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  storage:
+    <<: *hardening
+    build:
+      context: ./infra/storage
+    image: kbt-storage:dev
+    init: true
+    # VersityGW over a POSIX directory (infra/storage/start.sh): S3 on :7070 for the edge and the media
+    # worker, the admin API on :7071 for storage-init only. Three private buckets; ACLs are ignored, the
+    # bucket policies applied by storage-init are the only grants. Request logging is off: the query
+    # string of a signed URL is a credential.
+    secrets: [storage_root_credentials]
+    volumes:
+      - storagedata:/var/lib/versitygw
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    networks: [storage]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7070/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+  storage-init:
+    <<: *hardening
+    image: kbt-api:dev
+    pull_policy: never
+    # Creates or updates the api and media storage accounts, the buckets kbt-incoming, kbt-media and
+    # kbt-quarantine and their bucket policies on every start (idempotent; a rotated account secret takes
+    # effect here). The only container besides storage that holds the storage root key.
+    command: ["python", "-m", "app.cli", "storage-init"]
+    environment:
+      APP_ENV: local
+      KBT_SECRETS_DIR: /run/secrets
+      STORAGE_ENDPOINT_URL: http://storage:7070
+      STORAGE_ADMIN_URL: http://storage:7071
+    secrets: [storage_root_credentials, storage_api_credentials, storage_media_credentials]
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    networks: [storage]
+    depends_on:
+      storage:
+        condition: service_healthy
+    restart: "no"
+
+  clamav:
+    <<: *hardening
+    image: clamav/clamav:1.5.5@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56
+    user: "100:101"
+    # clamd only (infra/clamav/clamd.conf): signatures come from the pinned image, freshclam does not run,
+    # and the scan network has no egress. No secret. INSTREAM uploads (up to 2.1 GB) are spooled on a
+    # disk volume, not in memory.
+    entrypoint: ["clamd", "--foreground", "--config-file=/etc/kbt/clamd.conf"]
+    command: []
+    volumes:
+      - ./infra/clamav/clamd.conf:/etc/kbt/clamd.conf:ro
+      - clamavtmp:/tmp
+    networks: [scan]
+    mem_limit: 3g
+    healthcheck:
+      test: ["CMD-SHELL", "echo PING | nc -w 3 127.0.0.1 3310 | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 180s
+    restart: unless-stopped
+
   web:
     <<: *hardening
     build:
@@ -252,6 +335,7 @@ services:
     command: []
     volumes:
       - ./infra/edge/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./infra/edge/kbt-storage-proxy.conf:/etc/nginx/kbt-storage-proxy.conf:ro
     tmpfs:
       - /tmp:size=64m,mode=1777
     ports:
@@ -261,10 +345,13 @@ services:
       edge_web: {}
       edge_api:
         ipv4_address: ${KBT_EDGE_NET_PREFIX:-10.213.47}.2
+      storage: {}
     depends_on:
       api:
         condition: service_healthy
       web:
+        condition: service_healthy
+      storage:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/_edge/healthz"]
@@ -289,9 +376,15 @@ networks:
   idp:
     internal: true
   idp_public: {}
+  storage:
+    internal: true
+  scan:
+    internal: true
 
 volumes:
   pgdata: {}
+  storagedata: {}
+  clamavtmp: {}
 
 secrets:
   postgres_password:
@@ -318,3 +411,9 @@ secrets:
     file: ./.secrets/agent_worker_database_url
   redis_url:
     file: ./.secrets/redis_url
+  storage_root_credentials:
+    file: ./.secrets/storage_root_credentials
+  storage_api_credentials:
+    file: ./.secrets/storage_api_credentials
+  storage_media_credentials:
+    file: ./.secrets/storage_media_credentials
