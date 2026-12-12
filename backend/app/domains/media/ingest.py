@@ -14,7 +14,9 @@ One job, in order, each step failing closed:
 6. The original and the derivatives are stored in ``kbt-media``; one transaction then finishes the job (only
    while this claim holds the lease), updates the version and the asset, notifies the uploader and appends
    the audit event.
-7. The incoming object is removed (the retention purge catches what this misses). A version that ends
+7. The incoming object is removed, best effort and without marking the intent: a PUT through an upload URL
+   that is still valid can re-create it, so the retention purge removes it again, for good, a retention
+   window after completion (``incoming_purged_at``). A version that ends
    otherwise than CLEAN keeps nothing an earlier attempt stored for it (``_discard``): retries overwrite the
    same keys, so only an attempt whose outcome was never recorded leaves objects behind.
 
@@ -60,7 +62,7 @@ from app.domains.media.jobs import ClaimedMediaJob, MediaJobKind, MediaJobStatus
 from app.domains.media.limits import MediaLimits
 from app.domains.media.scanner import ClamdVersion, ScanKind
 from app.domains.media.spool import OUTPUT_ALLOWANCE_BYTES, SandboxRun, SpoolFile, Workspace
-from app.infrastructure.models import Asset, AssetVersion, MediaJob, UploadIntent
+from app.infrastructure.models import Asset, AssetVersion, MediaJob
 from app.infrastructure.storage import BUCKETS, ObjectNotFound, ObjectTooLarge, StorageUnavailable
 from app.media_sandbox import derivatives
 from app.media_sandbox.decode import DecodeReport, check_decode
@@ -636,22 +638,15 @@ class IngestProcessor:
             await self._discard(current, rejected=current.scan_status == "REJECTED")
 
     async def _purge_incoming(self, target: Target) -> None:
-        """Best effort: the retention purge removes whatever this misses."""
+        """Best effort, and the intent is not marked: its upload URL may still be valid (and a PUT that
+        started in time may finish later), so the object can come back after this. The retention purge's
+        final pass, a retention window after completion, removes it and marks the intent."""
         if target.upload_intent_id is None:
             return
         try:
             await self.ctx.storage.delete(BUCKETS.incoming, str(target.upload_intent_id))
         except StorageUnavailable:
             log.warning("incoming_purge_deferred", version_id=str(target.version_id))
-            return
-        async with self.ctx.database.session(rls=unit_context(target.business_unit_id)) as session:
-            await session.execute(
-                update(UploadIntent)
-                .where(UploadIntent.id == target.upload_intent_id, UploadIntent.incoming_purged_at.is_(None))
-                .values(incoming_purged_at=self.ctx.clock.now())
-                .execution_options(synchronize_session=False)
-            )
-            await session.commit()
 
 
 def _outcome(result: Result) -> IngestOutcome:

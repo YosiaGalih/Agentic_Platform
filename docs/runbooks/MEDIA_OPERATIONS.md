@@ -61,7 +61,7 @@ Healthcheck:
 | `sandbox.job_abandoned` | Sandbox melepas job yang direktorinya dihapus worker (timeout, lease hilang, worker restart). | Sesekali wajar. Bila sering, cari `media_job_transient_failure` di log worker. |
 | `sandbox.claim_failed`, `sandbox.result_not_written` | Sandbox tidak bisa mengklaim job atau menulis hasilnya. Field `error` berisi nama errno, misalnya `ENOSPC`. Worker menganggapnya timeout dan mencoba ulang. | Periksa ruang dan izin volume spool (§5). |
 | `media_purge_done` | Hasil purge: jumlah per jenis, plus `errors`. | Bila `errors` tidak kosong → §8 |
-| `incoming_purge_deferred` | Storage tidak terjangkau saat menghapus objek incoming. Purge berikutnya akan menyelesaikannya. | — |
+| `incoming_purge_deferred` | Storage tidak terjangkau saat ingest menghapus objek incoming. Pass final purge menghapusnya 24 jam setelah complete. | — |
 
 ## 4. Upload tertahan di `SCANNING`
 
@@ -161,16 +161,24 @@ walaupun clamd atau sandbox mati.
 
 | Yang dibersihkan | Kapan | Setting |
 |---|---|---|
-| Upload intent `PENDING` yang kedaluwarsa | Menjadi `EXPIRED`, dan objek incoming-nya dihapus | `UPLOAD_INTENT_TTL_SECONDS` (86400) |
-| Objek incoming dari versi yang sudah diputuskan (sisa dari job yang mati) | 24 jam | `MEDIA_INCOMING_RETENTION_HOURS` |
+| Upload intent `PENDING` yang kedaluwarsa | Menjadi `EXPIRED`, dan objek incoming-nya langsung dihapus | `UPLOAD_INTENT_TTL_SECONDS` (86400) |
+| Objek incoming, pass final yang menandai intent (`incoming_purged_at`) | 24 jam setelah intent kedaluwarsa, atau setelah complete bila versinya sudah diputuskan | `MEDIA_INCOMING_RETENTION_HOURS` |
 | File karantina | 30 hari. Status dan alasan versi tetap disimpan. | `MEDIA_QUARANTINE_RETENTION_DAYS` |
 | Catatan unduhan delivery | 365 hari | `DELIVERY_DOWNLOAD_RETENTION_DAYS` |
 | Direktori job basi di spool | Lebih tua dari `MEDIA_SANDBOX_TIMEOUT_SECONDS` + 10 menit | — |
 | Objek `kbt-media` milik versi REJECTED/QUARANTINED (sisa percobaan yang hasilnya tidak tercatat), dan salinan karantina milik versi REJECTED | Saat keputusan dibuat, oleh worker, best effort (bukan job `PURGE`) | — |
 
-Objek incoming dari versi yang masih `SCANNING` tidak pernah dihapus. Setiap purge yang mengubah sesuatu
-menulis satu audit `media.purged` berisi jumlah per jenis. Bila storage tidak terjangkau, purge menulis audit
-`FAILED` dengan `STORAGE_UNAVAILABLE`, dan purge berikutnya melanjutkan sisanya.
+Objek incoming dari versi yang masih `SCANNING` tidak pernah dihapus. Ingest menghapus objek incoming begitu
+selesai, tetapi tidak menandai intent: URL upload masih berlaku sampai 5 menit, dan PUT yang dimulai tepat waktu
+boleh selesai belakangan, jadi objek bisa muncul lagi. Pass final menghapusnya lagi dan baru menandai intent.
+`incoming_removed` di audit menghitung pass final saja. Intent yang `incoming_purged_at`-nya masih kosong
+selama 24 jam setelah complete itu wajar. Objek yang muncul setelah pass final hanya bisa berasal dari PUT yang
+ditahan terbuka lebih dari sehari (DESIGN §15, risiko sisa). Hapus objek itu dengan kunci root storage bila
+intent-nya tidak `PENDING`.
+
+Setiap purge yang mengubah sesuatu menulis satu audit `media.purged` berisi jumlah per jenis. Bila storage tidak
+terjangkau, purge menulis audit `FAILED` dengan `STORAGE_UNAVAILABLE`, dan purge berikutnya melanjutkan sisanya.
+Pengecualiannya objek milik intent yang kedaluwarsa saat storage mati: objek itu baru dihapus oleh pass final.
 
 Sisa objek versi REJECTED/QUARANTINED yang gagal dihapus (`media_leftovers_kept`) tidak diulang otomatis.
 Objek itu privat dan tidak dirujuk versi mana pun, karena API hanya menandatangani URL untuk versi CLEAN. Bila

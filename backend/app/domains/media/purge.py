@@ -1,9 +1,13 @@
 """The retention purge (docs/phase-2/DESIGN.md section 15), run by the media worker as a PURGE job every hour.
 
-- Upload intents still PENDING past their expiry become EXPIRED (their upload URL has long expired too).
-- Objects in ``kbt-incoming`` are removed for expired intents at once, and for completed intents after
-  ``media_incoming_retention_hours`` once their version is no longer SCANNING (the ingest removes them itself;
-  this catches what it could not, e.g. after its retries ran out).
+- Upload intents still PENDING past their expiry become EXPIRED, and their uploads are removed at once.
+- The final pass over ``kbt-incoming`` removes the upload of an intent a retention window
+  (``media_incoming_retention_hours``) after its expiry, or after its completion once its version is no
+  longer SCANNING, and only then marks the intent (``incoming_purged_at``). The ingest removes the upload
+  as soon as it is done, but a PUT through an upload URL that is still valid (or one that started in time
+  and finished late) can store it again, after the ingest or after the expiry. Upload URLs are issued only
+  while an intent is PENDING and last ``upload_url_ttl_seconds`` (300 at most), so the window covers every
+  PUT shorter than about a day; a PUT kept open longer than that is a residual risk (DESIGN section 15).
 - Quarantined files are removed from ``kbt-quarantine`` ``media_quarantine_retention_days`` after they were
   quarantined; the version keeps its status and reason, its ``quarantine_key`` becomes NULL.
 - Delivery download records older than ``delivery_download_retention_days`` are deleted.
@@ -72,7 +76,10 @@ class PurgeService:
         )
         rls = await all_units(self.ctx.database)
         if rls is not None:
-            report.intents_expired = await self._expire_intents(rls, now)
+            expired = await self._expire_intents(rls, now)
+            report.intents_expired = len(expired)
+            # At once, unmarked and uncounted: the final pass comes a retention window later.
+            await self._delete_objects(BUCKETS.incoming, [(i, str(i)) for i in expired], report)
             await self._remove_incoming(rls, now, report)
             await self._remove_quarantine(rls, now, report)
             report.downloads_deleted = await self._delete_downloads(rls, now)
@@ -81,9 +88,9 @@ class PurgeService:
         log.info("media_purge_done", **report.counts(), errors=report.errors)
         return report
 
-    async def _expire_intents(self, rls: RlsContext, now: datetime) -> int:
+    async def _expire_intents(self, rls: RlsContext, now: datetime) -> list[uuid.UUID]:
         async with self.ctx.database.session(rls=rls) as session:
-            ids = (
+            ids = list(
                 (
                     await session.execute(
                         select(UploadIntent.id)
@@ -104,9 +111,11 @@ class PurgeService:
                     .execution_options(synchronize_session=False)
                 )
             await session.commit()
-        return len(ids)
+        return ids
 
     async def _remove_incoming(self, rls: RlsContext, now: datetime, report: PurgeReport) -> None:
+        """The final pass: the only step that marks an intent, a retention window after the last moment an
+        upload URL could be issued for it (its expiry, or its completion)."""
         cutoff = now - timedelta(hours=self.ctx.settings.media_incoming_retention_hours)
         still_scanning = exists().where(
             AssetVersion.upload_intent_id == UploadIntent.id, AssetVersion.scan_status == "SCANNING"
@@ -119,7 +128,7 @@ class PurgeService:
                         .where(
                             UploadIntent.incoming_purged_at.is_(None),
                             or_(
-                                UploadIntent.status == "EXPIRED",
+                                and_(UploadIntent.status == "EXPIRED", UploadIntent.expires_at < cutoff),
                                 and_(
                                     UploadIntent.status == "COMPLETED",
                                     UploadIntent.completed_at < cutoff,

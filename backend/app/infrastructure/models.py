@@ -454,6 +454,8 @@ class UploadIntent(Base):
     created_at: Mapped[datetime] = _ts()
     expires_at: Mapped[datetime] = _ts()
     completed_at: Mapped[datetime | None] = _ts()
+    # Set only by the retention purge's final pass, a retention window after the expiry or the completion:
+    # an upload URL can re-create the object after the ingest removed it (app/domains/media/purge.py).
     incoming_purged_at: Mapped[datetime | None] = _ts()
 
 

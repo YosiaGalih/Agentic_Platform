@@ -115,7 +115,7 @@ async def test_a_clean_upload_becomes_ready_with_its_derivatives(
         assert output is not None
         assert output[:3] == b"\xff\xd8\xff" if name == "thumb.jpg" else output[4:8] == b"ftyp"
     assert await asyncio.to_thread(read_object, test_storage, BUCKETS.incoming, str(upload.intent_id)) is None
-    assert await incoming_purged(admin_db, upload)
+    assert not await incoming_purged(admin_db, upload)  # the retention purge's final pass marks it
     assert (await job_of(admin_db, upload))["status"] == "DONE"
     assert spool_jobs() == before  # the worker removed its workspace
 
@@ -158,7 +158,7 @@ async def test_an_infected_upload_is_quarantined_and_never_processed(
     assert await asyncio.to_thread(read_object, test_storage, BUCKETS.quarantine, key) == infected
     assert await asyncio.to_thread(keys_under, test_storage, BUCKETS.media, upload.prefix) == []
     assert await asyncio.to_thread(read_object, test_storage, BUCKETS.incoming, str(upload.intent_id)) is None
-    assert await incoming_purged(admin_db, upload)
+    assert not await incoming_purged(admin_db, upload)  # the retention purge's final pass marks it
 
     [audit] = await audit_of(admin_db, upload)
     assert audit[:6] == ("asset.scan.quarantined", "FAILED", "MALWARE_DETECTED", "SYSTEM", None, upload.unit)
@@ -241,7 +241,7 @@ async def test_an_upload_that_fails_validation_is_rejected_with_its_reason(
     assert await asset_of(admin_db, upload) == ("REJECTED", None)
     assert await asyncio.to_thread(keys_under, test_storage, BUCKETS.media, upload.prefix) == []
     assert await asyncio.to_thread(read_object, test_storage, BUCKETS.incoming, str(upload.intent_id)) is None
-    assert await incoming_purged(admin_db, upload)
+    assert not await incoming_purged(admin_db, upload)  # the retention purge's final pass marks it
     assert (await job_of(admin_db, upload))["status"] == "DONE"
     assert spool_jobs() == before
     [audit] = await audit_of(admin_db, upload)
@@ -329,7 +329,10 @@ async def test_a_scanner_failure_is_retried_and_rejects_the_version_after_the_la
     [audit] = await audit_of(admin_db, upload)
     assert audit[:3] == ("asset.ingest.rejected", "FAILED", "INGEST_UNAVAILABLE")
     # The upload is kept for the retention purge, not deleted by a failing worker.
-    assert not await incoming_purged(admin_db, upload)
+    assert (
+        await asyncio.to_thread(read_object, test_storage, BUCKETS.incoming, str(upload.intent_id))
+        == upload.data
+    )
 
 
 async def test_stale_signatures_never_pass_a_file_in_a_hardened_environment(
@@ -365,7 +368,7 @@ async def test_stale_signatures_elsewhere_only_warn(make_context: Factory) -> No
 
 # ----------------------------------------------------------------------------------------- one outcome
 async def test_a_worker_that_lost_its_lease_writes_no_outcome(
-    uploader: Uploader, make_context: Factory, admin_db: asyncpg.Connection
+    uploader: Uploader, make_context: Factory, admin_db: asyncpg.Connection, test_storage: TestStorage
 ) -> None:
     upload = await uploader.upload(PHOTO, "Etalase.png", "image/png", "IMAGE")
     ctx = make_context()
@@ -384,7 +387,11 @@ async def test_a_worker_that_lost_its_lease_writes_no_outcome(
     assert (await version_of(admin_db, upload))["scan_status"] == "SCANNING"
     assert await audit_of(admin_db, upload) == []
     assert await notifications_of(admin_db, upload) == []
-    assert not await incoming_purged(admin_db, upload)
+    # The worker that holds the lease still needs the upload.
+    assert (
+        await asyncio.to_thread(read_object, test_storage, BUCKETS.incoming, str(upload.intent_id))
+        == upload.data
+    )
 
 
 async def test_fail_rejects_a_scanning_version_once(

@@ -494,6 +494,24 @@ Sumber kebenaran: `policy.py` → `sync-rbac`; matrix test diperbarui.
 
 ## 15. Retensi (§14 #10 — default, dapat dikonfigurasi, dicatat di ADR)
 - Upload intent yang tak diselesaikan dan objek di incoming: dihapus setelah 24 jam.
+  - *As-built:*
+    - Ingest menghapus objek incoming begitu selesai, dan purge menghapus objek milik intent yang baru
+      kedaluwarsa saat itu juga. Keduanya best effort dan tidak menandai intent.
+    - URL PUT tetap berlaku sampai TTL-nya habis (maks. 300 detik), dan PUT yang dimulai tepat waktu boleh
+      selesai belakangan. Karena itu objek bisa muncul lagi setelah ingest atau setelah intent kedaluwarsa.
+    - Pass final purge menghapusnya lagi dan baru menandai intent (`incoming_purged_at`). Pass ini berjalan
+      `media_incoming_retention_hours` (24 jam) setelah intent kedaluwarsa, atau setelah complete bila versinya
+      tidak lagi `SCANNING`. URL hanya diterbitkan selama intent `PENDING`, jadi pass final mencakup setiap PUT
+      yang selesai dalam kurang lebih sehari.
+  - *Risiko sisa:*
+    - PUT yang sengaja ditahan terbuka lebih dari sehari masih bisa meninggalkan objek. Pelakunya harus
+      pengguna terautentikasi yang memegang URL upload. Edge hanya membatasi jeda antar-read
+      (`client_body_timeout`), dan VersityGW tidak punya batas durasi request maupun lifecycle rule.
+    - Objek itu privat, tidak pernah dibaca, dan tidak pernah ditandatangani untuk diunduh. Dampaknya hanya
+      ruang storage (dibatasi ukuran yang dideklarasikan) dan pelanggaran janji retensi.
+    - **[PRODUKSI]** Pasang lifecycle rule di bucket `kbt-incoming` (mis. hapus objek berumur lebih dari 2 hari)
+      bila object storage produksi mendukungnya. Alternatifnya, rekonsiliasi berbasis listing. Ini butuh izin
+      baru `s3:ListBucket` untuk akun `media`, jadi belum dibuat.
 - Objek karantina: dihapus setelah 30 hari. Catatan audit tetap disimpan.
 - Objek `kbt-media` milik versi yang berakhir REJECTED atau QUARANTINED: dihapus saat keputusan itu dibuat
   (best effort, §5.1).

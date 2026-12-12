@@ -113,14 +113,7 @@ class Uploader:
         assert declared.status_code == 201, declared.text
         intent: dict[str, Any] = declared.json()
         if store:
-            url = urlsplit(intent["upload_url"])
-            async with httpx.AsyncClient(trust_env=False, timeout=60.0) as browser:
-                stored = await browser.put(
-                    f"{self.storage.endpoint_url}{url.path}?{url.query}",
-                    content=data,
-                    headers={"Host": url.netloc, **intent["headers"]},
-                )
-            assert stored.status_code == 200, stored.text
+            await self.put(intent, data)
         if stored_instead is not None:
             await asyncio.to_thread(
                 self.storage.s3(self.storage.root).put_object,
@@ -130,6 +123,32 @@ class Uploader:
                 ContentType=mime,
             )
         return intent
+
+    async def put(self, intent: dict[str, Any], data: bytes) -> None:
+        """PUT through the intent's upload URL, as a browser does. The URL stays valid for its TTL whatever
+        becomes of the intent, so this also stands for a late or repeated PUT."""
+        url = urlsplit(intent["upload_url"])
+        async with httpx.AsyncClient(trust_env=False, timeout=60.0) as browser:
+            stored = await browser.put(
+                f"{self.storage.endpoint_url}{url.path}?{url.query}",
+                content=data,
+                headers={"Host": url.netloc, **intent["headers"]},
+            )
+        assert stored.status_code == 200, stored.text
+
+    async def complete(self, intent: dict[str, Any], data: bytes, *, unit: uuid.UUID | None = None) -> Upload:
+        """Complete a declared upload: a SCANNING version and its INGEST job."""
+        completed = await self.client.post(f"{URL}/{intent['id']}/complete")
+        assert completed.status_code == 200, completed.text
+        asset = completed.json()
+        return Upload(
+            intent_id=uuid.UUID(intent["id"]),
+            asset_id=uuid.UUID(asset["id"]),
+            version_id=uuid.UUID(asset["latest_version"]["id"]),
+            unit=unit or self.unit,
+            title=asset["title"],
+            data=data,
+        )
 
     async def upload(
         self,
@@ -156,17 +175,7 @@ class Uploader:
             title=title,
             license_note=license_note,
         )
-        completed = await self.client.post(f"{URL}/{intent['id']}/complete")
-        assert completed.status_code == 200, completed.text
-        asset = completed.json()
-        return Upload(
-            intent_id=uuid.UUID(intent["id"]),
-            asset_id=uuid.UUID(asset["id"]),
-            version_id=uuid.UUID(asset["latest_version"]["id"]),
-            unit=unit or self.unit,
-            title=asset["title"],
-            data=data,
-        )
+        return await self.complete(intent, data, unit=unit)
 
 
 # ---------------------------------------------------------------------------------------- reading back

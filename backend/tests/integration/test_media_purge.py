@@ -95,13 +95,15 @@ async def test_an_expired_intent_is_closed_and_its_upload_removed(
 
     report = await PurgeService(later(make_context(media_spool_dir=str(spool)), timedelta(hours=25))).sweep()
 
-    assert (report.intents_expired, report.incoming_removed, report.errors) == (1, 1, [])
+    # The upload goes at once. The final pass, which marks the intent, waits a retention window after the
+    # expiry: a PUT that started before its URL expired may still finish (see the next test).
+    assert (report.intents_expired, report.incoming_removed, report.errors) == (1, 0, [])
     row = await admin_db.fetchrow(
         "SELECT status, incoming_purged_at FROM app.upload_intents WHERE id = $1", uuid.UUID(intent["id"])
     )
     assert row is not None
     assert row["status"] == "EXPIRED"
-    assert row["incoming_purged_at"] is not None
+    assert row["incoming_purged_at"] is None
     assert await incoming_object(test_storage, intent["id"]) is None
     [event] = await purged_events(admin_db, since)
     assert (event["outcome"], event["reason_code"], event["actor_type"], event["business_unit_id"]) == (
@@ -111,7 +113,74 @@ async def test_an_expired_intent_is_closed_and_its_upload_removed(
         None,
     )
     assert event["safe_metadata"]["intents_expired"] == 1
+    assert event["safe_metadata"]["incoming_removed"] == 0
+
+
+async def test_an_upload_that_lands_after_its_intent_expired_is_removed_a_retention_window_later(
+    uploader: Uploader,
+    make_context: Factory,
+    admin_db: asyncpg.Connection,
+    test_storage: TestStorage,
+    spool: Path,
+) -> None:
+    intent = await uploader.declare(PHOTO, "Etalase.png", "image/png", "IMAGE", store=False)
+    ctx = make_context(media_spool_dir=str(spool))
+    assert (await PurgeService(later(ctx, timedelta(hours=25))).sweep()).intents_expired == 1
+    since = await last_seq(admin_db)
+
+    await uploader.put(intent, PHOTO)  # a slow PUT, started while its URL was valid, finishes now
+
+    # Within the retention window after the expiry (24 h): kept, the intent unmarked.
+    assert (await PurgeService(later(ctx, timedelta(hours=22))).sweep()).incoming_removed == 0
+    assert await incoming_object(test_storage, intent["id"]) == PHOTO
+    # Past it: removed, and the intent marked.
+    assert (await PurgeService(later(ctx, timedelta(hours=2))).sweep()).incoming_removed == 1
+    assert await incoming_object(test_storage, intent["id"]) is None
+    purged = await admin_db.fetchval(
+        "SELECT incoming_purged_at FROM app.upload_intents WHERE id = $1", uuid.UUID(intent["id"])
+    )
+    assert purged is not None
+    [event] = await purged_events(admin_db, since)
     assert event["safe_metadata"]["incoming_removed"] == 1
+
+
+@pytest.mark.parametrize(
+    ("stored", "status"),
+    [
+        pytest.param(True, ("CLEAN", None), id="put again after the ingest"),
+        pytest.param(False, ("REJECTED", "UPLOAD_NOT_FOUND"), id="put after the ingest gave up"),
+    ],
+)
+async def test_an_upload_put_after_the_ingest_is_removed_a_retention_window_after_completion(
+    uploader: Uploader,
+    make_context: Factory,
+    admin_db: asyncpg.Connection,
+    test_storage: TestStorage,
+    spool: Path,
+    stored: bool,
+    status: tuple[str, str | None],
+) -> None:
+    """The upload URL outlives the ingest (it is valid for its TTL, and a PUT that started in time may
+    finish later): a PUT after the ingest re-creates the object the ingest removed, or creates the one it
+    did not find. Only the retention purge's final pass marks the intent."""
+    intent = await uploader.declare(PHOTO, "Etalase.png", "image/png", "IMAGE", store=stored)
+    upload = await uploader.complete(intent, PHOTO)
+    assert await MediaWorker(make_context()).run_once()
+    version = await version_of(admin_db, upload)
+    assert (version["scan_status"], version["reason_code"]) == status
+    assert await incoming_object(test_storage, upload.intent_id) is None
+
+    await uploader.put(intent, PHOTO)
+
+    ctx = make_context(media_spool_dir=str(spool))
+    assert (await PurgeService(later(ctx, timedelta(hours=23))).sweep()).incoming_removed == 0
+    assert await incoming_object(test_storage, upload.intent_id) == PHOTO
+    assert not await incoming_purged(admin_db, upload)
+
+    assert (await PurgeService(later(ctx, timedelta(hours=2))).sweep()).incoming_removed == 1
+    assert await incoming_object(test_storage, upload.intent_id) is None
+    assert await incoming_purged(admin_db, upload)
+    assert (await version_of(admin_db, upload))["scan_status"] == status[0]  # the verdict stays
 
 
 async def test_a_pending_intent_within_its_window_is_left_alone(

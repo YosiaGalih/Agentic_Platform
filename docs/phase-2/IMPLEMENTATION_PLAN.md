@@ -650,8 +650,32 @@ upload/storage, dan media. Temuan yang diterima dikerjakan sebelum M2; status di
        (penolakan gagal saat job mati); job QUEUED/RUNNING tidak disentuh; sweep mencakup semua unit; sisa
        objek dihapus untuk REJECTED dan QUARANTINED, tidak untuk CLEAN; storage down dicatat.
      - Matriks akses di `test_storage.py` dan `test_storage_admin.py`.
-4. **Purge `kbt-incoming`** (berikutnya). Objek yang dibuat ulang lewat URL PUT yang masih berlaku setelah ingest
+4. **Purge `kbt-incoming`** (selesai). Objek yang dibuat ulang lewat URL PUT yang masih berlaku setelah ingest
    tidak pernah dihapus.
+   - **Penyebab:** ingest menandai `incoming_purged_at` segera setelah menghapus objek, padahal URL upload masih
+     berlaku sampai 5 menit dan PUT yang dimulai tepat waktu boleh selesai belakangan. Intent yang sudah
+     ditandai tidak pernah dipilih purge lagi. Hal yang sama terjadi pada intent yang kedaluwarsa (dihapus dan
+     ditandai saat itu juga) dan pada versi `UPLOAD_NOT_FOUND` yang PUT-nya tiba setelah ingest.
+   - **Perbaikan** (saran utama reviewer, tanpa izin storage baru): hanya pass final purge yang menandai
+     intent. Pass ini berjalan `media_incoming_retention_hours` (24 jam) setelah intent kedaluwarsa, atau
+     setelah complete bila versinya tidak lagi `SCANNING`. Ingest tetap langsung menghapus objek, dan purge
+     tetap langsung menghapus objek milik intent yang baru kedaluwarsa; keduanya best effort dan tanpa
+     penanda. `incoming_removed` di audit kini menghitung pass final saja.
+   - **Tidak dipilih: rekonsiliasi berbasis listing** (alternatif reviewer). Cara ini menutup semua kasus,
+     tetapi butuh izin baru `s3:ListBucket` di `kbt-incoming` untuk akun `media`. Alasannya: pass final sudah
+     mencakup setiap PUT yang selesai dalam kurang lebih sehari.
+   - **Risiko sisa** (DESIGN §15): PUT yang sengaja ditahan terbuka lebih dari sehari oleh pengguna
+     terautentikasi yang memegang URL upload. Edge hanya membatasi jeda antar-read, dan VersityGW v1.12.0 tidak
+     punya batas durasi request maupun lifecycle rule (diperiksa dari `versitygw --help`). Objeknya privat,
+     tidak pernah dibaca, dan tidak pernah ditandatangani. **[PRODUKSI]** lifecycle rule di `kbt-incoming`.
+   - Tes baru di `test_media_purge.py`, semuanya gagal pada kode lama:
+     - PUT ulang setelah ingest CLEAN, dan PUT yang tiba setelah ingest menyerah (`UPLOAD_NOT_FOUND`): objek
+       bertahan sampai 23 jam, lalu dihapus dan intent ditandai pada 25 jam;
+     - PUT yang tiba setelah intent kedaluwarsa: dihapus 24 jam setelah kedaluwarsa.
+
+     Tes ingest kini memastikan intent belum ditandai setelah ingest. Tes worker yang gagal dan yang kehilangan
+     lease kini memeriksa objek upload-nya masih ada, bukan hanya penandanya. `Uploader.put` dan
+     `Uploader.complete` dipisah di `tests/support/media.py`.
 5. **Temuan API** (selesai):
    - Reset hak pakai hanya dari CONFIRMED; REVOKED tetap REVOKED (as-built Task 6 catatan 6).
    - Cursor yang dirusak memberi 400 `invalid_cursor`, bukan 500. Ini berlaku untuk semua cursor keyset
