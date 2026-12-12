@@ -1,12 +1,17 @@
 # Phase 2 — Creative Studio & Asset Library: Design
 
-- **Status:** Draf — menunggu persetujuan pemilik produk
+- **Status:** Draf final — menunggu persetujuan dokumen oleh pemilik produk
 - **Tanggal:** 2026-12-12
 - **Dasar:** `docs/END_TO_END_DESIGN.md` §3.4B, §3.4J, §4.1–4.2, §7, §9.6–9.8, §12.2 (Media), §13 Phase 2, §14 #4/#6/#10;
   `CLAUDE.md`; `security/SECURITY_CHECKLIST.md`; `security/THREAT_MODEL_PHASE1.md` §6; ADR-008…011
 - **Keputusan pemilik produk (2026-12-12):** opsi **C** — draft video dirakit dulu dari aset yang di-upload
   (FFmpeg di worker terisolasi); generasi video AI eksternal menyusul setelah keputusan blueprint §14 #6, lewat
   jalur masuk yang sama. Phase 1 sudah di-merge (PR #8); Phase 2 dibangun dari `main`.
+- **Keputusan pemilik produk (2026-12-12, jawaban atas pemeriksaan desain):**
+  - **Hak pakai:** delivery diblokir sampai hak pakai setiap input dikonfirmasi; aset `CLIENT_PROVIDED` terikat
+    ke proyeknya (§5.5).
+  - **Unduhan resolusi penuh:** semua pemegang `creative.read` boleh memutar dan mengunduh hasil render; file
+    asli butuh `assets.download_original` (§5.6).
 
 ## 1. Tujuan dan alasan
 
@@ -33,7 +38,8 @@ validasi upload (ukuran, tipe, magic bytes), pemindaian malware, dan role databa
   tangan, berumur pendek, terikat ukuran dan tipe); API tidak pernah menerima byte media.
 - Pipeline ingest: verifikasi ukuran dan checksum, magic bytes, ClamAV, `ffprobe` dengan batas ketat,
   derivatif preview (thumbnail, video 480p); aset baru bisa dipakai hanya setelah `CLEAN`.
-- Asset Library: daftar, preview, metadata, tag sederhana, catatan hak pakai (sumber, lisensi), arsip.
+- Asset Library: daftar, preview, metadata, tag sederhana, hak pakai (sumber, lisensi, konfirmasi oleh
+  pemegang `creative.approve`), arsip, unduhan file asli bagi yang berwenang.
 - Creative Studio: proyek kreatif, brief berversi (dengan approval), storyboard berversi (timeline bertipe),
   antrean render, QA otomatis, versi hasil render, preview.
 - Review: komentar dengan cap waktu (detik video), keputusan *approve* / *request changes*, ronde revisi.
@@ -63,6 +69,8 @@ validasi upload (ukuran, tipe, magic bytes), pemindaian malware, dan role databa
 - Link delivery atau URL bertanda tangan tercatat di log, atau bisa ditebak/dienumerasi.
 - Aset business unit lain bisa dipakai di storyboard, di-preview, atau dikirim.
 - Draft video diklaim "aman dipakai komersial" hanya karena dirakit sistem.
+- Versi yang memakai aset dengan hak pakai belum dikonfirmasi (atau dicabut) bisa dikirim, atau footage
+  klien satu proyek terpakai di proyek lain.
 
 ## 3. Pendekatan yang dipertimbangkan
 
@@ -129,10 +137,10 @@ Browser ─▶ edge ─┬─ /api/ ──────────▶ api ──
 ## 5. Alur
 
 ### 5.1 Upload → ingest
-1. `POST /api/v1/assets/upload-intents` {unit, kind, filename, size, mime, sha256, title, rights} →
-   validasi deklarasi (kind ↔ mime ↔ ekstensi, batas ukuran §6) → simpan intent → URL PUT bertanda tangan
-   (5 menit; `Content-Length` dan `Content-Type` ditandatangani) ke `kbt-incoming/<intent-uuid>`.
-   Idempotency key wajib.
+1. `POST /api/v1/assets/upload-intents` {unit, kind, filename, size, mime, sha256, title, rights,
+   project_id?} → validasi deklarasi (kind ↔ mime ↔ ekstensi, batas ukuran §6; `project_id` wajib bila sumber
+   `CLIENT_PROVIDED`, §5.5) → simpan intent → URL PUT bertanda tangan (5 menit; `Content-Length` dan
+   `Content-Type` ditandatangani) ke `kbt-incoming/<intent-uuid>`. Idempotency key wajib.
 2. Browser `PUT` langsung (dengan progres).
 3. `POST /api/v1/assets/upload-intents/{id}/complete` → `HEAD` objek (ukuran harus sama) → buat `asset` +
    `asset_version` status `SCANNING` + job `INGEST` dalam satu transaksi.
@@ -160,7 +168,10 @@ sehingga riwayat versi tetap dalam satu proyek.
    `QA` lulus → `REVIEW`; gagal → `EDITING` dengan laporan QA.
 
 ### 5.3 Review dan versi
-- Preview lewat URL GET bertanda tangan (5 menit) yang diterbitkan API setelah otorisasi.
+- Pemutar review memakai **file hasil render yang sebenarnya** (1080p), bukan preview 480p, lewat URL GET
+  bertanda tangan (5 menit) yang diterbitkan API setelah otorisasi (§5.6). Preview 480p dan thumbnail hanya
+  untuk daftar dan pratinjau cepat.
+- Halaman versi menampilkan daftar input beserta status hak pakainya (§5.5).
 - Komentar dengan cap waktu (detik) per versi; keputusan `APPROVE` (butuh `creative.approve` + step-up MFA
   ≤15 menit, mekanisme Phase 1) atau `REQUEST_CHANGES`.
 - Setiap render sukses = versi baru (v1, v2, …) yang mencatat storyboard, profil, laporan QA, versi
@@ -168,18 +179,54 @@ sehingga riwayat versi tetap dalam satu proyek.
 
 ### 5.4 Delivery
 1. `POST …/deliveries` (butuh `deliveries.manage` + step-up MFA; proyek `APPROVED` atau `DELIVERED`; hanya
-   versi yang saat ini disetujui) → rahasia 256-bit dibuat, **hanya hash SHA-256** yang disimpan; default
-   kedaluwarsa 72 jam (maks 30 hari), batas 5 unduhan; rahasia ditampilkan sekali. Satu proyek boleh punya
-   beberapa link aktif (mis. per penerima, atau pengganti link yang kedaluwarsa/terkunci), maksimal 10.
+   versi yang saat ini disetujui; **setiap input versi itu berhak pakai `CONFIRMED`**, §5.5) → rahasia 256-bit
+   dibuat, **hanya hash SHA-256** yang disimpan; default kedaluwarsa 72 jam (maks 30 hari), batas 5 unduhan;
+   rahasia ditampilkan sekali. Satu proyek boleh punya beberapa link aktif (mis. per penerima, atau pengganti link yang kedaluwarsa/terkunci), maksimal 10.
    Menyetujui versi baru **mencabut otomatis** link aktif ke versi lama (alasan `SUPERSEDED`, diaudit); dialog
    persetujuan menyebut berapa link yang akan tercabut.
 2. Link berbentuk `https://<host>/d/<link_id>#<secret>`: rahasia ada di *fragment* sehingga tidak pernah
    terkirim di URL request dan tidak tercatat di log.
 3. Halaman publik `/d/[id]` membaca fragment dan mengirim rahasia di body `POST /api/v1/deliveries/{id}/redeem`
-   (rute publik: rate limit per IP dan per link; link terkunci setelah 10 percobaan gagal) → API menaikkan
-   hitungan unduhan dalam transaksi, mencatat audit, mengembalikan URL GET bertanda tangan 5 menit dengan
-   `response-content-disposition: attachment` → browser mengunduh.
+   (rute publik: rate limit per IP dan per link; link terkunci setelah 10 percobaan gagal). API memeriksa
+   ulang saat itu juga:
+   - link aktif;
+   - versi masih yang disetujui;
+   - semua input masih `CONFIRMED`.
+
+   Bila lolos, API menaikkan hitungan unduhan dalam transaksi, mencatat audit, lalu mengembalikan URL GET
+   bertanda tangan 5 menit dengan `response-content-disposition: attachment`, dan browser mengunduh. Bila
+   gagal, jawabannya sama untuk semua sebab (tidak membocorkan apakah link ada).
 4. Pencabutan (`DELETE …/deliveries/{id}`) berlaku seketika. Proyek → `DELIVERED` saat link pertama dibuat.
+
+### 5.5 Hak pakai (keputusan pemilik produk)
+- Setiap aset punya `rights_status`:
+  - `UNCONFIRMED` (default);
+  - `CONFIRMED` (oleh pemegang `creative.approve`, dengan catatan; diaudit);
+  - `REVOKED` (mis. lisensi berakhir; diaudit).
+
+  Aset hasil render tidak bisa dipakai sebagai input storyboard di Phase 2.
+- **Yang diblokir hanya delivery** (pembuatan link dan setiap redeem), bukan penyusunan storyboard atau
+  render. Mencabut hak pakai satu input langsung membuat link yang memakai versi itu ditolak saat redeem
+  (diperiksa ulang, tidak bergantung pada pembaruan berantai).
+- Setiap versi hasil render mencatat **daftar input** (versi aset, jenis, sumber, salinan catatan lisensi
+  saat render) di tabel `version_inputs`. Status hak pakai dibaca langsung dari aset, sedangkan salinan
+  catatan hanya untuk riwayat.
+- Aset `CLIENT_PROVIDED` **terikat ke proyek** tempat ia di-upload (`bound_project_id`). Memilihnya ke proyek
+  lain ditolak saat seleksi, dan ditolak lagi saat validasi storyboard serta saat render.
+- UI menampilkan checklist hak pakai per versi ("2 dari 3 input terkonfirmasi"). Untuk sumber
+  `AI_GENERATED` dan `LICENSED`, checklist mengingatkan agar syarat lisensi penyedia untuk penggunaan
+  komersial diperiksa. Sistem tidak pernah menyimpulkan bahwa aset aman dipakai.
+
+### 5.6 Akses resolusi penuh untuk tim internal (keputusan pemilik produk)
+- **Hasil render** (versi output): pemegang `creative.read` boleh memutarnya (inline) dan mengunduhnya
+  (attachment).
+- **File asli upload**: butuh permission baru `assets.download_original`.
+- Semua akses lewat URL GET bertanda tangan 5 menit yang diterbitkan API setelah otorisasi dan status
+  `CLEAN`. Penerbitan URL resolusi penuh dicatat di audit (`asset.media_url_issued`: siapa, versi apa,
+  tujuan play/download).
+- Rate limit per user (default 60 URL per jam) memakai Redis, gagal-tertutup bila Redis tak tersedia.
+- Tidak ada unduhan massal atau ZIP. Preview 480p dan thumbnail hanya butuh `assets.read` dan tidak diaudit
+  per penerbitan.
 
 ## 6. Validasi media dan batas (konfigurasi, divalidasi saat start)
 
@@ -255,7 +302,9 @@ Semua tabel milik unit memakai `business_unit_id` + RLS + FK komposit "unit sama
   idempotency key, pembuat.
 - `assets` — kind (`VIDEO/IMAGE/AUDIO/RENDER_OUTPUT`), judul, deskripsi, tag (array terbatas), status,
   `current_version_id`, hak pakai (`source`: `OWN/CLIENT_PROVIDED/LICENSED/AI_GENERATED/RENDERED`, catatan
-  lisensi, `rights_confirmed_by/at`), `archived_at`.
+  lisensi, `rights_status` `UNCONFIRMED/CONFIRMED/REVOKED`, `rights_decided_by/at`, catatan keputusan),
+  `bound_project_id` (wajib untuk `CLIENT_PROVIDED`, dijaga CHECK constraint), `archived_at`.
+- `version_inputs` — versi output → versi aset input, dengan salinan sumber dan catatan lisensi saat render.
 - `asset_versions` — nomor versi, kunci storage, SHA-256, ukuran, MIME, metadata probe (JSONB tervalidasi),
   status scan (`PENDING/SCANNING/CLEAN/QUARANTINED/REJECTED`), versi engine + signature, kode alasan,
   provenance (`UPLOAD` / `RENDER` + `render_job_id`), kunci derivatif.
@@ -286,9 +335,10 @@ Role DB baru:
 | `assets.read` | lihat/preview aset | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `assets.upload` | upload, edit metadata | ✓ | ✓ | ✓ | ✓ | — | — |
 | `assets.archive` | arsip aset | ✓ | ✓ | ✓ | ✓ | — | — |
-| `creative.read` | lihat proyek, brief, storyboard, render | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `assets.download_original` | unduh file asli upload (diaudit, rate limit) | ✓ | ✓ | ✓ | ✓ | — | — |
+| `creative.read` | lihat proyek, brief, storyboard, render; putar dan unduh hasil render (diaudit) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `creative.edit` | buat/edit proyek, brief, storyboard; minta render; komentar | ✓ | ✓ | ✓ | ✓ | — | — |
-| `creative.approve` | setujui brief dan versi final (+ step-up) | ✓ | ✓ | — | — | — | — |
+| `creative.approve` | setujui brief dan versi final (+ step-up); buka kembali proyek; konfirmasi/cabut hak pakai aset | ✓ | ✓ | — | — | — | — |
 | `deliveries.manage` | buat/cabut link delivery (+ step-up) | ✓ | ✓ | — | — | — | — |
 
 ¹ Administrator otomatis mendapat semua permission kecuali `roles.assign_privileged` (pola Phase 0).
@@ -314,19 +364,23 @@ Sumber kebenaran: `policy.py` → `sync-rbac`; matrix test diperbarui.
 - ADR-008 tetap berlaku (tanpa loop observasi). Addendum menjelaskan alasannya.
 
 ## 12. API (`/api/v1`, semua butuh sesi + CSRF untuk perintah, kecuali yang ditandai publik)
-- `assets`: daftar/detail, `upload-intents` (+ `complete`), metadata, `archive`, `preview-url`.
+- `assets`: daftar/detail, `upload-intents` (+ `complete`), metadata, `archive`, `preview-url`,
+  `rights` (konfirmasi/cabut), `original-url` (unduh file asli).
 - `creative-projects`: CRUD, pilih aset, `briefs` (+ `approve`), `storyboards`, `renders` (daftar/detail/
-  minta), `versions`, `comments`, `decisions`, `deliveries` (buat/daftar/cabut).
+  minta), `versions` (+ `media-url` play/download, daftar input dan status hak pakai), `comments`,
+  `decisions`, `reopen`, `deliveries` (buat/daftar/cabut).
 - **Publik:** `POST /deliveries/{id}/redeem` (masuk `PUBLIC_ROUTES`, rate limit Redis, gagal-tertutup bila
   Redis tak tersedia).
 - `api/openapi.v1.json` diperbarui; route inventory test diperbarui.
 
 ## 13. Frontend
 - **Halaman baru:**
-  - `/assets`: library, upload dengan progres, status scan, preview.
+  - `/assets`: library, upload dengan progres, status scan, preview, status dan konfirmasi hak pakai, unduh
+    file asli (hanya bila berwenang).
   - `/studio`: daftar proyek.
   - `/studio/[id]`: tab Brief, Aset, Storyboard (daftar adegan dengan pemilih aset), Render & QA,
-    Versi & Review (pemutar preview, komentar bercap waktu, keputusan), Delivery.
+    Versi & Review (pemutar file hasil render, checklist hak pakai input, komentar bercap waktu, keputusan),
+    Delivery.
   - `/d/[id]`: halaman unduh publik tanpa sesi.
 - **Navigasi:** "Creative Studio" dan "Asset Library" dihidupkan.
 - **Teks tak tepercaya** (judul, brief, komentar, teks overlay, alasan) lewat `safeText.ts`.
@@ -336,11 +390,12 @@ Sumber kebenaran: `policy.py` → `sync-rbac`; matrix test diperbarui.
 ## 14. Audit
 - **Event baru:**
   - asset: `upload_intent.created`, `upload.completed`, `scan.clean`, `scan.quarantined`, `ingest.rejected`,
-    `archived`, `metadata.updated`;
-  - creative: `project.created`, `brief.approved`, `storyboard.created`, `render.requested`,
-    `render.succeeded`, `render.failed`, `review.comment`, `review.decided`;
-  - delivery: `link.created`, `link.revoked`, `link.redeemed`, `link.redeem_denied` (via
-    `record_independent`), `link.locked`;
+    `archived`, `metadata.updated`, `rights_confirmed`, `rights_revoked`, `media_url_issued` (resolusi
+    penuh: hasil render dan file asli);
+  - creative: `project.created`, `project.reopened`, `brief.approved`, `storyboard.created`,
+    `render.requested`, `render.succeeded`, `render.failed`, `review.comment`, `review.decided`;
+  - delivery: `link.created`, `link.revoked` (alasan manual/`SUPERSEDED`), `link.redeemed`,
+    `link.redeem_denied` (via `record_independent`), `link.locked`;
   - `media.purged`.
 - **Aturan:** semua event ditulis dalam transaksi yang sama dengan perubahannya. Rahasia link dan URL
   bertanda tangan tidak pernah masuk metadata audit.
@@ -375,7 +430,13 @@ Sumber kebenaran: `policy.py` → `sync-rbac`; matrix test diperbarui.
   - alur ingest lengkap;
   - EICAR → karantina (string EICAR dirakit saat runtime, tidak disimpan utuh di repo);
   - render dan QA nyata dari klip uji yang dibuat FFmpeg saat setup;
-  - delivery: redeem, kedaluwarsa, batas, cabut, kunci, rate limit;
+  - delivery: redeem, kedaluwarsa, batas, cabut, kunci, rate limit, pencabutan otomatis `SUPERSEDED`;
+  - hak pakai: delivery ditolak bila satu input `UNCONFIRMED`; redeem ditolak setelah hak pakai input
+    dicabut; aset `CLIENT_PROVIDED` ditolak di proyek lain (seleksi, storyboard, render); konfirmasi hak
+    pakai ditolak tanpa `creative.approve`;
+  - unduhan resolusi penuh: hasil render diizinkan untuk `creative.read`; file asli ditolak untuk
+    Marketing Op/Viewer, diizinkan untuk Creative Op; aset belum `CLEAN` ditolak; rate limit; audit
+    `media_url_issued` tercatat;
   - RLS dan isolasi unit (allowed dan denied) untuk setiap tabel baru;
   - grant role DB (`kbt_media`, `kbt_agent_worker` ditolak di luar grant-nya).
 - **Adversarial:**
@@ -390,14 +451,17 @@ Sumber kebenaran: `policy.py` → `sync-rbac`; matrix test diperbarui.
 - **Isolasi sandbox:** dari dalam sandbox, koneksi jaringan gagal, `/run/secrets` tidak ada, dan rootfs
   read-only.
 - **E2E (Playwright):** upload 2 klip + musik → brief → approve → storyboard → render → QA lulus → review
-  approve (step-up) → link delivery → unduh di konteks tanpa sesi → cabut → link ditolak.
+  approve (step-up) → link delivery ditolak karena hak pakai belum dikonfirmasi → konfirmasi hak pakai →
+  link delivery → unduh di konteks tanpa sesi → cabut → link ditolak.
 
 ## 18. Milestone (satu PR draft, commit bertahap; setiap milestone lulus `make check` + E2E)
 1. **M1 Storage & Asset Library:** storage, bucket, edge, upload intent, media-worker + clamd + sandbox,
-   ingest, derivatif, library UI, role DB, purge.
-2. **M2 Creative Studio:** proyek, brief, storyboard (UI + tool agent), render, QA, versi, preview.
-3. **M3 Review & Delivery:** komentar, keputusan, delivery link + halaman publik, dokumentasi, threat model
-   Phase 2, laporan validasi.
+   ingest, derivatif, library UI, hak pakai aset (status, konfirmasi, ikatan `CLIENT_PROVIDED`), unduhan
+   file asli, role DB, purge.
+2. **M2 Creative Studio:** proyek, brief, storyboard (UI + tool agent), render, QA, versi + `version_inputs`,
+   pemutaran/unduhan hasil render.
+3. **M3 Review & Delivery:** komentar, keputusan, buka kembali, delivery link + halaman publik dengan
+   pemeriksaan hak pakai, dokumentasi, threat model Phase 2, laporan validasi.
 
 ## 19. Keputusan yang diambil pembangun (dapat dikoreksi)
 1. **VersityGW** di lokal/CI (MinIO tidak tersedia di sini) [Pasti]. Penyedia produksi tetap terbuka.
@@ -412,7 +476,9 @@ Sumber kebenaran: `policy.py` → `sync-rbac`; matrix test diperbarui.
 
    Tanpa subtitle dari file, logo/watermark, efek Ken Burns, atau multi-track.
 4. **Batas upload** 2 GiB / 10 menit / 4K / 60 fps; durasi output ≤ 3 menit.
-5. **Final approval dan delivery** hanya oleh Owner/Administrator, dengan step-up MFA.
+5. **Final approval dan delivery** hanya oleh Owner/Administrator, dengan step-up MFA. **Konfirmasi hak
+   pakai** juga hanya oleh mereka, tetapi tanpa step-up. Alasannya, konfirmasi tidak mengeluarkan data apa
+   pun; pembuatan link delivery yang memakainya tetap butuh step-up.
 6. **Link delivery:** default 72 jam, 5 unduhan, maksimal 30 hari; rahasia di fragment URL.
 7. **Agent hanya menyusun draf** brief/storyboard; render, review, dan delivery hanya oleh manusia.
 8. **Ingest dan render:** retry hanya untuk kegagalan transien (sandbox/clamd/storage tak terjangkau),
@@ -427,16 +493,10 @@ Sumber kebenaran: `policy.py` → `sync-rbac`; matrix test diperbarui.
 14. **Satu sandbox, satu job pada satu waktu**; total input per render dibatasi 8 GiB (§4).
 15. **Tanpa salinan kerja 1080p**: render membaca file asli, dan ingest mendekode penuh setiap video (§6.2).
 
-## 20. Pertanyaan untuk pemilik produk (jawaban dimasukkan ke dokumen ini)
-1. **Hak pakai aset** — apa yang diblokir oleh data hak pakai?
-   - **Rekomendasi:** delivery diblokir sampai setiap aset yang dipakai di versi itu sudah dikonfirmasi hak
-     pakainya oleh pemegang `creative.approve`.
-   - Setiap versi membawa daftar input beserta sumber dan lisensinya.
-   - Aset `CLIENT_PROVIDED` hanya boleh dipakai di proyek tempat ia di-upload.
-   - Menyusun storyboard tidak diblokir.
-2. **Unduhan resolusi penuh oleh tim internal**
-   - **Rekomendasi:** pemegang `creative.read` boleh memutar dan mengunduh *hasil render* 1080p, supaya
-     approver menilai file yang persis akan dikirim, bukan preview 480p.
-   - Unduhan *file asli* butuh permission baru `assets.download_original` (Owner, Admin, Creative Op, Stock Op
-     di unitnya).
-   - Semua lewat URL bertanda tangan 5 menit, diaudit, dengan rate limit per user, tanpa unduhan massal.
+## 20. Pertanyaan pemilik produk yang sudah dijawab
+Pemeriksaan desain oleh pembaca independen menghasilkan dua pertanyaan kebijakan. Pada 2026-12-12 pemilik
+produk menjawab "ikut rekomendasi" untuk keduanya. Jawabannya sudah dimasukkan ke dokumen:
+1. **Hak pakai aset:** delivery diblokir sampai setiap input dikonfirmasi; aset `CLIENT_PROVIDED` terikat
+   ke proyeknya; storyboard tidak diblokir (§5.5, §9, §10).
+2. **Unduhan resolusi penuh:** hasil render untuk semua pemegang `creative.read`; file asli lewat
+   `assets.download_original`; diaudit, dengan rate limit, tanpa unduhan massal (§5.6, §10).
