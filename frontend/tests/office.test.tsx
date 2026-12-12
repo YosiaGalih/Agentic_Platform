@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -226,7 +226,10 @@ describe('Office dashboard', () => {
     const { calls } = renderOffice(overview([]), makeMe({ global_permissions: [], business_units: [] }));
 
     expect(await screen.findByText('Akses ditolak')).toBeInTheDocument();
-    expect(calls.map((call) => call.url.pathname)).toEqual(['/api/v1/me', '/api/v1/notifications/summary']);
+    // The bell's request can start a tick after the page renders, so wait for it.
+    await waitFor(() =>
+      expect(calls.map((call) => call.url.pathname)).toEqual(['/api/v1/me', '/api/v1/notifications/summary']),
+    );
   });
 
   it('does not request the activity feed for a unit user without agent_runs.read', async () => {

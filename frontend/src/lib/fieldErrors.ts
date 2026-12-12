@@ -15,6 +15,16 @@ const FIELD_ERROR_TEXT: Record<string, string> = {
   null_not_allowed: 'Tidak boleh dikosongkan.',
   no_changes: 'Tidak ada perubahan untuk disimpan.',
   literal_error: 'Pilihan tidak valid.',
+  // Phase 2: uploads and asset metadata.
+  required: 'Wajib diisi.',
+  invalid: 'Nilai tidak valid.',
+  too_many: 'Terlalu banyak (maksimal 10 tag).',
+  too_large: 'File melebihi batas ukuran untuk jenisnya.',
+  unsupported_type: 'Jenis file tidak didukung.',
+  mime_mismatch: 'Jenis file tidak cocok dengan ekstensinya.',
+  kind_mismatch: 'Jenis file tidak cocok dengan ekstensinya.',
+  invisible_characters: 'Mengandung karakter tak terlihat yang tidak diizinkan.',
+  not_editable: 'Field ini tidak dapat diubah.',
 };
 
 export function fieldErrorText(code: string | undefined): string | undefined {

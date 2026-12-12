@@ -1,0 +1,154 @@
+# Runbook — Operasi media (Phase 2)
+
+- **Lingkup:** media worker (`python -m app.media_worker`), sandbox FFmpeg (`media-sandbox`), clamd (`clamav`),
+  volume spool (`mediaspool`), dan purge retensi. Berlaku untuk lokal (Docker Compose). Bagian produksi ditandai
+  **[PRODUKSI]** dan belum tervalidasi karena belum ada lingkungan produksi. Task 17 melengkapi runbook ini
+  dengan storage, render, dan delivery.
+- **Terkait:** `docs/phase-2/DESIGN.md` §4–§6 dan §15, as-built Task 4–5 di
+  `docs/phase-2/IMPLEMENTATION_PLAN.md`, `INCIDENT_RESPONSE.md`, `SECRET_MANAGEMENT.md`.
+
+## 1. Komponen
+
+| Komponen | Peran | Secret |
+|---|---|---|
+| `media-worker` | Mengklaim job `INGEST`/`PURGE` (lease 600 s, diperbarui tiap 60 s). Mengunduh upload ke spool, memeriksa ukuran, SHA-256, magic, dan markup, lalu meminta clamd memindai dan sandbox menjalankan probe, decode, dan derivatif. Menyimpan hasil ke `kbt-media` atau `kbt-quarantine`, lalu menulis status, audit, dan notifikasi. | `media_database_url` (role `kbt_media`, dipasang sebagai `database_url`), `storage_media_credentials`, `audit_hmac_keys` |
+| `media-sandbox` | Menjalankan ffprobe/FFmpeg untuk job di spool. Tanpa jaringan, tanpa secret, uid 10100. | — |
+| `clamav` | clamd (INSTREAM). Signature berasal dari image yang dipatok; freshclam tidak berjalan. | — |
+
+Hanya boleh ada **satu media worker per spool**. Saat start, worker menghapus semua direktori job miliknya di
+spool. Job yang terputus diklaim ulang setelah lease-nya habis.
+
+## 2. Menjalankan dan membaca log
+
+```bash
+make up                                     # termasuk media-worker, media-sandbox, clamav
+docker compose logs -f media-worker         # log JSON media worker
+docker compose ps media-worker media-sandbox clamav
+```
+
+Healthcheck:
+- `media-worker` menulis `/tmp/media-worker-heartbeat` tiap 5 s, dan dianggap unhealthy bila file itu lebih
+  tua dari 60 s.
+- `media-sandbox` menyentuh `/spool/sandbox-heartbeat`, dan dianggap unhealthy bila file itu lebih tua dari
+  30 s.
+
+## 3. Sinyal di log
+
+| Event | Arti | Tindakan |
+|---|---|---|
+| `media_worker_started` | Worker hidup. `spool_wiped` = jumlah direktori job lama yang dihapus. | — |
+| `media_readiness_changed` | `ingest: false` berarti upload tidak diklaim. Field `clamd`, `sandbox`, dan `spool` menunjukkan penyebabnya. | §4 |
+| `spool_permissions_weak` | Izin spool lebih lemah dari tata letak yang benar (volume lama). | §5 |
+| `clamav_signatures_stale` | Signature lebih tua dari `CLAMAV_MAX_SIGNATURE_AGE_DAYS`. Di lokal/test hanya peringatan. | §6 |
+| `ingest_done` | Satu upload selesai: `outcome` CLEAN/QUARANTINED/REJECTED, plus `code`. | — |
+| `ingest_failed` | Job mati, dan versinya menjadi REJECTED (`INGEST_UNAVAILABLE` atau `INGEST_FAILED`). | §7 |
+| `sandbox_result_invalid` (error) | Sandbox melanggar protokol, jadi mungkin sudah disusupi. | §7, `INCIDENT_RESPONSE.md` |
+| `media_job_lease_expired` | Worker mati di tengah job, dan job diantrikan ulang. | Cek kenapa worker restart. |
+| `media_purge_done` | Hasil purge: jumlah per jenis, plus `errors`. | Bila `errors` tidak kosong → §8 |
+| `incoming_purge_deferred` | Storage tidak terjangkau saat menghapus objek incoming. Purge berikutnya akan menyelesaikannya. | — |
+
+## 4. Upload tertahan di `SCANNING`
+
+Worker hanya mengklaim `INGEST` bila tiga syarat terpenuhi: clamd menjawab `PING`, heartbeat sandbox lebih muda
+dari 30 s, dan (di staging/production) izin spool aman. Bila salah satu gagal, hanya `PURGE` yang berjalan.
+Upload tetap `SCANNING` dan tidak pernah dianggap bersih.
+
+1. Cari komponen yang bermasalah: `docker compose logs media-worker | grep media_readiness_changed`.
+2. clamd: periksa `docker compose ps clamav`. Setelah start, clamd butuh waktu untuk memuat signature
+   (healthcheck memberi 180 s).
+3. Sandbox: periksa `docker compose ps media-sandbox`. Bila heartbeat basi, jalankan
+   `docker compose restart media-sandbox`.
+4. Kegagalan sementara dicoba ulang sampai 3 kali dengan backoff. Setelah itu versi menjadi `REJECTED` dengan
+   kode `INGEST_UNAVAILABLE`, dan pengunggah harus mengunggah ulang.
+
+Untuk melihat antrean di lokal (psql sebagai superuser database lokal; nilai password tidak dicetak):
+
+```bash
+PGPASSWORD="$(cat .secrets/postgres_password)" docker compose exec -T -e PGPASSWORD postgres psql -U postgres -d kbt \
+  -c "SELECT kind, status, attempts, last_error_code, run_after FROM app.media_jobs ORDER BY created_at DESC LIMIT 20;"
+```
+
+## 5. Volume spool dari sebelum tata letak sticky
+
+Docker hanya menyalin `/spool` dari image ke volume ketika volume itu masih kosong. Volume yang dibuat sebelum
+Task 5 tetap memakai mode lama: milik `10100:10100` dengan mode 2770, tanpa sticky bit. Dengan mode ini, sandbox
+bisa mengganti nama direktori job buatan worker.
+
+Gejalanya adalah `spool_permissions_weak` dengan kode seperti `SPOOL_NOT_STICKY_SETGID` atau `SPOOL_OWNER`. Di
+staging/production, worker juga berhenti menerima upload.
+
+Spool tidak menyimpan data yang harus bertahan: file asli tetap ada di `kbt-incoming` sampai job selesai.
+Jadi volumenya cukup dibuat ulang:
+
+```bash
+docker compose stop media-worker media-sandbox
+docker compose rm -f media-worker media-sandbox
+docker volume rm kbt-office_mediaspool
+make up
+```
+
+Hasilnya bisa dicek dengan `docker compose exec media-sandbox ls -lnd /spool /spool/jobs`. Keduanya harus
+`drwxrws--T` milik `0 10100`.
+
+## 6. Signature ClamAV
+
+- Compose tidak menjalankan freshclam. Signature berasal dari image `clamav/clamav` yang dipatok dengan digest
+  di `docker-compose.yml`. Setiap versi aset mencatat engine, versi signature, dan tanggal signature.
+- Untuk melihat versi yang sedang dimuat: `docker compose exec -T clamav sh -c 'echo VERSION | nc -w 3 127.0.0.1 3310'`.
+  Pada 2026-12-12 hasilnya `ClamAV 1.5.5/28196/Sun Nov 29 06:25:42 2026`, yaitu sudah 13 hari.
+- Batas umur diatur `CLAMAV_MAX_SIGNATURE_AGE_DAYS` (bawaan 7). Di lokal/test, signature yang lebih tua hanya
+  memicu peringatan. Di staging/production, ingest gagal-tertutup dengan `CLAMAV_SIGNATURES_STALE`: job dicoba
+  ulang, lalu versinya menjadi `INGEST_UNAVAILABLE`.
+- **[PRODUKSI]** Sebelum staging/production dipakai, pilih salah satu:
+  - naikkan pin image setiap minggu (digest baru, lalu jalankan `make test-services` dan test media); atau
+  - jalankan freshclam lewat egress proxy yang hanya mengizinkan mirror resmi ClamAV.
+
+  Tanpa salah satunya, semua upload ditolak setelah signature berumur 7 hari.
+
+## 7. Upload ditolak atau dikarantina
+
+Kode alasan tersimpan di versi aset (`reason_code`) dan di audit (`asset.ingest.rejected` atau
+`asset.scan.quarantined`).
+
+- `UPLOAD_NOT_FOUND`, `UPLOAD_SIZE_MISMATCH`, `SHA256_MISMATCH`: file di storage berbeda dari yang dideklarasikan.
+  Pengunggah perlu mengunggah ulang.
+- `TYPE_MISMATCH`: isi file tidak sesuai ekstensinya. Contohnya PNG bernama `.mp4`, MOV tanpa `ftyp`, atau file
+  EICAR utuh.
+- `EMBEDDED_MARKUP`: ada HTML/SVG di 1445 byte pertama file.
+- Kode dari probe atau decode (DESIGN §6.1), misalnya `DECODE_FAILED`, `CODEC_NOT_ALLOWED`, atau `TOO_LONG`.
+- `SANDBOX_RESULT_INVALID`: perlakukan sebagai insiden (`INCIDENT_RESPONSE.md`). Simpan log worker dan sandbox,
+  buat ulang container sandbox (`docker compose up -d --force-recreate media-sandbox`), lalu periksa image-nya.
+- `INGEST_UNAVAILABLE`: retry habis karena clamd, sandbox, atau storage tidak tersedia.
+- `INGEST_FAILED`: bug di worker. Job menjadi `DEAD`, dan `last_error_code` berisi nama kelas exception. Baca log
+  error worker.
+
+File yang dikarantina disimpan di `kbt-quarantine/<unit>/<version>` selama 30 hari. Jangan unduh file itu ke
+mesin kerja.
+
+## 8. Retensi (purge)
+
+Job `PURGE` berjalan saat start dan tiap jam. Hanya satu yang aktif pada satu waktu, dan purge tetap berjalan
+walaupun clamd atau sandbox mati.
+
+| Yang dibersihkan | Kapan | Setting |
+|---|---|---|
+| Upload intent `PENDING` yang kedaluwarsa | Menjadi `EXPIRED`, dan objek incoming-nya dihapus | `UPLOAD_INTENT_TTL_SECONDS` (86400) |
+| Objek incoming dari versi yang sudah diputuskan (sisa dari job yang mati) | 24 jam | `MEDIA_INCOMING_RETENTION_HOURS` |
+| File karantina | 30 hari. Status dan alasan versi tetap disimpan. | `MEDIA_QUARANTINE_RETENTION_DAYS` |
+| Catatan unduhan delivery | 365 hari | `DELIVERY_DOWNLOAD_RETENTION_DAYS` |
+| Direktori job basi di spool | Lebih tua dari `MEDIA_SANDBOX_TIMEOUT_SECONDS` + 10 menit | — |
+
+Objek incoming dari versi yang masih `SCANNING` tidak pernah dihapus. Setiap purge yang mengubah sesuatu
+menulis satu audit `media.purged` berisi jumlah per jenis. Bila storage tidak terjangkau, purge menulis audit
+`FAILED` dengan `STORAGE_UNAVAILABLE`, dan purge berikutnya melanjutkan sisanya.
+
+## 9. Database lokal dengan migrasi `0003` lama
+
+`0003_creative_studio` diubah di tempat selama Phase 2, karena belum dirilis. Database lokal yang sudah
+menerapkan versi lama tidak punya kolom barunya (misalnya `upload_intents.incoming_purged_at`), sehingga media
+worker gagal dengan galat "column does not exist". Untuk memperbaikinya (data Phase 2 lokal akan hilang):
+
+```bash
+docker compose run --rm --no-deps migrate alembic downgrade 0002_agents
+make up        # migrate menjalankan alembic upgrade head
+```

@@ -434,3 +434,88 @@ export interface NotificationSummary {
 export interface MarkedCount {
   marked: number;
 }
+
+// Phase 2: Asset Library (docs/phase-2/DESIGN.md §5). Sizes are byte counts; durations are seconds.
+
+export const MEDIA_KINDS = ['VIDEO', 'IMAGE', 'AUDIO'] as const;
+/** What a person can upload. */
+export type MediaKind = (typeof MEDIA_KINDS)[number];
+/** Render outputs are made by the Creative Studio, never uploaded. */
+export type AssetKind = MediaKind | 'RENDER_OUTPUT';
+
+export const ASSET_STATUSES = ['PROCESSING', 'READY', 'QUARANTINED', 'REJECTED'] as const;
+export type AssetStatus = (typeof ASSET_STATUSES)[number];
+
+export type AssetSource = 'OWN' | 'CLIENT_PROVIDED' | 'LICENSED' | 'AI_GENERATED' | 'RENDERED';
+export type RightsStatus = 'UNCONFIRMED' | 'CONFIRMED' | 'REVOKED';
+export type AssetWarning = 'HDR_SOURCE' | 'DATA_STREAMS_IGNORED';
+
+/**
+ * A signed URL for one file, valid until `expires_at` (5 minutes). Whoever holds it can fetch the file:
+ * use it at once (an <img>/<video> src or a download) and never store, log or share it.
+ */
+export interface SignedUrl {
+  url: string;
+  expires_at: string;
+}
+
+export interface AssetVersion {
+  id: string;
+  version_number: number;
+  /** PENDING, SCANNING, CLEAN, QUARANTINED or REJECTED. */
+  scan_status: string;
+  /** Why a version was quarantined or rejected (a fixed code such as MALWARE_DETECTED). */
+  reason_code: string | null;
+  mime_type: string;
+  size_bytes: number;
+  created_at: string;
+  processed_at: string | null;
+  duration_seconds: number | null;
+  display_width: number | null;
+  display_height: number | null;
+  has_audio: boolean | null;
+  warnings: AssetWarning[];
+}
+
+export interface Asset {
+  id: string;
+  business_unit_id: string;
+  kind: AssetKind;
+  title: string;
+  description: string | null;
+  tags: string[];
+  status: AssetStatus;
+  source: AssetSource;
+  license_note: string | null;
+  rights_status: RightsStatus;
+  rights_decided_by: UserRef | null;
+  rights_decided_at: string | null;
+  rights_note: string | null;
+  bound_project_id: string | null;
+  original_filename: string | null;
+  created_by: UserRef | null;
+  created_at: string;
+  updated_at: string;
+  archived_at: string | null;
+  /** Optimistic-concurrency version; edits and rights decisions send it back as `expected_version`. */
+  version: number;
+  latest_version: AssetVersion | null;
+  thumbnail: SignedUrl | null;
+}
+
+/** A declared upload: PUT the file to `upload_url` with exactly `headers`, then complete it. */
+export interface UploadIntent {
+  id: string;
+  business_unit_id: string;
+  kind: MediaKind;
+  status: string;
+  filename: string;
+  mime_type: string;
+  size_bytes: number;
+  upload_url: string;
+  method: 'PUT';
+  headers: Record<string, string>;
+  upload_url_expires_at: string;
+  expires_at: string;
+  created_at: string;
+}

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -80,8 +80,11 @@ describe('Users & Roles', () => {
     const { calls } = renderUsers(makeMe({ global_permissions: [] }));
 
     expect(await screen.findByText('Akses ditolak')).toBeInTheDocument();
-    // Only the session and the user's own notification counts (the bell in the top bar).
-    expect(calls.map((call) => call.url.pathname)).toEqual(['/api/v1/me', '/api/v1/notifications/summary']);
+    // Only the session and the user's own notification counts (the bell in the top bar). The bell's
+    // request can start a tick after the page renders, so wait for it rather than read the list once.
+    await waitFor(() =>
+      expect(calls.map((call) => call.url.pathname)).toEqual(['/api/v1/me', '/api/v1/notifications/summary']),
+    );
   });
 
   it('offers no actions on the signed-in user and hides privileged grants from a non-privileged admin', async () => {

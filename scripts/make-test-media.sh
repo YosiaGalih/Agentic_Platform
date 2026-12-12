@@ -1,0 +1,77 @@
+#!/bin/sh
+# Regenerates the small media files of backend/tests/fixtures/media with the pinned FFmpeg image of
+# backend/Dockerfile. Every file comes from FFmpeg's built-in test sources: no third-party content and no
+# personal data. Encoding is single-threaded and "bitexact" (no encoder version or creation time), so a rerun
+# gives the same files. The tests rely on the properties listed in backend/tests/fixtures/media/README.md.
+#
+# Usage: scripts/make-test-media.sh     (needs Docker and python3; commit the result)
+set -eu
+
+FFMPEG_IMAGE="mwader/static-ffmpeg:9.1@sha256:dd09509d8c2152bfa601c8c20e3dd166bde906d37951b9f7e8bbd922267f5ac9"
+repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+out="$repo_root/backend/tests/fixtures/media"
+mkdir -p "$out"
+
+tool() {
+    # tool ffmpeg|ffprobe ARGS...: run the pinned binary without a network, on the fixtures directory.
+    binary="$1"
+    shift
+    docker run --rm --network none --user "$(id -u):$(id -g)" -v "$out:/media" -w /media \
+        --entrypoint "/$binary" "$FFMPEG_IMAGE" -hide_banner -loglevel error "$@"
+}
+
+# Two clips of 2 s, 320x240, 30 fps, H.264 + stereo AAC.
+tool ffmpeg -nostdin -y \
+    -f lavfi -i "testsrc2=size=320x240:rate=30:duration=2" \
+    -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=2" \
+    -c:v libx264 -preset medium -crf 30 -pix_fmt yuv420p -threads 1 \
+    -c:a aac -b:a 64k -ac 2 \
+    -fflags +bitexact -flags:v +bitexact -flags:a +bitexact -map_metadata -1 -movflags +faststart \
+    clip_a.mp4
+tool ffmpeg -nostdin -y \
+    -f lavfi -i "smptebars=size=320x240:rate=30:duration=2" \
+    -f lavfi -i "sine=frequency=660:sample_rate=48000:duration=2" \
+    -c:v libx264 -preset medium -crf 30 -pix_fmt yuv420p -threads 1 \
+    -c:a aac -b:a 64k -ac 2 \
+    -fflags +bitexact -flags:v +bitexact -flags:a +bitexact -map_metadata -1 -movflags +faststart \
+    clip_b.mp4
+# clip_a with a display matrix rotating it 90 degrees: shown as 240x320 (portrait).
+tool ffmpeg -nostdin -y -display_rotation:v:0 90 -i clip_a.mp4 -c copy \
+    -fflags +bitexact -map_metadata -1 -movflags +faststart \
+    clip_rotated.mp4
+# A 64x48 PNG.
+tool ffmpeg -nostdin -y -f lavfi -i "testsrc2=size=64x48:rate=1" -frames:v 1 \
+    -fflags +bitexact -flags:v +bitexact -map_metadata -1 \
+    photo.png
+# An 80x40 JPEG whose EXIF orientation (6: rotate 90 degrees clockwise) makes it 40x80 on screen.
+tool ffmpeg -nostdin -y -f lavfi -i "testsrc2=size=80x40:rate=1" -frames:v 1 -q:v 4 \
+    -fflags +bitexact -flags:v +bitexact -map_metadata -1 \
+    photo_plain.jpg
+python3 - "$out/photo_plain.jpg" "$out/photo_rotated.jpg" <<'PYTHON'
+import struct
+import sys
+
+source, target = sys.argv[1], sys.argv[2]
+with open(source, "rb") as handle:
+    data = handle.read()
+if data[:2] != b"\xff\xd8":
+    sys.exit("not a JPEG")
+# A big-endian TIFF header and one IFD entry: Orientation (0x0112), SHORT, value 6.
+tiff = b"MM\x00\x2a" + struct.pack(">IH", 8, 1) + struct.pack(">HHIHH", 0x0112, 3, 1, 6, 0) + struct.pack(">I", 0)
+payload = b"Exif\x00\x00" + tiff
+with open(target, "wb") as handle:
+    handle.write(data[:2] + b"\xff\xe1" + struct.pack(">H", len(payload) + 2) + payload + data[2:])
+PYTHON
+rm "$out/photo_plain.jpg"
+# 2 s of stereo MP3, no ID3 tag.
+tool ffmpeg -nostdin -y -f lavfi -i "sine=frequency=330:sample_rate=44100:duration=2" \
+    -c:a libmp3lame -b:a 64k -ac 2 -id3v2_version 0 \
+    -fflags +bitexact -flags:a +bitexact -map_metadata -1 \
+    music.mp3
+
+for file in clip_a.mp4 clip_b.mp4 clip_rotated.mp4 photo.png photo_rotated.jpg music.mp3; do
+    printf '%s\t%s bytes\t' "$file" "$(wc -c < "$out/$file" | tr -d ' ')"
+    tool ffprobe -show_entries stream=codec_name,width,height:stream_side_data=rotation:format=duration \
+        -of compact=p=0:nk=1 "$file" | tr '\n' ' '
+    echo
+done

@@ -45,10 +45,11 @@ export function Chip({ tone = 'neutral', children }: { tone?: Tone; children: Re
   );
 }
 
-export function PhaseBadge({ phase }: { phase: number }) {
+/** The roadmap phase of a feature; null means the roadmap does not schedule it yet. */
+export function PhaseBadge({ phase }: { phase: number | null }) {
   return (
-    <span className="inline-flex items-center rounded-full bg-white/5 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400 ring-1 ring-inset ring-white/10">
-      Phase {phase}
+    <span className="inline-flex shrink-0 items-center rounded-full bg-white/5 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400 ring-1 ring-inset ring-white/10">
+      {phase === null ? 'Belum terjadwal' : `Phase ${phase}`}
     </span>
   );
 }

@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 
-import type { AgentsOverview, Me, MeBusinessUnit } from '@/lib/types';
+import type { AgentsOverview, Asset, AssetVersion, Me, MeBusinessUnit, SignedUrl } from '@/lib/types';
 
 export const BU = {
   stock: { id: '11111111-1111-4111-8111-111111111111', code: 'STOCK_VIDEO', name: 'Stock Video Business' },
@@ -98,3 +98,71 @@ export function agentsOverview(overrides: Partial<AgentsOverview> = {}): AgentsO
 }
 
 export const NO_NOTIFICATIONS = { unread_count: 0, pending_approvals: 0 };
+
+/** What a creative or stock operator holds in their unit (policy.py `_MEDIA_PRODUCER`). */
+export const MEDIA_PRODUCER_PERMISSIONS = [
+  'assets.read',
+  'assets.upload',
+  'assets.archive',
+  'assets.download_original',
+  'creative.read',
+  'creative.edit',
+];
+
+/** What a marketing operator or auditor holds (policy.py `_MEDIA_VIEWER`). */
+export const MEDIA_VIEWER_PERMISSIONS = ['assets.read', 'creative.read'];
+
+export const ASSET_ID = '66666666-6666-4666-8666-666666666666';
+
+/** A signed same-origin storage URL as the API returns it. */
+export function signed(path: string): SignedUrl {
+  return { url: `http://localhost:3000/kbt-media/${path}?X-Amz-Expires=300&X-Amz-Signature=abc`, expires_at: '2026-01-01T00:05:00Z' };
+}
+
+export function assetVersion(overrides: Partial<AssetVersion> = {}): AssetVersion {
+  return {
+    id: '77777777-7777-4777-8777-777777777777',
+    version_number: 1,
+    scan_status: 'CLEAN',
+    reason_code: null,
+    mime_type: 'video/mp4',
+    size_bytes: 55_206,
+    created_at: '2026-01-01T00:00:00Z',
+    processed_at: '2026-01-01T00:00:05Z',
+    duration_seconds: 2.021,
+    display_width: 320,
+    display_height: 240,
+    has_audio: true,
+    warnings: [],
+    ...overrides,
+  };
+}
+
+/** A ready video in Client Video Services, uploaded by the creative operator. */
+export function assetFixture(overrides: Partial<Asset> = {}): Asset {
+  return {
+    id: ASSET_ID,
+    business_unit_id: BU.client.id,
+    kind: 'VIDEO',
+    title: 'Pagi di kebun',
+    description: null,
+    tags: [],
+    status: 'READY',
+    source: 'OWN',
+    license_note: null,
+    rights_status: 'UNCONFIRMED',
+    rights_decided_by: null,
+    rights_decided_at: null,
+    rights_note: null,
+    bound_project_id: null,
+    original_filename: 'Pagi di kebun.mp4',
+    created_by: { id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', display_name: 'Client Creative Demo' },
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:05Z',
+    archived_at: null,
+    version: 2,
+    latest_version: assetVersion(),
+    thumbnail: signed('thumb.jpg'),
+    ...overrides,
+  };
+}

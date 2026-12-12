@@ -53,6 +53,28 @@ def _multi_line(max_length: int) -> AfterValidator:
     return AfterValidator(validate)
 
 
+def _required_multi_line(max_length: int) -> AfterValidator:
+    def validate(value: str) -> str:
+        try:
+            cleaned = clean_multi_line(value, max_length=max_length)
+        except TextRejected as exc:
+            raise PydanticCustomError(exc.code, "text rejected") from exc
+        if not cleaned:
+            raise PydanticCustomError("too_short", "text rejected")
+        return cleaned
+
+    return AfterValidator(validate)
+
+
+def _tag(value: str) -> str:
+    """One tag: a single line of at most 40 characters. A blank tag passes as "" and is dropped by the
+    library, with repeats that differ only in case."""
+    try:
+        return clean_single_line(value, max_length=40, min_length=0)
+    except TextRejected as exc:
+        raise PydanticCustomError(exc.code, "text rejected") from exc
+
+
 def _email(value: str) -> str:
     try:
         result = email_validator.validate_email(
@@ -583,6 +605,139 @@ class NotificationSummaryOut(BaseModel):
 
 class MarkedCount(BaseModel):
     marked: int
+
+
+# ---------------------------------------------------------------------- assets
+MediaKindName = Literal["VIDEO", "IMAGE", "AUDIO"]
+UploadSourceName = Literal["OWN", "CLIENT_PROVIDED", "LICENSED", "AI_GENERATED"]
+AssetKindName = Literal["VIDEO", "IMAGE", "AUDIO", "RENDER_OUTPUT"]
+AssetStatusName = Literal["PROCESSING", "READY", "QUARANTINED", "REJECTED"]
+PreviewVariantName = Literal["thumbnail", "preview"]
+
+
+class UploadIntentCreate(RequestModel):
+    """What the browser is about to upload. The file name, MIME type, size and SHA-256 are checked in the
+    domain (``media.declarations``), which reports every problem as a field error."""
+
+    business_unit_id: uuid.UUID
+    kind: MediaKindName
+    filename: Annotated[str, Field(min_length=1, max_length=1024)]
+    mime_type: Annotated[str, Field(min_length=1, max_length=100)]
+    size_bytes: Annotated[int, Field(strict=True)]
+    sha256: Annotated[str, Field(min_length=1, max_length=128)]
+    title: Annotated[str, Field(max_length=1000), _single_line(200)]
+    source: UploadSourceName
+    license_note: Annotated[str | None, Field(default=None, max_length=4000), _multi_line(1000)] = None
+    project_id: uuid.UUID | None = None
+
+
+class UploadIntentOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    kind: str
+    status: str
+    filename: str
+    mime_type: str
+    size_bytes: int
+    upload_url: str  # signed for one PUT of exactly size_bytes with the Content-Type in headers
+    method: Literal["PUT"]
+    headers: dict[str, str]
+    upload_url_expires_at: datetime
+    expires_at: datetime  # complete the upload before this time
+    created_at: datetime
+
+
+class AssetVersionOut(BaseModel):
+    id: uuid.UUID
+    version_number: int
+    scan_status: str
+    reason_code: str | None
+    mime_type: str
+    size_bytes: int
+    created_at: datetime
+    processed_at: datetime | None
+    duration_seconds: float | None = Field(
+        description="Length of a clean video or audio file in seconds; null for images and before the scan."
+    )
+    display_width: int | None = Field(description="Width as displayed (after rotation); null for audio.")
+    display_height: int | None = Field(description="Height as displayed (after rotation); null for audio.")
+    has_audio: bool | None = Field(description="Whether the clean file has an audio track.")
+    warnings: list[Literal["HDR_SOURCE", "DATA_STREAMS_IGNORED"]] = Field(
+        description="Accepted with a warning: HDR_SOURCE (HDR colours are converted on a best-effort basis), "
+        "DATA_STREAMS_IGNORED (data tracks such as timecode or GPS are dropped from the derivatives)."
+    )
+
+
+class SignedUrlOut(BaseModel):
+    """A signed GET URL for one file: anyone holding it can fetch the file until ``expires_at`` (5 minutes).
+    Use it at once; do not store, log or share it."""
+
+    url: str
+    expires_at: datetime
+
+
+class AssetOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    kind: str
+    title: str
+    description: str | None
+    tags: list[str]
+    status: str
+    source: str
+    license_note: str | None
+    rights_status: str
+    rights_decided_by: UserRef | None
+    rights_decided_at: datetime | None
+    rights_note: str | None  # the approver's note on the decision
+    bound_project_id: uuid.UUID | None
+    original_filename: str | None
+    created_by: UserRef | None
+    created_at: datetime
+    updated_at: datetime
+    archived_at: datetime | None
+    version: int
+    latest_version: AssetVersionOut | None
+    thumbnail: SignedUrlOut | None = None  # signed when the asset has a clean version with a thumbnail
+
+
+class AssetPageOut(BaseModel):
+    items: list[AssetOut]
+    next_cursor: str | None
+
+
+class AssetUpdate(RequestModel):
+    """Only the fields present in the body change; ``description`` and ``license_note`` may be set to null.
+    The source of an upload cannot change. Changing the license note of an asset whose rights were decided
+    puts them back to UNCONFIRMED."""
+
+    expected_version: Annotated[int, Field(ge=1, strict=True)]
+    title: Annotated[str, Field(max_length=1000), _single_line(200)] | None = None
+    description: Annotated[str | None, Field(max_length=8000), _multi_line(2000)] = None
+    tags: (
+        Annotated[
+            list[Annotated[str, Field(max_length=400), AfterValidator(_tag)]],
+            Field(max_length=50),  # at most 10 remain once blanks and repeats are dropped
+        ]
+        | None
+    ) = None
+    license_note: Annotated[str | None, Field(max_length=4000), _multi_line(1000)] = None
+
+
+class AssetArchive(RequestModel):
+    reason: Annotated[str, Field(max_length=2000), _single_line(300)]
+
+
+class RightsDecisionIn(RequestModel):
+    """Confirm or revoke the right to use an upload, for the version (license note) the approver has read."""
+
+    decision: Literal["CONFIRM", "REVOKE"]
+    note: Annotated[str, Field(max_length=4000), _required_multi_line(500)]
+    expected_version: Annotated[int, Field(ge=1, strict=True)]
+
+
+class OriginalUrlIn(RequestModel):
+    purpose: Literal["PLAY", "DOWNLOAD"]  # PLAY opens inline in the browser; DOWNLOAD saves the file
 
 
 # ---------------------------------------------------------------------- health

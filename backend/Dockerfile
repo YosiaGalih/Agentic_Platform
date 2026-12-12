@@ -1,8 +1,10 @@
 # syntax=docker/dockerfile:1
-# KOPI BUKA TUTUP - AI Creative Office: API image (FastAPI + Alembic migrations + admin CLI).
+# KOPI BUKA TUTUP - AI Creative Office: API image (FastAPI + Alembic migrations + admin CLI) and, as the
+# target "sandbox", the media sandbox image (ffprobe/FFmpeg for untrusted media, docs/phase-2/DESIGN.md section 4).
 #
 # Build from the repository root:
 #   docker build -t kbt-api:dev backend
+#   docker build --target sandbox -t kbt-media-sandbox:dev backend
 # Behind a TLS-intercepting proxy, pass its CA bundle as a BuildKit secret (it never lands in an
 # image layer):
 #   docker build --secret id=extra_ca,src=/path/to/ca.crt -t kbt-api:dev backend
@@ -11,6 +13,11 @@
 # KBT_SECRETS_DIR (see docker-compose.yml and docs/runbooks/SECRET_MANAGEMENT.md).
 
 ARG PYTHON_IMAGE=python:3.13.18-slim
+# Static ffmpeg/ffprobe 9.1 (multi-arch index digest; the binaries are fully static, so they run on Debian slim).
+ARG FFMPEG_IMAGE=mwader/static-ffmpeg:9.1@sha256:dd09509d8c2152bfa601c8c20e3dd166bde906d37951b9f7e8bbd922267f5ac9
+
+# ---------------------------------------------------------------- ffmpeg binaries (sandbox only)
+FROM ${FFMPEG_IMAGE} AS ffmpeg
 
 # ---------------------------------------------------------------- dependencies (build only)
 FROM ${PYTHON_IMAGE} AS deps
@@ -39,15 +46,60 @@ RUN --mount=type=secret,id=extra_ca,required=false \
     if [ -f /run/secrets/extra_ca ]; then export SSL_CERT_FILE=/run/secrets/extra_ca; fi; \
     uv sync --frozen --no-dev --no-install-project
 
-# ---------------------------------------------------------------- runtime
+# ---------------------------------------------------------------- media sandbox dependencies (build only)
+# The sandbox imports pydantic and the standard library only (tests/unit/test_sandbox_imports.py), so its venv
+# holds pydantic and the packages pydantic needs, at the versions and hashes uv.lock pins: no database driver,
+# cloud SDK or HTTP client in the process that reads untrusted media.
+FROM deps AS sandbox-deps
+RUN --mount=type=secret,id=extra_ca,required=false \
+    if [ -f /run/secrets/extra_ca ]; then export SSL_CERT_FILE=/run/secrets/extra_ca; fi; \
+    uv export --frozen --no-dev --no-emit-project --no-header --no-annotate --output-file /tmp/locked.txt \
+    && awk '/^[^ #]/ { keep = ($1 ~ /^(annotated-types|pydantic|pydantic-core|typing-extensions|typing-inspection)==/) } keep' \
+        /tmp/locked.txt > /tmp/sandbox-requirements.txt \
+    && rm -rf /opt/venv \
+    && uv venv /opt/venv \
+    && uv pip install --python /opt/venv/bin/python --no-deps --require-hashes -r /tmp/sandbox-requirements.txt
+
+# ---------------------------------------------------------------- media sandbox (--target sandbox)
+# Runs as a user of its own: RLIMIT_NPROC counts processes per user, and no other service is uid 10100. The spool
+# belongs to root and the group kbt-media-spool (10100), which the media worker joins: setgid keeps new entries in
+# that group, and the sticky bit stops either side from renaming or removing the other's entries (both images
+# create it alike, whichever first mounts the volume; app/domains/media/spool.py has the whole layout). Only the
+# sandbox package is copied: it imports nothing else from the application.
+FROM ${PYTHON_IMAGE} AS sandbox
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH=/opt/venv/bin:${PATH} \
+    MEDIA_SPOOL_DIR=/spool \
+    SANDBOX_HEARTBEAT_FILE=/spool/sandbox-heartbeat
+RUN groupadd --system --gid 10100 kbt-media-spool \
+    && useradd --system --uid 10100 --gid 10100 --no-create-home --home-dir /nonexistent \
+        --shell /usr/sbin/nologin kbt-sandbox \
+    && mkdir -p /spool/jobs && chown root:10100 /spool /spool/jobs && chmod 3770 /spool /spool/jobs
+COPY --from=sandbox-deps /opt/venv /opt/venv
+COPY --from=ffmpeg /ffmpeg /ffprobe /usr/local/bin/
+WORKDIR /app
+COPY app/__init__.py ./app/
+COPY app/media_sandbox ./app/media_sandbox
+# Fails the build if the package needs anything the image does not have.
+RUN python -c "import app.media_sandbox.runner, app.media_sandbox.selfcheck"
+USER 10100:10100
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
+  CMD ["python", "-c", "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime(os.environ['SANDBOX_HEARTBEAT_FILE']) < 30 else 1)"]
+CMD ["python", "-m", "app.media_sandbox.runner"]
+
+# ---------------------------------------------------------------- runtime (default target: the API image)
 FROM ${PYTHON_IMAGE} AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH=/opt/venv/bin:${PATH} \
     KBT_SECRETS_DIR=/run/secrets
+# The media worker runs this image with the supplementary group kbt-media-spool (compose: group_add 10100).
 RUN groupadd --system --gid 10001 kbt \
     && useradd --system --uid 10001 --gid kbt --no-create-home --home-dir /nonexistent \
-        --shell /usr/sbin/nologin kbt
+        --shell /usr/sbin/nologin kbt \
+    && groupadd --system --gid 10100 kbt-media-spool \
+    && mkdir -p /spool/jobs && chown root:10100 /spool /spool/jobs && chmod 3770 /spool /spool/jobs
 COPY --from=deps /opt/venv /opt/venv
 WORKDIR /app
 # Application files stay owned by root: the runtime user can read but not modify them.

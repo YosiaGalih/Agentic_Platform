@@ -15,6 +15,8 @@ export function buildContentSecurityPolicy(nonce: string, options: { dev: boolea
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${options.dev ? " 'unsafe-eval'" : ''}`,
     `style-src 'self' 'nonce-${nonce}'`,
     "img-src 'self' blob: data:",
+    // Previews play from signed same-origin storage URLs (/kbt-media/, forwarded by the edge).
+    "media-src 'self'",
     "font-src 'self'",
     "connect-src 'self'",
     "object-src 'none'",

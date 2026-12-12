@@ -11,7 +11,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from app.api.health import router as health_router
 from app.api.v1 import api_router
 from app.container import Services
-from app.core.config import Settings, load_settings
+from app.core.config import ConfigurationError, Settings, load_settings
 from app.core.csrf import CsrfMiddleware
 from app.core.errors import install_error_handlers
 from app.core.logging import configure_logging, get_logger
@@ -25,6 +25,8 @@ OPENAPI_URL = "/api/openapi.json"
 
 def create_app(settings: Settings | None = None, *, services: Services | None = None) -> FastAPI:
     settings = (settings or load_settings()).ensure_valid()  # fail closed on bad configuration
+    if storage_problems := settings.storage_problems():  # the API cannot serve media without storage
+        raise ConfigurationError(storage_problems)
     configure_logging(settings.log_level, json=settings.log_json)
     services = services or Services.build(settings)
     docs = settings.docs_enabled

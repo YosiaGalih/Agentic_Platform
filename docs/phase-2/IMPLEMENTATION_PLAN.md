@@ -1,0 +1,832 @@
+# Phase 2 — Creative Studio & Asset Library Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or
+> superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax.
+> Eksekusi yang dipakai: **native** (satu sesi), satu reviewer independen di akhir setiap milestone (setelah
+> Task 7, 13, 16) dan satu untuk seluruh branch sebelum PR keluar dari draft.
+
+**Goal:** Tim meng-upload media, menyusun brief dan storyboard (sendiri atau lewat agent), sistem merakit
+draft video di sandbox terisolasi, memeriksanya, menyimpannya sebagai versi, Owner mereview dan menyetujui,
+lalu versi yang disetujui dikirim lewat link yang kedaluwarsa, terbatas, dan bisa dicabut.
+
+**Architecture:** Browser meng-upload langsung ke object storage lewat URL PUT bertanda tangan (ADR-012).
+`media-worker` (dispatcher tepercaya, role DB `kbt_media`) mengklaim `media_jobs` (pola ADR-009), memindai
+dengan `clamd`, dan menyerahkan setiap kerja FFmpeg ke `media-sandbox` (tanpa jaringan, tanpa secret) lewat
+volume spool (ADR-013). Render dibangun deterministik dari storyboard bertipe (ADR-014). Delivery memakai link
+ber-rahasia di fragment URL yang diperiksa ulang setiap redeem (ADR-015).
+
+**Tech Stack:** FastAPI, SQLAlchemy 2.1 async, Alembic, PostgreSQL 18 (RLS), Redis 8, `boto3` (baru),
+VersityGW v1.12.0, ClamAV 1.5.5 (`clamd`), FFmpeg 9.1 statis, Next.js 16 / React 19, `@noble/hashes` (baru),
+Vitest, Playwright.
+
+**Spec:** `docs/phase-2/DESIGN.md` (disetujui pemilik produk 2026-12-12) + ADR-008…011.
+
+## Global Constraints
+
+- Semua aturan `CLAUDE.md` (keamanan 1–12, engineering, definition of done) berlaku di setiap task.
+- Image dipatok dengan digest: `versity/versitygw:v1.12.0`, `clamav/clamav:1.5.5`, `mwader/static-ffmpeg:9.1`
+  (sumber `ffmpeg`/`ffprobe` di image sandbox). Font overlay: satu font OFL di-commit beserta `OFL.txt`.
+- Bucket privat `kbt-incoming`, `kbt-media`, `kbt-quarantine`; semua kunci objek dibuat server dari UUID:
+  `kbt-incoming/<intent_id>`, `kbt-media/<unit>/<asset>/<version>/{original.<ext>,thumb.jpg,preview.mp4,output.mp4}`,
+  `kbt-quarantine/<unit>/<version>`.
+- Kredensial storage per layanan persis §4 (api: Put incoming + Get media; media: Get/Delete incoming,
+  Put/Get media, Put/Delete quarantine — Delete ditambahkan di Task 5 untuk purge karantina; root hanya
+  `storage` + `storage-init`).
+- URL bertanda tangan: PUT 300 s (`Content-Length` + `Content-Type` ditandatangani), GET 300 s. URL dan rahasia
+  link tidak pernah masuk log, audit, pesan error, atau DB (hanya SHA-256 rahasia link).
+- Batas §6 (default = plafon; konfigurasi hanya boleh menurunkan, divalidasi saat start): video MP4/MOV
+  h264/hevc/prores + aac/pcm, ≤ 2 GiB, ≤ 600 s, ≤ 3840×2160, ≤ 60 fps, ≤ 1 video + ≤ 2 audio; gambar PNG/JPEG
+  ≤ 50 MiB, ≤ 8192 px per sisi, ≤ 40 MP; audio MP3/WAV/M4A ≤ 200 MiB, ≤ 900 s; total input render ≤ 8 GiB.
+- FFmpeg/ffprobe selalu `-nostdin -hide_banner -protocol_whitelist file -f <demuxer dipatok> -max_alloc
+  268435456`, argv list tanpa shell, env kosong; tidak pernah input URL, playlist, `concat` demuxer, atau
+  `image2` berpola. Filtergraph lewat `-/filter_complex <file>`; teks overlay hanya lewat
+  `drawtext=textfile=…:expansion=none`.
+- Output render §6.3: MP4 H.264 High `yuv420p` 30 fps, AAC 48 kHz stereo, `+faststart`; profil
+  `landscape_1080p` 1920×1080, `vertical_1080p` 1080×1920, `square_1080` 1080×1080; ≤ 180 s.
+- QA §8: durasi = rencana ± 0,1 s; decode penuh nol error; `blackdetect`/`freezedetect` gagal bila > 50%;
+  `ebur128` peringatan di luar −23…−9 LUFS.
+- Delivery: rahasia 256-bit, default 72 jam (maks 720 jam), default 5 unduhan (maks 20), ≤ 10 link aktif per
+  proyek, terkunci setelah 10 percobaan gagal; redeem 30 per 10 menit per IP.
+- URL resolusi penuh (render dan file asli): 60 per jam per user, Redis gagal-tertutup (503).
+- Job media: `INGEST`/`RENDER`/`PURGE`, max_attempts 3 hanya untuk kegagalan transien, lease 600 s diperbarui
+  tiap 60 s, backoff `min(60, 2^n) × U(0.5, 1.5)` s. `MEDIA_SANDBOX_CONCURRENCY=1`.
+- Retensi §15: incoming/intent 24 jam, karantina 30 hari, `delivery_downloads` 1 tahun, aset terarsip tidak
+  dihapus.
+- Role DB baru `kbt_media`, `kbt_agent_worker` (grant per kolom, diuji allowed dan denied). Setiap tabel baru
+  ber-`business_unit_id` + RLS + FK komposit unit-sama, kecuali `media_jobs` (pengecualian seperti `agent_jobs`).
+- Permission §10; Sales/CS dan Finance tidak mendapat permission baru.
+- Setiap route baru bergantung pada principal kecuali `POST /api/v1/deliveries/{id}/redeem`; `api/openapi.v1.json`
+  diregenerasi. Teks UI Bahasa Indonesia; teks tak tepercaya lewat `safeText.ts`.
+- `0003_creative_studio` adalah satu-satunya migrasi Phase 2 dan boleh diubah sampai PR di-merge.
+- Nama audit = `<domain>.<event §14>`: `asset.*` (mis. `asset.scan.clean`, `asset.rights_confirmed`,
+  `asset.media_url_issued`), `creative.*` (mis. `creative.brief.approved`, `creative.project.reopened`),
+  `delivery.*` (mis. `delivery.link.redeemed`, `delivery.link.redeem_denied`), dan `media.purged`.
+
+## Review Focus
+
+1. URL putar kedaluwarsa saat review (jeda > 5 menit, lalu seek) → pemutar meminta URL baru dan melanjutkan di
+   posisi yang sama tanpa reload (test di Task 13).
+2. Footage ponsel dengan metadata rotasi 90°, SAR ≠ 1, atau frame rate variabel → hasil render tegak dengan
+   rasio benar; `FIT`/`FILL` dihitung dari dimensi tampil (Task 4 probe, Task 11 builder, Task 12 integrasi).
+3. Upload ditinggal/putus di tengah, atau upload 2 GiB yang lebih lama dari 5 menit → upload yang dimulai
+   sebelum URL kedaluwarsa tetap selesai dan bisa di-*complete* (jendela 24 jam); yang tak selesai tidak membuat
+   aset dan dibersihkan purge (Task 2, 3, 5).
+4. Dua orang memutuskan versi yang sama bersamaan, atau approve saat render baru mendarat → tepat satu keputusan
+   menang (409 untuk yang lain); approve versi yang bukan terbaru → 409 `VERSION_NOT_LATEST` (Task 14).
+5. Nama file berisi spasi, emoji, kutip, `;`, CR/LF, atau sangat panjang → tersimpan sebagai metadata; header
+   unduhan aman (fallback ASCII + `filename*`), tanpa header injection (Task 2 helper, Task 6 API).
+
+---
+
+## M1 — Storage & Asset Library
+
+### Task 1: Policy, konfigurasi, role DB, migrasi `0003_creative_studio`, ORM
+
+**Files:** `backend/app/domains/identity/policy.py`, `backend/app/core/config.py`, `backend/migrations/env.py`,
+`backend/migrations/versions/0003_creative_studio.py` (baru), `backend/app/infrastructure/models.py`,
+`backend/tests/conftest.py`, `backend/tests/support/agents.py`, `infra/postgres/roles.sh` (baru, idempoten;
+`initdb/10-roles.sh` memanggilnya), `docker-compose.yml` (one-shot `db-roles` sebelum `migrate`; `worker`
+memakai `agent_worker_database_url`), `scripts/dev-secrets.sh`; tests `unit/test_policy.py`,
+`unit/test_config.py`, `integration/test_db_security.py`, `integration/test_migrations.py`,
+`integration/test_media_db_roles.py` (baru).
+
+**Interfaces — Produces:**
+- `Permission.{ASSETS_READ="assets.read", ASSETS_UPLOAD="assets.upload", ASSETS_ARCHIVE="assets.archive",
+  ASSETS_DOWNLOAD_ORIGINAL="assets.download_original", CREATIVE_READ="creative.read",
+  CREATIVE_EDIT="creative.edit", CREATIVE_APPROVE="creative.approve", DELIVERIES_MANAGE="deliveries.manage"}`,
+  semuanya scope `BUSINESS_UNIT`.
+- `BaseAppSettings`: `media_max_video_bytes`, `media_max_image_bytes`, `media_max_audio_bytes`,
+  `media_max_video_seconds`, `media_max_audio_seconds`, `media_render_max_input_bytes`, properti
+  `media_limits -> MediaLimits` (`app/domains/media/limits.py`, dibuat di task ini bersama konstanta §6).
+- `Settings`: `storage_endpoint_url`, `storage_credentials: SecretStr` (`<access_key_id>:<secret>`),
+  `storage_region="us-east-1"`, `signed_url_ttl_seconds=300`, `upload_intent_ttl_seconds=300`,
+  `media_url_rate_limit_per_hour=60`, `delivery_redeem_rate_limit_per_ip=30`.
+- `MediaWorkerSettings(BaseAppSettings)` + `load_media_worker_settings()`: `storage_endpoint_url`,
+  `storage_credentials`, `clamd_host`, `clamd_port=3310`, `clamav_max_signature_age_days=7`,
+  `media_spool_dir="/spool"`, `media_sandbox_timeout_seconds=3600`, `media_job_lease_seconds=600`,
+  `media_worker_id`, `media_worker_heartbeat_file`, `media_poll_interval_seconds=2.0`.
+- Alembic attributes `media_role` (`DB_MEDIA_ROLE`, default `kbt_media`) dan `agent_worker_role`
+  (`DB_AGENT_WORKER_ROLE`, default `kbt_agent_worker`), divalidasi seperti `runtime_role`.
+- Tabel §9 dengan nilai enum: `upload_intents.status` PENDING|COMPLETED|EXPIRED; `assets.kind`
+  VIDEO|IMAGE|AUDIO|RENDER_OUTPUT; `assets.status` PROCESSING|READY|QUARANTINED|REJECTED (arsip lewat
+  `archived_at`); `assets.source` OWN|CLIENT_PROVIDED|LICENSED|AI_GENERATED|RENDERED; `assets.rights_status`
+  UNCONFIRMED|CONFIRMED|REVOKED; CHECK `(source = 'CLIENT_PROVIDED') = (bound_project_id IS NOT NULL)`;
+  `asset_versions.scan_status` PENDING|SCANNING|CLEAN|QUARANTINED|REJECTED, `provenance` UPLOAD|RENDER;
+  `creative_projects.status` DRAFT|BRIEF_APPROVED|PLANNED|GENERATING|EDITING|QA|REVIEW|APPROVED|DELIVERED,
+  `task_id` unik bila tidak null, `approved_version_id`, `approved_brief_id`, `revision_round`;
+  `creative_briefs.status` DRAFT|APPROVED; `media_jobs.kind` INGEST|RENDER|PURGE, `status`
+  QUEUED|RUNNING|DONE|DEAD; `render_jobs.status` QUEUED|RENDERING|QA|SUCCEEDED|QA_FAILED|FAILED, satu aktif per
+  proyek; `review_decisions.decision` APPROVE|REQUEST_CHANGES; `delivery_links.revoke_reason` MANUAL|SUPERSEDED.
+- SQL `app.delivery_link_unit(uuid) RETURNS uuid` (SECURITY DEFINER, hanya unit link; EXECUTE untuk runtime).
+- ORM: `UploadIntent, Asset, AssetVersion, VersionInput, CreativeProject, ProjectAsset, CreativeBrief,
+  Storyboard, MediaJob, RenderJob, ReviewComment, ReviewDecision, DeliveryLink, DeliveryDownload`.
+- `TestDatabase.media_url`, `TestDatabase.agent_worker_url`; `make_worker` memakai `Database(agent_worker_url)`.
+
+- [ ] Test matriks: Owner/Admin semua 8; Creative Op dan Stock Op `assets.{read,upload,archive,
+  download_original}` + `creative.{read,edit}`; Marketing Op dan Viewer/Auditor hanya `assets.read` +
+  `creative.read`; Sales/CS dan Finance tidak satu pun; `creative.approve`/`deliveries.manage` hanya Owner/Admin.
+- [ ] Test konfigurasi: `MEDIA_MAX_VIDEO_BYTES` di atas 2 GiB → masalah; `STORAGE_CREDENTIALS` kosong, tanpa
+  `:`, atau placeholder di staging → masalah; `MediaWorkerSettings` valid dengan default.
+- [ ] Test DB: RLS aktif di setiap tabel baru kecuali `media_jobs`; role media tidak bisa `SELECT users`,
+  `UPDATE assets SET rights_status`, `INSERT delivery_links`, `UPDATE storyboards`; role agent worker tidak bisa
+  `INSERT render_jobs`, `UPDATE creative_projects SET status`, membaca kunci storage `asset_versions`; runtime
+  tidak bisa `UPDATE asset_versions SET sha256`, `UPDATE storyboards SET spec`, `DELETE delivery_downloads`.
+- [ ] Test migrasi naik-turun-naik dan ORM sesuai skema; seluruh suite agent Phase 1 lulus dengan role
+  `kbt_test_agent_worker` (`pytest tests/integration/test_agent_*.py`).
+- [ ] Implementasi; `make up` dari volume lama membuat role baru lewat `db-roles` tanpa reset. Downgrade
+  menghapus tabel dan grant; role tetap ada (dibuat `roles.sh`, migrator tidak punya CREATEROLE), dicatat di
+  DESIGN §21.
+- [ ] Commit `feat(phase-2): permissions, settings, worker roles and the creative studio schema`.
+
+### Task 2: Object storage, edge, layanan compose dan layanan uji
+
+**Files:** `backend/app/infrastructure/storage.py` (baru), `backend/app/container.py`, `backend/pyproject.toml`
++ `uv.lock` (`boto3`; dev `boto3-stubs[s3]`), `infra/storage/init.sh` + `infra/storage/policies/*.json` (baru),
+`infra/clamav/clamd.conf` (baru), `infra/edge/nginx.conf`, `docker-compose.yml` (`storage`, `storage-init`,
+`clamav`; jaringan internal `storage`, `scan`; secret `storage_root_credentials`, `storage_api_credentials`,
+`storage_media_credentials`), `scripts/dev-secrets.sh`, `scripts/test-media-services.sh` (baru),
+`Makefile` (`test-services` juga menjalankan skrip itu), `.github/workflows/ci.yml` (job backend);
+tests `integration/test_storage.py`, `unit/test_content_disposition.py`.
+
+**Interfaces — Produces:**
+- `Buckets(incoming="kbt-incoming", media="kbt-media", quarantine="kbt-quarantine")`,
+  `ObjectHead(size: int, content_type: str | None)`, `StorageUnavailable(Exception)`.
+- `ObjectStorage(*, endpoint_url, public_base_url, credentials, region)` dengan
+  `presign_put(bucket, key, *, size, content_type, expires_in) -> str`,
+  `presign_get(bucket, key, *, expires_in, content_type, disposition: Literal["inline","attachment"],
+  filename: str | None) -> str`, `async head(bucket, key) -> ObjectHead | None`,
+  `async download(bucket, key, dest: Path, *, max_bytes) -> int`,
+  `async upload(bucket, key, src: Path, *, content_type) -> None`, `async delete(bucket, key) -> None`.
+  Presign memakai `public_base_url` (= `APP_BASE_URL`, path-style); I/O memakai `endpoint_url` internal;
+  boto3 dengan `request_checksum_calculation="when_required"`.
+- `content_disposition(disposition, filename) -> str` (fallback ASCII + `filename*=UTF-8''…`).
+- Edge: `/kbt-incoming/` hanya PUT (lainnya 405), `client_max_body_size 2g`, `proxy_request_buffering off`;
+  `/kbt-media/` hanya GET/HEAD, `proxy_buffering off`; keduanya menambah `X-Content-Type-Options: nosniff`,
+  `Content-Security-Policy: default-src 'none'; sandbox`, `Cross-Origin-Resource-Policy: same-origin`,
+  `Cache-Control: private, no-store` dan menyembunyikan header `x-amz-*`; `Host` diteruskan apa adanya.
+- Layanan uji: `kbt-test-s3` 127.0.0.1:57070 (bucket + user + policy dari `init.sh`), `kbt-test-clamav`
+  127.0.0.1:53310; env `TEST_S3_URL`, `TEST_CLAMD_ADDR`.
+
+- [ ] Test (VersityGW uji): PUT bertanda tangan menerima ukuran dan tipe yang tepat; menolak body lebih besar,
+  `Content-Type` lain, URL kedaluwarsa, kunci diubah; upload yang dimulai sebelum kedaluwarsa dan berjalan
+  melewatinya tetap 200 (Review Focus 3); matriks kredensial api/media persis §4; GET anonim 403.
+- [ ] Test `content_disposition` dengan `naïve "x";\r\nSet-Cookie: a.mp4` dan nama 400 karakter → tanpa CR/LF,
+  fallback ASCII ≤ 150 karakter, `filename*` ter-encode (Review Focus 5).
+- [ ] Implementasi; `make up` sehat dengan `storage` dan `clamav` (signature dari image, freshclam mati,
+  tanpa egress; `StreamMaxLength`/`MaxScanSize`/`MaxFileSize` 2100M, `AlertExceedsMax yes`).
+- [ ] Commit `feat(phase-2): private object storage, edge routes and media test services`.
+
+### Task 3: Upload intent dan penyelesaian upload
+
+**Files:** `backend/app/domains/media/{__init__,limits,declarations,jobs}.py`,
+`backend/app/domains/assets/{__init__,uploads}.py`, `backend/app/api/v1/assets.py`, `backend/app/api/v1/__init__.py`,
+`backend/app/api/v1/schemas.py`, `api/openapi.v1.json`; tests `unit/test_upload_declarations.py`,
+`integration/test_media_jobs.py`, `integration/test_uploads_api.py`.
+
+**Interfaces — Produces:**
+- `MediaKind(StrEnum)` VIDEO|IMAGE|AUDIO; `FORMATS: Mapping[str, FormatSpec(kind, mime, demuxer)]` untuk
+  `mp4, mov, png, jpg/jpeg, mp3, wav, m4a`; `MediaLimits` (Task 1).
+- `validate_declaration(body: UploadIntentIn, limits: MediaLimits) -> UploadDeclaration` (ekstensi ↔ MIME ↔
+  kind, ukuran, `sha256` 64 hex huruf kecil, nama file dibersihkan `clean_single_line` ≤ 255 + basename).
+- Antrean: `MediaJobKind`, `ClaimedMediaJob(id, kind, business_unit_id, target_id, attempts, max_attempts,
+  lease_token)`, `enqueue_media_job(session, *, kind, business_unit_id, target_id, now) -> uuid.UUID`,
+  `claim_media_job(session, *, worker_id, now, lease_seconds) -> ClaimedMediaJob | None`,
+  `renew_lease(session, job, *, now, lease_seconds) -> bool`, `finish`, `retry_or_bury`, `bury`,
+  `reclaim_expired_media_leases` (semantik sama dengan `agents/jobs.py`).
+- `UploadService(authorizer, storage, clock, settings)`: `create_intent(uow, principal, body, idempotency_key)
+  -> UploadIntentOut{intent_id, upload_url, method="PUT", headers{"Content-Type"}, expires_at}`;
+  `complete(uow, principal, intent_id) -> AssetOut`. Jendela complete 24 jam sejak intent dibuat.
+  *As-built:* `UploadService(authorizer, storage, clock, settings, limiter)`;
+  `create_intent(uow, principal, NewUpload) -> CreatedIntent(intent: UploadIntentView, replayed)`;
+  `UploadIntentOut{id, upload_url, method, headers, upload_url_expires_at, expires_at, ...}`; kuota baru
+  `UPLOAD_INTENTS_PER_USER_PER_HOUR` (default 120, Redis, gagal-tertutup; replay tidak dihitung).
+- Route: `POST /api/v1/assets/upload-intents` (header `Idempotency-Key` wajib),
+  `POST /api/v1/assets/upload-intents/{intent_id}/complete`.
+
+- [ ] Test deklarasi: `.mp4` + `image/png` → `kind_mismatch`; 2 GiB + 1 → `too_large`; U+202E di nama →
+  ditolak; `../../x.mp4` → `x.mp4`; ekstensi huruf besar diterima; sha256 salah format → `invalid`.
+- [ ] Test API: Creative Op di unitnya → 201, URL ber-path `/kbt-incoming/<intent_id>`; Marketing Op → 403;
+  unit lain → 403 `SCOPE_DENIED`; `CLIENT_PROVIDED` tanpa `project_id` → 400; proyek unit lain → 404; kunci
+  idempotensi sama + body sama → intent sama; body beda → 409 `IDEMPOTENCY_KEY_REUSED`.
+- [ ] Test complete: > 24 jam → 409 `UPLOAD_INTENT_EXPIRED`; user lain → 404; sukses → aset PROCESSING, versi
+  SCANNING, satu job INGEST, audit `asset.upload_intent.created` + `asset.upload.completed`; complete ulang →
+  aset yang sama. *As-built:* `complete` tidak melakukan `HEAD` (API tidak berada di jaringan storage dan
+  akunnya tidak punya `GetObject` di incoming; Task 2), jadi objek yang belum ada atau berukuran lain ditolak
+  oleh media worker (Task 5) sebelum discan atau disimpan.
+- [ ] Test antrean: klaim SKIP LOCKED, lease diperbarui tidak diambil alih, lease basi diklaim ulang, DEAD
+  setelah 3 kegagalan transien.
+- [ ] Commit `feat(phase-2): upload intents, upload completion and the media job queue`.
+
+### Task 4: Media sandbox — image, protokol spool, probe, derivatif, isolasi
+
+**Files:** `backend/app/media_sandbox/{__init__,protocol,limits,probe,derivatives,runner,selfcheck}.py` (baru),
+`backend/Dockerfile` (target `sandbox`: runtime + `ffmpeg`/`ffprobe` dari image dipatok), `docker-compose.yml`
+(`media-sandbox`: `network_mode: none`, `read_only`, `cap_drop: [ALL]`, `no-new-privileges`, user 10001,
+`pids_limit: 64`, memori 4 GiB, 2 CPU, tmpfs `/tmp`, volume `media-spool:/spool`, tanpa secret),
+`scripts/test-media-services.sh` (build `kbt-media-sandbox:dev`, jalankan `kbt-test-sandbox` dengan spool
+`$TEST_MEDIA_SPOOL_DIR` dan `--user $(id -u):$(id -g)`), `Makefile` (`build`), `.github/workflows/ci.yml` (job
+e2e: `docker compose exec -T media-sandbox python -m app.media_sandbox.selfcheck`); tests
+`unit/test_sandbox_protocol.py`, `unit/test_sandbox_probe.py`, `unit/test_sandbox_runner.py`,
+`unit/test_sandbox_imports.py`, `integration/test_sandbox_container.py`.
+
+**Interfaces — Produces:**
+- Protokol versi 1 (`extra="forbid"`): `SafeName` (`^[a-z0-9][a-z0-9_.-]{0,63}$`, tanpa `..`),
+  `SandboxLimits`, `ProbeStep(op="probe", input, demuxer, expected_kind)`, `DecodeStep(op="decode", input,
+  demuxer, timeout_s)`, `DerivativesStep(op="derivatives", input, demuxer, kind)` (thumbnail JPEG ≤ 640 px; preview
+  MP4 480p ≤ 30 s untuk video), `JobEnvelope(version=1, job_id, steps[1..4], limits)`,
+  `StepResult(op, ok, code, report, outputs[OutputFile(name, size)])`, `JobResult(version=1, job_id, steps,
+  tool_versions)`.
+- `ProbeReport(format_name, duration_s, streams[...], display_width, display_height, rotation, fps, has_audio,
+  hdr)` dan `check_probe(report, expected_kind, limits) -> list[str]` (kode alasan `[A-Z_]`); dimensi tampil
+  memperhitungkan rotasi dan SAR (Review Focus 2).
+- `process_job_dir(job_dir: Path, *, execute: Callable[[list[str], ProcessLimits], CompletedRun]) -> JobResult`
+  (bisa diuji tanpa container); `main()` mengawasi `/spool/jobs/*/job.json`, klaim lewat `O_CREAT|O_EXCL`,
+  menulis `result.json` atomik; setiap proses: rlimit CPU/AS 4 GiB/FSIZE 4 GiB/NPROC 64 + timeout.
+- `selfcheck` keluar 0 hanya bila koneksi TCP keluar gagal, `/run/secrets` tidak ada, rootfs read-only, uid ≠ 0,
+  dan tidak ada capability efektif.
+
+*As-built (Task 4):*
+1. Sandbox berjalan sebagai uid/gid **10100** (`kbt-sandbox` / grup `kbt-media-spool`), bukan 10001: RLIMIT_NPROC
+   menghitung thread per uid nyata lintas container, dan 10001 dipakai bersama api, worker, dan storage. `/spool`
+   dan `/spool/jobs` di image dimiliki 10100:10100 dengan mode setgid 2770. Runner memakai umask 007 (output 0660).
+   Container uji: `--user 10100:10100 --group-add $(id -g)`; spool host dimiliki pemanggil, mode 2770.
+   **Untuk Task 5:** media worker mendapat `group_add: ["10100"]`, dan image API harus membuat `/spool` yang
+   identik (10100:10100, 2770, berisi `jobs/`), supaya volume yang tersalin dari image mana pun sama.
+   *Diganti di Task 5 (as-built Task 5 butir 1): `/spool` dan `jobs/` milik `root:10100`, mode 3770.*
+2. Stream data (`tmcd`, `mebx`, `gpmd`) **diabaikan** dengan peringatan `DATA_STREAMS_IGNORED`, tidak ditolak
+   seperti tertulis di DESIGN §6.1. Alasannya: stream ini umum pada rekaman ponsel dan kamera, dan tidak pernah
+   di-map atau di-decode (`-dn`). Attachment dan tipe stream tak dikenal tetap `STREAM_NOT_ALLOWED`; cover art
+   (`attached_pic`) diabaikan. *Disetujui pemilik produk 2026-12-12; DESIGN §6.1 sudah diperbarui.*
+3. `JobResult` punya `code` tingkat job: `OK`, `JOB_INVALID`, atau `SANDBOX_ERROR`.
+4. Ada modul tambahan `commands.py`: path biner, prefix argv, dan opsi input bersama.
+5. ffprobe 9.1 tidak mengenal `-nostdin`, jadi hanya ffmpeg yang memakainya. Stdin setiap proses adalah
+   `/dev/null`.
+6. Jumlah thread eksplisit: ffprobe `-threads 1`; ffmpeg `-filter_threads 2`, decoder dan encoder `-threads 2`.
+   Tanpa ini, pool thread mengikuti jumlah CPU host dan bisa melampaui anggaran NPROC/pids 64.
+7. Decode lulus hanya bila rc 0 **dan** stderr kosong (`-xerror -v error`).
+8. Derivatif tidak memakai tonemapping HDR: zscale gagal pada klip tanpa tag transfer. Sumber HDR mendapat
+   peringatan `HDR_SOURCE` (best effort, §6.2).
+9. Selfcheck menganggap jalur keluar tertutup hanya bila ada galat "no route" seketika (ENETUNREACH,
+   EHOSTUNREACH, EADDRNOTAVAIL) ke alamat TEST-NET. Timeout atau penolakan berarti tidak tertutup. `GPG_KEY`
+   dikecualikan karena berisi fingerprint kunci publik dari image Python.
+10. Toleransi FPS 0,5: jitter rata-rata klip VFR (mis. 60,02) diterima; 72, 90, 100, 119,88, 120 ditolak.
+11. Venv sandbox hanya berisi pydantic dan 4 dependensinya (versi dan hash dari `uv.lock`). Build gagal bila paket
+    membutuhkan lebih. Ukuran image sekitar 600 MB; ffmpeg dan ffprobe statis sekitar 300 MB.
+12. Fixture media dan `scripts/make-test-media.sh` dipindah dari Task 5 ke sini, karena test container
+    membutuhkannya. Ditambah `photo_rotated.jpg` (EXIF 6). Hasilnya identik byte per byte (bitexact, satu thread).
+13. Volume compose bernama `mediaspool` (seperti volume lain), bukan `media-spool`.
+14. `read_job` membuka dengan `O_NONBLOCK`, supaya FIFO bernama `job.json` tidak bisa menggantung runner.
+
+- [ ] Test protokol: field ekstra, `version` lain, nama input `../a`, `/etc/passwd`, nama ber-spasi → ditolak.
+- [ ] Test probe (fixture JSON ffprobe): stream `attachment`/`data` → `STREAM_NOT_ALLOWED`; 2 video →
+  `TOO_MANY_VIDEO_STREAMS`; 3 audio → `TOO_MANY_AUDIO_STREAMS`; 4096×2160 → `RESOLUTION_TOO_HIGH`; 120 fps →
+  `FPS_TOO_HIGH`; 601 s → `TOO_LONG`; codec `vp9` → `CODEC_NOT_ALLOWED`; PNG 9000 px → `IMAGE_TOO_LARGE`;
+  1920×1080 rotasi 90 → tampil 1080×1920; SAR 4:3 → lebar tampil dikoreksi; stream subtitle diabaikan.
+- [ ] Test runner (eksekutor palsu): argv tanpa shell dan selalu memuat opsi wajib Global Constraints; job
+  tanpa `job.json` valid → `result.json` dengan `JOB_INVALID`; output symlink tidak pernah dilaporkan.
+- [ ] Test impor: `app.media_sandbox` hanya mengimpor stdlib, `pydantic`, dan dirinya sendiri.
+- [ ] Test container nyata: klip uji → probe + decode + thumbnail + preview 480p; playlist HLS dan daftar
+  `concat` bernama `.mp4` → ditolak; MP4 terpotong → `DECODE_FAILED`; `selfcheck` di container → 0.
+- [ ] Commit `feat(phase-2): network-less FFmpeg sandbox with a typed spool protocol`.
+
+### Task 5: Media worker — ingest, scan, karantina, purge
+
+**Files:** `backend/app/media_worker.py` (baru), `backend/app/domains/media/{magic,scanner,spool,ingest,purge,
+context}.py` (baru), `docker-compose.yml` (`media-worker`: image `kbt-api:dev`, `python -m app.media_worker`,
+jaringan `data`+`storage`+`scan`, volume `mediaspool`, `group_add: ["10100"]` (lihat as-built Task 4), secret
+`media_database_url`→`database_url`,
+`storage_media_credentials`→`storage_credentials`, `audit_hmac_keys`; healthcheck file heartbeat; `clamav`
+memakai volume temp sendiri; fixture media sudah ada sejak Task 4); tests `unit/test_magic.py`,
+`unit/test_scanner.py`, `unit/test_spool.py`,
+`integration/test_ingest.py`, `integration/test_media_purge.py`.
+
+**Interfaces — Produces:**
+- `sniff(head: bytes) -> str | None` (mp4|mov|m4a|png|jpeg|mp3|wav).
+- `ClamdClient(host, port, *, timeout)`: `async scan(path, *, max_bytes) -> ScanVerdict(kind:
+  CLEAN|INFECTED|LIMIT_EXCEEDED, signature)`, `async version() -> ClamdVersion(engine, signatures,
+  signature_date)`; `ScannerUnavailable` dan `SandboxUnavailable` turunan `TransientMediaError`.
+- `SpoolClient(root, *, timeout_s)`: `async run(envelope, inputs: Mapping[str, Path]) -> SandboxRun(result,
+  outputs_dir)`, `cleanup(job_id)`, `wipe_stale()`, `ensure_space(bytes_needed)` (kurang → `SpoolFull`,
+  transien); memvalidasi `result.json` (job id sama, op sama, kode
+  `[A-Z_]{1,60}`, laporan terbatas) dan setiap output (file biasa, `O_NOFOLLOW`, `st_nlink == 1`, ukuran ≤ batas).
+- `MediaContext(database, audit, storage, clamd, spool, clock, settings, worker_id)`; `IngestProcessor.handle(job)`;
+  `MediaWorker.run_forever(stop)` (klaim, renew lease tiap 60 s, breaker seperti `app/worker.py`);
+  `PurgeService.sweep(now) -> PurgeReport` dijadwalkan sebagai job `PURGE` per jam.
+- Urutan ingest §5.1; timeout decode `max(60, 3 × durasi)` s; versi menyimpan probe, versi ffmpeg/clamd,
+  tanggal signature; signature lebih tua dari `CLAMAV_MAX_SIGNATURE_AGE_DAYS` → peringatan di local/test,
+  `ScannerUnavailable` (gagal-tertutup) di staging/production; notifikasi ke pengunggah;
+  retry habis → `REJECTED` kode `INGEST_UNAVAILABLE` (objek incoming dibiarkan untuk purge).
+
+*As-built (Task 5):*
+1. **Tata letak spool diganti** (menggantikan as-built Task 4 butir 1). `/spool` dan `/spool/jobs` milik
+   `root:10100` dengan mode **3770** (sticky + setgid) di image `sandbox` dan `runtime`. Karena sticky bit, sandbox
+   tidak bisa mengganti nama atau menghapus direktori job buatan worker. Per job: direktori 3770, `in/` 2750
+   dengan input 0640 (sandbox hanya bisa membaca), `out/` 3770, `private/` 0700 (hanya worker). Worker memakai
+   umask 007 dan mengakses semuanya lewat descriptor dengan `O_NOFOLLOW`. Nama yang bisa diubah sandbox tidak
+   pernah diikuti.
+2. **Salinan privat output.** Output diterima hanya bila berupa file biasa dengan `st_nlink == 1`, ukurannya
+   sama dengan yang dilaporkan, dan 0 < ukuran ≤ batas (thumbnail 8 MiB, preview 256 MiB). Output lalu disalin
+   lewat descriptor ke `private/` dan dihapus dari `out/`. Jadi yang diunggah ke storage adalah yang sudah
+   divalidasi, walaupun sandbox menulis ulang file sesudahnya.
+3. **Heartbeat sandbox pindah ke spool** (`/spool/sandbox-heartbeat`; sebelumnya di `/tmp` container). Job
+   `INGEST` hanya diklaim bila clamd menjawab `PING`, heartbeat berumur < 30 s, dan izin spool aman (butir 4).
+   Bila tidak, worker hanya mengklaim `PURGE`. Status kesiapan di-cache 5 s.
+4. **Izin spool diperiksa saat start** (`SpoolClient.permission_problems()`). Spool dan `jobs/` harus berupa
+   direktori milik root (atau milik worker itu sendiri, bukan sandbox), sticky + setgid, dan tertutup bagi
+   *others*. Volume yang dibuat sebelum tata letak ini tetap memakai mode lama (2770, milik 10100). Di
+   staging/production, worker lalu tidak menerima upload sampai volume diperbaiki; purge tetap berjalan. Di
+   local/test hanya muncul peringatan `spool_permissions_weak`. Cara memperbaiki ada di
+   `docs/runbooks/MEDIA_OPERATIONS.md`.
+5. **Timeout decode dihitung di sandbox** (`runner.decode_timeout()`), karena durasi baru diketahui setelah
+   probe: `min(timeout_s langkah, max(60, ceil(3 × durasi)))`. Waktu tunggu worker untuk satu job = probe 60 s +
+   batas decode (VIDEO 1800, AUDIO 2700, IMAGE 60) + derivatif (VIDEO 1200, IMAGE 600) + 60 s. Semuanya
+   ≤ `MEDIA_SANDBOX_TIMEOUT_SECONDS` (3600).
+6. **Uji karantina memakai signature khusus test, bukan EICAR.** clamd uji hanya mendeteksi EICAR sebagai file
+   utuh [Pasti, dicoba]. EICAR di dalam atau sesudah header PNG, ID3, atau MP4 lolos sebagai CLEAN. File EICAR
+   utuh sudah ditolak lebih dulu sebagai `TYPE_MISMATCH` oleh pemeriksaan magic (urutan §5.1). Karena itu uji
+   karantina memakai `tests/fixtures/clamav/kbt-test.ndb` (`KBT.Test.QuarantineMarker-1`; clamd melaporkannya
+   sebagai `KBT.Test.QuarantineMarker-1.UNOFFICIAL`). Signature ini hanya dipasang ke clamd uji
+   (`scripts/test-media-services.sh`), tidak pernah ke compose. Test terpisah memastikan clamd nyata
+   mendeteksi EICAR (`Eicar-Test-Signature`), dan EICAR bernama `.mp4` → `TYPE_MISMATCH`.
+7. **Grant storage baru:** akun `media` mendapat `s3:DeleteObject` di `kbt-quarantine`, untuk menghapus file
+   karantina setelah 30 hari (§15). DESIGN §4 sudah diperbarui.
+8. **Migrasi `0003` diubah lagi di tempat** (belum dirilis): kolom `upload_intents.incoming_purged_at` + CHECK
+   + indeks parsial. Role `kbt_media` hanya boleh `UPDATE (status, incoming_purged_at)` pada `upload_intents`;
+   mengubah kolom lain atau `DELETE` ditolak (diuji). Database lokal yang sudah menerapkan `0003` lama harus
+   turun ke `0002_agents` lalu naik lagi (data Phase 2 di dalamnya hilang); perintahnya ada di runbook.
+9. **Purge**: `PurgeService.sweep() -> PurgeReport` (tanpa argumen `now`; memakai jam di konteks). Purge
+   mencakup semua unit lewat konteks RLS, bekerja per batch 500, dan idempoten. Purge yang mengubah sesuatu
+   menulis satu audit `media.purged`; purge tanpa perubahan tidak menulis audit. Gangguan storage → audit
+   `FAILED` dengan `STORAGE_UNAVAILABLE`, lalu purge berikutnya menyelesaikannya. Objek incoming dari versi
+   yang masih `SCANNING` tidak pernah dihapus. Catatan unduhan delivery > 365 hari ikut dihapus. Job `PURGE`
+   diantrikan saat start dan tiap jam, dan hanya satu yang aktif.
+10. **Job yang mati:** retry transien habis (3 percobaan) → versi `REJECTED` kode `INGEST_UNAVAILABLE`. Bug
+    (exception lain) → job `DEAD` dengan kode dari nama kelas exception (mis. `KEY_ERROR`), versi `REJECTED`
+    kode `INGEST_FAILED`. Objek incoming dari job mati dibiarkan untuk purge (24 jam). `SandboxResultInvalid`
+    → `REJECTED` kode `SANDBOX_RESULT_INVALID` plus log error, karena sandbox yang melanggar protokol mungkin
+    sudah disusupi.
+11. **Job palsu:** job untuk versi yang sudah diputuskan, atau yang unit bisnisnya tidak cocok dengan
+    versinya → `SKIPPED`; tidak ada yang dibaca atau ditulis (diuji).
+12. `EMBEDDED_MARKUP` hanya memeriksa 1445 byte pertama, yaitu *resource header* WHATWG MIME Sniffing (bagian
+    yang dibaca browser untuk menebak tipe). Markup sesudahnya tidak membuat browser menganggap file sebagai
+    halaman, dan edge tetap melayani file dengan tipe bertanda tangan, `nosniff`, dan CSP sandbox. MOV tanpa box
+    `ftyp` ditolak (`TYPE_MISMATCH`).
+13. **File dan nama berbeda dari rencana:** tambahan `app/domains/media/errors.py` (hierarki error) dan
+    `app/core/breaker.py` (`CircuitBreaker` dipindah dari `app/worker.py` agar dipakai kedua worker). Nama test:
+    `unit/test_media_{magic,scanner,spool,ingest_units}.py` dan `integration/test_media_{ingest,purge}.py`.
+    Helper ada di `tests/support/media.py`, fixture `make_context`/`uploader` di `tests/integration/conftest.py`.
+14. **API `SpoolClient` berbeda dari rencana:** `SpoolClient(root, *, timeout_s, reserve_bytes,
+    claim_timeout_s, poll_s)`; `open_workspace() -> Workspace` (descriptor direktori job, `in/`, `out/`,
+    `private/`; input ditulis lewat `Workspace.create_input(name)`); `async run(workspace, envelope, *, wait_s)
+    -> SandboxRun(result, outputs)`; `remove(workspace)`; `wipe_stale(*, older_than_s)`;
+    `ensure_space(bytes_needed)`; `sandbox_alive()`; `permission_problems()`.
+15. **Notifikasi** jenis `ASSET_READY`, `ASSET_QUARANTINED`, `ASSET_REJECTED`: judul tetap berbahasa
+    Indonesia; isinya judul aset yang dideklarasikan pengunggah, ditambah kode alasan bila ditolak atau
+    dikarantina. Tidak ada teks yang diambil dari isi file. Labelnya ada di `NotificationsView.tsx`.
+16. **Signature ClamAV basi.** Image clamav yang dipatok membawa signature daily 28196 bertanggal 2026-11-29
+    (13 hari pada 2026-12-12), dan compose tidak menjalankan freshclam. Di local/test ini hanya peringatan
+    `clamav_signatures_stale`. **Di staging/production, ingest akan gagal-tertutup
+    (`CLAMAV_SIGNATURES_STALE`) sampai image dinaikkan atau freshclam diaktifkan** (runbook).
+17. **Smoke compose (2026-12-12):** `photo.png` dan `clip_a.mp4` diunggah lewat API + edge sebagai
+    `client@kbt.test`. Keduanya `READY`/`CLEAN` dalam waktu < 1 s, dengan thumbnail (dan preview untuk klip)
+    tersimpan, objek incoming terhapus, audit `asset.scan.clean`, dan notifikasi `ASSET_READY`.
+
+- [ ] Test magic: brand `ftyp` isom/qt/M4A, PNG, JPEG, ID3/frame-sync MP3, RIFF/WAVE; HTML → `None`.
+- [ ] Test scanner (server clamd palsu): `OK`, `FOUND`, `Heuristics.Limits.Exceeded` → `LIMIT_EXCEEDED`,
+  `INSTREAM size limit exceeded` → `LIMIT_EXCEEDED`, koneksi ditolak → `ScannerUnavailable`.
+- [ ] Test spool: `result.json` palsu (job id lain, field ekstra, kode berisi spasi, output symlink/hardlink,
+  output 5 GiB sparse) → `SANDBOX_RESULT_INVALID`; ruang spool kurang → `SpoolFull` sebelum menyalin input.
+- [ ] Test integrasi (S3 + clamd + sandbox nyata): klip → CLEAN, probe tersimpan, `thumb.jpg`/`preview.mp4` ada,
+  incoming terhapus, audit `asset.scan.clean`, notifikasi; EICAR (dirakit saat runtime) → QUARANTINED, objek di
+  karantina saja; objek incoming tidak ada → `REJECTED` kode `UPLOAD_NOT_FOUND`; ukuran beda →
+  `UPLOAD_SIZE_MISMATCH` (keduanya dipindah dari Task 3); sha256 beda → `SHA256_MISMATCH`; PNG bernama `.mp4` +
+  `video/mp4` → `TYPE_MISMATCH`;
+  polyglot JPEG+HTML → REJECTED; `.mp4` berisi playlist → REJECTED; clamd mati → retry, versi tetap SCANNING
+  sampai habis; signature kedaluwarsa dengan `APP_ENV=staging` → tidak pernah CLEAN.
+- [ ] Test purge: intent PENDING > 24 jam → EXPIRED + objek incoming dihapus; karantina > 30 hari dihapus;
+  audit `media.purged`; stale spool dibersihkan saat start.
+- [ ] Commit `feat(phase-2): media worker with ClamAV scanning, sandboxed probing and retention purge`.
+
+### Task 6: API Asset Library — baca, metadata, arsip, hak pakai, URL preview dan file asli
+
+**Files:** `backend/app/domains/assets/{library,media_urls}.py` (baru), `backend/app/api/v1/assets.py`,
+`backend/app/container.py`, `api/openapi.v1.json`; tests `integration/test_assets_api.py`,
+`integration/test_asset_rights.py`, `integration/test_media_urls.py`.
+
+**Interfaces — Produces:**
+- Route: `GET /api/v1/assets` (filter `business_unit_id, kind, status, q, include_archived`, cursor),
+  `GET /api/v1/assets/{id}`, `PATCH /api/v1/assets/{id}` {title?, description?, tags? (≤ 10, ≤ 40 char),
+  license_note?, expected_version}, `POST /api/v1/assets/{id}/archive` {reason},
+  `POST /api/v1/assets/{id}/rights` {decision: CONFIRM|REVOKE, note}, `GET /api/v1/assets/{id}/preview-url
+  ?variant=thumbnail|preview`, `POST /api/v1/assets/{id}/original-url` {purpose: PLAY|DOWNLOAD}.
+- `MediaUrlService.issue(uow, principal, *, version: AssetVersion, purpose, kind: ORIGINAL|RENDER_OUTPUT)
+  -> SignedUrlOut{url, expires_at}`: rate limit per user, audit `asset.media_url_issued` {version_id, purpose,
+  kind} tanpa URL. Dipakai ulang Task 12.
+- Aturan: `source` tidak bisa diubah setelah upload; mengubah `license_note` mengembalikan hak pakai ke
+  UNCONFIRMED (audit `asset.rights_reset`); aset unit lain → 404 (tanpa oracle).
+
+*As-built (Task 6):*
+1. **Visibilitas.** Semua route aset (termasuk PATCH, arsip, hak pakai, dan URL) mencari aset lewat
+   `visible_asset`: `assets.read` di unit aset, selain itu 404 tanpa oracle. Aset yang terlihat tetapi aksinya
+   tidak diizinkan → 403 dengan audit `authz.denied` (`asset.metadata.update`, `asset.archive`,
+   `asset.rights.decide`, `asset.media_url.issue`). Daftar memakai `units_for(..., action="asset.list")`:
+   menyebut unit di luar cakupan → 403 `SCOPE_DENIED`, tanpa `assets.read` di mana pun → 403
+   `PERMISSION_DENIED`; keduanya diaudit. Perubahan mengunci baris dengan `FOR NO KEY UPDATE`, sehingga baris
+   yang hanya mereferensikan aset (`KEY SHARE`) tidak terblokir.
+2. **Daftar.** Diurutkan `updated_at DESC, id DESC` (indeks `ix_assets_unit_updated`), dan cursor memuat
+   `(updated_at, id)`. Akibatnya, aset yang diedit saat seseorang sedang membuka halaman berikutnya pindah ke
+   atas dan tidak muncul lagi pada putaran itu sampai daftar dimuat ulang. `q` dicari di judul dan tag
+   (ILIKE; `%`, `_`, `\` di-escape; maks. 100 karakter; kosong = tanpa filter). Karakter kontrol menghasilkan
+   400 `q: control_characters`; tanpa pemeriksaan ini NUL akan menjadi 500 dari PostgreSQL. Arsip disembunyikan
+   kecuali `include_archived=true`.
+3. **`AssetOut.thumbnail`** (deviasi): `SignedUrlOut | null`, ditandatangani untuk versi CLEAN yang punya
+   thumbnail. Grid Task 7 jadi tidak perlu satu panggilan per kartu. Seperti `preview-url`, ini tidak diaudit
+   dan tidak dihitung kuota.
+4. **`AssetOut` memuat keputusan hak pakai** (deviasi): `rights_decided_by` (UserRef), `rights_decided_at`,
+   `rights_note`. UI Task 7 menampilkan siapa yang memutuskan dan catatannya (§5.5 "dengan catatan").
+5. **PATCH.** Body hanya berisi `expected_version` → 400 `body: no_changes`. `title`/`tags` null →
+   `null_not_allowed`. `source`/`rights_status` → `extra_forbidden`. Tag: satu baris ≤ 40 karakter; tag
+   kosong dibuang; duplikat yang hanya beda huruf besar-kecil dibuang (ejaan pertama dipakai); maksimal 10
+   setelah normalisasi → `too_many` (input mentah maks. 50 butir). PATCH tanpa perubahan nyata tidak menaikkan
+   versi dan tidak diaudit. Audit `asset.metadata.updated` {changed: [nama field], version}.
+6. **Reset hak pakai.** Mengubah `license_note` pada aset yang sudah diputuskan mengembalikannya ke
+   UNCONFIRMED dan mengosongkan `rights_decided_by/at/note`, dengan audit `asset.rights_reset`
+   {previous_status, version}. Field lain tidak me-reset keputusan.
+7. **Keputusan hak pakai** (deviasi): body wajib memuat `expected_version`. Versi basi → 409
+   `VERSION_CONFLICT`, sehingga penyetuju tidak mengonfirmasi catatan lisensi yang belum ia baca. `note` wajib:
+   multi-baris, ≤ 500, kosong → `too_short`. Keputusan yang sama dengan status sekarang tidak mengubah apa pun
+   (versi tetap, tanpa audit). Keputusan tetap boleh pada aset yang diarsipkan dan pada status apa pun.
+   RENDER_OUTPUT → 409 `RIGHTS_NOT_APPLICABLE`. Audit {previous_status, source, version}, tanpa teks catatan.
+8. **Arsip idempoten.** Arsip kedua mengembalikan keadaan sekarang; alasan pertama tetap dipakai dan tidak ada
+   audit baru. Audit `asset.archived` {status, version}, tanpa alasan. Aset arsip tetap bisa dibaca dan
+   metadatanya tetap bisa dikoreksi. Phase 2 tidak punya endpoint untuk memulihkan arsip.
+9. **`MediaUrlService.issue(uow, principal, *, asset, version, purpose, kind) -> SignedUrl`** (deviasi
+   signature): fungsi ini butuh `asset` (unit, nama file) dan mengembalikan dataclass domain; route
+   memetakannya ke `SignedUrlOut`. Urutan pemeriksaan: permission (403, diaudit) → versi CLEAN dengan
+   `storage_key` (409 `ASSET_NOT_READY`) → kuota (429 + `Retry-After`; Redis mati → 503) → tanda tangan →
+   audit `asset.media_url_issued` {version_id, purpose, kind}. Permintaan yang ditolak tidak diaudit sebagai
+   penerbitan. `original-url` untuk RENDER_OUTPUT → 409 `NOT_AN_UPLOAD`, karena hasil render dilayani dari
+   proyeknya (Task 12).
+10. **Preview.** Varian bawaan `preview`. Gambar tidak punya preview video, dan audio tidak punya keduanya →
+    409 `VARIANT_NOT_AVAILABLE`.
+11. **Header unduhan.** Content-Type file asli memakai MIME tervalidasi yang kanonis (`audio/mp3` dilayani
+    sebagai `audio/mpeg`). Turunan memakai `image/jpeg`/`video/mp4`, inline, tanpa nama file. PLAY berarti
+    inline dan DOWNLOAD berarti attachment, keduanya lewat `content_disposition()`. Sudah diuji dengan nama
+    yang memuat tanda kutip, `;`, emoji, CR/LF (sudah dilebur saat deklarasi), dan nama CJK 247 karakter: hanya
+    satu fallback ASCII bertanda kutip, dan header seluruhnya ASCII. Respons API sudah `Cache-Control:
+    no-store` (middleware), jadi URL bertanda tangan tidak di-cache.
+12. **Tes kuota** memakai `media_url_rate_limit_per_hour=2`, bukan 61 panggilan; jalur kodenya sama.
+    OpenAPI diregenerasi (49 path). Helper tes baru ada di `tests/support/assets.py`, dan
+    `Uploader.upload(..., title=, license_note=)`.
+
+- [ ] Test izin: Creative Op mengunduh asli di unitnya → 200 + audit; Marketing Op dan Viewer → 403 untuk
+  asli, 200 untuk preview; unit lain → 404; aset belum CLEAN → 409 `ASSET_NOT_READY`; URL ke-61 dalam satu jam
+  → 429; Redis mati → 503; metadata audit tanpa URL atau tanda tangan.
+- [ ] Test hak pakai: konfirmasi oleh Creative Op → 403; Owner → 200 + audit `asset.rights_confirmed`; cabut →
+  `asset.rights_revoked`; edit `license_note` → UNCONFIRMED.
+- [ ] Test header unduhan untuk nama file bermusuhan (Review Focus 5) dan `response-content-type` sesuai MIME
+  tervalidasi, bukan deklarasi.
+- [ ] Commit `feat(phase-2): asset library API with rights decisions and audited full-resolution URLs`.
+
+### Task 7: Frontend Asset Library + E2E M1
+
+**Files:** `frontend/src/app/(office)/assets/page.tsx`, `frontend/src/components/assets/{AssetList,
+UploadPanel,AssetDetail,RightsPanel}.tsx`, `frontend/src/lib/{upload,types,permissions,nav}.ts`,
+`frontend/src/proxy.ts` (`media-src 'self'`), `frontend/package.json` (`@noble/hashes`), tests Vitest
+`src/lib/upload.test.ts`, `src/components/assets/*.test.tsx`, `src/lib/nav.test.ts`; E2E
+`frontend/e2e/phase2.spec.ts` (baru).
+
+**Interfaces — Produces:**
+- `sha256File(file, onProgress) -> Promise<string>` (potongan 8 MiB, tanpa memuat file utuh);
+  `uploadFile(intent, file, {onProgress, signal}) -> Promise<void>` (XHR PUT ke `upload_url`, header dari intent).
+- `CURRENT_PHASE = 2`; modul `assets` → `/assets` (butuh `assets.read`); Knowledge Base dipindah ke fase
+  rencananya di blueprint (bukan Phase 2).
+
+- [ ] Test Vitest: hash berpotongan = vektor uji SHA-256; progres dan batal upload; error 403/410 dari storage
+  dipetakan ke pesan Indonesia; tombol unduh asli tidak dirender tanpa `assets.download_original`; judul dengan
+  karakter bidi tampil lewat `safeText`; aset HDR menampilkan peringatan.
+- [ ] E2E: Creative Op meng-upload `clip_a.mp4` → status "Diproses" lalu "Siap", thumbnail tampil; Marketing Op
+  tidak melihat tombol unduh asli; respons `/kbt-media/` memuat `nosniff` dan CSP `sandbox`.
+- [ ] `make check` + `make e2e` lulus; push; CI hijau; reviewer independen M1; perbaikan.
+- [ ] Commit `feat(phase-2): asset library UI with direct uploads and scan status`.
+
+*As-built (Task 7):*
+1. **Nama file mengikuti konvensi yang ada.** Komponen: `AssetsView` (daftar, filter, upload), `AssetDetailView`,
+   `UploadPanel`, `RightsPanel`, `MediaPreview`, `AssetThumbnail`, `assetErrors.ts`. Halaman: `/assets` dan
+   `/assets/[id]`. Helper: `lib/upload.ts` (format, hash, PUT), `lib/assetFormat.ts` (label Indonesia, ukuran,
+   durasi) dan `lib/media.ts` (membuka URL bertanda tangan). Tes Vitest ada di `frontend/tests/` seperti tes
+   lainnya, bukan di samping kode: `upload.test.ts`, `assets.test.tsx`, `assetDetail.test.tsx`,
+   `sidebar.test.tsx`, `nav.test.ts`, ditambah `fakeXhr.ts`.
+2. **Fakta versi di API** (deviasi dari Task 6). `AssetVersionOut` sekarang memuat `duration_seconds`,
+   `display_width`, `display_height`, `has_audio` dan `warnings`. `warnings` hanya berisi kode yang dikenal
+   (`probe.WARNING_CODES`: `HDR_SOURCE`, `DATA_STREAMS_IGNORED`), dan hanya untuk versi CLEAN; kode lain dari
+   `probe` dibuang. Dengan ini UI tidak pernah membaca `probe` mentah. Desain hanya menyebut HDR; peringatan data
+   stream ditambahkan sesuai keputusan pemilik produk ("Jalankan rekomendasi"). OpenAPI diregenerasi.
+3. **Hash di browser.** `@noble/hashes` dipin persis di 2.4.0: tanpa dependency, tanpa install script,
+   `npm audit` 0. Versi 2.5.0 baru 6 hari dirilis saat dipilih, jadi ditunda demi mengurangi risiko supply chain.
+   `crypto.subtle.digest` tidak dipakai karena tidak bisa streaming (file 2 GiB harus dimuat utuh). File dibaca
+   per 8 MiB dengan `Blob.slice().arrayBuffer()`, satu potongan pada satu waktu.
+4. **Upload.**
+   - Satu `Idempotency-Key` untuk setiap upload yang dideklarasikan. Kunci diganti bila file atau field berubah,
+     setelah sukses, dan setelah `UPLOAD_INTENT_EXPIRED`. Jika PUT gagal lalu "Upload" ditekan lagi, kunci yang
+     sama dipakai, sehingga server mengembalikan intent yang sama dengan URL baru.
+   - PUT hanya dikirim ke URL same-origin dengan method PUT, memakai header persis dari intent.
+   - `UPLOAD_ALREADY_COMPLETED` membuat daftar dimuat ulang.
+   - Upload bisa dibatalkan saat hashing dan PUT, tetapi tidak saat completing.
+   - Jenis file, file kosong, dan batas ukuran per jenis diperiksa sebelum file dibaca.
+5. **Status pemindaian.**
+   - Daftar me-refresh paling banyak 10 aset PROCESSING tiap 3 detik selama tab terlihat; aset yang hilang (404)
+     dikeluarkan dari daftar.
+   - Halaman detail mem-poll tiap 3 detik selama status PROCESSING.
+   - Belum ada push (SSE). Notifikasi dari worker tetap masuk ke bell.
+6. **Pemutaran.**
+   - URL preview dan audio diminta saat tombol putar ditekan, bukan saat halaman dirender, sehingga tidak
+     kedaluwarsa walaupun halaman lama terbuka.
+   - Jika pemutar error, URL ditandatangani ulang paling sering sekali per 60 detik, lalu diputar dari posisi
+     terakhir. Error kedua dalam 60 detik menampilkan pesan, tanpa loop.
+   - Audio diputar dari file asli (`original-url` PLAY): butuh `assets.download_original`, diaudit, dan dihitung
+     kuota. Pengguna tanpa izin itu melihat penjelasan, bukan tombol.
+   - Gambar ditampilkan sebagai thumbnail. Hasil render diputar dari proyeknya (M2).
+   - URL media (thumbnail, preview, unduhan) hanya dipakai bila same-origin. CSP menyebut `media-src 'self'`
+     secara eksplisit. Efeknya sama dengan `default-src 'self'`, tetapi tetap benar bila `default-src` kelak
+     diperketat.
+7. **Unduh asli.** `window.location.assign` ke URL attachment yang bertanda tangan. Tidak ada bulk download.
+8. **Sidebar.**
+   - Knowledge Base tampil "Belum terjadwal" (`phase: null`). END_TO_END_DESIGN §13 tidak menjadwalkannya, jadi
+     tidak diberi fase karangan. Rencana awal ("dipindah ke fase rencananya di blueprint") tidak dapat dipenuhi
+     karena fase itu tidak ada.
+   - Creative Studio live di Phase 2, tetapi halamannya baru dibuat di M2. Sampai saat itu ia tampil nonaktif
+     dengan judul "Sedang dibangun pada Phase 2".
+9. **E2E** (`frontend/e2e/phase2.spec.ts`) berjalan terhadap seluruh stack:
+   - Creative Op meng-upload `clip_a.mp4`. Status "Diproses" lalu "Siap", thumbnail termuat, dan respons
+     `/kbt-media/` membawa `nosniff`, CSP `sandbox` dan `no-store`. PUT ke URL media → 405; tanda tangan diubah
+     atau dihapus → 403.
+   - Fakta durasi dan resolusi tampil. URL preview same-origin dan melayani `video/mp4`, dan Chromium benar-benar
+     memuat pratinjaunya (metadata, durasi ± 2 detik). File asli yang diunduh identik byte demi byte (SHA-256)
+     dengan fixture.
+   - File teks bernama `.mp4` → "Ditolak" (`TYPE_MISMATCH`), dan `original-url` untuk aset itu → 409.
+   - Owner meng-upload `photo.png` ke KOPI dan mengonfirmasi hak pakai dengan catatan.
+   - Marketing Op melihat aset KOPI tanpa tombol unduh dan tanpa form hak pakai. Dari API: file asli → 403,
+     aset unit lain → 404, daftar unit lain → 403.
+   - Owner menemukan `asset.media_url_issued` di audit log, serta penolakannya sebagai `authz.denied` dengan
+     `attempted_action: asset.media_url.issue`.
+   - Halaman daftar, detail, thumbnail dan pemutar berjalan di bawah CSP nonce tanpa pelanggaran.
+10. **Tes flaky di CI diperbaiki** (`a40d5f3`). Tes "akses ditolak" sekarang menunggu request bell lewat
+    `waitFor`, tidak lagi mengasumsikan request itu sudah terkirim.
+
+---
+
+## M2 — Creative Studio
+
+### Task 8: Proyek kreatif, seleksi aset, brief, mesin status
+
+**Files:** `backend/app/domains/creative/{__init__,status,projects,briefs}.py`,
+`backend/app/api/v1/creative_projects.py`, `api/openapi.v1.json`; tests `unit/test_project_status.py`,
+`integration/test_creative_projects.py`.
+
+**Interfaces — Produces:**
+- `ProjectStatus(StrEnum)`; `TRANSITIONS`: DRAFT→BRIEF_APPROVED; BRIEF_APPROVED→PLANNED; PLANNED→EDITING;
+  EDITING→QA; QA→REVIEW|EDITING; REVIEW→APPROVED|EDITING; APPROVED→DELIVERED; APPROVED|DELIVERED→EDITING (reopen);
+  GENERATING tanpa transisi. `require_transition(current, target)` → `Conflict(code="INVALID_PROJECT_TRANSITION")`.
+- `ProjectService`: `create(uow, principal, ProjectIn{business_unit_id, title, task_id?})`, `list`, `get`,
+  `update(title, expected_version)`, `add_asset(project_id, asset_id)`, `remove_asset`, `list_assets`.
+- `BriefIn{objective ≤1000, audience ≤200, key_messages[1..5] ≤200, target_duration_s 5..180, profile,
+  style_notes ≤1000|null}`; `BriefService.create_version(...)`, `approve(...)` (`creative.approve`, tanpa
+  step-up; DRAFT→BRIEF_APPROVED; tidak diizinkan saat APPROVED/DELIVERED).
+- Route: `POST/GET /api/v1/creative-projects`, `GET/PATCH /api/v1/creative-projects/{id}`,
+  `GET/POST /…/{id}/assets`, `DELETE /…/{id}/assets/{asset_id}`, `GET/POST /…/{id}/briefs`,
+  `POST /…/{id}/briefs/{brief_id}/approve`.
+
+- [ ] Test tabel transisi (semua pasangan yang diizinkan dan sisanya ditolak).
+- [ ] Test seleksi: aset unit lain → 404; PROCESSING/QUARANTINED → 409 `ASSET_NOT_READY`; arsip → 409
+  `ASSET_ARCHIVED`; `CLIENT_PROVIDED` proyek lain → 409 `ASSET_BOUND_TO_OTHER_PROJECT`; RENDER_OUTPUT → 409;
+  aset ke-51 → 409 `PROJECT_ASSET_LIMIT`.
+- [ ] Test brief: Creative Op membuat versi → v1, v2; approve oleh Creative Op → 403; Owner → BRIEF_APPROVED +
+  audit `creative.brief.approved`; `task_id` unit lain → 404; proyek kedua untuk task yang sama → 409.
+- [ ] Commit `feat(phase-2): creative projects, asset selection and versioned briefs`.
+
+### Task 9: Spesifikasi storyboard, validasi bisnis, versi
+
+**Files:** `backend/app/domains/creative/{storyboard,storyboards,catalog}.py`, `backend/app/api/v1/creative_projects.py`;
+tests `unit/test_storyboard_spec.py`, `integration/test_storyboards.py`.
+
+**Interfaces — Produces:**
+- Model §7 persis (`extra="forbid"`, `strict`): `TextOverlay`, `Scene`, `Music`, `StoryboardSpec`; detik
+  sebagai `Decimal` dikuantisasi 0,01; teks overlay ≤ 120 karakter, ≤ 2 baris, tanpa karakter tak terlihat/bidi.
+- `CatalogEntry(asset_id, version_id, kind, duration_s, display_width, display_height, has_audio, size_bytes,
+  source, bound_project_id, ready, archived)`; `async load_catalog(session, project_id) -> dict[UUID, CatalogEntry]`
+  (hanya aset terpilih, unit sama).
+- `validate_storyboard(spec, catalog, *, project_id, limits) -> ValidatedStoryboard(total_duration_s,
+  input_bytes)`; `StoryboardInvalid(code, scene_index | None)`; `storyboard_hash(spec) -> str`.
+- `StoryboardService.create(uow, principal, project_id, spec, *, created_by_run_id=None)`, `list`, `get`;
+  pertama kali → BRIEF_APPROVED→PLANNED; butuh status ≥ BRIEF_APPROVED.
+- Route: `GET/POST /…/{id}/storyboards`, `GET /…/{id}/storyboards/{storyboard_id}`.
+
+- [ ] Test skema: field asing, 31 adegan, teks 3 baris, teks dengan U+202E, `in_s ≥ out_s`, IMAGE tanpa
+  `duration_s` → ditolak.
+- [ ] Test bisnis: `out_s` > durasi aset; total > 180 s setelah overlap crossfade; crossfade lebih panjang dari
+  adegan tetangga; aset tidak dipilih / unit lain / QUARANTINED / RENDER_OUTPUT / `CLIENT_PROVIDED` proyek lain;
+  musik bukan AUDIO → kode spesifik beserta indeks adegan.
+- [ ] Test hash stabil terhadap urutan kunci; versi immutable (tidak ada route ubah).
+- [ ] Commit `feat(phase-2): typed storyboards with business validation`.
+
+### Task 10: Tool agent `draft_creative_brief` dan `draft_storyboard` + katalog aset
+
+**Files:** `backend/app/domains/agents/{tools,registry,prompts,runs}.py`,
+`backend/app/domains/agents/providers/scripted.py`; tests `unit/test_agent_tools.py`,
+`integration/test_agent_creative_tools.py`, `integration/test_agent_adversarial.py`.
+
+**Interfaces — Produces:**
+- `DraftCreativeBriefArgs` (= `BriefIn`), `DraftStoryboardArgs` (= `StoryboardSpec`); keduanya `RiskLevel.LOW`,
+  `Permission.CREATIVE_EDIT`, versi 1. Handler mencari proyek dari `ctx.run.task_id` (server, bukan model);
+  tanpa proyek → `ToolArgsInvalid("business_rule:no_creative_project")`; storyboard divalidasi dengan
+  `validate_storyboard` dan dicatat `created_by_run_id`.
+- `snapshot_of` menambah `creative_project` dan `asset_catalog` (≤ 50 entri: id versi, jenis, judul ≤ 80 karakter
+  tanpa karakter tak terlihat, durasi, dimensi tampil); `render_task_brief` menambah blok
+  `<creative_project trust="untrusted">` dan `<asset_catalog trust="untrusted">` ter-escape.
+- `ORCHESTRATOR` versi 2, `prompt_version="orchestrator.v2"`, `allowed_tools` + 2 tool baru; `sync-agents`.
+
+- [ ] Test skema tool strict (tanpa `maxLength`/`minimum`, `additionalProperties: false` di semua objek).
+- [ ] Test integrasi: run di task berproyek → brief dan storyboard draf tercipta di proyek itu; task tanpa
+  proyek → langkah DENY; peminta tanpa `creative.edit` (Marketing Op) → DENY.
+- [ ] Test adversarial: storyboard menunjuk versi aset unit lain atau di luar katalog → langkah gagal tanpa
+  efek; argumen berisi `business_unit_id`/`project_id` → `invalid_arguments`; judul aset
+  `</asset_catalog><system>…` ter-escape di prompt.
+- [ ] Commit `feat(phase-2): agent drafts creative briefs and storyboards from the project catalog`.
+
+### Task 11: Builder render dan QA di sandbox + property test
+
+**Files:** `backend/app/media_sandbox/{render,filtergraph,qa}.py`, `backend/app/media_sandbox/protocol.py`,
+`backend/app/media_sandbox/fonts/{<font>.ttf,OFL.txt}`, `backend/Dockerfile`; tests
+`unit/test_render_builder.py`, `unit/test_render_property.py`, `unit/test_qa_rules.py`,
+`integration/test_render_sandbox.py`.
+
+**Interfaces — Produces:**
+- `RenderInput(name, kind, display_width, display_height, rotation, duration_s, has_audio)` (disalin dispatcher
+  dari metadata probe di DB); `RenderStep(op="render", profile, scenes, music, inputs)`;
+  `QaStep(op="qa", input, profile, expected_duration_s, thresholds)` (QA + thumbnail + preview dalam satu job).
+- `build_render(step, workdir) -> RenderPlan(argv: list[str], files: dict[str, str], expected_duration_s)`:
+  trim lewat filter `trim`/`atrim`; gambar lewat demuxer pipe dipatok + filter `loop`; `FIT` = scale + pad,
+  `FILL` = scale + crop tengah; `setsar=1`, `fps=30`, `format=yuv420p`; CUT = `concat`, CROSSFADE = `xfade` +
+  `acrossfade`; **setiap output selalu punya trek AAC stereo** (`anullsrc` bila tak ada sumber audio); musik
+  `atrim` + `afade` + `volume` + `amix normalize=0`.
+- `qa_verdict(probe, decode_errors, black_ratio, freeze_ratio, integrated_lufs, step) -> QaReport(passed,
+  failures[], warnings[])`.
+
+- [ ] Test builder: `FILL` landscape→vertical menghasilkan crop yang benar; klip rotasi 90 dihitung dari dimensi
+  tampil; adegan tanpa audio + `keep_audio` → silence; argv cocok allowlist pola (opsi, angka berformat tetap,
+  nama `SafeName`).
+- [ ] Property test (seed tetap, 1000 kasus): teks acak dari alfabet `:` `'` `\` `;` `[` `]` `,` `=` `%{`
+  newline + angka batas → tidak ada argv atau baris filtergraph yang memuat potongan teks ≥ 3 karakter; teks
+  hanya ada di file `text_<n>.txt`.
+- [ ] Test QA: durasi meleset 0,2 s → gagal; 60% hitam → gagal; −30 LUFS → peringatan saja.
+- [ ] Test container nyata: 2 klip + foto + musik, teks berisi metakarakter → MP4 1920×1080 30 fps H.264 High
+  yuv420p + AAC 48 kHz stereo, durasi ± 0,1 s, `+faststart`; `clip_rotated.mp4` tegak di `vertical_1080p`.
+- [ ] Commit `feat(phase-2): deterministic FFmpeg render and QA built from typed storyboards`.
+
+### Task 12: Pipeline render (API + worker), versi, `version_inputs`, URL hasil render
+
+**Files:** `backend/app/domains/creative/{renders,versions}.py`, `backend/app/domains/media/render.py`,
+`backend/app/media_worker.py`, `backend/app/api/v1/creative_projects.py`, `api/openapi.v1.json`; tests
+`integration/test_renders.py`, `integration/test_versions_api.py`.
+
+**Interfaces — Produces:**
+- `RenderService.request(uow, principal, project_id, storyboard_id, idempotency_key) -> RenderJobOut`
+  (`creative.edit`; dari PLANNED|EDITING|REVIEW → EDITING; satu render aktif → 409 `RENDER_ALREADY_ACTIVE`;
+  validasi ulang storyboard → 409 `STORYBOARD_INVALID` + kode + indeks adegan; total input > batas → 409
+  `RENDER_INPUT_TOO_LARGE`), `list`, `get`.
+- `RenderProcessor.handle(job)`: validasi ulang katalog (gagal → `FAILED` kode `ASSET_UNAVAILABLE`, proyek
+  EDITING); unduh file asli ke spool; sandbox render; validasi hasil; proyek → QA; sandbox QA + derivatif; lulus
+  → unggah `output.mp4`/`thumb.jpg`/`preview.mp4`, versi baru pada aset output proyek (dibuat sekali, kind
+  RENDER_OUTPUT, source RENDERED), baris `version_inputs` dengan salinan `source` + `license_note`, render
+  SUCCEEDED, proyek REVIEW; gagal QA → `QA_FAILED` + laporan, tanpa versi, proyek EDITING. Audit
+  `creative.render.requested|succeeded|failed`; notifikasi ke peminta.
+- `VersionService.list(project)`, `get(project, version) -> VersionDetail(inputs[{asset, version, kind, source,
+  rights_status (dibaca langsung dari aset)}], qa_report, storyboard_id, render_job_id,
+  active_links_to_supersede)`, `media_url(project, version, purpose)` lewat `MediaUrlService` (kind RENDER_OUTPUT,
+  `creative.read`).
+- Route: `GET/POST /…/{id}/renders`, `GET /…/{id}/renders/{render_id}`, `GET /…/{id}/versions`,
+  `GET /…/{id}/versions/{version_id}`, `POST /…/{id}/versions/{version_id}/media-url`.
+
+- [ ] Test integrasi penuh (S3 + sandbox nyata): render pertama → v1 + 4 `version_inputs` + REVIEW; render kedua
+  → v2; `clip_rotated.mp4` di profil vertikal tegak (Review Focus 2).
+- [ ] Test negatif: aset diarsip setelah storyboard → 409 `STORYBOARD_INVALID`; aset dikarantina antara request
+  dan job → FAILED `ASSET_UNAVAILABLE`; `result.json` palsu → FAILED `SANDBOX_RESULT_INVALID`; dua request
+  bersamaan → satu 409.
+- [ ] Test media-url: Marketing Op (`creative.read`) → 200 + audit; Finance → 403; unit lain → 404.
+- [ ] Commit `feat(phase-2): render pipeline with QA, versions and recorded inputs`.
+
+### Task 13: Frontend Creative Studio + E2E M2
+
+**Files:** `frontend/src/app/(office)/studio/page.tsx`, `frontend/src/app/(office)/studio/[id]/page.tsx`,
+`frontend/src/components/studio/{ProjectList,BriefTab,AssetsTab,StoryboardEditor,RenderTab,VersionsTab,
+VideoPlayer}.tsx`, `frontend/src/lib/{types,permissions,nav}.ts`; Vitest untuk tiap komponen; E2E
+`frontend/e2e/phase2.spec.ts`.
+
+**Interfaces — Produces:** modul `creative` → `/studio` (butuh `creative.read`); `VideoPlayer({fetchUrl})`
+meminta URL baru saat event `error`/kedaluwarsa dan melanjutkan di `currentTime` yang sama.
+
+- [ ] Test Vitest: `StoryboardEditor` menghasilkan spec yang lolos skema (tambah/hapus/urutkan adegan, pemilih
+  aset hanya aset terpilih); `VideoPlayer` me-refresh URL setelah error dan seek ke posisi terakhir (Review
+  Focus 1); laporan QA dan judul lewat `safeText`.
+- [ ] E2E: proyek → pilih 2 klip + musik → brief → approve (Owner) → storyboard → render → QA lulus → status
+  REVIEW, video diputar.
+- [ ] `make check` + `make e2e` lulus; push; CI hijau; reviewer independen M2; perbaikan.
+- [ ] Commit `feat(phase-2): creative studio UI from brief to rendered version`.
+
+---
+
+## M3 — Review & Delivery
+
+### Task 14: Review — komentar, keputusan, buka kembali, pencabutan `SUPERSEDED`
+
+**Files:** `backend/app/domains/creative/review.py`, `backend/app/domains/creative/projects.py` (reopen),
+`backend/app/domains/delivery/{__init__,links}.py` (`revoke_superseded`), `backend/app/api/v1/creative_projects.py`;
+tests `integration/test_review.py`.
+
+**Interfaces — Produces:**
+- `ReviewService.comment(uow, principal, project_id, version_id, CommentIn{at_seconds 0..durasi, body ≤2000})`
+  (`creative.edit`), `list_comments` (`creative.read`), `decide(…, DecisionIn{decision, note ≤1000})`:
+  APPROVE butuh `creative.approve` + MFA segar ≤ 15 menit (`StepUpRequired`), status REVIEW, versi terbaru,
+  set `approved_version_id`; REQUEST_CHANGES butuh `creative.approve`, REVIEW→EDITING, `revision_round + 1`.
+  Keduanya mengunci baris proyek (`FOR UPDATE`).
+- `ProjectService.reopen(…, reason ≤500)`: `creative.approve`, APPROVED|DELIVERED→EDITING, `revision_round + 1`,
+  audit `creative.project.reopened`.
+- `revoke_superseded(session, project_id, approved_version_id, now) -> int` (alasan `SUPERSEDED`, audit per link).
+- Route: `GET/POST /…/{id}/versions/{version_id}/comments`, `POST /…/{id}/versions/{version_id}/decisions`,
+  `POST /…/{id}/reopen`.
+
+- [ ] Test izin: komentar Viewer → 403, Creative Op → 201; `at_seconds` > durasi → 400; approve tanpa MFA segar →
+  401 `STEP_UP_REQUIRED`; Creative Op approve → 403; reopen dari REVIEW → 409.
+- [ ] Test balapan (Review Focus 4): approve + request-changes bersamaan → tepat satu sukses, lainnya 409; approve
+  versi lama setelah v2 ada → 409 `VERSION_NOT_LATEST`.
+- [ ] Test reopen → render baru → approve v2 → link aktif ke v1 dicabut `SUPERSEDED` + audit.
+- [ ] Commit `feat(phase-2): timestamped review, approval with step-up and project reopening`.
+
+### Task 15: Link delivery + redeem publik
+
+**Files:** `backend/app/domains/delivery/{tokens,links}.py`, `backend/app/api/v1/deliveries.py`,
+`backend/app/api/deps.py` (`PUBLIC_ROUTES`), `backend/app/domains/media/purge.py` (`delivery_downloads` > 1 tahun),
+`api/openapi.v1.json`, `tests/integration/test_route_inventory.py`; tests `unit/test_delivery_tokens.py`,
+`integration/test_delivery.py`, `integration/test_delivery_public.py`.
+
+**Interfaces — Produces:**
+- `new_secret() -> str` (32 byte, base64url), `secret_hash(secret) -> bytes`, `secret_matches(secret, stored)
+  -> bool` (`hmac.compare_digest`), `truncate_ip(ip) -> str` (/24, /48).
+- `DeliveryService.create(uow, principal, project_id, DeliveryIn{expires_in_hours 1..720 = 72, max_downloads
+  1..20 = 5, label ≤ 80 | null}) -> CreatedLink{link, url="<APP_BASE_URL>/d/<id>#<secret>"}` (`deliveries.manage` +
+  step-up; proyek APPROVED|DELIVERED; versi = `approved_version_id`; semua input CONFIRMED else 409
+  `RIGHTS_NOT_CONFIRMED` + jumlah; ≤ 10 aktif; APPROVED→DELIVERED), `list` (`creative.read`, tanpa rahasia),
+  `revoke` (`deliveries.manage`, tanpa step-up).
+- `redeem(link_id, secret, client_ip) -> RedeemOut{url, filename, expires_at}`: unit dari
+  `app.delivery_link_unit`, RLS di-set ke unit itu, `FOR UPDATE` link; periksa aktif, belum terkunci, belum
+  kedaluwarsa, unduhan < maks, versi = versi disetujui, semua input CONFIRMED; sukses → hitungan + 1,
+  `delivery_downloads`, audit `delivery.link.redeemed` (actor ANONYMOUS); gagal → 404 `DELIVERY_UNAVAILABLE`
+  identik untuk semua sebab, audit `delivery.link.redeem_denied` lewat `record_independent`; rahasia salah →
+  `failed_attempts + 1`, ke-10 → `locked_at` + audit `delivery.link.locked`.
+- Route: `GET/POST /…/{id}/deliveries`, `DELETE /…/{id}/deliveries/{link_id}`, publik
+  `POST /api/v1/deliveries/{link_id}/redeem` (rate limit IP + link, Redis gagal-tertutup; CSRF tetap memeriksa
+  Origin karena tanpa cookie).
+
+- [ ] Test token: panjang 43, hash 32 byte, perbandingan waktu-konstan dipakai.
+- [ ] Test buat: input UNCONFIRMED → 409 `RIGHTS_NOT_CONFIRMED`; tanpa step-up → 401; Creative Op → 403; proyek
+  REVIEW → 409; link ke-11 → 409; rahasia tidak ada di DB, audit, atau log (`caplog`).
+- [ ] Test redeem: sukses → URL `attachment` + hitungan; kedaluwarsa, maks unduhan, dicabut, hak pakai input
+  dicabut setelah link dibuat, versi tergantikan → 404 dengan body identik; 10 rahasia salah → terkunci, lalu
+  rahasia benar → 404; IP tersimpan terpotong; Redis mati → 503; Origin lain → 403; IP ke-31 → 429.
+- [ ] Test purge `delivery_downloads` > 1 tahun.
+- [ ] Commit `feat(phase-2): expiring, revocable delivery links with rights re-checked on every redeem`.
+
+### Task 16: Frontend review dan delivery + halaman publik + E2E penuh
+
+**Files:** `frontend/src/components/studio/{ReviewPanel,DecisionDialog,RightsChecklist,DeliveryTab}.tsx`,
+`frontend/src/app/d/[id]/page.tsx` + `frontend/src/components/delivery/RedeemView.tsx`; Vitest; E2E
+`frontend/e2e/phase2.spec.ts`.
+
+**Interfaces — Produces:** `RedeemView` membaca `location.hash`, langsung `history.replaceState` tanpa hash,
+`POST` dengan `credentials: 'omit'`, lalu navigasi ke URL unduhan; rahasia tidak pernah di URL request.
+
+- [ ] Test Vitest: komentar menampilkan cap waktu dan seek pemutar; dialog approve menyebut jumlah link yang akan
+  dicabut; checklist "2 dari 3 input terkonfirmasi" + pengingat lisensi untuk `AI_GENERATED`/`LICENSED`;
+  `RedeemView` tidak memanggil `fetch` dengan rahasia di URL dan menghapus hash.
+- [ ] E2E §17 penuh: upload 2 klip + musik → brief → approve → storyboard → render → QA lulus → approve (step-up)
+  → buat link ditolak (hak pakai) → konfirmasi hak pakai → buat link → unduh di konteks browser tanpa sesi →
+  cabut → link ditolak.
+- [ ] `make check` + `make e2e` lulus; push; CI hijau; reviewer independen M3; perbaikan.
+- [ ] Commit `feat(phase-2): review, rights checklist and delivery UI with a public download page`.
+
+### Task 17: Dokumentasi, ADR, threat model, runbook, laporan validasi
+
+**Files:** `adr/ADR-012-object-storage-and-upload-intents.md`, `adr/ADR-013-media-isolation-and-worker-roles.md`,
+`adr/ADR-014-ffmpeg-render-from-typed-storyboards.md`, `adr/ADR-015-delivery-links-and-retention.md`, addendum
+`adr/ADR-008-*.md`, `security/THREAT_MODEL_PHASE2.md`, `docs/runbooks/MEDIA_OPERATIONS.md` (storage,
+signature ClamAV, review karantina, purge, restart sandbox, backup storage), `docs/runbooks/LOCAL_DEVELOPMENT.md`,
+`CLAUDE.md` (peta repo Phase 2), `docs/phase-2/VALIDATION_REPORT.md`, `docs/phase-2/DESIGN.md` (status + §21
+perbedaan as-built).
+
+- [ ] Threat model mencatat risiko sisa, termasuk: sandbox yang berhasil dieksploit bertahan sampai container
+  di-restart dan melihat input job berikutnya (mitigasi produksi: satu sandbox per job), dan role worker masih
+  bisa membaca `audit_logs` untuk kepala rantai.
+- [ ] Laporan validasi memuat perintah yang benar-benar dijalankan dan hasilnya (tidak ada klaim tanpa bukti).
+- [ ] Reviewer independen seluruh branch; perbaikan; `make check`, `make e2e`, CI hijau; PR keluar dari draft.
+- [ ] Commit `docs(phase-2): ADR-012..015, threat model, media runbook and validation report`.

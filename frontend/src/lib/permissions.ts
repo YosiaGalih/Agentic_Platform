@@ -23,6 +23,13 @@ export const PERMISSIONS = {
   approvalsRead: 'approvals.read',
   approvalsDecide: 'approvals.decide',
   approvalsDecideHigh: 'approvals.decide_high',
+  // Phase 2: Asset Library and Creative Studio.
+  assetsRead: 'assets.read',
+  assetsUpload: 'assets.upload',
+  assetsArchive: 'assets.archive',
+  assetsDownloadOriginal: 'assets.download_original',
+  creativeRead: 'creative.read',
+  creativeApprove: 'creative.approve',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

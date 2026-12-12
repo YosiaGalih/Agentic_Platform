@@ -19,8 +19,11 @@ from app.infrastructure.models import AgentControl, AgentDefinition, AgentRun, U
 async def requester_actor(session: AsyncSession, run: AgentRun) -> Actor | None:
     """The requester's permissions now (not at request time). MFA-only roles count only if the session that
     requested the run was MFA-authenticated. None when the user no longer exists or is not ACTIVE."""
-    user = (await session.execute(select(User).where(User.id == run.requested_by))).scalar_one_or_none()
-    if user is None or user.status != "ACTIVE":
+    # Only the status: the worker's database role cannot read e-mail addresses or identity subjects.
+    status = (
+        await session.execute(select(User.status).where(User.id == run.requested_by))
+    ).scalar_one_or_none()
+    if status != "ACTIVE":
         return None
     grants = effective_grants(
         await load_grants(session, run.requested_by), mfa_authenticated=run.requester_mfa

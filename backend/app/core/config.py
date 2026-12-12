@@ -20,6 +20,7 @@ from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from app.core.secrets import Keyring, SecretFormatError, dsn_password, looks_like_placeholder
+from app.domains.media import limits as media
 
 SAFE_JWS_ALGORITHMS = frozenset(
     {"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA"}
@@ -92,6 +93,25 @@ class BaseAppSettings(BaseSettings):
     agent_approval_ttl_seconds: int = 86_400
     agent_job_max_attempts: int = 3  # worker claims per job before it is dead-lettered (run FAILED)
 
+    # --- media limits (docs/phase-2/DESIGN.md section 6). The defaults are ceilings: lower only.
+    media_max_video_bytes: int = media.MAX_VIDEO_BYTES
+    media_max_image_bytes: int = media.MAX_IMAGE_BYTES
+    media_max_audio_bytes: int = media.MAX_AUDIO_BYTES
+    media_max_video_seconds: int = media.MAX_VIDEO_SECONDS
+    media_max_audio_seconds: int = media.MAX_AUDIO_SECONDS
+    media_render_max_input_bytes: int = media.MAX_RENDER_INPUT_BYTES
+
+    @property
+    def media_limits(self) -> media.MediaLimits:
+        return media.MediaLimits(
+            video_max_bytes=self.media_max_video_bytes,
+            video_max_seconds=self.media_max_video_seconds,
+            image_max_bytes=self.media_max_image_bytes,
+            audio_max_bytes=self.media_max_audio_bytes,
+            audio_max_seconds=self.media_max_audio_seconds,
+            render_max_input_bytes=self.media_render_max_input_bytes,
+        )
+
     @cached_property
     def audit_keyring(self) -> Keyring:
         return Keyring.parse(self.audit_hmac_keys.get_secret_value())
@@ -124,6 +144,16 @@ class BaseAppSettings(BaseSettings):
             problems.append("AGENT_JOB_MAX_ATTEMPTS must be between 1 and 10")
         if not 300 <= self.agent_approval_ttl_seconds <= 7 * 86_400:
             problems.append("AGENT_APPROVAL_TTL_SECONDS must be between 300 and 604800")
+        for name, value, ceiling in (
+            ("MEDIA_MAX_VIDEO_BYTES", self.media_max_video_bytes, media.MAX_VIDEO_BYTES),
+            ("MEDIA_MAX_IMAGE_BYTES", self.media_max_image_bytes, media.MAX_IMAGE_BYTES),
+            ("MEDIA_MAX_AUDIO_BYTES", self.media_max_audio_bytes, media.MAX_AUDIO_BYTES),
+            ("MEDIA_MAX_VIDEO_SECONDS", self.media_max_video_seconds, media.MAX_VIDEO_SECONDS),
+            ("MEDIA_MAX_AUDIO_SECONDS", self.media_max_audio_seconds, media.MAX_AUDIO_SECONDS),
+            ("MEDIA_RENDER_MAX_INPUT_BYTES", self.media_render_max_input_bytes, media.MAX_RENDER_INPUT_BYTES),
+        ):
+            if not 1 <= value <= ceiling:
+                problems.append(f"{name} must be between 1 and {ceiling} (the default is the ceiling)")
         if self.app_env.is_hardened:
             db_url = self.database_url.get_secret_value()
             if not _dsn_requires_tls(db_url):
@@ -181,6 +211,18 @@ class Settings(BaseAppSettings):
     # --- rate limits
     rate_limit_login_per_minute: int = 20
     rate_limit_api_per_minute_per_ip: int = 600
+
+    # --- object storage (docs/phase-2/DESIGN.md section 4). Optional here so the CLI and the migration
+    # job need no storage credentials; the API refuses to start without them (``storage_problems``).
+    storage_endpoint_url: str | None = None
+    storage_credentials: SecretStr | None = None  # "<access_key_id>:<secret_access_key>"
+    storage_region: str = "us-east-1"
+    signed_url_ttl_seconds: int = 300  # signed GET (previews, review player, downloads)
+    upload_url_ttl_seconds: int = 300  # signed PUT; an upload that started in time may finish later
+    upload_intent_ttl_seconds: int = 86_400  # window to complete an upload (and incoming retention)
+    media_url_rate_limit_per_hour: int = 60  # full-resolution URLs per user (fails closed without Redis)
+    upload_intents_per_user_per_hour: int = 120  # signed upload URLs per user (fails closed without Redis)
+    delivery_redeem_rate_limit_per_ip: int = 30  # per 10 minutes
 
     @field_validator(
         "allowed_hosts",
@@ -259,6 +301,20 @@ class Settings(BaseAppSettings):
             problems.append("MAX_REQUEST_BODY_BYTES must be between 1 and 10 MiB")
         if not self.allowed_hosts:
             problems.append("ALLOWED_HOSTS must not be empty")
+        if not 60 <= self.signed_url_ttl_seconds <= 300:
+            problems.append("SIGNED_URL_TTL_SECONDS must be between 60 and 300")
+        if not 60 <= self.upload_url_ttl_seconds <= 300:
+            problems.append("UPLOAD_URL_TTL_SECONDS must be between 60 and 300")
+        if not 3600 <= self.upload_intent_ttl_seconds <= 86_400:
+            problems.append("UPLOAD_INTENT_TTL_SECONDS must be between 3600 and 86400")
+        if not 1 <= self.media_url_rate_limit_per_hour <= 1000:
+            problems.append("MEDIA_URL_RATE_LIMIT_PER_HOUR must be between 1 and 1000")
+        if not 1 <= self.upload_intents_per_user_per_hour <= 1000:
+            problems.append("UPLOAD_INTENTS_PER_USER_PER_HOUR must be between 1 and 1000")
+        if not 1 <= self.delivery_redeem_rate_limit_per_ip <= 300:
+            problems.append("DELIVERY_REDEEM_RATE_LIMIT_PER_IP must be between 1 and 300")
+        if self.storage_endpoint_url is not None or self.storage_credentials is not None:
+            problems.extend(self.storage_problems())
 
         issuer_host = (urlsplit(self.oidc_issuer).hostname or "").lower()
         if _is_dev_host(issuer_host) and not self.app_env.allows_dev_tooling:
@@ -289,6 +345,12 @@ class Settings(BaseAppSettings):
         problems.extend(_secret_strength("REDIS_URL password", dsn_password(redis_url)))
         problems.extend(_secret_strength("OIDC_CLIENT_SECRET", self.oidc_client_secret.get_secret_value()))
         return problems
+
+    def storage_problems(self) -> list[str]:
+        """Problems that stop the API from serving media (missing or unsafe object storage settings)."""
+        return _storage_problems(
+            self.storage_endpoint_url, self.storage_credentials, hardened=self.app_env.is_hardened
+        )
 
     def ensure_valid(self) -> Settings:
         super().ensure_valid()
@@ -331,6 +393,132 @@ class WorkerSettings(BaseAppSettings):
         return self
 
 
+class MediaWorkerSettings(BaseAppSettings):
+    """Media worker (dispatcher) settings: storage, clamd and the sandbox spool. No model key, no Redis."""
+
+    storage_endpoint_url: str
+    storage_credentials: SecretStr  # "<access_key_id>:<secret_access_key>"
+    storage_region: str = "us-east-1"
+    clamd_host: str = "clamav"
+    clamd_port: int = 3310
+    # Longer than clamd's MaxScanTime (600 s): a 2 GiB stream took 186 s to scan on 4 vCPUs.
+    clamd_timeout_seconds: float = 900.0
+    clamav_max_signature_age_days: int = 7
+    media_spool_dir: str = "/spool"
+    media_sandbox_timeout_seconds: int = 3600
+    media_job_lease_seconds: int = 600
+    media_worker_id: str | None = None
+    media_worker_heartbeat_file: str | None = None
+    media_poll_interval_seconds: float = 2.0
+    # Retention (docs/phase-2/DESIGN.md section 15): defaults of the design, configurable within bounds.
+    media_purge_interval_seconds: int = 3600
+    media_incoming_retention_hours: int = 24
+    media_quarantine_retention_days: int = 30
+    delivery_download_retention_days: int = 365
+
+    def problems(self) -> list[str]:
+        problems = self._common_problems()
+        problems.extend(
+            _storage_problems(
+                self.storage_endpoint_url, self.storage_credentials, hardened=self.app_env.is_hardened
+            )
+        )
+        if not self.clamd_host or not 1 <= self.clamd_port <= 65_535:
+            problems.append("CLAMD_HOST and CLAMD_PORT must name the clamd service")
+        if not 10 <= self.clamd_timeout_seconds <= 1800:
+            problems.append("CLAMD_TIMEOUT_SECONDS must be between 10 and 1800")
+        if not 1 <= self.clamav_max_signature_age_days <= 30:
+            problems.append("CLAMAV_MAX_SIGNATURE_AGE_DAYS must be between 1 and 30")
+        if not self.media_spool_dir.startswith("/"):
+            problems.append("MEDIA_SPOOL_DIR must be an absolute path")
+        if not 60 <= self.media_sandbox_timeout_seconds <= 7200:
+            problems.append("MEDIA_SANDBOX_TIMEOUT_SECONDS must be between 60 and 7200")
+        if not 120 <= self.media_job_lease_seconds <= 3600:
+            problems.append("MEDIA_JOB_LEASE_SECONDS must be between 120 and 3600")
+        if not 0.1 <= self.media_poll_interval_seconds <= 60:
+            problems.append("MEDIA_POLL_INTERVAL_SECONDS must be between 0.1 and 60")
+        if not 60 <= self.media_purge_interval_seconds <= 86_400:
+            problems.append("MEDIA_PURGE_INTERVAL_SECONDS must be between 60 and 86400")
+        if not 1 <= self.media_incoming_retention_hours <= 168:
+            problems.append("MEDIA_INCOMING_RETENTION_HOURS must be between 1 and 168")
+        if not 1 <= self.media_quarantine_retention_days <= 365:
+            problems.append("MEDIA_QUARANTINE_RETENTION_DAYS must be between 1 and 365")
+        if not 30 <= self.delivery_download_retention_days <= 3650:
+            problems.append("DELIVERY_DOWNLOAD_RETENTION_DAYS must be between 30 and 3650")
+        return problems
+
+    def ensure_valid(self) -> MediaWorkerSettings:
+        super().ensure_valid()
+        return self
+
+
+class StorageInitSettings(BaseSettings):
+    """``python -m app.cli storage-init`` (storage-init one-shot): the only settings with the storage root
+    key. No database, no audit key: provisioning storage needs neither."""
+
+    model_config = SettingsConfigDict(case_sensitive=False, extra="ignore", frozen=True)
+
+    app_env: AppEnv = AppEnv.LOCAL
+    storage_endpoint_url: str  # S3 API (health, buckets, policies)
+    storage_admin_url: str  # VersityGW admin API (accounts), a port the edge never forwards
+    storage_region: str = "us-east-1"
+    storage_root_credentials: SecretStr
+    storage_api_credentials: SecretStr
+    storage_media_credentials: SecretStr
+
+    def problems(self) -> list[str]:
+        hardened = self.app_env.is_hardened
+        return [
+            *_storage_origin_problems("STORAGE_ENDPOINT_URL", self.storage_endpoint_url, hardened=hardened),
+            *_storage_origin_problems("STORAGE_ADMIN_URL", self.storage_admin_url, hardened=hardened),
+            *_storage_key_problems(
+                "STORAGE_ROOT_CREDENTIALS", self.storage_root_credentials, hardened=hardened
+            ),
+            *_storage_key_problems(
+                "STORAGE_API_CREDENTIALS", self.storage_api_credentials, hardened=hardened
+            ),
+            *_storage_key_problems(
+                "STORAGE_MEDIA_CREDENTIALS", self.storage_media_credentials, hardened=hardened
+            ),
+        ]
+
+    def ensure_valid(self) -> StorageInitSettings:
+        problems = self.problems()
+        if problems:
+            raise ConfigurationError(problems)
+        return self
+
+
+def storage_credentials_pair(credentials: SecretStr) -> tuple[str, str]:
+    """Split ``<access_key_id>:<secret_access_key>`` (validated by the settings classes)."""
+    access_key, _, secret = credentials.get_secret_value().partition(":")
+    return access_key, secret
+
+
+def _storage_problems(endpoint: str | None, credentials: SecretStr | None, *, hardened: bool) -> list[str]:
+    return _storage_origin_problems(
+        "STORAGE_ENDPOINT_URL", endpoint, hardened=hardened
+    ) + _storage_key_problems(
+        "STORAGE_CREDENTIALS (secret file storage_credentials)", credentials, hardened=hardened
+    )
+
+
+def _storage_origin_problems(name: str, url: str | None, *, hardened: bool) -> list[str]:
+    parts = urlsplit(url or "")
+    if parts.scheme not in ("http", "https") or not parts.hostname or parts.path not in ("", "/"):
+        return [f"{name} must be an http(s) origin"]
+    if hardened and parts.scheme != "https":
+        return [f"{name} must use https in staging/production"]
+    return []
+
+
+def _storage_key_problems(name: str, credentials: SecretStr | None, *, hardened: bool) -> list[str]:
+    access_key, separator, secret = (credentials.get_secret_value() if credentials else "").partition(":")
+    if not separator or not access_key or not secret:
+        return [f"{name} must be '<access_key>:<secret>'"]
+    return _secret_strength(f"{name} secret", secret) if hardened else []
+
+
 def _is_dev_host(host: str) -> bool:
     return host in _LOCAL_HOSTS or host.endswith(_RESERVED_TEST_SUFFIXES)
 
@@ -370,3 +558,15 @@ def load_worker_settings(**overrides: Any) -> WorkerSettings:
     """Load agent-worker settings (environment + ``KBT_SECRETS_DIR``)."""
     secrets_dir = os.environ.get("KBT_SECRETS_DIR") or None
     return WorkerSettings(_secrets_dir=secrets_dir, **overrides)
+
+
+def load_media_worker_settings(**overrides: Any) -> MediaWorkerSettings:
+    """Load media-worker settings (environment + ``KBT_SECRETS_DIR``)."""
+    secrets_dir = os.environ.get("KBT_SECRETS_DIR") or None
+    return MediaWorkerSettings(_secrets_dir=secrets_dir, **overrides)
+
+
+def load_storage_init_settings(**overrides: Any) -> StorageInitSettings:
+    """Load storage-init settings (environment + ``KBT_SECRETS_DIR``)."""
+    secrets_dir = os.environ.get("KBT_SECRETS_DIR") or None
+    return StorageInitSettings(_secrets_dir=secrets_dir, **overrides)

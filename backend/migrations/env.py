@@ -1,8 +1,8 @@
 """Alembic environment: runs migrations as the migrator role (schema owner).
 
 The schema ``app`` and the database roles are provisioned beforehand by the platform
-(see ``infra/postgres/initdb``); migrations only create objects inside the schema and grant the
-runtime role exactly the privileges it needs.
+(see ``infra/postgres/roles.sh``); migrations only create objects inside the schema and grant the
+runtime (API), media worker and agent worker roles exactly the privileges each needs.
 """
 
 from __future__ import annotations
@@ -41,12 +41,23 @@ def _migration_url() -> str:
     return to_asyncpg_url(url)
 
 
-def _runtime_role() -> str:
-    role = config.attributes.get("runtime_role") or os.environ.get("DB_RUNTIME_ROLE", "kbt_app")
-    if not _ROLE_RE.fullmatch(role):
-        raise RuntimeError("DB_RUNTIME_ROLE must be a plain lower-case PostgreSQL identifier")
-    config.attributes["runtime_role"] = role
-    return role
+# Login roles the migrations grant privileges to (created beforehand by infra/postgres/roles.sh; the
+# migrator has no CREATEROLE). Attribute name -> (environment variable, default role).
+_ROLES = {
+    "runtime_role": ("DB_RUNTIME_ROLE", "kbt_app"),
+    "media_role": ("DB_MEDIA_ROLE", "kbt_media"),
+    "agent_worker_role": ("DB_AGENT_WORKER_ROLE", "kbt_agent_worker"),
+}
+
+
+def _resolve_roles() -> None:
+    for attribute, (variable, default) in _ROLES.items():
+        role = config.attributes.get(attribute) or os.environ.get(variable, default)
+        if not _ROLE_RE.fullmatch(role):
+            raise RuntimeError(f"{variable} must be a plain lower-case PostgreSQL identifier")
+        config.attributes[attribute] = role
+    if len({config.attributes[attribute] for attribute in _ROLES}) != len(_ROLES):
+        raise RuntimeError("DB_RUNTIME_ROLE, DB_MEDIA_ROLE and DB_AGENT_WORKER_ROLE must be distinct roles")
 
 
 def _do_run_migrations(connection: Connection) -> None:
@@ -61,7 +72,7 @@ def _do_run_migrations(connection: Connection) -> None:
 
 
 async def _run_async_migrations() -> None:
-    _runtime_role()
+    _resolve_roles()
     engine = create_async_engine(
         _migration_url(),
         poolclass=pool.NullPool,

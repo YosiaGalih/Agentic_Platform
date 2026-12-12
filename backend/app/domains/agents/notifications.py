@@ -1,4 +1,4 @@
-"""In-app notifications (approval requests and decisions, finished runs).
+"""In-app notifications (approval requests and decisions, finished runs, processed uploads).
 
 Rows are visible only to their recipient within the recipient's business units (RLS). Link paths are
 internal routes built here, never taken from model output.
@@ -32,10 +32,18 @@ class NotificationKind(StrEnum):
     APPROVAL_DECIDED = "APPROVAL_DECIDED"
     RUN_COMPLETED = "RUN_COMPLETED"
     RUN_FAILED = "RUN_FAILED"
+    # Phase 2: the media worker tells the uploader how the upload ended (docs/phase-2/DESIGN.md s5.1).
+    ASSET_READY = "ASSET_READY"
+    ASSET_REJECTED = "ASSET_REJECTED"
+    ASSET_QUARANTINED = "ASSET_QUARANTINED"
 
 
 def run_link(run_id: uuid.UUID) -> str:
     return f"/agents/runs/{run_id}"
+
+
+def asset_link(asset_id: uuid.UUID) -> str:
+    return f"/assets/{asset_id}"
 
 
 def approval_link(approval_id: uuid.UUID) -> str:

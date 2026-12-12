@@ -1,0 +1,525 @@
+# Phase 2 — Creative Studio & Asset Library: Design
+
+- **Status:** Disetujui pemilik produk (2026-12-12, "ya setuju, lanjut implementasi"); rencana kerja di
+  `docs/phase-2/IMPLEMENTATION_PLAN.md`
+- **Tanggal:** 2026-12-12
+- **Dasar:** `docs/END_TO_END_DESIGN.md` §3.4B, §3.4J, §4.1–4.2, §7, §9.6–9.8, §12.2 (Media), §13 Phase 2, §14 #4/#6/#10;
+  `CLAUDE.md`; `security/SECURITY_CHECKLIST.md`; `security/THREAT_MODEL_PHASE1.md` §6; ADR-008…011
+- **Keputusan pemilik produk (2026-12-12):** opsi **C** — draft video dirakit dulu dari aset yang di-upload
+  (FFmpeg di worker terisolasi); generasi video AI eksternal menyusul setelah keputusan blueprint §14 #6, lewat
+  jalur masuk yang sama. Phase 1 sudah di-merge (PR #8); Phase 2 dibangun dari `main`.
+- **Keputusan pemilik produk (2026-12-12, jawaban atas pemeriksaan desain):**
+  - **Hak pakai:** delivery diblokir sampai hak pakai setiap input dikonfirmasi; aset `CLIENT_PROVIDED` terikat
+    ke proyeknya (§5.5).
+  - **Unduhan resolusi penuh:** semua pemegang `creative.read` boleh memutar dan mengunduh hasil render; file
+    asli butuh `assets.download_original` (§5.6).
+
+## 1. Tujuan dan alasan
+
+Phase 2 membuat kantor digital **menghasilkan video**: tim meng-upload footage, foto, dan musik; menyusun brief
+dan storyboard (sendiri atau dibantu agent); sistem merakit draft video di worker terisolasi, memeriksanya
+secara otomatis, menyimpan setiap hasil sebagai versi; Owner mereview dan menyetujui; hasil yang disetujui
+dikirim lewat link yang kedaluwarsa dan bisa dicabut.
+
+**Exit criteria (blueprint §13):** *a complete video draft can be produced, reviewed, versioned, and delivered
+securely.*
+
+Alasan opsi C: exit criteria tercapai tanpa penyedia eksternal, semuanya bisa diuji di lokal dan CI, dan hak
+komersial video AI (penting untuk bisnis stock) belum diputuskan. Generasi AI nanti cukup menjadi sumber aset
+baru yang masuk lewat pipeline ingest yang sama (scan, validasi, probe), bukan jalur render kedua.
+
+Phase 2 juga melunasi item Phase 0/1 yang ditunda dan menjadi prasyarat media: object storage privat,
+validasi upload (ukuran, tipe, magic bytes), pemindaian malware, dan role database terpisah untuk worker
+(`THREAT_MODEL_PHASE1.md` §6).
+
+## 2. Goals / Non-goals / Anti-goals
+
+**Goals**
+- Object storage privat S3-compatible; upload langsung dari browser lewat *upload intent* (URL bertanda
+  tangan, berumur pendek, terikat ukuran dan tipe); API tidak pernah menerima byte media.
+- Pipeline ingest: verifikasi ukuran dan checksum, magic bytes, ClamAV, `ffprobe` dengan batas ketat,
+  derivatif preview (thumbnail, video 480p); aset baru bisa dipakai hanya setelah `CLEAN`.
+- Asset Library: daftar, preview, metadata, tag sederhana, hak pakai (sumber, lisensi, konfirmasi oleh
+  pemegang `creative.approve`), arsip, unduhan file asli bagi yang berwenang.
+- Creative Studio: proyek kreatif, brief berversi (dengan approval), storyboard berversi (timeline bertipe),
+  antrean render, QA otomatis, versi hasil render, preview.
+- Review: komentar dengan cap waktu (detik video), keputusan *approve* / *request changes*, ronde revisi.
+- Delivery: link unduhan untuk versi yang disetujui — rahasia tidak pernah tersimpan, kedaluwarsa, batas
+  unduhan, bisa dicabut, setiap unduhan diaudit.
+- Media worker terisolasi: dispatcher tepercaya + sandbox FFmpeg **tanpa jaringan dan tanpa secret**.
+- Dua tool agent baru yang sempit (`draft_creative_brief`, `draft_storyboard`), risiko LOW, hanya membuat draf.
+- Role database terpisah untuk agent worker dan media worker dengan grant minimum.
+- Test otomatis untuk semua kontrol, termasuk file bermusuhan dan kasus *denied*.
+
+**Non-goals (Phase 2)**
+- Generasi video/gambar AI oleh penyedia eksternal (menunggu §14 #6); slot status `GENERATING` dicadangkan.
+- Upload multipart / resumable (batas 2 GiB per file cukup untuk single PUT); transcoding adaptif/HLS; CDN.
+- Portal klien dengan akun (§14 #11); pengiriman link ke klien oleh sistem (link disalin manusia).
+- Penghapusan permanen aset bersih oleh user (penghapusan = tindakan tak dapat dibalik, butuh kebijakan
+  approval tersendiri); hanya arsip. Purge otomatis hanya untuk upload yang tak pernah diselesaikan dan
+  karantina.
+- Knowledge base / RAG, loop observasi model (ADR-008 tetap berlaku, lihat §11), multi-agent.
+- Editor timeline visual (drag-and-drop); storyboard diedit sebagai daftar adegan berurutan.
+- Penyedia storage produksi (§14 #4 tetap terbuka; desain memakai antarmuka S3 agar tidak terkunci).
+
+**Anti-goals (gagal walau "berfungsi")**
+- File yang belum `CLEAN` bisa dipreview, dipakai di render, atau diunduh.
+- Proses yang mem-parsing media (FFmpeg/ffprobe) bisa membaca secret, menjangkau database, storage, atau
+  internet.
+- Teks dari user atau model masuk ke baris perintah atau filtergraph FFmpeg sebagai sintaks.
+- Link delivery atau URL bertanda tangan tercatat di log, atau bisa ditebak/dienumerasi.
+- Aset business unit lain bisa dipakai di storyboard, di-preview, atau dikirim.
+- Draft video diklaim "aman dipakai komersial" hanya karena dirakit sistem.
+- Versi yang memakai aset dengan hak pakai belum dikonfirmasi (atau dicabut) bisa dikirim, atau footage
+  klien satu proyek terpakai di proyek lain.
+
+## 3. Pendekatan yang dipertimbangkan
+
+| Area | Opsi | Trade-off | Dipilih |
+|---|---|---|---|
+| Sumber gambar | (A) rakit dari upload; (B) generasi AI eksternal; (C) A dulu, B lewat jalur yang sama | B butuh §14 #6, kunci, egress, biaya per detik, dan kepastian hak komersial | **C** — keputusan pemilik produk |
+| Jalur upload | (a) URL bertanda tangan langsung ke storage; (b) streaming lewat API; (c) volume lokal di API | (b) API menahan koneksi panjang dan batas body 1 MiB harus dibuka; (c) tidak ada jalur ke storage produksi | **(a)**: blueprint "upload intent"; byte media tidak melewati proses yang memegang sesi |
+| Storage lokal | MinIO; VersityGW; SeaweedFS; Garage | MinIO tidak lagi tersedia dari registry di lingkungan ini [Pasti]; Garage butuh setup layout; VersityGW lulus uji spike (ukuran/tipe/kunci/kedaluwarsa ditegakkan, akses anonim 403) [Pasti] | **VersityGW** (Apache-2.0) di lokal/CI; produksi: layanan S3-compatible apa pun (§14 #4) |
+| Isolasi media | (a) FFmpeg di dalam worker yang memegang kredensial; (b) dispatcher tepercaya + sandbox tanpa jaringan dan tanpa secret, bertukar file lewat volume spool | (a) eksploit parser media langsung mendapat kredensial DB/storage/audit; (b) satu container dan protokol spool tambahan | **(b)** (blueprint §9.8, CLAUDE.md aturan 11) |
+| Mesin render | (a) FFmpeg dengan argv yang dibangun deterministik dari timeline bertipe; (b) Remotion/Chrome headless; (c) layanan render cloud | (b) butuh browser di worker dan lisensi komersial; (c) egress + §14 #6 | **(a)** |
+| Antrean media | (a) tabel `media_jobs` baru dengan pola ADR-009 (SKIP LOCKED, lease, retry, dead-letter); (b) generalisasi `agent_jobs` | (b) `agent_jobs` terikat run agent (FK, indeks satu-job-aktif-per-run) | **(a)** |
+| Malware scan | ClamAV `clamd` dengan signature di image; tanpa scan | signature harus diperbarui (lihat §6.4) | **ClamAV**, gagal-tertutup |
+| Loop observasi (tinjauan ADR-008) | (a) tetap plan-then-execute; katalog aset proyek diberikan sebagai data berlabel; (b) tool baca + loop | tool baru hanya membuat draf; katalog cukup sebagai input | **(a)**; ADR-008 ditinjau ulang di Phase 3 |
+
+## 4. Arsitektur
+
+```
+Browser ─▶ edge ─┬─ /api/ ──────────▶ api ─────────────┐ upload intent, finalize, studio, review, delivery
+                 ├─ /kbt-incoming/ (PUT bertanda tangan) ─▶ storage (VersityGW, jaringan internal)
+                 └─ /kbt-media/    (GET bertanda tangan) ─▶ storage
+                                                        │
+ PostgreSQL ◀── media-worker (dispatcher: role kbt_media, kredensial storage, kunci audit)
+                    │  ├─ INSTREAM ─▶ clamav (clamd, tanpa egress, tanpa secret)
+                    │  └─ volume spool (job.json + input) ─▶ media-sandbox (FFmpeg/ffprobe,
+                    │                                         network_mode: none, tanpa secret,
+                    ◀──────── result.json + output ──────────  read-only rootfs, non-root, limit)
+ PostgreSQL ◀── worker (agent, role kbt_agent_worker)
+```
+
+| Komponen | Peran | Jaringan | Secret |
+|---|---|---|---|
+| `api` | otorisasi, upload intent (presign PUT), presign GET preview, CRUD studio, review, delivery | data, storage | DB `kbt_app`, presign storage (bucket incoming tulis, media baca) |
+| `storage` | VersityGW (IAM internal), tiga bucket privat: `kbt-incoming`, `kbt-media`, `kbt-quarantine` | storage (internal) | kunci root storage (hanya storage + init) |
+| `media-worker` | klaim `media_jobs`, unduh/unggah objek, scan, serahkan kerja ke sandbox, validasi hasil, tulis status + audit, purge retensi | data, storage, scan | DB `kbt_media`, storage (baca/hapus incoming, tulis media, tulis/hapus quarantine), kunci audit |
+| `clamav` | `clamd`, signature dari image | scan (internal) | — |
+| `media-sandbox` | menjalankan `ffprobe`/`ffmpeg` dari spesifikasi bertipe di spool | **none** | — |
+| `worker` | agent (Phase 1) dengan role DB sendiri | data | DB `kbt_agent_worker`, kunci audit, kunci model (override) |
+
+- **Kredensial storage per layanan** (bucket policy, sudah diuji di VersityGW [Pasti]): akun `api` hanya
+  `PutObject` di `kbt-incoming` dan `GetObject` di `kbt-media` (tidak bisa list/delete/baca incoming); akun
+  `media` hanya `Get/DeleteObject` di `kbt-incoming`, `Put/GetObject` di `kbt-media`, `Put/DeleteObject` di
+  `kbt-quarantine` (hapus setelah retensi 30 hari §15; `DeleteObject` ditambahkan di Task 5). Kunci root
+  storage hanya dipakai container init untuk membuat bucket dan policy.
+- **Edge**: `/kbt-incoming/` hanya `PUT`, `client_max_body_size 2g`, `proxy_request_buffering off`;
+  `/kbt-media/` hanya `GET`/`HEAD`; metode lain 405. Header `Host` diteruskan apa adanya (tanda tangan SigV4
+  mengikat host). Log edge sudah memakai `$uri` tanpa query, jadi tanda tangan tidak tercatat. Batas 1 MiB
+  untuk `/api/` tidak berubah.
+- **Spool**: volume Docker bernama (bukan bind mount host). Dispatcher menulis `jobs/<id>/job.json` + input;
+  sandbox menulis `result.json` + output; dispatcher menghapus direktori di `finally`. Sandbox membangun argv
+  sendiri dari `job.json` (validasi ulang) — tidak pernah mengeksekusi argv dari file.
+  *As-built (Task 5):*
+  - Pemilik dan mode: `/spool` dan `jobs/` milik `root:10100` dengan mode 3770 (sticky + setgid; sandbox uid
+    10100, worker uid 10001 dengan grup tambahan 10100). Per job: direktori 3770, `in/` 2750 dengan input 0640
+    (sandbox hanya membaca), `out/` 3770, `private/` 0700 (hanya dispatcher).
+  - Dispatcher mengakses semuanya lewat descriptor dengan `O_NOFOLLOW`. Output diterima hanya bila berupa file
+    biasa dengan `st_nlink == 1`, ukurannya sama dengan yang dilaporkan, dan 0 < ukuran ≤ batas (thumbnail
+    8 MiB, preview 256 MiB). Output lalu disalin ke `private/` sebelum diunggah.
+  - Sandbox menyentuh `/spool/sandbox-heartbeat`. Dispatcher hanya mengklaim upload bila heartbeat < 30 s,
+    clamd menjawab, dan (staging/production) izin spool sesuai. Volume lama yang modenya lebih lemah: lihat
+    `docs/runbooks/MEDIA_OPERATIONS.md`.
+  - Satu dispatcher per spool: saat start, dispatcher menghapus semua direktori job miliknya.
+- **Platform**: seperti Phase 0/1, target Phase 2 adalah Docker Compose (lokal dan CI, ADR-007). Pemetaan
+  "tanpa jaringan + volume bersama" di atas hanya berlaku pada satu host Docker. ADR-013 mencatat **sifat**
+  yang wajib dipertahankan di produksi: sandbox tanpa jaringan, tanpa secret, rootfs read-only, batas sumber
+  daya, dan pertukaran file hanya lewat dispatcher. Contohnya pod terpisah dengan NetworkPolicy deny-all +
+  volume RWX, atau runtime gVisor. Pemetaan produksi ikut keputusan hosting (§14 #1). Uji isolasi menguji
+  sifat-sifat itu, bukan detail Compose, agar bisa diulang di platform produksi.
+- **Kapasitas** [Menebak: puluhan upload dan beberapa render per hari]: satu sandbox mengerjakan job satu per
+  satu (`MEDIA_SANDBOX_CONCURRENCY=1`, dapat dinaikkan). Sebelum menyalin input, dispatcher memeriksa ruang
+  kosong spool. Satu render dibatasi total input 8 GiB (konfigurasi); lebih dari itu ditolak dengan kode
+  yang jelas, bukan memenuhi disk.
+- **Proses sandbox**: argv list tanpa shell; `prlimit` (CPU, address space, ukuran file, jumlah proses) +
+  timeout per proses; container `network_mode: none`, `cap_drop: [ALL]`, `no-new-privileges`, `read_only`,
+  `pids_limit`, batas memori/CPU.
+
+## 5. Alur
+
+### 5.1 Upload → ingest
+1. `POST /api/v1/assets/upload-intents` {unit, kind, filename, size, mime, sha256, title, rights,
+   project_id?} → validasi deklarasi (kind ↔ mime ↔ ekstensi, batas ukuran §6; `project_id` wajib bila sumber
+   `CLIENT_PROVIDED`, §5.5) → simpan intent → URL PUT bertanda tangan (5 menit; `Content-Length` dan
+   `Content-Type` ditandatangani) ke `kbt-incoming/<intent-uuid>`. Idempotency key wajib.
+2. Browser `PUT` langsung (dengan progres).
+3. `POST /api/v1/assets/upload-intents/{id}/complete` → `HEAD` objek (ukuran harus sama) → buat `asset` +
+   `asset_version` status `SCANNING` + job `INGEST` dalam satu transaksi.
+4. Media worker: unduh → hitung SHA-256 (harus sama dengan deklarasi) → magic bytes → ClamAV → sandbox
+   `ffprobe` (format dipatok, batas §6) → sandbox derivatif (thumbnail JPEG; preview MP4 480p untuk video)
+   → salin ke `kbt-media/<unit>/<asset>/<version>/…` → hapus dari incoming → `CLEAN`.
+   Gagal deteksi malware/heuristik → objek ke `kbt-quarantine`, status `QUARANTINED`. Gagal validasi →
+   `REJECTED` (objek dihapus, alasan disimpan sebagai kode). Notifikasi ke pengunggah.
+
+### 5.2 Brief → storyboard → render → QA
+Status proyek (blueprint §3.4B): `DRAFT → BRIEF_APPROVED → PLANNED → (GENERATING, dicadangkan) → EDITING → QA →
+REVIEW → APPROVED → DELIVERED`, dengan `REVIEW → EDITING` saat *request changes* (ronde revisi +1).
+`DELIVERED` bukan status akhir: revisi setelah klien melihat hasil memakai **buka kembali**
+(`APPROVED|DELIVERED → EDITING`, butuh `creative.approve` + alasan, ronde revisi +1, audit `project.reopened`),
+sehingga riwayat versi tetap dalam satu proyek.
+1. Proyek dibuat di unit; aset unit yang `CLEAN` dipilih ke proyek (asset selection).
+2. Brief berversi (manusia atau tool agent `draft_creative_brief`); versi disetujui oleh pemegang
+   `creative.approve` → `BRIEF_APPROVED`.
+3. Storyboard berversi (manusia atau `draft_storyboard`) → `PLANNED`. Versi storyboard immutable; hash
+   kanonik disimpan.
+4. `POST …/renders` {storyboard_version, profile} → validasi ulang (aset masih `CLEAN`, unit sama, durasi) →
+   job `RENDER` → `EDITING`.
+5. Sandbox merender ke workspace → QA (§8) di sandbox → dispatcher memvalidasi `result.json` secara ketat
+   (data dari zona tak tepercaya) → unggah output + preview → `asset_version` baru pada aset output proyek →
+   `QA` lulus → `REVIEW`; gagal → `EDITING` dengan laporan QA.
+
+### 5.3 Review dan versi
+- Pemutar review memakai **file hasil render yang sebenarnya** (1080p), bukan preview 480p, lewat URL GET
+  bertanda tangan (5 menit) yang diterbitkan API setelah otorisasi (§5.6). Preview 480p dan thumbnail hanya
+  untuk daftar dan pratinjau cepat.
+- Halaman versi menampilkan daftar input beserta status hak pakainya (§5.5).
+- Komentar dengan cap waktu (detik) per versi; keputusan `APPROVE` (butuh `creative.approve` + step-up MFA
+  ≤15 menit, mekanisme Phase 1) atau `REQUEST_CHANGES`.
+- Setiap render sukses = versi baru (v1, v2, …) yang mencatat storyboard, profil, laporan QA, versi
+  FFmpeg/ClamAV, dan job yang membuatnya.
+
+### 5.4 Delivery
+1. `POST …/deliveries` (butuh `deliveries.manage` + step-up MFA; proyek `APPROVED` atau `DELIVERED`; hanya
+   versi yang saat ini disetujui; **setiap input versi itu berhak pakai `CONFIRMED`**, §5.5) → rahasia 256-bit
+   dibuat, **hanya hash SHA-256** yang disimpan; default kedaluwarsa 72 jam (maks 30 hari), batas 5 unduhan;
+   rahasia ditampilkan sekali. Satu proyek boleh punya beberapa link aktif (mis. per penerima, atau pengganti link yang kedaluwarsa/terkunci), maksimal 10.
+   Menyetujui versi baru **mencabut otomatis** link aktif ke versi lama (alasan `SUPERSEDED`, diaudit); dialog
+   persetujuan menyebut berapa link yang akan tercabut.
+2. Link berbentuk `https://<host>/d/<link_id>#<secret>`: rahasia ada di *fragment* sehingga tidak pernah
+   terkirim di URL request dan tidak tercatat di log.
+3. Halaman publik `/d/[id]` membaca fragment dan mengirim rahasia di body `POST /api/v1/deliveries/{id}/redeem`
+   (rute publik: rate limit per IP dan per link; link terkunci setelah 10 percobaan gagal). API memeriksa
+   ulang saat itu juga:
+   - link aktif;
+   - versi masih yang disetujui;
+   - semua input masih `CONFIRMED`.
+
+   Bila lolos, API menaikkan hitungan unduhan dalam transaksi, mencatat audit, lalu mengembalikan URL GET
+   bertanda tangan 5 menit dengan `response-content-disposition: attachment`, dan browser mengunduh. Bila
+   gagal, jawabannya sama untuk semua sebab (tidak membocorkan apakah link ada).
+4. Pencabutan (`DELETE …/deliveries/{id}`) berlaku seketika. Proyek → `DELIVERED` saat link pertama dibuat.
+
+### 5.5 Hak pakai (keputusan pemilik produk)
+- Setiap aset punya `rights_status`:
+  - `UNCONFIRMED` (default);
+  - `CONFIRMED` (oleh pemegang `creative.approve`, dengan catatan; diaudit);
+  - `REVOKED` (mis. lisensi berakhir; diaudit).
+
+  Aset hasil render tidak bisa dipakai sebagai input storyboard di Phase 2.
+- **Yang diblokir hanya delivery** (pembuatan link dan setiap redeem), bukan penyusunan storyboard atau
+  render. Mencabut hak pakai satu input langsung membuat link yang memakai versi itu ditolak saat redeem
+  (diperiksa ulang, tidak bergantung pada pembaruan berantai).
+- Setiap versi hasil render mencatat **daftar input** (versi aset, jenis, sumber, salinan catatan lisensi
+  saat render) di tabel `version_inputs`. Status hak pakai dibaca langsung dari aset, sedangkan salinan
+  catatan hanya untuk riwayat.
+- Aset `CLIENT_PROVIDED` **terikat ke proyek** tempat ia di-upload (`bound_project_id`). Memilihnya ke proyek
+  lain ditolak saat seleksi, dan ditolak lagi saat validasi storyboard serta saat render.
+- UI menampilkan checklist hak pakai per versi ("2 dari 3 input terkonfirmasi"). Untuk sumber
+  `AI_GENERATED` dan `LICENSED`, checklist mengingatkan agar syarat lisensi penyedia untuk penggunaan
+  komersial diperiksa. Sistem tidak pernah menyimpulkan bahwa aset aman dipakai.
+
+### 5.6 Akses resolusi penuh untuk tim internal (keputusan pemilik produk)
+- **Hasil render** (versi output): pemegang `creative.read` boleh memutarnya (inline) dan mengunduhnya
+  (attachment).
+- **File asli upload**: butuh permission baru `assets.download_original`.
+- Semua akses lewat URL GET bertanda tangan 5 menit yang diterbitkan API setelah otorisasi dan status
+  `CLEAN`. Penerbitan URL resolusi penuh dicatat di audit (`asset.media_url_issued`: siapa, versi apa,
+  tujuan play/download).
+- Rate limit per user (default 60 URL per jam) memakai Redis, gagal-tertutup bila Redis tak tersedia.
+- Tidak ada unduhan massal atau ZIP. Preview 480p dan thumbnail hanya butuh `assets.read` dan tidak diaudit
+  per penerbitan.
+
+## 6. Validasi media dan batas (konfigurasi, divalidasi saat start)
+
+| Jenis | Kontainer/format (magic bytes + ffprobe) | Kodek | Batas |
+|---|---|---|---|
+| Video | MP4/MOV (ISO BMFF `ftyp`) | video: h264, hevc, prores; audio: aac, pcm | ≤ 2 GiB, ≤ 10 menit, ≤ 3840×2160, ≤ 60 fps, ≤ 1 stream video + ≤ 2 audio |
+| Gambar | PNG, JPEG | — | ≤ 50 MiB, ≤ 8192 px per sisi, ≤ 40 MP |
+| Audio | MP3, WAV, M4A | mp3, pcm, aac | ≤ 200 MiB, ≤ 15 menit |
+
+### 6.1 Aturan validasi
+- Ekstensi, MIME yang dideklarasikan, magic bytes, dan hasil `ffprobe` harus konsisten; satu yang beda → `REJECTED`.
+- Stream `attachment` dan tipe stream tak dikenal ditolak (`STREAM_NOT_ALLOWED`). Stream `data` (timecode dan
+  metadata kamera/ponsel seperti `tmcd`, `mebx`, `gpmd`), subtitle, dan cover art diabaikan: tidak pernah
+  di-decode dan tidak ikut ke derivatif. Stream `data` memberi peringatan `DATA_STREAMS_IGNORED`. (Diubah
+  2026-12-12 atas persetujuan pemilik produk; semula stream `data` juga ditolak, yang akan menolak hampir
+  semua rekaman ponsel dan kamera.)
+- Nama file asli disimpan hanya sebagai metadata teks (dinormalisasi, karakter tak terlihat/bidi ditolak);
+  semua kunci storage dibuat server dari UUID.
+
+### 6.2 FFmpeg/ffprobe input
+`-nostdin -hide_banner -protocol_whitelist file -f <demuxer dipatok>`, plus batas alokasi (`-max_alloc`). Tidak
+pernah memakai input URL, playlist, `concat` demuxer, atau `image2` dengan pola.
+
+Setiap video juga didekode penuh saat ingest (`-f null`; timeout `max(60, 3 × durasi hasil probe)` detik,
+dibatasi `timeout_s` langkah, dihitung di sandbox). File yang rusak ditolak
+saat itu, tidak baru ketahuan saat render. Render membaca **file asli**, bukan salinan kerja 1080p. Alasannya,
+crop vertikal (`FILL` ke 1080×1920) dari sumber 4K jauh lebih tajam daripada dari salinan 1080p, dan ingest
+tidak perlu mentranskode. Sumber HDR (PQ/HLG) diterima dengan tanda peringatan; konversi warnanya *best
+effort*.
+
+### 6.3 Output render
+- MP4 H.264 High `yuv420p` 30 fps, AAC 48 kHz stereo, `+faststart`.
+- Profil: `landscape_1080p` (1920×1080), `vertical_1080p` (1080×1920), `square_1080` (1080×1080).
+- Durasi ≤ 180 detik.
+
+### 6.4 Signature ClamAV
+- Usia signature dicatat di setiap versi aset.
+- `CLAMAV_MAX_SIGNATURE_AGE_DAYS`: di lokal/CI hanya peringatan. Di staging/produksi, melewati batas membuat
+  scan gagal-tertutup.
+- Produksi memperbarui signature lewat egress proxy atau rebuild image berkala (runbook).
+- *As-built (Task 5):* compose tidak menjalankan freshclam; signature hanya berasal dari image yang dipatok.
+  Pada 2026-12-12, signature di image itu (daily 28196, 2026-11-29) sudah berumur 13 hari, melewati batas
+  bawaan 7 hari. Lokal hanya menulis peringatan `clamav_signatures_stale`, sedangkan staging/produksi akan
+  menolak setiap ingest (`CLAMAV_SIGNATURES_STALE`) sampai image dinaikkan atau freshclam diaktifkan.
+
+### 6.5 Batas scan ClamAV
+`StreamMaxLength`/`MaxScanSize` ≥ batas upload dan `AlertExceedsMax yes`. Hasil "melebihi batas" →
+`QUARANTINED`. clamd tidak terjangkau → job di-retry, aset tetap `SCANNING` (tidak pernah dianggap bersih).
+
+## 7. Spesifikasi storyboard dan keamanan FFmpeg
+
+Timeline (Pydantic, `extra="forbid"`):
+```
+storyboard: { profile, scenes[1..30], music?: {asset_version_id, volume 0..1, fade_in_s 0..5, fade_out_s 0..5} }
+scene: { asset_version_id, kind VIDEO|IMAGE, in_s?, out_s?, duration_s 0.5..60 (IMAGE), fit FIT|FILL,
+         keep_audio bool, audio_volume 0..1, transition CUT|CROSSFADE, transition_s 0.25..2,
+         text?: { content ≤120 char ≤2 baris, position TOP|CENTER|BOTTOM, size S|M|L } }
+```
+- Validasi bisnis di service: aset satu unit dengan proyek, `CLEAN`, dipilih ke proyek, jenis cocok,
+  `in_s < out_s ≤ durasi aset`, total durasi ≤ 180 detik setelah crossfade.
+- **Argv builder** hanya menerima enum, angka yang sudah dibatasi, dan path workspace yang ia buat sendiri.
+  Teks overlay ditulis ke file workspace dan dipakai lewat `drawtext=textfile=…:expansion=none` dengan font
+  yang dibundel di image (lisensi OFL disertakan) — teks tidak pernah menjadi bagian filtergraph. Filtergraph
+  ditulis ke file skrip, bukan argumen panjang.
+- Spike 2026-12-12 [Pasti]: FFmpeg 9.1 statis di container `--network none --read-only --cap-drop ALL`
+  user 65534 merender 5,5 detik 1080p (xfade + drawtext `textfile`/`expansion=none` + fade audio) dalam ±1,8
+  detik; teks `Halo: it's [test] %{pts} ; \ end` tampil apa adanya. Filter `blackdetect`, `freezedetect`,
+  `ebur128`, opsi `-max_alloc` dan `-protocol_whitelist` tersedia.
+- Property test: untuk teks/angka acak (termasuk `:`, `'`, `\`, `;`, `[`, `]`, `%{`, newline, bidi), argv dan
+  filtergraph yang dihasilkan tidak pernah memuat teks user.
+
+## 8. QA otomatis (deterministik, di sandbox)
+`ffprobe` pada output: kontainer, kodek, resolusi = profil, fps = 30, durasi = rencana ± 0,1 detik, ada stream
+audio bila direncanakan; uji decode penuh (`-v error -f null -`, nol error); `blackdetect` dan `freezedetect`
+(proporsi maksimal dapat dikonfigurasi, default gagal bila > 50%); `ebur128` integrated loudness dicatat
+(peringatan di luar −23…−9 LUFS, bukan gagal). Hasil disimpan sebagai laporan QA berversi.
+
+## 9. Data (migrasi `0003_creative_studio`)
+
+Semua tabel milik unit memakai `business_unit_id` + RLS + FK komposit "unit sama" seperti `0002`.
+- `upload_intents` — deklarasi, kunci incoming, kedaluwarsa, status (`PENDING/COMPLETED/EXPIRED`),
+  idempotency key, pembuat.
+- `assets` — kind (`VIDEO/IMAGE/AUDIO/RENDER_OUTPUT`), judul, deskripsi, tag (array terbatas), status,
+  `current_version_id`, hak pakai (`source`: `OWN/CLIENT_PROVIDED/LICENSED/AI_GENERATED/RENDERED`, catatan
+  lisensi, `rights_status` `UNCONFIRMED/CONFIRMED/REVOKED`, `rights_decided_by/at`, catatan keputusan),
+  `bound_project_id` (wajib untuk `CLIENT_PROVIDED`, dijaga CHECK constraint), `archived_at`.
+- `version_inputs` — versi output → versi aset input, dengan salinan sumber dan catatan lisensi saat render.
+- `asset_versions` — nomor versi, kunci storage, SHA-256, ukuran, MIME, metadata probe (JSONB tervalidasi),
+  status scan (`PENDING/SCANNING/CLEAN/QUARANTINED/REJECTED`), versi engine + signature, kode alasan,
+  provenance (`UPLOAD` / `RENDER` + `render_job_id`), kunci derivatif.
+- `creative_projects` — judul, status (§5.2), `task_id` opsional, ronde revisi, `output_asset_id`.
+- `project_assets` — aset terpilih per proyek.
+- `creative_briefs` — versi immutable: tujuan, audiens, pesan, durasi target, profil, catatan gaya
+  (teks berbatas), status persetujuan.
+- `storyboards` — versi immutable: spesifikasi JSONB tervalidasi, hash kanonik, pembuat (user/run agent).
+- `media_jobs` — kind `INGEST/RENDER/PURGE`, status, attempt, lease (pola ADR-009), referensi target,
+  kode error.
+- `render_jobs` — storyboard version, profil, status, output version, laporan QA (JSONB), versi tool.
+- `review_comments` (versi, detik, teks, penulis) dan `review_decisions` (versi, keputusan, penulis,
+  step-up).
+- `delivery_links` — versi, `secret_hash`, kedaluwarsa, maks unduhan, hitungan, `failed_attempts`,
+  `locked_at`, `revoked_at`, pembuat.
+- `delivery_downloads` — link, waktu, IP terpotong (/24 IPv4, /48 IPv6). Tidak ada data pribadi lain.
+
+Role DB baru:
+- `kbt_media`: hanya tabel media yang dibutuhkan + insert audit.
+- `kbt_agent_worker`: tabel agent + tabel draf studio yang dibutuhkan tool.
+
+`kbt_app` tetap untuk API. Downgrade migrasi: drop tabel dan role (objek storage tidak disentuh; runbook).
+
+## 10. Permission dan role (perubahan kebijakan — disetujui bersama dokumen ini)
+
+| Permission (scope unit) | Untuk | Owner | Admin¹ | Creative Op | Stock Op | Marketing Op | Viewer/Auditor |
+|---|---|---|---|---|---|---|---|
+| `assets.read` | lihat/preview aset | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `assets.upload` | upload, edit metadata | ✓ | ✓ | ✓ | ✓ | — | — |
+| `assets.archive` | arsip aset | ✓ | ✓ | ✓ | ✓ | — | — |
+| `assets.download_original` | unduh file asli upload (diaudit, rate limit) | ✓ | ✓ | ✓ | ✓ | — | — |
+| `creative.read` | lihat proyek, brief, storyboard, render; putar dan unduh hasil render (diaudit) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `creative.edit` | buat/edit proyek, brief, storyboard; minta render; komentar | ✓ | ✓ | ✓ | ✓ | — | — |
+| `creative.approve` | setujui brief dan versi final (+ step-up); buka kembali proyek; konfirmasi/cabut hak pakai aset | ✓ | ✓ | — | — | — | — |
+| `deliveries.manage` | buat/cabut link delivery (+ step-up) | ✓ | ✓ | — | — | — | — |
+
+¹ Administrator otomatis mendapat semua permission kecuali `roles.assign_privileged` (pola Phase 0).
+
+Sumber kebenaran: `policy.py` → `sync-rbac`; matrix test diperbarui.
+
+## 11. Agent
+
+**Tool baru** di `tools.py`, di-grant ke `orchestrator`:
+
+| Tool | Risiko | Permission | Efek |
+|---|---|---|---|
+| `draft_creative_brief` | LOW | `creative.edit` | membuat versi brief berstatus draf |
+| `draft_storyboard` | LOW | `creative.edit` | membuat versi storyboard draf; divalidasi dengan aturan §7 |
+
+- Keduanya hanya berlaku bila task run terhubung ke proyek kreatif. Proyek ditentukan server dari task,
+  **bukan oleh model**. Keduanya tidak memerlukan approval (aturan B): hasilnya draf yang tetap harus
+  disetujui manusia sebelum render atau delivery.
+- **Katalog aset proyek** (≤ 50 aset `CLEAN` terpilih) dikirim ke model sebagai blok data berlabel tak
+  tepercaya, bersama brief. Isinya: id, jenis, judul (dibatasi, karakter tak terlihat dibuang), durasi,
+  dimensi, dan tidak ada yang lain. Model tidak pernah melihat isi media.
+- Tool render, review, dan delivery **tidak** tersedia untuk agent di Phase 2.
+- ADR-008 tetap berlaku (tanpa loop observasi). Addendum menjelaskan alasannya.
+
+## 12. API (`/api/v1`, semua butuh sesi + CSRF untuk perintah, kecuali yang ditandai publik)
+- `assets`: daftar/detail, `upload-intents` (+ `complete`), metadata, `archive`, `preview-url`,
+  `rights` (konfirmasi/cabut), `original-url` (unduh file asli).
+- `creative-projects`: CRUD, pilih aset, `briefs` (+ `approve`), `storyboards`, `renders` (daftar/detail/
+  minta), `versions` (+ `media-url` play/download, daftar input dan status hak pakai), `comments`,
+  `decisions`, `reopen`, `deliveries` (buat/daftar/cabut).
+- **Publik:** `POST /deliveries/{id}/redeem` (masuk `PUBLIC_ROUTES`, rate limit Redis, gagal-tertutup bila
+  Redis tak tersedia).
+- `api/openapi.v1.json` diperbarui; route inventory test diperbarui.
+
+## 13. Frontend
+- **Halaman baru:**
+  - `/assets`: library, upload dengan progres, status scan, preview, status dan konfirmasi hak pakai, unduh
+    file asli (hanya bila berwenang).
+  - `/studio`: daftar proyek.
+  - `/studio/[id]`: tab Brief, Aset, Storyboard (daftar adegan dengan pemilih aset), Render & QA,
+    Versi & Review (pemutar file hasil render, checklist hak pakai input, komentar bercap waktu, keputusan),
+    Delivery.
+  - `/d/[id]`: halaman unduh publik tanpa sesi.
+- **Navigasi:** "Creative Studio" dan "Asset Library" dihidupkan.
+- **Teks tak tepercaya** (judul, brief, komentar, teks overlay, alasan) lewat `safeText.ts`.
+- **Pemutar video:** `<video>` dari URL bertanda tangan. CSP diperbarui untuk `media-src`/`img-src` ke origin
+  sendiri saja.
+
+## 14. Audit
+- **Event baru:**
+  - asset: `upload_intent.created`, `upload.completed`, `scan.clean`, `scan.quarantined`, `ingest.rejected`,
+    `archived`, `metadata.updated`, `rights_confirmed`, `rights_revoked`, `rights_reset` (as-built Task 6:
+    `license_note` berubah setelah hak pakai diputuskan), `media_url_issued` (resolusi penuh: hasil render dan
+    file asli);
+  - creative: `project.created`, `project.reopened`, `brief.approved`, `storyboard.created`,
+    `render.requested`, `render.succeeded`, `render.failed`, `review.comment`, `review.decided`;
+  - delivery: `link.created`, `link.revoked` (alasan manual/`SUPERSEDED`), `link.redeemed`,
+    `link.redeem_denied` (via `record_independent`), `link.locked`;
+  - `media.purged`.
+- **Aturan:** semua event ditulis dalam transaksi yang sama dengan perubahannya. Rahasia link dan URL
+  bertanda tangan tidak pernah masuk metadata audit.
+
+## 15. Retensi (§14 #10 — default, dapat dikonfigurasi, dicatat di ADR)
+- Upload intent yang tak diselesaikan dan objek di incoming: dihapus setelah 24 jam.
+- Objek karantina: dihapus setelah 30 hari. Catatan audit tetap disimpan.
+- Workspace sandbox dihapus di akhir setiap job. Saat start, sisa workspace lama dibersihkan.
+- Aset bersih dan hasil render disimpan sampai diarsip. Aset yang diarsip **tidak** dihapus otomatis di
+  Phase 2.
+- Log unduhan delivery disimpan 1 tahun (purge berkala).
+
+## 16. ADR yang ditulis bersama implementasi
+- ADR-012: object storage, upload intent, dan bucket. Keputusan §14 #4 untuk lokal; produksi tetap
+  S3-compatible.
+- ADR-013: isolasi media (dispatcher, sandbox, clamd) dan role DB worker.
+- ADR-014: render FFmpeg dari timeline bertipe. Keputusan §14 #6 untuk Phase 2; generasi AI kelak masuk
+  lewat ingest.
+- ADR-015: delivery link dan retensi (§14 #10).
+- Addendum ADR-008: tinjauan awal Phase 2.
+
+## 17. Pengujian
+- **Unit:**
+  - validator deklarasi dan magic bytes;
+  - batas probe;
+  - skema storyboard dan aturan bisnis;
+  - argv/filtergraph builder (+ property test §7);
+  - token delivery (hash, perbandingan waktu-konstan);
+  - transisi status proyek;
+  - validator `result.json`.
+- **Integrasi** (PostgreSQL, Redis, VersityGW, clamd, dan image sandbox yang sungguhan):
+  - alur ingest lengkap;
+  - EICAR → karantina (string EICAR dirakit saat runtime, tidak disimpan utuh di repo);
+  - render dan QA nyata dari klip uji yang dibuat FFmpeg saat setup;
+  - delivery: redeem, kedaluwarsa, batas, cabut, kunci, rate limit, pencabutan otomatis `SUPERSEDED`;
+  - hak pakai: delivery ditolak bila satu input `UNCONFIRMED`; redeem ditolak setelah hak pakai input
+    dicabut; aset `CLIENT_PROVIDED` ditolak di proyek lain (seleksi, storyboard, render); konfirmasi hak
+    pakai ditolak tanpa `creative.approve`;
+  - unduhan resolusi penuh: hasil render diizinkan untuk `creative.read`; file asli ditolak untuk
+    Marketing Op/Viewer, diizinkan untuk Creative Op; aset belum `CLEAN` ditolak; rate limit; audit
+    `media_url_issued` tercatat;
+  - RLS dan isolasi unit (allowed dan denied) untuk setiap tabel baru;
+  - grant role DB (`kbt_media`, `kbt_agent_worker` ditolak di luar grant-nya).
+- **Adversarial:**
+  - polyglot (JPEG+HTML), MIME/ekstensi palsu, ukuran aktual ≠ deklarasi;
+  - playlist HLS/`concat` yang disamarkan sebagai MP4;
+  - dimensi/piksel raksasa;
+  - URL bertanda tangan diubah atau kedaluwarsa;
+  - storyboard yang menunjuk aset unit lain, aset `QUARANTINED`, atau aset yang tidak dipilih;
+  - teks overlay dengan metakarakter filtergraph/bidi;
+  - output tool agent yang bermusuhan (di `test_agent_adversarial.py`);
+  - `result.json` sandbox yang dipalsukan.
+- **Isolasi sandbox:** dari dalam sandbox, koneksi jaringan gagal, `/run/secrets` tidak ada, dan rootfs
+  read-only.
+- **E2E (Playwright):** upload 2 klip + musik → brief → approve → storyboard → render → QA lulus → review
+  approve (step-up) → link delivery ditolak karena hak pakai belum dikonfirmasi → konfirmasi hak pakai →
+  link delivery → unduh di konteks tanpa sesi → cabut → link ditolak.
+
+## 18. Milestone (satu PR draft, commit bertahap; setiap milestone lulus `make check` + E2E)
+1. **M1 Storage & Asset Library:** storage, bucket, edge, upload intent, media-worker + clamd + sandbox,
+   ingest, derivatif, library UI, hak pakai aset (status, konfirmasi, ikatan `CLIENT_PROVIDED`), unduhan
+   file asli, role DB, purge.
+2. **M2 Creative Studio:** proyek, brief, storyboard (UI + tool agent), render, QA, versi + `version_inputs`,
+   pemutaran/unduhan hasil render.
+3. **M3 Review & Delivery:** komentar, keputusan, buka kembali, delivery link + halaman publik dengan
+   pemeriksaan hak pakai, dokumentasi, threat model Phase 2, laporan validasi.
+
+## 19. Keputusan yang diambil pembangun (dapat dikoreksi)
+1. **VersityGW** di lokal/CI (MinIO tidak tersedia di sini) [Pasti]. Penyedia produksi tetap terbuka.
+2. **Dua container media** (dispatcher + sandbox tanpa jaringan), bukan satu worker.
+3. **Fitur render minimum:**
+   - klip yang dipotong (trim);
+   - foto dengan durasi tertentu (`FIT`/`FILL`);
+   - transisi potong atau crossfade;
+   - teks overlay per adegan;
+   - satu musik latar dengan volume dan fade;
+   - audio klip opsional.
+
+   Tanpa subtitle dari file, logo/watermark, efek Ken Burns, atau multi-track.
+4. **Batas upload** 2 GiB / 10 menit / 4K / 60 fps; durasi output ≤ 3 menit.
+5. **Final approval dan delivery** hanya oleh Owner/Administrator, dengan step-up MFA. **Konfirmasi hak
+   pakai** juga hanya oleh mereka, tetapi tanpa step-up. Alasannya, konfirmasi tidak mengeluarkan data apa
+   pun; pembuatan link delivery yang memakainya tetap butuh step-up.
+6. **Link delivery:** default 72 jam, 5 unduhan, maksimal 30 hari; rahasia di fragment URL.
+7. **Agent hanya menyusun draf** brief/storyboard; render, review, dan delivery hanya oleh manusia.
+8. **Ingest dan render:** retry hanya untuk kegagalan transien (sandbox/clamd/storage tak terjangkau),
+   maksimal 3 kali. Kegagalan validasi tidak di-retry.
+9. **Preview** tanpa watermark. Hanya versi yang disetujui yang bisa dikirim.
+10. **Agent worker** mendapat role DB sendiri sekarang, menutup temuan THREAT_MODEL_PHASE1 §6.
+11. **Revisi setelah delivery** memakai "buka kembali" proyek yang sama (§5.2), bukan proyek baru.
+12. **Menyetujui versi baru** mencabut otomatis link ke versi lama; satu proyek boleh punya hingga 10 link
+    aktif untuk versi yang disetujui (§5.4).
+13. **Target Phase 2** adalah Docker Compose. Sifat isolasi menjadi kontrak untuk produksi, sedangkan
+    pemetaannya mengikuti keputusan hosting (§4).
+14. **Satu sandbox, satu job pada satu waktu**; total input per render dibatasi 8 GiB (§4).
+15. **Tanpa salinan kerja 1080p**: render membaca file asli, dan ingest mendekode penuh setiap video (§6.2).
+
+## 20. Pertanyaan pemilik produk yang sudah dijawab
+Pemeriksaan desain oleh pembaca independen menghasilkan dua pertanyaan kebijakan. Pada 2026-12-12 pemilik
+produk menjawab "ikut rekomendasi" untuk keduanya. Jawabannya sudah dimasukkan ke dokumen:
+1. **Hak pakai aset:** delivery diblokir sampai setiap input dikonfirmasi; aset `CLIENT_PROVIDED` terikat
+   ke proyeknya; storyboard tidak diblokir (§5.5, §9, §10).
+2. **Unduhan resolusi penuh:** hasil render untuk semua pemegang `creative.read`; file asli lewat
+   `assets.download_original`; diaudit, dengan rate limit, tanpa unduhan massal (§5.6, §10).

@@ -1,0 +1,187 @@
+"""Signed GET URLs for asset media (docs/phase-2/DESIGN.md section 5.6).
+
+* Thumbnails and 480p previews need ``assets.read`` and are neither rate limited nor audited per URL.
+* Full-resolution files (an upload's original, a render output) need their own permission
+  (``assets.download_original``, ``creative.read``), take one unit of the per-user hourly quota (Redis; no
+  URL without it) and are audited as ``asset.media_url_issued`` with the version and purpose, never the URL.
+* Every URL is signed for one GET of one object for ``signed_url_ttl_seconds`` (5 minutes). The response type
+  is the MIME type the upload was validated as (or the fixed type of a derivative), and the disposition
+  header is built by ``content_disposition`` whatever the stored file name contains.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import timedelta
+from enum import StrEnum
+
+from app.core.clock import Clock
+from app.core.config import Settings
+from app.core.errors import Conflict, PermissionDenied, RateLimited, ServiceUnavailable
+from app.core.logging import get_logger
+from app.core.ratelimit import RateLimiter, RateLimiterUnavailable
+from app.domains.assets.views import SignedUrl, current_version, visible_asset
+from app.domains.audit.service import ActorType, AuditEvent, Outcome
+from app.domains.audit.unit_of_work import UnitOfWork
+from app.domains.identity.authz import Authorizer
+from app.domains.identity.policy import Permission
+from app.domains.identity.principal import Principal
+from app.infrastructure.models import Asset, AssetVersion
+from app.infrastructure.storage import BUCKETS, Disposition, ObjectStorage
+
+log = get_logger("kbt.assets.media_urls")
+
+_RATE_BUCKET = "media_urls"
+_RATE_WINDOW_SECONDS = 3600
+_THUMBNAIL_TYPE = "image/jpeg"  # written by the sandbox (app.media_sandbox.derivatives)
+_PREVIEW_TYPE = "video/mp4"
+
+
+class PreviewVariant(StrEnum):
+    THUMBNAIL = "thumbnail"
+    PREVIEW = "preview"
+
+
+class UrlPurpose(StrEnum):
+    PLAY = "PLAY"  # inline, in the browser's player
+    DOWNLOAD = "DOWNLOAD"  # attachment
+
+
+class FullResolution(StrEnum):
+    ORIGINAL = "ORIGINAL"  # an uploaded file as it was accepted
+    RENDER_OUTPUT = "RENDER_OUTPUT"  # a render's output file (served from creative projects, Task 12)
+
+
+_PERMISSION = {
+    FullResolution.ORIGINAL: Permission.ASSETS_DOWNLOAD_ORIGINAL,
+    FullResolution.RENDER_OUTPUT: Permission.CREATIVE_READ,
+}
+
+
+def _not_ready() -> Conflict:
+    return Conflict("The file is not ready yet.", code="ASSET_NOT_READY")
+
+
+class MediaUrlService:
+    def __init__(
+        self,
+        *,
+        authorizer: Authorizer,
+        storage: ObjectStorage,
+        clock: Clock,
+        settings: Settings,
+        limiter: RateLimiter,
+    ) -> None:
+        self._authorizer = authorizer
+        self._storage = storage
+        self._clock = clock
+        self._settings = settings
+        self._limiter = limiter
+
+    # ------------------------------------------------------------------ derivatives (assets.read)
+    def thumbnail(self, version: AssetVersion | None) -> SignedUrl | None:
+        """A thumbnail URL for a clean version that has one; None otherwise (audio, not ready)."""
+        if version is None or version.scan_status != "CLEAN" or version.thumbnail_key is None:
+            return None
+        return self._sign(version.thumbnail_key, _THUMBNAIL_TYPE, "inline", None)
+
+    async def preview_url(
+        self, uow: UnitOfWork, principal: Principal, asset_id: uuid.UUID, variant: PreviewVariant
+    ) -> SignedUrl:
+        asset = await visible_asset(uow.session, principal, asset_id)
+        version = await current_version(uow.session, asset)
+        if version is None or version.scan_status != "CLEAN":
+            raise _not_ready()
+        if variant is PreviewVariant.THUMBNAIL:
+            key, content_type = version.thumbnail_key, _THUMBNAIL_TYPE
+        else:
+            key, content_type = version.preview_key, _PREVIEW_TYPE
+        if key is None:  # audio has no derivatives; an image has no preview
+            raise Conflict("This asset has no such preview.", code="VARIANT_NOT_AVAILABLE")
+        return self._sign(key, content_type, "inline", None)
+
+    # ------------------------------------------------------------------ full resolution (audited)
+    async def original_url(
+        self, uow: UnitOfWork, principal: Principal, asset_id: uuid.UUID, purpose: UrlPurpose
+    ) -> SignedUrl:
+        """The uploaded file of an asset in the library."""
+        asset = await visible_asset(uow.session, principal, asset_id)
+        if asset.kind == "RENDER_OUTPUT":
+            raise Conflict("A render output is played from its creative project.", code="NOT_AN_UPLOAD")
+        version = await current_version(uow.session, asset)
+        return await self.issue(
+            uow, principal, asset=asset, version=version, purpose=purpose, kind=FullResolution.ORIGINAL
+        )
+
+    async def issue(
+        self,
+        uow: UnitOfWork,
+        principal: Principal,
+        *,
+        asset: Asset,
+        version: AssetVersion | None,
+        purpose: UrlPurpose,
+        kind: FullResolution,
+    ) -> SignedUrl:
+        """A full-resolution URL for ``version`` of ``asset``, which the caller found readable. Checks, in
+        order: the permission for ``kind`` (denials audited), that the version is clean, the hourly quota;
+        then signs and records ``asset.media_url_issued`` in ``uow``."""
+        permission = _PERMISSION[kind]
+        if not principal.can_in_business_unit(permission, asset.business_unit_id):
+            raise await self._authorizer.deny(
+                principal,
+                action="asset.media_url.issue",
+                reason="permission_denied",
+                error=PermissionDenied(),
+                permission=permission,
+                business_unit_id=asset.business_unit_id,
+                resource_type="asset",
+                resource_id=str(asset.id),
+            )
+        if version is None or version.scan_status != "CLEAN" or version.storage_key is None:
+            raise _not_ready()
+        await self._take_quota(principal)
+        disposition: Disposition = "inline" if purpose is UrlPurpose.PLAY else "attachment"
+        signed = self._sign(version.storage_key, version.mime_type, disposition, asset.original_filename)
+        uow.record(
+            AuditEvent(
+                action="asset.media_url_issued",
+                resource_type="asset",
+                resource_id=str(asset.id),
+                outcome=Outcome.SUCCESS,
+                actor_type=ActorType.USER,
+                actor_user_id=principal.user_id,
+                actor_session_id=principal.session.id,
+                business_unit_id=asset.business_unit_id,
+                # Who, which version, what for. Never the URL or its signature (a bearer secret).
+                metadata={"version_id": str(version.id), "purpose": purpose.value, "kind": kind.value},
+            )
+        )
+        return signed
+
+    async def _take_quota(self, principal: Principal) -> None:
+        """Full-resolution URLs per user and hour; without Redis no URL is issued (fails closed)."""
+        try:
+            decision = await self._limiter.hit(
+                _RATE_BUCKET,
+                str(principal.user_id),
+                limit=self._settings.media_url_rate_limit_per_hour,
+                window_seconds=_RATE_WINDOW_SECONDS,
+            )
+        except RateLimiterUnavailable as exc:
+            log.error("media_url_rate_limiter_unavailable", error=str(exc))
+            raise ServiceUnavailable() from exc
+        if not decision.allowed:
+            raise RateLimited(headers={"Retry-After": str(decision.retry_after_seconds)})
+
+    def _sign(self, key: str, content_type: str, disposition: Disposition, filename: str | None) -> SignedUrl:
+        ttl = self._settings.signed_url_ttl_seconds
+        url = self._storage.presign_get(
+            BUCKETS.media,
+            key,
+            expires_in=ttl,
+            content_type=content_type,
+            disposition=disposition,
+            filename=filename,
+        )
+        return SignedUrl(url=url, expires_at=self._clock.now() + timedelta(seconds=ttl))

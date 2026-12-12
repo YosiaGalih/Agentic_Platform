@@ -19,14 +19,10 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 from tests.conftest import (
-    ADMIN_URL,
-    APP_ROLE,
-    MIGRATOR_ROLE,
+    RolePasswords,
     TestDatabase,
-    _admin_credentials,
     _drop,
     _provision,
-    _with_credentials,
     run_migrations,
 )
 
@@ -39,15 +35,15 @@ def _password(url: str) -> str:
 async def scratch_database(test_database: TestDatabase) -> AsyncIterator[TestDatabase]:
     """A second, empty database owned by the same roles (their passwords are kept unchanged)."""
     name = f"kbt_mig_{secrets.token_hex(5)}"
-    migrator_pw, app_pw = _password(test_database.migrator_url), _password(test_database.app_url)
-    await _provision(name, migrator_pw, app_pw)
+    passwords = RolePasswords(
+        migrator=_password(test_database.migrator_url),
+        app=_password(test_database.app_url),
+        media=_password(test_database.media_url),
+        agent_worker=_password(test_database.agent_worker_url),
+    )
+    await _provision(name, passwords)
     try:
-        yield TestDatabase(
-            name=name,
-            admin_url=_with_credentials(ADMIN_URL, *_admin_credentials(), name),
-            migrator_url=_with_credentials(ADMIN_URL, MIGRATOR_ROLE, migrator_pw, name),
-            app_url=_with_credentials(ADMIN_URL, APP_ROLE, app_pw, name),
-        )
+        yield passwords.database(name)
     finally:
         await _drop(name)
 

@@ -61,7 +61,7 @@ interface ListState<T> {
   error?: unknown;
 }
 
-/** Cursor-paginated GET list with "load more", reload and optimistic prepend. */
+/** Cursor-paginated GET list with "load more", reload, optimistic prepend and in-place updates. */
 export function usePaginatedList<T>(path: string | null, query: Record<string, QueryValue>) {
   const url = path ? buildUrl(path, query) : null;
   const [version, setVersion] = useState(0);
@@ -111,6 +111,14 @@ export function usePaginatedList<T>(path: string | null, query: Record<string, Q
     setState((previous) => ({ ...previous, items: [item, ...previous.items] }));
   }, []);
 
+  /** Replaces loaded items in place (e.g. with a fresher copy); returning null removes the item. */
+  const update = useCallback((mapper: (item: T) => T | null) => {
+    setState((previous) => ({
+      ...previous,
+      items: previous.items.map(mapper).filter((item): item is T => item !== null),
+    }));
+  }, []);
+
   const reload = useCallback(() => setVersion((value) => value + 1), []);
 
   return {
@@ -122,6 +130,7 @@ export function usePaginatedList<T>(path: string | null, query: Record<string, Q
     loadMoreError,
     loadMore,
     prepend,
+    update,
     reload,
   };
 }

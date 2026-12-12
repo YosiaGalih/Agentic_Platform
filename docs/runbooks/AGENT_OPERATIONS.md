@@ -11,7 +11,7 @@
 | Komponen | Peran | Secret yang dipegang |
 |---|---|---|
 | `api` | membuat run + job (satu transaksi), keputusan approval, query | tidak pernah kunci Anthropic (ditolak saat start) |
-| `worker` | ambil job (`SKIP LOCKED` + lease), panggil model (job PLAN), eksekusi langkah (job EXECUTE), sweeper | `database_url`, `audit_hmac_keys`; `anthropic_api_key` **hanya** dengan override |
+| `worker` | ambil job (`SKIP LOCKED` + lease), panggil model (job PLAN), eksekusi langkah (job EXECUTE), sweeper | `agent_worker_database_url` (role `kbt_agent_worker`, dipasang sebagai `database_url`), `audit_hmac_keys`; `anthropic_api_key` **hanya** dengan override |
 | PostgreSQL | sistem pencatat: run, langkah, approval, event, ledger, job, heartbeat | — |
 
 Worker tidak memakai Redis dan tidak punya route ke internet kecuali override Anthropic aktif.
