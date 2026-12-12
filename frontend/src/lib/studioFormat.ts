@@ -185,7 +185,7 @@ const STUDIO_ERRORS: Record<string, string> = {
   STORYBOARD_INVALID: 'Storyboard tidak memenuhi aturan. Periksa isian yang ditandai.',
   RENDER_ALREADY_ACTIVE: 'Render proyek ini masih berjalan. Tunggu sampai selesai.',
   INVALID_PROJECT_TRANSITION: 'Tindakan ini tidak diizinkan pada status proyek saat ini.',
-  PROJECT_ASSET_LIMIT: 'Jumlah aset proyek sudah mencapai batas.',
+  PROJECT_ASSET_LIMIT: 'Proyek sudah memakai 50 aset, batas maksimalnya. Keluarkan aset yang tidak dipakai lebih dulu.',
   ASSET_ARCHIVED: 'Aset ini sudah diarsip.',
   ASSET_NOT_READY: 'Aset ini belum siap dipakai.',
   ASSET_BOUND_TO_OTHER_PROJECT: 'Materi klien ini milik proyek lain.',

@@ -352,23 +352,26 @@ function EditorBody({
                           className={buttonClass.ghost}
                           onClick={() => edit((current) => ({ ...current, scenes: moveScene(current.scenes, index, -1) }), true)}
                           disabled={index === 0}
+                          aria-label={`Naik adegan ${index + 1}`}
                         >
-                          Naik<span className="sr-only"> adegan {index + 1}</span>
+                          Naik
                         </button>
                         <button
                           type="button"
                           className={buttonClass.ghost}
                           onClick={() => edit((current) => ({ ...current, scenes: moveScene(current.scenes, index, 1) }), true)}
                           disabled={index === draft.scenes.length - 1}
+                          aria-label={`Turun adegan ${index + 1}`}
                         >
-                          Turun<span className="sr-only"> adegan {index + 1}</span>
+                          Turun
                         </button>
                         <button
                           type="button"
                           className={buttonClass.ghost}
                           onClick={() => edit((current) => ({ ...current, scenes: removeScene(current.scenes, index) }), true)}
+                          aria-label={`Hapus adegan ${index + 1}`}
                         >
-                          Hapus<span className="sr-only"> adegan {index + 1}</span>
+                          Hapus
                         </button>
                       </div>
                     </div>

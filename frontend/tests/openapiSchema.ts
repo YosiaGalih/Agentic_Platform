@@ -1,0 +1,166 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve as resolvePath } from 'node:path';
+
+/**
+ * Checks a value against a schema of the committed OpenAPI document (api/openapi.v1.json), so a test can
+ * prove that what the UI sends is what the API declares. It covers the JSON Schema the API's request models
+ * use: $ref, anyOf, enum, type, required, properties, additionalProperties: false, min/max, lengths and the
+ * uuid format. Anything else in a schema fails loudly instead of being skipped.
+ */
+
+type Schema = Record<string, unknown>;
+
+/** The document is at the repository root; tests run from frontend/ (or, by hand, from the root). */
+const DOCUMENT_PATH = [resolvePath(process.cwd(), '../api/openapi.v1.json'), resolvePath(process.cwd(), 'api/openapi.v1.json')].find(
+  (candidate) => existsSync(candidate),
+);
+if (!DOCUMENT_PATH) {
+  throw new Error('api/openapi.v1.json not found: run the tests from frontend/');
+}
+const document = JSON.parse(readFileSync(DOCUMENT_PATH, 'utf8')) as {
+  components: { schemas: Record<string, Schema> };
+};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UNDERSTOOD = new Set([
+  '$ref',
+  'anyOf',
+  'enum',
+  'type',
+  'required',
+  'properties',
+  'additionalProperties',
+  'items',
+  'minimum',
+  'maximum',
+  'minLength',
+  'maxLength',
+  'minItems',
+  'maxItems',
+  'format',
+  'title',
+  'description',
+  'default',
+]);
+
+function resolve(schema: Schema): Schema {
+  const ref = schema.$ref;
+  if (typeof ref !== 'string') {
+    return schema;
+  }
+  const name = ref.replace('#/components/schemas/', '');
+  const target = document.components.schemas[name];
+  if (!target) {
+    throw new Error(`unknown schema ${ref}`);
+  }
+  return target;
+}
+
+function typeMatches(type: unknown, value: unknown): boolean {
+  switch (type) {
+    case undefined:
+      return true;
+    case 'null':
+      return value === null;
+    case 'string':
+      return typeof value === 'string';
+    case 'boolean':
+      return typeof value === 'boolean';
+    case 'number':
+      return typeof value === 'number' && Number.isFinite(value);
+    case 'integer':
+      return Number.isInteger(value);
+    case 'array':
+      return Array.isArray(value);
+    case 'object':
+      return typeof value === 'object' && value !== null && !Array.isArray(value);
+    default:
+      throw new Error(`unsupported type ${String(type)}`);
+  }
+}
+
+function check(raw: Schema, value: unknown, path: string, errors: string[]): void {
+  const schema = resolve(raw);
+  for (const key of Object.keys(schema)) {
+    if (!UNDERSTOOD.has(key)) {
+      throw new Error(`${path}: the schema uses "${key}", which this checker does not understand`);
+    }
+  }
+  if (Array.isArray(schema.anyOf)) {
+    const matches = (schema.anyOf as Schema[]).some((option) => {
+      const optionErrors: string[] = [];
+      check(option, value, path, optionErrors);
+      return optionErrors.length === 0;
+    });
+    if (!matches) {
+      errors.push(`${path}: matches none of anyOf`);
+    }
+    return;
+  }
+  if (!typeMatches(schema.type, value)) {
+    errors.push(`${path}: expected ${String(schema.type)}, got ${JSON.stringify(value)}`);
+    return;
+  }
+  if (Array.isArray(schema.enum) && !schema.enum.includes(value)) {
+    errors.push(`${path}: ${JSON.stringify(value)} is not one of ${JSON.stringify(schema.enum)}`);
+  }
+  if (typeof value === 'number') {
+    if (typeof schema.minimum === 'number' && value < schema.minimum) {
+      errors.push(`${path}: ${value} < minimum ${schema.minimum}`);
+    }
+    if (typeof schema.maximum === 'number' && value > schema.maximum) {
+      errors.push(`${path}: ${value} > maximum ${schema.maximum}`);
+    }
+  }
+  if (typeof value === 'string') {
+    const length = [...value].length;
+    if (typeof schema.minLength === 'number' && length < schema.minLength) {
+      errors.push(`${path}: shorter than ${schema.minLength}`);
+    }
+    if (typeof schema.maxLength === 'number' && length > schema.maxLength) {
+      errors.push(`${path}: longer than ${schema.maxLength}`);
+    }
+    if (schema.format === 'uuid' && !UUID.test(value)) {
+      errors.push(`${path}: not a uuid`);
+    }
+  }
+  if (Array.isArray(value)) {
+    if (typeof schema.minItems === 'number' && value.length < schema.minItems) {
+      errors.push(`${path}: fewer than ${schema.minItems} items`);
+    }
+    if (typeof schema.maxItems === 'number' && value.length > schema.maxItems) {
+      errors.push(`${path}: more than ${schema.maxItems} items`);
+    }
+    if (schema.items) {
+      value.forEach((item, index) => check(schema.items as Schema, item, `${path}.${index}`, errors));
+    }
+  }
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    const record = value as Record<string, unknown>;
+    const properties = (schema.properties ?? {}) as Record<string, Schema>;
+    for (const name of (schema.required ?? []) as string[]) {
+      if (!(name in record)) {
+        errors.push(`${path}.${name}: required`);
+      }
+    }
+    for (const [name, item] of Object.entries(record)) {
+      const property = properties[name];
+      if (property) {
+        check(property, item, `${path}.${name}`, errors);
+      } else if (schema.additionalProperties === false) {
+        errors.push(`${path}.${name}: not allowed`);
+      }
+    }
+  }
+}
+
+/** Why `value` is not a valid `name` of the API's OpenAPI document; empty when it is. */
+export function schemaErrors(name: string, value: unknown): string[] {
+  const schema = document.components.schemas[name];
+  if (!schema) {
+    throw new Error(`the OpenAPI document has no schema ${name}`);
+  }
+  const errors: string[] = [];
+  check(schema, value, name, errors);
+  return errors;
+}

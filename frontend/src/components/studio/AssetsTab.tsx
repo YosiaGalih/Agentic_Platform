@@ -173,9 +173,9 @@ function AssetPicker({
                 className={`${buttonClass.primary} mt-3 w-full`}
                 onClick={() => void choose(asset)}
                 disabled={busyId !== null}
+                aria-label={`${busyId === asset.id ? 'Memilih' : 'Pilih'} ${visibleText(asset.title)}`}
               >
                 {busyId === asset.id ? 'Memilih…' : 'Pilih'}
-                <span className="sr-only"> {visibleText(asset.title)}</span>
               </button>
             </li>
           ))}
@@ -267,9 +267,9 @@ export function AssetsTab({ project, can }: ProjectTabProps) {
                       className={buttonClass.secondary}
                       onClick={() => void remove(asset.id)}
                       disabled={removingId !== null}
+                      aria-label={`${removingId === asset.id ? 'Mengeluarkan' : 'Keluarkan'} ${visibleText(asset.title)}`}
                     >
                       {removingId === asset.id ? 'Mengeluarkan…' : 'Keluarkan'}
-                      <span className="sr-only"> {visibleText(asset.title)}</span>
                     </button>
                   ) : null}
                 </li>

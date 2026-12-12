@@ -237,9 +237,9 @@ function BriefForm({
                       type="button"
                       className={buttonClass.ghost}
                       onClick={() => setMessages((current) => current.filter((_, position) => position !== index))}
+                      aria-label={`Hapus pesan kunci ${index + 1}`}
                     >
                       Hapus
-                      <span className="sr-only"> pesan kunci {index + 1}</span>
                     </button>
                   ) : null}
                 </div>
