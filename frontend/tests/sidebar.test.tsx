@@ -1,0 +1,61 @@
+import { render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { NavList } from '@/components/Sidebar';
+
+import { ASSET_ID, BU, makeMe, MEDIA_VIEWER_PERMISSIONS, unit } from './fixtures';
+
+const pathname = vi.hoisted(() => ({ current: '/' }));
+
+vi.mock('next/navigation', () => ({
+  usePathname: () => pathname.current,
+}));
+
+afterEach(() => {
+  pathname.current = '/';
+});
+
+/** The element that stands for a module without a link (a span with aria-disabled). */
+function disabledEntry(label: string): HTMLElement {
+  const entry = screen.getByText(label).closest('[aria-disabled="true"]');
+  if (!(entry instanceof HTMLElement)) {
+    throw new Error(`${label} is not a disabled entry`);
+  }
+  return entry;
+}
+
+describe('Sidebar modules in Phase 2', () => {
+  it('says the Creative Studio is being built, and when later modules arrive', () => {
+    render(<NavList me={makeMe()} />);
+
+    expect(disabledEntry('Creative Studio')).toHaveAttribute('title', 'Sedang dibangun pada Phase 2');
+    expect(disabledEntry('Creative Studio')).toHaveTextContent('Phase 2');
+    expect(disabledEntry('Stock Video Business')).toHaveAttribute('title', 'Tersedia pada Phase 3');
+    expect(screen.queryByRole('link', { name: /Creative Studio/ })).not.toBeInTheDocument();
+  });
+
+  it('does not invent a phase for the Knowledge Base', () => {
+    render(<NavList me={makeMe()} />);
+
+    const entry = disabledEntry('Knowledge Base');
+    expect(entry).toHaveAttribute('title', 'Belum terjadwal di roadmap');
+    expect(entry).toHaveTextContent('Belum terjadwal');
+    expect(entry).not.toHaveTextContent(/Phase \d/);
+  });
+
+  it('links the Asset Library for a reader and marks it current on an asset page', () => {
+    pathname.current = `/assets/${ASSET_ID}`;
+    render(<NavList me={makeMe({ global_permissions: [], business_units: [unit(BU.kopi, MEDIA_VIEWER_PERMISSIONS)] })} />);
+
+    const link = screen.getByRole('link', { name: 'Asset Library' });
+    expect(link).toHaveAttribute('href', '/assets');
+    expect(link).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('lists the Asset Library without a link for a user who may not read assets', () => {
+    render(<NavList me={makeMe({ global_permissions: [], business_units: [unit(BU.kopi)] })} />);
+
+    expect(screen.queryByRole('link', { name: 'Asset Library' })).not.toBeInTheDocument();
+    expect(disabledEntry('Asset Library')).toHaveAttribute('title', 'Anda tidak memiliki akses ke modul ini');
+  });
+});

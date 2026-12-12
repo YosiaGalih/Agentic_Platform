@@ -29,8 +29,8 @@ describe('NAV_MODULES', () => {
     ]);
   });
 
-  it('marks Office, Settings and the Phase 1 modules as live and tags the rest with their phase', () => {
-    expect(CURRENT_PHASE).toBe(1);
+  it('marks Office, Settings and the Phase 1 and 2 modules as live and tags the rest with their phase', () => {
+    expect(CURRENT_PHASE).toBe(2);
     const phases = Object.fromEntries(NAV_MODULES.map((module) => [module.key, module.phase]));
     expect(phases).toEqual({
       office: 0,
@@ -44,14 +44,24 @@ describe('NAV_MODULES', () => {
       finance: 5,
       reports: 5,
       assets: 2,
-      // Knowledge base / RAG is a Phase 1 non-goal (docs/phase-1/DESIGN.md §2).
-      knowledge: 2,
+      // Not scheduled by the roadmap (END_TO_END_DESIGN §13); a non-goal of Phases 1 and 2.
+      knowledge: null,
       approvals: 1,
       settings: 0,
     });
-    expect(NAV_MODULES.filter(isLive).map((module) => module.key)).toEqual(['office', 'agents', 'approvals', 'settings']);
+    expect(NAV_MODULES.filter(isLive).map((module) => module.key)).toEqual([
+      'office',
+      'agents',
+      'creative',
+      'assets',
+      'approvals',
+      'settings',
+    ]);
     expect(NAV_MODULES.find((module) => module.key === 'agents')?.href).toBe('/agents');
     expect(NAV_MODULES.find((module) => module.key === 'approvals')?.href).toBe('/approvals');
+    expect(NAV_MODULES.find((module) => module.key === 'assets')?.href).toBe('/assets');
+    // The Creative Studio is live in Phase 2 but has no page until its milestone lands.
+    expect(NAV_MODULES.find((module) => module.key === 'creative')?.href).toBeUndefined();
     for (const entry of NAV_MODULES.filter((candidate) => !isLive(candidate))) {
       expect(entry.href).toBeUndefined();
       expect(entry.children).toBeUndefined();
@@ -96,6 +106,17 @@ describe('navigationFor', () => {
   it('shows only Sessions to a user without permissions or without a session', () => {
     expect(childHrefs(makeMe({ global_permissions: [], business_units: [] }))).toEqual(['/settings/sessions']);
     expect(childHrefs(null)).toEqual(['/settings/sessions']);
+  });
+
+  it('links the Asset Library only for users who may read assets in a unit', () => {
+    const assets = (me: Me | null) => {
+      const entry = navigationFor(me).find((module) => module.key === 'assets');
+      return entry?.locked ? 'locked' : entry?.href;
+    };
+    expect(assets(makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['assets.read'])] }))).toBe('/assets');
+    expect(assets(makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['tasks.read'])] }))).toBe('locked');
+    expect(assets(makeMe({ global_permissions: ['assets.read'], business_units: [] }))).toBe('locked');
+    expect(assets(null)).toBe('locked');
   });
 
   it('links the Phase 1 modules only for users who may open them', () => {

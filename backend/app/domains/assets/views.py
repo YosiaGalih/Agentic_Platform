@@ -14,6 +14,7 @@ from app.core.errors import NotFound
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
 from app.infrastructure.models import Asset, AssetVersion, User
+from app.media_sandbox.probe import WARNING_CODES
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,13 @@ class AssetVersionView:
     size_bytes: int
     created_at: datetime
     processed_at: datetime | None
+    # Set once the version is CLEAN; null before that, and for facts that do not apply (no duration for a
+    # still image, no size for audio).
+    duration_seconds: float | None = None
+    display_width: int | None = None
+    display_height: int | None = None
+    has_audio: bool | None = None
+    warnings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -75,7 +83,21 @@ def version_view(version: AssetVersion) -> AssetVersionView:
         size_bytes=version.size_bytes,
         created_at=version.created_at,
         processed_at=version.processed_at,
+        duration_seconds=float(version.duration_seconds) if version.duration_seconds is not None else None,
+        display_width=version.display_width,
+        display_height=version.display_height,
+        has_audio=version.has_audio,
+        warnings=_warnings(version),
     )
+
+
+def _warnings(version: AssetVersion) -> tuple[str, ...]:
+    """The ingest warnings the worker stored with the probe (``HDR_SOURCE``, ``DATA_STREAMS_IGNORED``). The
+    probe comes from the media sandbox, so only the known codes are passed on, in a fixed order."""
+    found = (version.probe or {}).get("warnings")
+    if version.scan_status != "CLEAN" or not isinstance(found, list):
+        return ()
+    return tuple(code for code in WARNING_CODES if code in found)
 
 
 def asset_view(

@@ -510,6 +510,70 @@ UploadPanel,AssetDetail,RightsPanel}.tsx`, `frontend/src/lib/{upload,types,permi
 - [ ] `make check` + `make e2e` lulus; push; CI hijau; reviewer independen M1; perbaikan.
 - [ ] Commit `feat(phase-2): asset library UI with direct uploads and scan status`.
 
+*As-built (Task 7):*
+1. **Nama file mengikuti konvensi yang ada.** Komponen: `AssetsView` (daftar, filter, upload), `AssetDetailView`,
+   `UploadPanel`, `RightsPanel`, `MediaPreview`, `AssetThumbnail`, `assetErrors.ts`. Halaman: `/assets` dan
+   `/assets/[id]`. Helper: `lib/upload.ts` (format, hash, PUT), `lib/assetFormat.ts` (label Indonesia, ukuran,
+   durasi) dan `lib/media.ts` (membuka URL bertanda tangan). Tes Vitest ada di `frontend/tests/` seperti tes
+   lainnya, bukan di samping kode: `upload.test.ts`, `assets.test.tsx`, `assetDetail.test.tsx`,
+   `sidebar.test.tsx`, `nav.test.ts`, ditambah `fakeXhr.ts`.
+2. **Fakta versi di API** (deviasi dari Task 6). `AssetVersionOut` sekarang memuat `duration_seconds`,
+   `display_width`, `display_height`, `has_audio` dan `warnings`. `warnings` hanya berisi kode yang dikenal
+   (`probe.WARNING_CODES`: `HDR_SOURCE`, `DATA_STREAMS_IGNORED`), dan hanya untuk versi CLEAN; kode lain dari
+   `probe` dibuang. Dengan ini UI tidak pernah membaca `probe` mentah. Desain hanya menyebut HDR; peringatan data
+   stream ditambahkan sesuai keputusan pemilik produk ("Jalankan rekomendasi"). OpenAPI diregenerasi.
+3. **Hash di browser.** `@noble/hashes` dipin persis di 2.4.0: tanpa dependency, tanpa install script,
+   `npm audit` 0. Versi 2.5.0 baru 6 hari dirilis saat dipilih, jadi ditunda demi mengurangi risiko supply chain.
+   `crypto.subtle.digest` tidak dipakai karena tidak bisa streaming (file 2 GiB harus dimuat utuh). File dibaca
+   per 8 MiB dengan `Blob.slice().arrayBuffer()`, satu potongan pada satu waktu.
+4. **Upload.**
+   - Satu `Idempotency-Key` untuk setiap upload yang dideklarasikan. Kunci diganti bila file atau field berubah,
+     setelah sukses, dan setelah `UPLOAD_INTENT_EXPIRED`. Jika PUT gagal lalu "Upload" ditekan lagi, kunci yang
+     sama dipakai, sehingga server mengembalikan intent yang sama dengan URL baru.
+   - PUT hanya dikirim ke URL same-origin dengan method PUT, memakai header persis dari intent.
+   - `UPLOAD_ALREADY_COMPLETED` membuat daftar dimuat ulang.
+   - Upload bisa dibatalkan saat hashing dan PUT, tetapi tidak saat completing.
+   - Jenis file, file kosong, dan batas ukuran per jenis diperiksa sebelum file dibaca.
+5. **Status pemindaian.**
+   - Daftar me-refresh paling banyak 10 aset PROCESSING tiap 3 detik selama tab terlihat; aset yang hilang (404)
+     dikeluarkan dari daftar.
+   - Halaman detail mem-poll tiap 3 detik selama status PROCESSING.
+   - Belum ada push (SSE). Notifikasi dari worker tetap masuk ke bell.
+6. **Pemutaran.**
+   - URL preview dan audio diminta saat tombol putar ditekan, bukan saat halaman dirender, sehingga tidak
+     kedaluwarsa walaupun halaman lama terbuka.
+   - Jika pemutar error, URL ditandatangani ulang paling sering sekali per 60 detik, lalu diputar dari posisi
+     terakhir. Error kedua dalam 60 detik menampilkan pesan, tanpa loop.
+   - Audio diputar dari file asli (`original-url` PLAY): butuh `assets.download_original`, diaudit, dan dihitung
+     kuota. Pengguna tanpa izin itu melihat penjelasan, bukan tombol.
+   - Gambar ditampilkan sebagai thumbnail. Hasil render diputar dari proyeknya (M2).
+   - URL media (thumbnail, preview, unduhan) hanya dipakai bila same-origin. CSP menyebut `media-src 'self'`
+     secara eksplisit. Efeknya sama dengan `default-src 'self'`, tetapi tetap benar bila `default-src` kelak
+     diperketat.
+7. **Unduh asli.** `window.location.assign` ke URL attachment yang bertanda tangan. Tidak ada bulk download.
+8. **Sidebar.**
+   - Knowledge Base tampil "Belum terjadwal" (`phase: null`). END_TO_END_DESIGN §13 tidak menjadwalkannya, jadi
+     tidak diberi fase karangan. Rencana awal ("dipindah ke fase rencananya di blueprint") tidak dapat dipenuhi
+     karena fase itu tidak ada.
+   - Creative Studio live di Phase 2, tetapi halamannya baru dibuat di M2. Sampai saat itu ia tampil nonaktif
+     dengan judul "Sedang dibangun pada Phase 2".
+9. **E2E** (`frontend/e2e/phase2.spec.ts`) berjalan terhadap seluruh stack:
+   - Creative Op meng-upload `clip_a.mp4`. Status "Diproses" lalu "Siap", thumbnail termuat, dan respons
+     `/kbt-media/` membawa `nosniff`, CSP `sandbox` dan `no-store`. PUT ke URL media → 405; tanda tangan diubah
+     atau dihapus → 403.
+   - Fakta durasi dan resolusi tampil. URL preview same-origin dan melayani `video/mp4`, dan Chromium benar-benar
+     memuat pratinjaunya (metadata, durasi ± 2 detik). File asli yang diunduh identik byte demi byte (SHA-256)
+     dengan fixture.
+   - File teks bernama `.mp4` → "Ditolak" (`TYPE_MISMATCH`), dan `original-url` untuk aset itu → 409.
+   - Owner meng-upload `photo.png` ke KOPI dan mengonfirmasi hak pakai dengan catatan.
+   - Marketing Op melihat aset KOPI tanpa tombol unduh dan tanpa form hak pakai. Dari API: file asli → 403,
+     aset unit lain → 404, daftar unit lain → 403.
+   - Owner menemukan `asset.media_url_issued` di audit log, serta penolakannya sebagai `authz.denied` dengan
+     `attempted_action: asset.media_url.issue`.
+   - Halaman daftar, detail, thumbnail dan pemutar berjalan di bawah CSP nonce tanpa pelanggaran.
+10. **Tes flaky di CI diperbaiki** (`a40d5f3`). Tes "akses ditolak" sekarang menunggu request bell lewat
+    `waitFor`, tidak lagi mengasumsikan request itu sudah terkirim.
+
 ---
 
 ## M2 — Creative Studio

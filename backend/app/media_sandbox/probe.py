@@ -359,10 +359,16 @@ def _check_audio(
     _check_duration(report, limits.audio_max_seconds, reasons)
 
 
+HDR_SOURCE = "HDR_SOURCE"
+DATA_STREAMS_IGNORED = "DATA_STREAMS_IGNORED"
+# Every code ``warnings`` can return, in the order it returns them. The API shows only these.
+WARNING_CODES = (HDR_SOURCE, DATA_STREAMS_IGNORED)
+
+
 def warnings(report: ProbeReport) -> list[str]:
     found = []
     if report.hdr:
-        found.append("HDR_SOURCE")  # accepted; colour conversion of HDR is best effort (section 6.2)
+        found.append(HDR_SOURCE)  # accepted; colour conversion of HDR is best effort (section 6.2)
     if any(s.codec_type == "data" for s in report.streams):
-        found.append("DATA_STREAMS_IGNORED")
+        found.append(DATA_STREAMS_IGNORED)
     return found

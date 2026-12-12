@@ -4,12 +4,13 @@ import type { Me } from './types';
 /**
  * Sidebar model: the 14 modules of the blueprint (END_TO_END_DESIGN §3.1) in
  * order. Modules of the current phase or earlier are live; the rest are listed
- * as disabled with the phase in which they are planned. Showing or hiding a
- * link is presentation only: the API authorizes every request again.
+ * as disabled with the phase in which they are planned (or as not scheduled).
+ * A live module that has no page yet is listed as being built. Showing or
+ * hiding a link is presentation only: the API authorizes every request again.
  */
 
-/** The phase this build delivers (docs/phase-1/DESIGN.md). */
-export const CURRENT_PHASE = 1;
+/** The phase this build delivers (docs/phase-2/DESIGN.md). */
+export const CURRENT_PHASE = 2;
 
 export interface NavRequirement {
   /** Permission that must be granted through a GLOBAL grant. */
@@ -30,8 +31,11 @@ export interface NavModule {
   label: string;
   /** Present only for live modules that have a page of their own. */
   href?: string;
-  /** Phase in which the module becomes available (live when <= CURRENT_PHASE). */
-  phase: number;
+  /**
+   * Phase in which the module becomes available (live when <= CURRENT_PHASE); null when the roadmap
+   * (END_TO_END_DESIGN §13) does not schedule it yet.
+   */
+  phase: number | null;
   /** Permission needed to open the module's own page. */
   requires?: NavRequirement;
   /** Set by `navigationFor`: the module is live but the user lacks `requires` (no link is rendered). */
@@ -62,9 +66,16 @@ export const NAV_MODULES: readonly NavModule[] = [
   { key: 'orders', label: 'Orders & Customers', phase: 5 },
   { key: 'finance', label: 'Sales & Finance', phase: 5 },
   { key: 'reports', label: 'Reports & Analytics', phase: 5 },
-  { key: 'assets', label: 'Asset Library', phase: 2 },
-  // Knowledge base / RAG is a non-goal of Phase 1 (docs/phase-1/DESIGN.md §2): planned with assets.
-  { key: 'knowledge', label: 'Knowledge Base', phase: 2 },
+  {
+    key: 'assets',
+    label: 'Asset Library',
+    href: '/assets',
+    phase: 2,
+    requires: { anyBusinessUnit: PERMISSIONS.assetsRead },
+  },
+  // Knowledge base / RAG is a non-goal of Phases 1 and 2 (docs/phase-2/DESIGN.md §2), and the roadmap
+  // (END_TO_END_DESIGN §13) gives it no phase, so none is invented here.
+  { key: 'knowledge', label: 'Knowledge Base', phase: null },
   {
     key: 'approvals',
     label: 'Approvals',
@@ -103,7 +114,7 @@ export function meetsRequirement(me: Me | null | undefined, requirement: NavRequ
 }
 
 export function isLive(module: NavModule): boolean {
-  return module.phase <= CURRENT_PHASE;
+  return module.phase !== null && module.phase <= CURRENT_PHASE;
 }
 
 /**

@@ -1173,6 +1173,54 @@
             "title": "Created At",
             "type": "string"
           },
+          "display_height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Height as displayed (after rotation); null for audio.",
+            "title": "Display Height"
+          },
+          "display_width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Width as displayed (after rotation); null for audio.",
+            "title": "Display Width"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Length of a clean video or audio file in seconds; null for images and before the scan.",
+            "title": "Duration Seconds"
+          },
+          "has_audio": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the clean file has an audio track.",
+            "title": "Has Audio"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -1216,6 +1264,18 @@
           "version_number": {
             "title": "Version Number",
             "type": "integer"
+          },
+          "warnings": {
+            "description": "Accepted with a warning: HDR_SOURCE (HDR colours are converted on a best-effort basis), DATA_STREAMS_IGNORED (data tracks such as timecode or GPS are dropped from the derivatives).",
+            "items": {
+              "enum": [
+                "HDR_SOURCE",
+                "DATA_STREAMS_IGNORED"
+              ],
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [
@@ -1226,7 +1286,12 @@
           "mime_type",
           "size_bytes",
           "created_at",
-          "processed_at"
+          "processed_at",
+          "duration_seconds",
+          "display_width",
+          "display_height",
+          "has_audio",
+          "warnings"
         ],
         "title": "AssetVersionOut",
         "type": "object"

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from urllib.parse import urlsplit
 
 import asyncpg
@@ -116,6 +117,58 @@ async def test_a_file_has_only_the_derivatives_its_kind_makes(
     )
     assert (await uploader.client.get(f"{ASSETS}/{music.asset_id}")).json()["thumbnail"] is None
     assert error_of(await _preview(uploader.client, image.asset_id, "original")) == (400, "VALIDATION_FAILED")
+
+
+# ---------------------------------------------------------------------- media facts of a version
+def _facts(asset: dict[str, Any]) -> tuple[Any, ...]:
+    version = asset["latest_version"]
+    keys = ("duration_seconds", "display_width", "display_height", "has_audio", "warnings")
+    return tuple(version[key] for key in keys)
+
+
+async def test_a_clean_version_shows_its_media_facts(uploader: Uploader, make_context: Factory) -> None:
+    video = await _video(uploader, make_context)
+    image = await _ready(uploader, make_context, "photo.png", "Etalase.png", "image/png", "IMAGE")
+    music = await _ready(uploader, make_context, "music.mp3", "Jingle.mp3", "audio/mpeg", "AUDIO")
+    waiting = await uploader.upload((FIXTURES / "clip_b.mp4").read_bytes(), "Antre.mp4", "video/mp4", "VIDEO")
+
+    facts = {
+        name: _facts((await uploader.client.get(f"{ASSETS}/{upload.asset_id}")).json())
+        for name, upload in {"video": video, "image": image, "music": music, "waiting": waiting}.items()
+    }
+
+    # The fixtures are 2 s long; the encoders' padding may add a few milliseconds.
+    duration, *rest = facts["video"]
+    assert 2.0 <= duration < 2.1
+    assert rest == [320, 240, True, []]
+    assert facts["image"] == (None, 64, 48, False, [])
+    duration, *rest = facts["music"]
+    assert 2.0 <= duration < 2.1
+    assert rest == [None, None, True, []]
+    assert facts["waiting"] == (None, None, None, None, [])  # nothing is known before the scan
+
+
+async def test_only_known_ingest_warnings_are_shown(
+    uploader: Uploader, make_context: Factory, admin_db: asyncpg.Connection
+) -> None:
+    upload = await _video(uploader, make_context)
+
+    async def shown(stored: object) -> list[str]:
+        await admin_db.execute(
+            """UPDATE app.asset_versions SET probe = jsonb_set(probe, '{warnings}', $2) WHERE id = $1""",
+            upload.version_id,
+            stored,  # the connection encodes it as JSON
+        )
+        asset = (await uploader.client.get(f"{ASSETS}/{upload.asset_id}")).json()
+        warnings: list[str] = asset["latest_version"]["warnings"]
+        return warnings
+
+    # The probe comes from the media sandbox: a code the API does not know is dropped, and the order is fixed.
+    assert await shown(["DATA_STREAMS_IGNORED", "<b>NEW_CODE</b>", "HDR_SOURCE"]) == [
+        "HDR_SOURCE",
+        "DATA_STREAMS_IGNORED",
+    ]
+    assert await shown("HDR_SOURCE") == []  # not a list
 
 
 # ---------------------------------------------------------------------- originals

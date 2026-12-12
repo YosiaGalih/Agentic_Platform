@@ -79,6 +79,11 @@ def asset_out(asset: AssetView) -> AssetOut:
                 size_bytes=latest.size_bytes,
                 created_at=latest.created_at,
                 processed_at=latest.processed_at,
+                duration_seconds=latest.duration_seconds,
+                display_width=latest.display_width,
+                display_height=latest.display_height,
+                has_audio=latest.has_audio,
+                warnings=list(latest.warnings),
             )
             if latest is not None
             else None

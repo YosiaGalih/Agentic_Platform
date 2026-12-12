@@ -656,6 +656,16 @@ class AssetVersionOut(BaseModel):
     size_bytes: int
     created_at: datetime
     processed_at: datetime | None
+    duration_seconds: float | None = Field(
+        description="Length of a clean video or audio file in seconds; null for images and before the scan."
+    )
+    display_width: int | None = Field(description="Width as displayed (after rotation); null for audio.")
+    display_height: int | None = Field(description="Height as displayed (after rotation); null for audio.")
+    has_audio: bool | None = Field(description="Whether the clean file has an audio track.")
+    warnings: list[Literal["HDR_SOURCE", "DATA_STREAMS_IGNORED"]] = Field(
+        description="Accepted with a warning: HDR_SOURCE (HDR colours are converted on a best-effort basis), "
+        "DATA_STREAMS_IGNORED (data tracks such as timecode or GPS are dropped from the derivatives)."
+    )
 
 
 class SignedUrlOut(BaseModel):
