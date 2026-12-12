@@ -69,8 +69,8 @@ OUTPUT_DIR_MODE = 0o3770
 PRIVATE_DIR_MODE = 0o700
 FILE_MODE = 0o640
 
-# The outputs a successful derivatives step must report, by kind, and the most each may weigh: a 640 px JPEG
-# is well under a megabyte, and 30 s of 480p H.264 at CRF 28 a few megabytes.
+# The outputs a successful derivatives step must report, by kind (derivatives.MAX_OUTPUT_BYTES: the most each
+# may weigh).
 EXPECTED_OUTPUTS: Mapping[str, frozenset[str]] = MappingProxyType(
     {
         "VIDEO": frozenset({derivatives.THUMBNAIL_NAME, derivatives.PREVIEW_NAME}),
@@ -78,9 +78,7 @@ EXPECTED_OUTPUTS: Mapping[str, frozenset[str]] = MappingProxyType(
         "AUDIO": frozenset(),
     }
 )
-MAX_OUTPUT_BYTES: Mapping[str, int] = MappingProxyType(
-    {derivatives.THUMBNAIL_NAME: 8 * 1024 * 1024, derivatives.PREVIEW_NAME: 256 * 1024 * 1024}
-)
+MAX_OUTPUT_BYTES = derivatives.MAX_OUTPUT_BYTES
 # Room a job needs besides its input: the outputs and their private copies.
 OUTPUT_ALLOWANCE_BYTES = 2 * sum(MAX_OUTPUT_BYTES.values())
 
@@ -387,6 +385,8 @@ class SpoolClient:
             return result
         if [step.op for step in result.steps] != [step.op for step in envelope.steps]:
             raise SandboxResultInvalid("the steps of result.json are not the steps of the job")
+        if any(step.ok != (step.code == "OK") for step in result.steps):
+            raise SandboxResultInvalid("a step of result.json contradicts its own code")
         for asked, step in zip(envelope.steps, result.steps, strict=True):
             names = [output.name for output in step.outputs]
             expected: frozenset[str] = frozenset()

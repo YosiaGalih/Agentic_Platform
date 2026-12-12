@@ -1,5 +1,6 @@
 """The pure parts of the media worker: the sandbox job built for each upload format, how long the worker waits
-for it, and how an unexpected exception becomes a stored error code."""
+for it, how it checks the sandbox's reports again, and how an unexpected exception becomes a stored error
+code."""
 
 from __future__ import annotations
 
@@ -12,7 +13,9 @@ import uuid
 import pytest
 from app.domains.media import magic
 from app.domains.media.declarations import FORMATS, MediaKind
+from app.domains.media.errors import MediaRejected, SandboxResultInvalid
 from app.domains.media.ingest import (
+    IngestProcessor,
     Target,
     _digest_and_head,
     _text,
@@ -23,8 +26,18 @@ from app.domains.media.ingest import (
     wait_seconds,
 )
 from app.domains.media.limits import MediaLimits
+from app.domains.media.spool import SandboxRun
 from app.media_sandbox.limits import DERIVATIVE_LIMITS, PROBE_LIMITS
-from app.media_sandbox.protocol import DecodeStep, DerivativesStep, JobEnvelope, ProbeStep, SandboxLimits
+from app.media_sandbox.probe import ProbeReport
+from app.media_sandbox.protocol import (
+    DecodeStep,
+    DerivativesStep,
+    JobEnvelope,
+    JobResult,
+    ProbeStep,
+    SandboxLimits,
+    StepResult,
+)
 from app.media_worker import error_code
 
 CODE = re.compile(r"\A[A-Z][A-Z0-9_]{0,59}\Z")  # media_jobs.last_error_code and the error classes
@@ -77,9 +90,98 @@ def test_a_video_job_probes_decodes_and_makes_derivatives_of_its_kind() -> None:
     assert isinstance(probe, ProbeStep)
     assert probe.expected_kind == "VIDEO"
     assert isinstance(decode, DecodeStep)
-    assert decode.timeout_s == 1800
+    assert (decode.kind, decode.timeout_s) == ("VIDEO", 1800)
     assert isinstance(derivatives, DerivativesStep)
     assert derivatives.kind == "VIDEO"
+
+
+# ------------------------------------------------------------------------------- the sandbox's reports
+CLIP_REPORT = {
+    "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+    "duration_s": 12.0,  # what the headers claim
+    "stream_count": 2,
+    "streams": [
+        {"index": 0, "codec_type": "video", "codec_name": "h264", "width": 1920, "height": 1080, "fps": 30.0},
+        {"index": 1, "codec_type": "audio", "codec_name": "aac", "channels": 2, "sample_rate": 48000},
+    ],
+    "display_width": 1920,
+    "display_height": 1080,
+    "rotation": 0,
+    "fps": 30.0,
+    "has_audio": True,
+    "hdr": False,
+    "reasons": [],
+    "warnings": [],
+}
+
+
+def sandbox_run(probe: dict[str, object], decode: dict[str, object]) -> SandboxRun:
+    steps = (
+        StepResult(op="probe", ok=True, code="OK", report=probe),
+        StepResult(op="decode", ok=True, code="OK", report={**decode, "reasons": []}),
+    )
+    return SandboxRun(JobResult(version=1, job_id=uuid.uuid4(), code="OK", steps=steps), {})
+
+
+def accepted(run: SandboxRun, kind: MediaKind = MediaKind.VIDEO, demuxer: str = "mov") -> ProbeReport:
+    return IngestProcessor._accepted_reports(run, kind, demuxer, MediaLimits())
+
+
+def test_the_stored_duration_is_the_decoded_one() -> None:
+    report = accepted(sandbox_run(CLIP_REPORT, {"duration_s": 11.96, "frames": 359}))
+    assert (report.duration_s, report.display_width, report.display_height) == (11.96, 1920, 1080)
+
+
+def test_an_image_keeps_no_duration() -> None:
+    photo = {
+        **CLIP_REPORT,
+        "format_name": "png_pipe",
+        "duration_s": None,
+        "stream_count": 1,
+        "streams": [{"index": 0, "codec_type": "video", "codec_name": "png", "width": 1920, "height": 1080}],
+        "fps": None,
+        "has_audio": False,
+    }
+    report = accepted(sandbox_run(photo, {"duration_s": 0.04, "frames": 1}), MediaKind.IMAGE, "png_pipe")
+    assert report.duration_s is None
+    with pytest.raises(MediaRejected) as raised:
+        accepted(sandbox_run(photo, {"duration_s": 0.08, "frames": 2}), MediaKind.IMAGE, "png_pipe")
+    assert raised.value.code == "MULTIPLE_IMAGES"
+
+
+@pytest.mark.parametrize(
+    ("probe", "decode", "code"),
+    [
+        ({}, {"duration_s": 900.0, "frames": 27_000}, "TOO_LONG"),  # the sandbox said OK
+        ({}, {"duration_s": None, "frames": 360}, "DURATION_UNKNOWN"),
+        ({"display_width": 7680}, {"duration_s": 12.0, "frames": 360}, "RESOLUTION_TOO_HIGH"),
+    ],
+)
+def test_the_limits_are_checked_again_on_this_side(
+    probe: dict[str, object], decode: dict[str, object], code: str
+) -> None:
+    with pytest.raises(MediaRejected) as raised:
+        accepted(sandbox_run({**CLIP_REPORT, **probe}, decode))
+    assert raised.value.code == code
+
+
+@pytest.mark.parametrize(
+    ("probe", "decode"),
+    [
+        ({}, {"duration_s": float("nan"), "frames": 360}),
+        ({}, {"duration_s": -12.0, "frames": 360}),
+        ({}, {"duration_s": 12.0, "frames": 360, "command": "rm"}),
+        ({"duration_s": float("nan")}, {"duration_s": 12.0, "frames": 360}),
+        ({"fps": float("inf")}, {"duration_s": 12.0, "frames": 360}),
+        ({"display_width": -1}, {"duration_s": 12.0, "frames": 360}),
+        ({"format_name": "<img src=x>"}, {"duration_s": 12.0, "frames": 360}),
+    ],
+)
+def test_a_report_that_breaks_the_protocol_is_a_broken_sandbox(
+    probe: dict[str, object], decode: dict[str, object]
+) -> None:
+    with pytest.raises(SandboxResultInvalid):
+        accepted(sandbox_run({**CLIP_REPORT, **probe}, decode))
 
 
 def test_a_job_never_contains_a_path_or_a_command() -> None:

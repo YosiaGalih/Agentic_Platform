@@ -115,7 +115,14 @@ Kode alasan tersimpan di versi aset (`reason_code`) dan di audit (`asset.ingest.
 - `TYPE_MISMATCH`: isi file tidak sesuai ekstensinya. Contohnya PNG bernama `.mp4`, MOV tanpa `ftyp`, atau file
   EICAR utuh.
 - `EMBEDDED_MARKUP`: ada HTML/SVG di 1445 byte pertama file.
-- Kode dari probe atau decode (DESIGN §6.1), misalnya `DECODE_FAILED`, `CODEC_NOT_ALLOWED`, atau `TOO_LONG`.
+- Kode dari probe atau decode (DESIGN §6.1 dan §6.2), misalnya `DECODE_FAILED`, `CODEC_NOT_ALLOWED`, atau
+  `TOO_LONG`. Batas resolusi dan durasi juga berlaku pada isi file. `DECODE_FAILED` dengan
+  `exceeds specified max pixel count` di log sandbox berarti ada gambar atau frame di dalam file yang lebih besar
+  dari batas, walaupun header-nya kecil. `TOO_LONG` juga dipakai bila file diputar lebih lama dari yang diklaim
+  header-nya. `MULTIPLE_IMAGES`: file PNG memuat lebih dari satu gambar.
+- Kode langkah sandbox: `PROBE_*`, `DECODE_*` dan `DERIVATIVE_*` (`_FAILED`, `_TIMEOUT`, `_OUTPUT_TOO_LARGE`).
+  `DERIVATIVE_TOO_LARGE` berarti thumbnail atau pratinjau melampaui plafon 8 MiB/64 MiB. Bila kode `_TIMEOUT`
+  sering muncul untuk file yang wajar, periksa beban host sandbox sebelum menaikkan batas apa pun.
 - `SANDBOX_RESULT_INVALID`: perlakukan sebagai insiden (`INCIDENT_RESPONSE.md`). Simpan log worker dan sandbox,
   buat ulang container sandbox (`docker compose up -d --force-recreate media-sandbox`), lalu periksa image-nya.
 - `INGEST_UNAVAILABLE`: retry habis karena clamd, sandbox, atau storage tidak tersedia.

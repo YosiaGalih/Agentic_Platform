@@ -325,7 +325,8 @@ memakai volume temp sendiri; fixture media sudah ada sejak Task 4); tests `unit/
    umask 007 dan mengakses semuanya lewat descriptor dengan `O_NOFOLLOW`. Nama yang bisa diubah sandbox tidak
    pernah diikuti.
 2. **Salinan privat output.** Output diterima hanya bila berupa file biasa dengan `st_nlink == 1`, ukurannya
-   sama dengan yang dilaporkan, dan 0 < ukuran ≤ batas (thumbnail 8 MiB, preview 256 MiB). Output lalu disalin
+   sama dengan yang dilaporkan, dan 0 < ukuran ≤ batas (thumbnail 8 MiB, preview 256 MiB; sejak review M1
+   64 MiB, sama dengan plafon sandbox). Output lalu disalin
    lewat descriptor ke `private/` dan dihapus dari `out/`. Jadi yang diunggah ke storage adalah yang sudah
    divalidasi, walaupun sandbox menulis ulang file sesudahnya.
 3. **Heartbeat sandbox pindah ke spool** (`/spool/sandbox-heartbeat`; sebelumnya di `/tmp` container). Job
@@ -573,6 +574,36 @@ UploadPanel,AssetDetail,RightsPanel}.tsx`, `frontend/src/lib/{upload,types,permi
    - Halaman daftar, detail, thumbnail dan pemutar berjalan di bawah CSP nonce tanpa pelanggaran.
 10. **Tes flaky di CI diperbaiki** (`a40d5f3`). Tes "akses ditolak" sekarang menunggu request bell lewat
     `waitFor`, tidak lagi mengasumsikan request itu sudah terkirim.
+
+*Review independen M1 (2026-12-12) dan tindak lanjutnya.* Tiga reviewer membaca cabang secara terpisah: API,
+upload/storage, dan media. Temuan yang diterima dikerjakan sebelum M2; status di bawah diperbarui per commit.
+1. **Frontend Asset Library** (selesai, `7578839`). Isian form tidak hilang saat versi baru tiba (merge tiga arah
+   dengan pemberitahuan), daftar me-refresh aset PROCESSING dengan backoff sampai 30 detik, dan polling berhenti
+   setelah penolakan final.
+2. **Batas media dari isi file** (selesai). Sebelumnya, batas resolusi dan durasi hanya diperiksa dari header.
+   Perbaikannya, beserta alasannya, ada di DESIGN §6.2: `-max_pixels`, pemeriksaan ukuran ter-kode, durasi hasil
+   decode (yang juga disimpan), aturan satu gambar untuk PNG (`MULTIPLE_IMAGES`), plafon pratinjau
+   (`DERIVATIVE_TOO_LARGE`), dan laporan yang dibatasi. Keputusan terkait:
+   - `PROTOCOL_VERSION` tetap 1 walaupun `DecodeStep` kini wajib membawa `kind`, karena protokolnya belum pernah
+     dirilis.
+   - Spool menolak hasil yang `ok`-nya bertentangan dengan `code`-nya.
+   - Fixture baru `clip_size_switch.mp4` (resolusinya berubah di tengah stream). File bermusuhan lain dibuat oleh
+     tes sendiri (`tests/support/media_files.py`): PNG yang ditempel, dan MP4 yang header-nya mengklaim durasi
+     lebih pendek dari isinya.
+3. **Pemulihan worker** (berikutnya). Job INGEST yang mati membuat versi tertahan di `SCANNING`. Job sandbox yang
+   ditinggalkan menahan ingest sekitar 52 menit. Objek `kbt-media` juga tidak dihapus bila job gagal.
+4. **Purge `kbt-incoming`** (berikutnya). Objek yang dibuat ulang lewat URL PUT yang masih berlaku setelah ingest
+   tidak pernah dihapus.
+5. **Temuan API** (berikutnya):
+   - Reset hak pakai hanya dari status CONFIRMED.
+   - Cursor yang dirusak harus memberi 400, bukan 500.
+   - `media_urls.issue` harus memeriksa jenis aset dan kepemilikan versi.
+   - `_views` harus berhenti memuat semua versi.
+   - Celah tes otorisasi harus ditutup.
+6. **Log dan upload** (berikutnya):
+   - URL bertanda tangan tidak boleh masuk error log nginx.
+   - Logger botocore/urllib3 ditahan di WARNING.
+   - Kuota diambil setelah pemeriksaan proyek.
 
 ---
 

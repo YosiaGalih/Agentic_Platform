@@ -9,7 +9,8 @@ One job, in order, each step failing closed:
    declaration, its first bytes the format of its extension, and they must not look like a web page.
 4. clamd scans it (with signatures recent enough where that fails closed); a detection quarantines it.
 5. The sandbox probes it against the limits, decodes it completely and makes its derivatives. The worker
-   checks the result again: the probe report against the same limits, each output against its format.
+   checks the result again: the probe and decode reports against the same limits, each output against its
+   format. The duration stored is the decoded one, not the one the headers claim.
 6. The original and the derivatives are stored in ``kbt-media``; one transaction then finishes the job (only
    while this claim holds the lease), updates the version and the asset, notifies the uploader and appends
    the audit event.
@@ -56,6 +57,7 @@ from app.domains.media.spool import OUTPUT_ALLOWANCE_BYTES, SandboxRun, SpoolFil
 from app.infrastructure.models import Asset, AssetVersion, UploadIntent
 from app.infrastructure.storage import BUCKETS, ObjectNotFound, ObjectTooLarge, StorageUnavailable
 from app.media_sandbox import derivatives
+from app.media_sandbox.decode import DecodeReport, check_decode
 from app.media_sandbox.limits import DERIVATIVE_LIMITS, PROBE_LIMITS
 from app.media_sandbox.probe import ProbeReport, check_probe, warnings
 from app.media_sandbox.protocol import (
@@ -161,7 +163,9 @@ def ingest_steps(kind: MediaKind, demuxer: str, source: str, limits: MediaLimits
     common = {"input": source, "demuxer": demuxer}
     steps: list[Step] = [
         ProbeStep.model_validate({"op": "probe", **common, "expected_kind": kind.value}),
-        DecodeStep.model_validate({"op": "decode", **common, "timeout_s": decode_cap(kind, limits)}),
+        DecodeStep.model_validate(
+            {"op": "decode", **common, "kind": kind.value, "timeout_s": decode_cap(kind, limits)}
+        ),
     ]
     if kind is not MediaKind.AUDIO:
         steps.append(DerivativesStep.model_validate({"op": "derivatives", **common, "kind": kind.value}))
@@ -307,7 +311,7 @@ class IngestProcessor:
                 return Quarantined(code, verdict.signature, key, scanner)
             limits = self.ctx.settings.media_limits
             run = await self._run_sandbox(workspace, spec.kind, spec.demuxer, source, limits)
-            report = self._accepted_probe(run, spec.kind, limits)
+            report = self._accepted_reports(run, spec.kind, spec.demuxer, limits)
             return await self._store_clean(target, original, spec.mime, run, report, scanner)
         finally:
             spool.remove(workspace)
@@ -371,19 +375,29 @@ class IngestProcessor:
         return run
 
     @staticmethod
-    def _accepted_probe(run: SandboxRun, kind: MediaKind, limits: MediaLimits) -> ProbeReport:
-        """The probe report, validated again and checked against the limits again, on this side."""
-        details = dict(run.result.steps[0].report)
-        details.pop("reasons", None)
-        details.pop("warnings", None)
+    def _accepted_reports(run: SandboxRun, kind: MediaKind, demuxer: str, limits: MediaLimits) -> ProbeReport:
+        """The probe and decode reports (the first two steps of every ingest job), validated again and checked
+        against the limits again, on this side. A video or audio file gets its decoded duration."""
+        probed = dict(run.result.steps[0].report)
+        decoded = dict(run.result.steps[1].report)
+        for details in (probed, decoded):
+            details.pop("reasons", None)
+            details.pop("warnings", None)
         try:
-            report = ProbeReport.model_validate(details)
+            report = ProbeReport.model_validate(probed)
+            decode = DecodeReport.model_validate(decoded)
         except ValidationError:
-            raise SandboxResultInvalid("the probe report does not follow the protocol") from None
-        reasons = check_probe(report, kind.value, sandbox_limits(limits))
+            raise SandboxResultInvalid("a report does not follow the protocol") from None
+        checked = sandbox_limits(limits)
+        reasons = [
+            *check_probe(report, kind.value, checked),
+            *check_decode(decode, kind.value, demuxer, checked),
+        ]
         if reasons:
             raise MediaRejected(reasons[0])
-        return report
+        if kind is MediaKind.IMAGE:
+            return report
+        return report.model_copy(update={"duration_s": decode.duration_s})
 
     async def _store(self, bucket: str, key: str, handle: BinaryIO, content_type: str) -> None:
         try:

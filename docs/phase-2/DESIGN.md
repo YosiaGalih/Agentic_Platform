@@ -263,12 +263,43 @@ sehingga riwayat versi tetap dalam satu proyek.
 `-nostdin -hide_banner -protocol_whitelist file -f <demuxer dipatok>`, plus batas alokasi (`-max_alloc`). Tidak
 pernah memakai input URL, playlist, `concat` demuxer, atau `image2` dengan pola.
 
-Setiap video juga didekode penuh saat ingest (`-f null`; timeout `max(60, 3 × durasi hasil probe)` detik,
-dibatasi `timeout_s` langkah, dihitung di sandbox). File yang rusak ditolak
-saat itu, tidak baru ketahuan saat render. Render membaca **file asli**, bukan salinan kerja 1080p. Alasannya,
+Setiap upload (video, audio, dan gambar) juga didekode penuh saat ingest (`-f null`; timeout
+`max(60, 3 × durasi hasil probe)` detik, dibatasi `timeout_s` langkah, dihitung di sandbox; gambar 60 detik).
+File yang rusak ditolak saat itu, tidak baru ketahuan saat render. Render membaca **file asli**, bukan salinan kerja 1080p. Alasannya,
 crop vertikal (`FILL` ke 1080×1920) dari sumber 4K jauh lebih tajam daripada dari salinan 1080p, dan ingest
 tidak perlu mentranskode. Sumber HDR (PQ/HLG) diterima dengan tanda peringatan; konversi warnanya *best
 effort*.
+
+*Batas ditegakkan pada isi file, bukan hanya pada header* (tindak lanjut review M1, 2026-12-12). ffprobe hanya
+membaca header dan gambar pertama, jadi decode penuh ikut memeriksa batas §6:
+- **Anggaran piksel.** Setiap decode dan derivatif FFmpeg memakai `-max_pixels`: untuk video
+  `sisi panjang × (sisi pendek + 64)` = 8.540.160, untuk gambar dan cover art audio `40.000.000 + 64 × 8192` =
+  40.524.288. Tambahan 64 itu ada karena libavcodec memeriksa lebar yang dibulatkan ke perataan stride (≤ 64).
+  Tanpanya, video potret 2160×3840 yang sah ikut ditolak. Gambar kedua di dalam file, atau resolusi H.264 yang
+  berubah di tengah stream, yang melampaui anggaran → `DECODE_FAILED`. ffprobe sengaja tidak diberi
+  `-max_pixels`, supaya foto yang terlalu besar tetap ditolak dengan `IMAGE_TOO_LARGE`, bukan
+  `DIMENSIONS_UNKNOWN`.
+- **Ukuran ter-kode.** Ukuran ter-kode (coded size) diperiksa bersama ukuran tampil. Dengan begitu SAR < 1 tidak
+  bisa menyembunyikan frame selebar 8640 piksel di balik ukuran tampil 3840.
+- **Durasi.** Untuk video dan audio, durasi hasil decode harus diketahui dan ≤ batas + 0,5 detik (frame terakhir
+  dan padding audio). Kalau tidak, file ditolak dengan `DURATION_UNKNOWN` atau `TOO_LONG`. Yang disimpan
+  (`duration_seconds` dan `probe.duration_s`) adalah durasi hasil decode, bukan klaim header, karena itulah yang
+  akan dibaca render. Video tanpa satu frame pun → `DECODE_FAILED`.
+- **Jumlah gambar.** File gambar minimal memuat satu gambar. PNG harus tepat satu gambar (`MULTIPLE_IMAGES`): dua
+  PNG yang ditempel bukan PNG, dan gambar keduanya tidak pernah dilihat siapa pun. JPEG boleh memuat lebih dari
+  satu (pratinjau MPF dari kamera, gain map foto Ultra HDR). Semua gambarnya didekode dalam anggaran piksel, dan
+  hanya yang pertama dipakai.
+- **Laporan dibatasi.** Laporan sandbox punya batas: bilangan bulat ≤ 2³¹−1, durasi ≤ 10⁷ detik, fps ≤ 10⁶, tanpa
+  NaN/inf, nama codec/format `^[a-z0-9_,.-]{1,64}$`, dan ≤ 16 stream. Worker memvalidasi ulang laporan itu dan
+  menjalankan ulang aturan batasnya.
+- **Pratinjau.** Pratinjau dibuat dengan `-maxrate 4M -bufsize 8M -fs 48MiB`. Plafon output adalah 8 MiB untuk
+  thumbnail dan 64 MiB untuk pratinjau (sebelumnya 256 MiB). Output yang melampauinya → `DERIVATIVE_TOO_LARGE`
+  dari sandbox. Worker tetap menolak output yang lebih besar sebagai `SANDBOX_RESULT_INVALID`.
+- **Risiko sisa.**
+  1. Stream yang berganti resolusi di tengah jalan tetapi tetap dalam anggaran piksel diterima. Sumber dayanya
+     tetap terbatas, dan derivatif diskalakan ke ukuran tetap.
+  2. PNG RGBA 16-bit di atas ~33 MP ditolak oleh `-max_alloc` (256 MiB), walaupun di bawah 40 MP.
+  3. Render (M2) harus membaca hanya gambar pertama dari input gambar, dan juga memakai `-max_pixels`.
 
 ### 6.3 Output render
 - MP4 H.264 High `yuv420p` 30 fps, AAC 48 kHz stereo, `+faststart`.

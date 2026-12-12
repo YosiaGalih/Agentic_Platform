@@ -40,6 +40,7 @@ from tests.support.media import (
     spool_jobs,
     version_of,
 )
+from tests.support.media_files import claim_duration
 from tests.support.sandbox import FIXTURES, SPOOL_DIR
 from tests.support.storage import TestStorage
 
@@ -205,6 +206,9 @@ REJECTIONS = [
     pytest.param(
         "DECODE_FAILED", CLIP[: len(CLIP) * 2 // 3], VIDEO, {}, id="truncated clip"
     ),  # in the sandbox
+    pytest.param(
+        "MULTIPLE_IMAGES", PHOTO + PHOTO, ("Etalase.png", "image/png", "IMAGE"), {}, id="two pngs glued"
+    ),
 ]
 
 
@@ -244,6 +248,25 @@ async def test_an_upload_that_fails_validation_is_rejected_with_its_reason(
             upload.unit,
         )
     ]
+
+
+async def test_a_clip_is_judged_and_kept_by_how_long_it_plays_not_by_what_its_headers_claim(
+    uploader: Uploader, make_context: Factory, admin_db: asyncpg.Connection
+) -> None:
+    # 2 s of video whose headers claim half a second, under a limit of one second.
+    claims_less = await uploader.upload(claim_duration((FIXTURES / "clip_b.mp4").read_bytes(), 0.5), *VIDEO)
+    assert await MediaWorker(make_context(media_max_video_seconds=1)).run_once()
+    version = await version_of(admin_db, claims_less)
+    assert (version["scan_status"], version["reason_code"]) == ("REJECTED", "TOO_LONG")
+    assert version["probe"] is None
+
+    # Within the limits it is accepted, and what a render will read is the decoded length.
+    upload = await uploader.upload(claim_duration(CLIP, 1.5), *VIDEO)
+    assert await MediaWorker(make_context()).run_once()
+    version = await version_of(admin_db, upload)
+    assert version["scan_status"] == "CLEAN"
+    assert float(version["duration_seconds"]) == pytest.approx(2.0, abs=0.01)
+    assert version["probe"]["duration_s"] == pytest.approx(2.0, abs=0.01)
 
 
 # -------------------------------------------------------------------------------------- failing closed

@@ -1,6 +1,7 @@
 """Media checks on ffprobe output (docs/phase-2/DESIGN.md section 6): stream rules, codec allowlists,
-limits on the display size (after rotation and pixel aspect ratio), frame rate, duration and image size.
-The inputs are ffprobe JSON documents as ``probe_argv`` asks for them."""
+limits on the display size (after rotation and pixel aspect ratio) and on the coded size, frame rate,
+duration and image size, and the bounds of every report. The inputs are ffprobe JSON documents as
+``probe_argv`` asks for them."""
 
 from __future__ import annotations
 
@@ -9,6 +10,9 @@ from typing import Any
 
 import pytest
 from app.media_sandbox.probe import (
+    MAX_FPS,
+    MAX_INTEGER,
+    MAX_SECONDS,
     MAX_STREAMS,
     ProbeReport,
     check_probe,
@@ -17,6 +21,7 @@ from app.media_sandbox.probe import (
     warnings,
 )
 from app.media_sandbox.protocol import MediaKindName, SandboxLimits
+from pydantic import ValidationError
 
 LIMITS = SandboxLimits()
 
@@ -215,6 +220,23 @@ def test_the_sample_aspect_ratio_corrects_the_display_width() -> None:
     ]
 
 
+def test_the_coded_size_must_fit_the_limits_too() -> None:
+    # Squeezed for display (sample aspect ratio 1:4): shown at 2160 x 3840, decoded at 8640 x 3840.
+    squeezed = report(document(video_stream(width=8640, height=3840, sample_aspect_ratio="1:4")))
+    assert (squeezed.display_width, squeezed.display_height) == (2160, 3840)
+    assert check_probe(squeezed, "VIDEO", LIMITS) == ["RESOLUTION_TOO_HIGH"]
+    # A 240 MP photo that displays as 3750 x 8000 (30 MP).
+    photo = image("mjpeg", 30000, 8000)
+    photo["streams"][0]["sample_aspect_ratio"] = "1:8"
+    parsed = report(photo, "IMAGE")
+    assert (parsed.display_width, parsed.display_height) == (3750, 8000)
+    assert check_probe(parsed, "IMAGE", LIMITS) == ["IMAGE_TOO_LARGE"]
+    # What cameras and phones make still passes: anamorphic HDV, and portrait 4K stored as landscape frames.
+    assert reasons(document(video_stream(width=1440, height=1080, sample_aspect_ratio="4:3"))) == []
+    phone = document(video_stream(width=3840, height=2160, side_data_list=[{"rotation": 90}]))
+    assert reasons(phone) == []
+
+
 @pytest.mark.parametrize(
     ("avg", "nominal", "expected"),
     [
@@ -360,6 +382,64 @@ def test_malformed_ffprobe_output_never_raises() -> None:
     assert report({"streams": [video_stream(codec_name="H264 <script>")]}).streams[0].codec_name is None
 
 
+def test_absurd_values_are_clamped_and_refused_for_what_they_are() -> None:
+    huge = 10**12 - 1  # twelve digits: the most ffprobe's output is read as
+    raw = document(
+        video_stream(
+            width=huge,
+            height=huge,
+            sample_aspect_ratio="999999999:1",
+            avg_frame_rate="999999999/1",
+            duration=str(huge),
+        ),
+        duration=str(huge),
+    )
+    raw["format"]["nb_streams"] = huge
+    parsed = report(raw)
+    assert parsed.streams[0].width == parsed.streams[0].height == MAX_INTEGER
+    assert (parsed.display_width, parsed.display_height) == (MAX_INTEGER, MAX_INTEGER)
+    assert (parsed.duration_s, parsed.fps, parsed.stream_count) == (MAX_SECONDS, MAX_FPS, MAX_INTEGER)
+    assert check_probe(parsed, "VIDEO", LIMITS) == [
+        "TOO_MANY_STREAMS",
+        "RESOLUTION_TOO_HIGH",
+        "FPS_TOO_HIGH",
+        "TOO_LONG",
+    ]
+    # What the sandbox reports, the worker can validate again.
+    assert ProbeReport.model_validate(parsed.model_dump(mode="json")) == parsed
+    assert report(document(video_stream(index=-1))).streams == ()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"duration_s": float("nan")},
+        {"duration_s": float("inf")},
+        {"duration_s": -1.0},
+        {"fps": float("nan")},
+        {"fps": 0.0},
+        {"display_width": -1920},
+        {"display_width": 0},
+        {"display_height": MAX_INTEGER + 1},
+        {"rotation": 45},
+        {"format_name": "<script>alert(1)</script>"},
+        {"format_name": "x" * 65},
+        {"stream_count": -1},
+        {"streams": [{"index": 0, "codec_type": "video"}] * (MAX_STREAMS + 1)},
+        {"streams": [{"index": 0, "codec_type": "video", "width": -1}]},
+        {"streams": [{"index": 0, "codec_type": "video", "codec_name": "H264 \u202e"}]},
+        {"streams": [{"index": -1, "codec_type": "video"}]},
+        {"streams": [{"index": 0, "codec_type": "audio", "sample_rate": float("inf")}]},
+    ],
+    ids=lambda change: next(iter(change)),
+)
+def test_the_worker_refuses_a_report_the_sandbox_could_not_have_made(change: dict[str, Any]) -> None:
+    valid = report(document(video_stream(), audio_stream())).model_dump(mode="json")
+    assert ProbeReport.model_validate(valid).duration_s == 12.0
+    with pytest.raises(ValidationError):
+        ProbeReport.model_validate({**valid, **change})
+
+
 @pytest.mark.parametrize(
     ("demuxer", "kind"), [("mov", "VIDEO"), ("png_pipe", "IMAGE"), ("jpeg_pipe", "IMAGE"), ("mp3", "AUDIO")]
 )
@@ -383,6 +463,7 @@ def test_probe_argv(demuxer: str, kind: MediaKindName) -> None:
     assert argv[-2:] == ["-i", f"file:{source}"]
     assert ("-enable_drefs" in argv) == (demuxer == "mov")
     assert ("-read_intervals" in argv) == (kind == "IMAGE")
+    assert "-max_pixels" not in argv  # the size of the first picture is what the limits check
     assert not any(token in " ".join(argv) for token in ("http", "concat", "%d", "pipe:"))
 
 

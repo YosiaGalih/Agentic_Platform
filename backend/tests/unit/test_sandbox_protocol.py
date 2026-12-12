@@ -29,6 +29,11 @@ def probe(**overrides: Any) -> dict[str, Any]:
     return {"op": "probe", "input": "original", "demuxer": "mov", "expected_kind": "VIDEO", **overrides}
 
 
+def decode(**overrides: Any) -> dict[str, Any]:
+    step = {"op": "decode", "input": "original", "demuxer": "mov", "kind": "VIDEO", "timeout_s": 60}
+    return {**step, **overrides}
+
+
 def envelope(*steps: dict[str, Any], **overrides: Any) -> dict[str, Any]:
     return {
         "version": 1,
@@ -47,7 +52,7 @@ def test_a_full_ingest_job_is_accepted() -> None:
     job = parse(
         envelope(
             probe(),
-            {"op": "decode", "input": "original", "demuxer": "mov", "timeout_s": 60},
+            decode(),
             {"op": "derivatives", "input": "original", "demuxer": "mov", "kind": "VIDEO"},
         )
     )
@@ -68,8 +73,9 @@ def test_a_full_ingest_job_is_accepted() -> None:
         {key: value for key, value in envelope().items() if key != "limits"},
         envelope(probe(unexpected=True)),
         envelope({"op": "shell", "input": "original", "demuxer": "mov"}),
-        envelope({"op": "decode", "input": "original", "demuxer": "mov", "timeout_s": 7201}),
-        envelope({"op": "decode", "input": "original", "demuxer": "mov", "timeout_s": "60"}),
+        envelope(decode(timeout_s=7201)),
+        envelope(decode(timeout_s="60")),
+        envelope({key: value for key, value in decode().items() if key != "kind"}),
     ],
     ids=[
         "extra field",
@@ -83,6 +89,7 @@ def test_a_full_ingest_job_is_accepted() -> None:
         "unknown op",
         "decode too long",
         "timeout as text",
+        "decode without a kind",
     ],
 )
 def test_malformed_jobs_are_refused(document: dict[str, Any]) -> None:
@@ -147,6 +154,8 @@ def test_the_kind_must_match_the_demuxer(demuxer: str, kind: str) -> None:
                 {"op": "derivatives", "input": "original", "demuxer": demuxer, "kind": kind},
             )
         )
+    with pytest.raises(ValidationError, match="does not read"):
+        parse(envelope(decode(demuxer=demuxer, kind=kind)))
 
 
 def test_derivatives_need_an_earlier_probe_of_the_same_input_and_kind() -> None:
@@ -155,13 +164,20 @@ def test_derivatives_need_an_earlier_probe_of_the_same_input_and_kind() -> None:
         parse(envelope(derivatives, probe()))
     with pytest.raises(ValidationError, match="earlier probe"):
         parse(envelope(probe(input="other"), derivatives))
-    with pytest.raises(ValidationError, match="earlier probe"):
+    with pytest.raises(ValidationError, match="two kinds"):
         parse(envelope(probe(expected_kind="AUDIO"), derivatives))
+
+
+def test_a_decode_reads_its_input_as_the_kind_it_was_probed_as() -> None:
+    assert parse(envelope(decode())).steps[0].kind == "VIDEO"  # a decode needs no probe
+    assert parse(envelope(probe(), decode())).steps[1].kind == "VIDEO"
+    with pytest.raises(ValidationError, match="two kinds"):
+        parse(envelope(probe(expected_kind="AUDIO"), decode()))
 
 
 def test_one_input_is_read_with_one_demuxer() -> None:
     with pytest.raises(ValidationError, match="two demuxers"):
-        parse(envelope(probe(), {"op": "decode", "input": "original", "demuxer": "mp3", "timeout_s": 60}))
+        parse(envelope(probe(), decode(demuxer="mp3", kind="AUDIO")))
 
 
 def test_the_default_limits_are_the_media_ceilings() -> None:

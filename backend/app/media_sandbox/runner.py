@@ -6,7 +6,8 @@ A step that fails stops the job: later steps are reported as ``SKIPPED``. Every 
 invalid one (``JOB_INVALID``) or one that hit an unexpected error (``SANDBOX_ERROR``), so the dispatcher never
 waits for nothing. A decode after a probe of the same input gets at most three times the probed duration (at
 least a minute) within the job's own cap: software decoding runs faster than real time, so a slower decode is
-a decoder stuck on hostile input, and it must not hold the sandbox for the whole cap.
+a decoder stuck on hostile input, and it must not hold the sandbox for the whole cap. After a decode, the
+derivatives of a video are timed by the decoded duration, not by the one the headers claim.
 
 Nothing the job file says is trusted beyond its validated fields: input files must be regular files (not
 links) inside ``in/``; outputs are written under fixed names into ``out/`` and reported only if they are
@@ -35,6 +36,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from app.media_sandbox import commands, derivatives
+from app.media_sandbox.decode import DecodeReport, check_decode, parse_progress
 from app.media_sandbox.limits import (
     DERIVATIVE_LIMITS,
     PROBE_LIMITS,
@@ -184,15 +186,23 @@ def decode_timeout(step: DecodeStep, report: ProbeReport | None) -> int:
     return min(step.timeout_s, scaled)
 
 
-def _decode(step: DecodeStep, source: Path, report: ProbeReport | None, execute: Execute) -> StepResult:
-    run = execute(commands.decode_argv(source, step.demuxer), decode_limits(decode_timeout(step, report)))
+def _decode(
+    step: DecodeStep, source: Path, report: ProbeReport | None, limits: SandboxLimits, execute: Execute
+) -> tuple[StepResult, DecodeReport | None]:
+    argv = commands.decode_argv(source, step.demuxer, commands.max_pixels(step.kind, limits))
+    run = execute(argv, decode_limits(decode_timeout(step, report)))
     failure = _failed_run(run, "DECODE")
     # Section 8: a decode passes only with no error at all (ffmpeg logs at the "error" level only).
     if failure is None and run.stderr.strip():
         failure = "DECODE_FAILED"
     if failure is not None:
-        return _step_result("decode", failure, {"error": _excerpt(run.stderr)})
-    return _step_result("decode", "OK")
+        return _step_result("decode", failure, {"error": _excerpt(run.stderr)}), None
+    decoded = parse_progress(run.stdout)
+    if decoded is None:
+        return _step_result("decode", "DECODE_FAILED", {"error": "no final progress report"}), None
+    reasons = check_decode(decoded, step.kind, step.demuxer, limits)
+    details = {**decoded.model_dump(mode="json"), "reasons": reasons}
+    return _step_result("decode", reasons[0] if reasons else "OK", details), (None if reasons else decoded)
 
 
 def _fresh_output(layout: JobLayout, name: str) -> Path:
@@ -212,22 +222,32 @@ def _written_output(target: Path) -> OutputFile:
 
 
 def _derivatives(
-    step: DerivativesStep, source: Path, layout: JobLayout, report: ProbeReport, execute: Execute
+    step: DerivativesStep,
+    source: Path,
+    layout: JobLayout,
+    report: ProbeReport,
+    limits: SandboxLimits,
+    execute: Execute,
 ) -> StepResult:
     builders = []
     if step.kind in ("VIDEO", "IMAGE"):
         builders.append((derivatives.THUMBNAIL_NAME, derivatives.thumbnail_argv))
     if step.kind == "VIDEO":
         builders.append((derivatives.PREVIEW_NAME, derivatives.preview_argv))
+    budget = commands.max_pixels(step.kind, limits)
     outputs: list[OutputFile] = []
     try:
         for name, build in builders:
             target = _fresh_output(layout, name)
-            run = execute(build(source, target, step.demuxer, report), DERIVATIVE_LIMITS)
+            run = execute(build(source, target, step.demuxer, report, budget), DERIVATIVE_LIMITS)
             failure = _failed_run(run, "DERIVATIVE")
             if failure is not None:
                 return _step_result("derivatives", failure, {"output": name, "error": _excerpt(run.stderr)})
-            outputs.append(_written_output(target))
+            output = _written_output(target)
+            if output.size > derivatives.MAX_OUTPUT_BYTES[name]:
+                details = {"output": name, "size": output.size}
+                return _step_result("derivatives", "DERIVATIVE_TOO_LARGE", details)
+            outputs.append(output)
     except (_OutputInvalid, FileNotFoundError) as exc:
         return _step_result("derivatives", "OUTPUT_INVALID", {"error": str(exc)[:200]})
     return _step_result("derivatives", "OK", outputs=tuple(o.model_dump() for o in outputs))
@@ -267,10 +287,13 @@ def process_job_dir(
             if report is not None:
                 probes[step.input] = report
         elif isinstance(step, DecodeStep):
-            result = _decode(step, source, probes.get(step.input), execute)
+            probed = probes.get(step.input)
+            result, decoded = _decode(step, source, probed, envelope.limits, execute)
+            if probed is not None and decoded is not None and step.kind != "IMAGE":
+                probes[step.input] = probed.model_copy(update={"duration_s": decoded.duration_s})
         else:
             # The envelope guarantees an earlier probe of this input; it passed, or this step was skipped.
-            result = _derivatives(step, source, layout, probes[step.input], execute)
+            result = _derivatives(step, source, layout, probes[step.input], envelope.limits, execute)
         results.append(result)
     return JobResult(
         version=PROTOCOL_VERSION, job_id=job_id, code="OK", steps=tuple(results), tool_versions=versions

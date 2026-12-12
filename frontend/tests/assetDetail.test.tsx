@@ -243,6 +243,28 @@ describe('Asset scan outcome', () => {
     expect(screen.queryByRole('button', { name: 'Unduh file asli' })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['MULTIPLE_IMAGES', 'File PNG memuat lebih dari satu gambar.'],
+    ['TOO_LONG', 'Durasi melebihi batas.'],
+    ['DERIVATIVE_TOO_LARGE', 'Thumbnail atau pratinjau dari file ini melampaui batas ukuran.'],
+    ['SOMETHING_NEW', 'Kode alasan: SOMETHING_NEW.'],
+  ])('says why a file was rejected (%s)', async (code, reason) => {
+    renderDetail(
+      producer,
+      assetFixture({
+        status: 'REJECTED',
+        thumbnail: null,
+        latest_version: assetVersion({ scan_status: 'REJECTED', reason_code: code }),
+      }),
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      `File ditolak: ${reason} Upload ulang file yang benar.`,
+    );
+    expect(screen.getByTestId('asset-status')).toHaveTextContent('Ditolak');
+    expect(screen.queryByRole('button', { name: 'Putar pratinjau' })).not.toBeInTheDocument();
+  });
+
   it('shows the ingest warnings of a ready file', async () => {
     renderDetail(viewer, assetFixture({ latest_version: assetVersion({ warnings: ['HDR_SOURCE'] }) }));
 

@@ -110,12 +110,19 @@ class ProbeStep(_Message):
 
 
 class DecodeStep(_Message):
-    """Decode every video and audio stream of the input completely; any decoder error fails the step."""
+    """Decode every video and audio stream of the input completely, every picture within the pixel budget of
+    ``kind``; any decoder error fails the step, and so does what the decode reveals against the limits."""
 
     op: Literal["decode"]
     input: SafeName
     demuxer: Demuxer
+    kind: MediaKindName
     timeout_s: int = Field(ge=10, le=7200)
+
+    @model_validator(mode="after")
+    def _kind_matches_demuxer(self) -> DecodeStep:
+        _check_kind(self.demuxer, self.kind)
+        return self
 
 
 class DerivativesStep(_Message):
@@ -150,10 +157,10 @@ class JobEnvelope(_Message):
                 raise ValueError(f"{step.input} is read with two demuxers")
             if isinstance(step, ProbeStep):
                 probed[step.input] = step
+            elif earlier is not None and earlier.expected_kind != step.kind:
+                raise ValueError(f"{step.input} is read as two kinds")
             # Derivatives are sized from the probe (display size after rotation and pixel aspect ratio).
-            elif isinstance(step, DerivativesStep) and (
-                earlier is None or earlier.expected_kind != step.kind
-            ):
+            elif isinstance(step, DerivativesStep) and earlier is None:
                 raise ValueError(f"derivatives of {step.input} need an earlier probe of the same kind")
         return self
 

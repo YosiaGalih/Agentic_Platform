@@ -22,7 +22,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from app.media_sandbox import commands, runner
+from app.media_sandbox import commands, derivatives, runner
 from app.media_sandbox.derivatives import preview_argv, preview_size, thumbnail_argv, thumbnail_size
 from app.media_sandbox.limits import (
     DERIVATIVE_LIMITS,
@@ -36,9 +36,32 @@ from app.media_sandbox.limits import (
     run_process,
 )
 from app.media_sandbox.probe import ProbeReport, parse_probe
-from app.media_sandbox.protocol import MAX_RESULT_FILE_BYTES, DecodeStep, JobLayout, JobResult, StepResult
+from app.media_sandbox.protocol import (
+    MAX_RESULT_FILE_BYTES,
+    DecodeStep,
+    JobLayout,
+    JobResult,
+    SandboxLimits,
+    StepResult,
+)
 
 OK = CompletedRun(0, b"", b"")
+VIDEO_BUDGET = 3840 * (2160 + 64)  # the -max_pixels of a video under the default limits
+IMAGE_BUDGET = 40_000_000 + 64 * 8192
+
+
+def progress(frames: int | None, seconds: float | None, *, end: bool = True) -> bytes:
+    """What ``-progress pipe:1`` writes: an early report, then the last one (``progress=end``)."""
+    lines = ["frame=0", "out_time_us=N/A", "progress=continue"]
+    lines += [] if frames is None else [f"frame={frames}"]
+    lines += ["fps=0.00", "stream_0_0_q=-0.0", "bitrate=N/A", "total_size=N/A"]
+    lines += [f"out_time_us={'N/A' if seconds is None else round(seconds * 1_000_000)}"]
+    lines += ["out_time=00:00:12.000000", "dup_frames=0", "drop_frames=0", "speed=  12x"]
+    lines += [f"progress={'end' if end else 'continue'}"]
+    return ("\n".join(lines) + "\n").encode()
+
+
+DECODED = CompletedRun(0, progress(360, 12.0), b"")  # the 12 s of CLIP at 30 fps
 
 CLIP: dict[str, Any] = {
     "streams": [
@@ -91,7 +114,7 @@ SONG: dict[str, Any] = {
 
 def steps(kind: str = "VIDEO", demuxer: str = "mov", source: str = "original") -> list[dict[str, Any]]:
     probe = {"op": "probe", "input": source, "demuxer": demuxer, "expected_kind": kind}
-    decode = {"op": "decode", "input": source, "demuxer": demuxer, "timeout_s": 300}
+    decode = {"op": "decode", "input": source, "demuxer": demuxer, "kind": kind, "timeout_s": 300}
     derive = {"op": "derivatives", "input": source, "demuxer": demuxer, "kind": kind}
     return [probe, decode, derive]
 
@@ -131,7 +154,7 @@ class FakeTools:
     def __init__(
         self,
         probe: dict[str, Any] | CompletedRun | None = None,
-        decode: CompletedRun = OK,
+        decode: CompletedRun = DECODED,
         writers: dict[str, Writer] | None = None,
     ) -> None:
         self.probe = CLIP if probe is None else probe
@@ -176,6 +199,7 @@ def test_a_video_job_is_probed_decoded_and_gets_a_thumbnail_and_a_preview(tmp_pa
     probe = result.steps[0].report
     assert (probe["display_width"], probe["display_height"], probe["duration_s"]) == (1920, 1080, 12.0)
     assert (probe["reasons"], probe["warnings"]) == ([], [])
+    assert result.steps[1].report == {"duration_s": 12.0, "frames": 360, "reasons": []}
     assert [(o.name, o.size) for o in result.steps[2].outputs] == [("thumb.jpg", 1000), ("preview.mp4", 1000)]
     assert [limits for _, limits in tools.calls] == [
         PROBE_LIMITS,
@@ -207,8 +231,11 @@ def test_every_command_is_a_pinned_tool_with_the_mandatory_options(tmp_path: Pat
         assert "-threads" in before_input
         if argv[0] == commands.FFMPEG:
             assert "-nostdin" in before_input
+            # Every picture FFmpeg decodes, wherever it is in the file, fits the limits of a video.
+            assert before_input[before_input.index("-max_pixels") + 1] == str(VIDEO_BUDGET)
         else:
             assert "-nostdin" not in argv  # ffprobe has no such option; its stdin is /dev/null
+            assert "-max_pixels" not in argv  # it reads the first picture, whose size the limits check
     assert [argv[-2:] for argv, _ in tools.calls[2:]] == [
         ["-n", f"file:{layout.output('thumb.jpg')}"],  # never overwrites
         ["-n", f"file:{layout.output('preview.mp4')}"],
@@ -340,7 +367,9 @@ def test_a_refused_file_reports_every_reason_and_stops_the_job(tmp_path: Path) -
         ),
         (CompletedRun(1, b"", b""), "DECODE_FAILED"),
         (CompletedRun(None, b"", b"", timed_out=True), "DECODE_TIMEOUT"),
-        (CompletedRun(0, b"", b"\n  \n"), "OK"),
+        (CompletedRun(0, progress(360, 12.0), b"\n  \n"), "OK"),
+        (CompletedRun(0, b"", b""), "DECODE_FAILED"),  # no report of what was decoded
+        (CompletedRun(0, progress(360, 12.0, end=False), b""), "DECODE_FAILED"),
     ],
 )
 def test_a_decode_passes_only_without_any_error(tmp_path: Path, run: CompletedRun, code: str) -> None:
@@ -350,6 +379,69 @@ def test_a_decode_passes_only_without_any_error(tmp_path: Path, run: CompletedRu
         assert result.steps[2].code == "SKIPPED"
     if run.stderr.startswith(b"[h264"):
         assert result.steps[1].report == {"error": "[h264] Invalid NAL unit size (802 > 73)."}
+
+
+@pytest.mark.parametrize(
+    ("decoded", "limits", "code"),
+    [
+        (progress(360, 12.0), {}, "OK"),
+        (progress(27_000, 900.0), {}, "TOO_LONG"),  # the headers said 12 s
+        (progress(372, 12.4), {"video_max_seconds": 12}, "OK"),  # the last frame and audio padding
+        (progress(378, 12.6), {"video_max_seconds": 12}, "TOO_LONG"),
+        (progress(360, None), {}, "DURATION_UNKNOWN"),
+        (progress(0, 12.0), {}, "DECODE_FAILED"),  # not a single frame
+    ],
+)
+def test_what_the_decode_reveals_is_checked_against_the_limits(
+    tmp_path: Path, decoded: bytes, limits: dict[str, int], code: str
+) -> None:
+    tools = FakeTools(decode=CompletedRun(0, decoded, b""))
+    result, _ = run_job(make_job(tmp_path, limits=limits), tools)
+    assert result.steps[1].code == code
+    assert result.steps[1].report["reasons"] == ([] if code == "OK" else [code])
+    if code != "OK":
+        assert result.steps[2].code == "SKIPPED"
+        assert len(tools.calls) == 2
+
+
+def test_the_derivatives_of_a_clip_follow_its_decoded_duration(tmp_path: Path) -> None:
+    # The headers claim 12 s; the file plays 1.2 s: the thumbnail is taken from the middle of what plays.
+    decoded = CompletedRun(0, progress(36, 1.2), b"")
+    result, tools = run_job(make_job(tmp_path), FakeTools(decode=decoded))
+    assert codes(result)[2] == ("derivatives", "OK", True)
+    thumbnail = tools.calls[2][0]
+    assert thumbnail[thumbnail.index("-ss") + 1] == "0.600"
+
+
+@pytest.mark.parametrize(
+    ("demuxer", "frames", "code"),
+    [
+        ("png_pipe", 1, "OK"),
+        ("png_pipe", 2, "MULTIPLE_IMAGES"),  # two PNG files glued together
+        ("jpeg_pipe", 2, "OK"),  # a camera preview or an Ultra HDR gain map after the photo
+        ("jpeg_pipe", 0, "DECODE_FAILED"),
+    ],
+)
+def test_an_image_is_one_picture(tmp_path: Path, demuxer: str, frames: int, code: str) -> None:
+    photo = copy.deepcopy(PHOTO)
+    photo["streams"][0]["codec_name"] = "png" if demuxer == "png_pipe" else "mjpeg"
+    decoded = CompletedRun(0, progress(frames, frames * 0.04), b"")
+    tools = FakeTools(probe=photo, decode=decoded)
+    result, _ = run_job(make_job(tmp_path, steps("IMAGE", demuxer)), tools)
+    assert result.steps[1].code == code
+    decode = tools.calls[1][0]
+    assert decode[decode.index("-max_pixels") + 1] == str(IMAGE_BUDGET)
+    if code == "OK":
+        assert result.steps[2].code == "OK"
+        assert "-ss" not in tools.calls[2][0]  # an image keeps no duration, decoded or not
+
+
+def test_a_derivative_above_its_ceiling_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(derivatives, "MAX_OUTPUT_BYTES", {"thumb.jpg": 1000, "preview.mp4": 999})
+    result, _ = run_job(make_job(tmp_path))
+    step = result.steps[2]
+    assert (step.code, step.ok, step.outputs) == ("DERIVATIVE_TOO_LARGE", False, ())
+    assert step.report == {"output": "preview.mp4", "size": 1000}
 
 
 def test_error_excerpts_are_one_short_line_of_printable_ascii() -> None:
@@ -496,24 +588,56 @@ def _report(duration: str | None = "12.0", rotation: int | None = None) -> Probe
 def test_derivative_commands_follow_the_display_orientation_and_strip_metadata() -> None:
     source, target = Path("/spool/jobs/j/in/original"), Path("/spool/jobs/j/out/thumb.jpg")
     portrait = _report(rotation=90)
-    thumbnail = thumbnail_argv(source, target, "mov", portrait)
+    thumbnail = thumbnail_argv(source, target, "mov", portrait, VIDEO_BUDGET)
     assert thumbnail[thumbnail.index("-vf") + 1] == "scale=360:640:flags=bicubic,setsar=1"
     assert thumbnail[thumbnail.index("-ss") + 1] == "1.000"
     assert thumbnail.index("-ss") < thumbnail.index("-i")
     assert thumbnail[thumbnail.index("-frames:v") + 1] == "1"
     assert thumbnail[thumbnail.index("-map") + 1] == "0:V:0"  # never cover art
-    preview = preview_argv(source, target.with_name("preview.mp4"), "mov", portrait)
+    preview = preview_argv(source, target.with_name("preview.mp4"), "mov", portrait, VIDEO_BUDGET)
     assert preview[preview.index("-vf") + 1] == "scale=480:854:flags=bicubic,setsar=1,format=yuv420p"
-    for option, value in (("-t", "30"), ("-fpsmax", "30"), ("-c:v", "libx264"), ("-movflags", "+faststart")):
+    for option, value in (
+        ("-t", "30"),
+        ("-fpsmax", "30"),
+        ("-c:v", "libx264"),
+        ("-movflags", "+faststart"),
+        # Whatever the picture, the preview stays far below its ceiling.
+        ("-maxrate", "4M"),
+        ("-bufsize", "8M"),
+        ("-fs", str(48 * 1024 * 1024)),
+    ):
         assert preview[preview.index(option) + 1] == value
+    assert int(preview[preview.index("-fs") + 1]) < derivatives.MAX_OUTPUT_BYTES["preview.mp4"]
     assert "0:a:0?" in preview
     for argv in (thumbnail, preview):
         assert {"-sn", "-dn"} <= set(argv)
         assert argv[argv.index("-map_metadata") + 1] == "-1"
         assert argv[argv.index("-map_chapters") + 1] == "-1"
         assert argv[-2] == "-n"
-    short = thumbnail_argv(source, target, "mov", _report(duration="1.2"))
+        assert argv.index("-max_pixels") < argv.index("-i")
+        assert argv[argv.index("-max_pixels") + 1] == str(VIDEO_BUDGET)
+    short = thumbnail_argv(source, target, "mov", _report(duration="1.2"), VIDEO_BUDGET)
     assert short[short.index("-ss") + 1] == "0.600"
+
+
+def test_the_pixel_budget_lets_every_accepted_picture_through_in_either_orientation() -> None:
+    limits = SandboxLimits()
+    assert commands.max_pixels("VIDEO", limits) == VIDEO_BUDGET
+    assert commands.max_pixels("IMAGE", limits) == commands.max_pixels("AUDIO", limits) == IMAGE_BUDGET
+
+    def checked(width: int, height: int) -> int:  # what libavcodec compares with the budget
+        return -(-width // commands.DECODER_ALIGNMENT) * commands.DECODER_ALIGNMENT * height
+
+    for width, height in ((3840, 2160), (2160, 3840), (3839, 2159), (2159, 3839)):
+        assert checked(width, height) <= VIDEO_BUDGET
+    for width, height in ((8192, 4882), (4883, 8191), (6325, 6324), (8191, 4883)):
+        assert width * height <= limits.image_max_pixels
+        assert checked(width, height) <= IMAGE_BUDGET
+    small = SandboxLimits(video_max_long_side=320, video_max_short_side=240)
+    assert checked(240, 320) <= commands.max_pixels("VIDEO", small) < 640 * 480
+    # What a hostile file hides beyond the first picture does not fit.
+    assert VIDEO_BUDGET < 7680 * 4320  # an H.264 stream that switches to 8K mid-way
+    assert IMAGE_BUDGET < 12000 * 8000  # a second, larger PNG glued to the first
 
 
 def test_derivatives_need_the_display_size() -> None:
@@ -521,7 +645,7 @@ def test_derivatives_need_the_display_size() -> None:
     clip["streams"][0]["width"] = None
     report = parse_probe(clip, "VIDEO")
     with pytest.raises(ValueError, match="display size"):
-        thumbnail_argv(Path("/in"), Path("/out"), "mov", report)
+        thumbnail_argv(Path("/in"), Path("/out"), "mov", report, VIDEO_BUDGET)
 
 
 # Spool handling ------------------------------------------------------------------------------------------
@@ -863,7 +987,7 @@ def test_decode_limits_follow_the_timeout() -> None:
 
 
 def _decode_step(timeout_s: int) -> DecodeStep:
-    return DecodeStep(op="decode", input="original", demuxer="mov", timeout_s=timeout_s)
+    return DecodeStep(op="decode", input="original", demuxer="mov", kind="VIDEO", timeout_s=timeout_s)
 
 
 @pytest.mark.parametrize(

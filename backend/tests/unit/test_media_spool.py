@@ -91,7 +91,7 @@ def envelope_for(workspace: Workspace, kind: str = "VIDEO") -> JobEnvelope:
     name, demuxer = INPUTS[kind]
     steps: list[dict[str, Any]] = [
         {"op": "probe", "input": name, "demuxer": demuxer, "expected_kind": kind},
-        {"op": "decode", "input": name, "demuxer": demuxer, "timeout_s": 60},
+        {"op": "decode", "input": name, "demuxer": demuxer, "kind": kind, "timeout_s": 60},
     ]
     if kind != "AUDIO":
         steps.append({"op": "derivatives", "input": name, "demuxer": demuxer, "kind": kind})
@@ -498,6 +498,14 @@ def _code_with_spaces(document: dict[str, Any]) -> None:
     document["steps"][0]["code"] = "OK BUT NOT"
 
 
+def _passed_with_a_refusal(document: dict[str, Any]) -> None:
+    document["steps"][1].update(ok=True, code="TOO_LONG")
+
+
+def _failed_with_ok(document: dict[str, Any]) -> None:
+    document["steps"][1].update(ok=False, code="OK")
+
+
 def _five_gib_output(document: dict[str, Any]) -> None:
     document["steps"][2]["outputs"][1]["size"] = 5 * 1024**3
 
@@ -527,6 +535,8 @@ def _path_as_a_name(document: dict[str, Any]) -> None:
         _output_on_a_probe,
         _outputs_of_a_failed_step,
         _code_with_spaces,
+        _passed_with_a_refusal,
+        _failed_with_ok,
         _five_gib_output,
         _unknown_field,
         _another_version,
