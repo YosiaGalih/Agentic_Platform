@@ -1091,17 +1091,113 @@ tests `unit/test_storyboard_spec.py`, `integration/test_storyboards.py`.
 - Route: `GET/POST /…/{id}/renders`, `GET /…/{id}/renders/{render_id}`, `GET /…/{id}/versions`,
   `GET /…/{id}/versions/{version_id}`, `POST /…/{id}/versions/{version_id}/media-url`.
 
-- [ ] Test integrasi penuh (S3 + sandbox nyata): render pertama → v1 + 4 `version_inputs` + REVIEW; render kedua
+- [x] Test integrasi penuh (S3 + sandbox nyata): render pertama → v1 + 4 `version_inputs` + REVIEW; render kedua
   → v2; `clip_rotated.mp4` di profil vertikal tegak (Review Focus 2).
-- [ ] Test negatif: aset diarsip setelah storyboard → 409 `STORYBOARD_INVALID`; aset dikarantina antara request
+- [x] Test negatif: aset diarsip setelah storyboard → 409 `STORYBOARD_INVALID`; aset dikarantina antara request
   dan job → FAILED `ASSET_UNAVAILABLE`; `result.json` palsu → FAILED `SANDBOX_RESULT_INVALID`; dua request
   bersamaan → satu 409.
-- [ ] Test media-url: Marketing Op (`creative.read`) → 200 + audit; Finance → 403; unit lain → 404.
-- [ ] Sisa objek (review M1 #3): objek yang diunggah untuk render yang hasilnya tidak pernah tercatat
+- [x] Test media-url: Marketing Op (`creative.read`) → 200 + audit; Finance → 403; unit lain → 404.
+- [x] Sisa objek (review M1 #3): objek yang diunggah untuk render yang hasilnya tidak pernah tercatat
   dihapus saat render berakhir FAILED, seperti `IngestProcessor._discard`. Sweep versi terdampar
   (`IngestProcessor.stranded`) hanya mencakup versi UPLOAD. Versi RENDER yang pernah `SCANNING` butuh
   aturannya sendiri.
-- [ ] Commit `feat(phase-2): render pipeline with QA, versions and recorded inputs`.
+- [x] Commit `feat(phase-2): render pipeline with QA, versions and recorded inputs` (dipecah, as-built 9).
+
+*As-built (Task 12):*
+1. **Permintaan render** (`app/domains/creative/renders.py`).
+   - Body hanya `{storyboard_id}`; profil diambil dari storyboard. Bentuk `{storyboard_version, profile}` di
+     DESIGN §5.2 tidak dipakai, karena profil yang berbeda dari storyboard tidak punya arti.
+   - Butuh `creative.edit` dan `assets.read` di unit proyek, seperti menulis storyboard (galatnya menyebut aset
+     terpilih), plus `Idempotency-Key`. Retry dengan kunci dan request yang sama mengembalikan render yang sama,
+     apa pun yang terjadi sesudahnya; kunci yang sama dengan request lain → 409 `IDEMPOTENCY_KEY_REUSED`.
+   - `RENDER_INPUT_TOO_LARGE` tidak ada. Total input di atas batas menjadi 409 `STORYBOARD_INVALID` dengan field
+     error `inputs_too_large`, seperti aturan storyboard lain yang dicek ulang terhadap katalog saat ini.
+   - `PLANNED` dan `REVIEW` → `EDITING`. Render dari `REVIEW` tidak menaikkan ronde revisi; keputusan
+     `REQUEST_CHANGES` yang menaikkannya (Task 14).
+   - Tidak ada rate limit render per pengguna. Satu render aktif per proyek (409 `RENDER_ALREADY_ACTIVE`,
+     index unik parsial `ux_render_jobs_one_active_per_project`) sudah membatasi beban sandbox per proyek.
+   - Role DB API hanya punya `SELECT, INSERT` pada `render_jobs` (tanpa `UPDATE`), dan policy restrictive
+     `render_jobs_api_inserts_queued` membatasi INSERT pada render `QUEUED` tanpa kolom hasil. Hasil render
+     hanya ditulis worker.
+2. **Job render** (`app/domains/media/render.py`, `RenderProcessor`). Urutannya ada di docstring modul.
+   Yang berbeda dari Interfaces:
+   - Storyboard dicek ulang tiga kali: saat request (409), saat job mulai (`ASSET_UNAVAILABLE`, atau
+     `STORYBOARD_INVALID` bila batas diturunkan), dan dalam transaksi yang mencatat versi. Cek terakhir
+     mengunci baris katalog sampai versi tercatat, jadi input yang dicatat memang bisa dipakai saat itu.
+   - Proyek harus `EDITING` atau `QA` selama job; selain itu render gagal `PROJECT_STATUS_CHANGED`.
+   - Setiap file asli diunduh ke spool. Ukuran dan SHA-256-nya harus sama dengan yang tercatat saat diterima:
+     `INPUT_NOT_FOUND` (objek hilang) atau `INPUT_INTEGRITY_FAILED` (storage menyajikan byte lain).
+   - Spool harus muat input + `RENDER_ROOM_BYTES` = 3 × 1 GiB (video di `out/`, salinan worker, segmen di
+     `work/`) + 144 MiB (derivatif dan salinannya), sekitar 3,14 GiB di luar input. Bila tidak muat, job
+     menunggu (`SpoolFull`).
+   - Batas waktu langkah, `s` = durasi timeline dalam detik dibulatkan ke atas, maksimal 7200 detik per langkah:
+     render `max(120, 60 + 5·s)`; decode QA `max(60, 3·s)`; analisis QA `max(120, 60 + 3·s)`. Worker menunggu
+     jumlah batas langkah + 60 detik. Timeline 180 detik masuk `MEDIA_SANDBOX_TIMEOUT_SECONDS` bawaan (3600),
+     dan ada unit test untuk itu. Job render dan QA memakai plafon `SandboxLimits` bawaan.
+   - Video hasil render dipindai clamd sebelum QA: `RENDER_OUTPUT_INFECTED` (deteksi; sandbox mungkin disusupi,
+     atau false positive) dan `RENDER_OUTPUT_UNSCANNABLE`.
+   - Worker menilai ulang laporan QA: memvalidasi `QaReport`, membaca box MP4 salinannya sendiri, memakai durasi
+     hasil decode, dan menghitung ulang verdict dari ukuran-ukurannya (`qa_step_of` + `judged_output`). Laporan
+     yang tidak sesuai → `SANDBOX_RESULT_INVALID`. Kegagalan derivatif membuat render `FAILED`, bukan
+     `QA_FAILED`. DESIGN §8 "worker wajib memvalidasinya lagi" selesai di sini.
+   - Kode baru: `ASSET_UNAVAILABLE`, `STORYBOARD_INVALID`, `RENDER_PLAN_INVALID` (aturan protokol lebih ketat
+     dari storyboard), `PROJECT_STATUS_CHANGED`, `INPUT_NOT_FOUND`, `INPUT_INTEGRITY_FAILED`,
+     `RENDER_OUTPUT_INFECTED`, `RENDER_OUTPUT_UNSCANNABLE`, `RENDER_UNAVAILABLE` (retry habis atau render
+     terdampar), `RENDER_ERROR` (bug: job `DEAD`), `SANDBOX_RESULT_INVALID`, ditambah kode langkah sandbox
+     (`RENDER_*`, `QA_*`, `PROBE_*`, `DECODE_*`, `*_FAILED` derivatif).
+3. **Id dan kunci deterministik.** Aset output = `uuid5(RENDER_NAMESPACE, "output-asset/<project>")`, versi =
+   `uuid5(…, "version/<render>")`. Kunci storage `<unit>/<aset>/<versi>/{output.mp4,thumb.jpg,preview.mp4}`
+   sama di setiap percobaan, jadi retry menimpa kunci yang sama. Versi hasil render tidak pernah `SCANNING`:
+   ditulis sekali, `CLEAN`, dalam transaksi yang mencatatnya. Karena itu sweep versi `SCANNING` tidak perlu
+   aturan untuk render; yang disapu adalah **render aktif tanpa job hidup** (`RenderProcessor.stranded`,
+   50 per reclaim) → `RENDER_UNAVAILABLE`, sehingga tidak ada proyek yang tertahan di `QA`.
+4. **Sisa objek.** Render yang berakhir `FAILED`/`QA_FAILED` menghapus apa pun di kunci render itu (best
+   effort; gagal → log `render_leftovers_kept`). Klaim yang kehilangan lease tidak menulis apa pun, dan objek
+   yang diunggahnya dihapus bila render-nya ternyata gagal.
+5. **Pencatatan.** Satu transaksi: job selesai (hanya selama klaim memegang lease), cek akhir, aset output
+   dibuat sekali (`RENDER_OUTPUT`, `RENDERED`), versi baru dengan `version_inputs` (salinan `source` dan
+   `license_note` saat itu), render `SUCCEEDED`, proyek `QA → REVIEW`, notifikasi `RENDER_SUCCEEDED` ke
+   peminta, audit `creative.render.succeeded` (aktor `SYSTEM`). Gagal: proyek ke `EDITING` (dari `QA`, atau
+   tetap `EDITING`), notifikasi `RENDER_FAILED`, audit `creative.render.failed` dengan `reason_code`.
+6. **Versi** (`app/domains/creative/versions.py`).
+   - `GET …/versions` (`creative.read`) terbaru dulu, dengan `approved`, `latest`, peminta, dan thumbnail.
+     Cursor dicek sebelum hal lain, juga untuk proyek tanpa versi.
+   - `GET …/versions/{id}` butuh juga `assets.read`, karena menjelaskan input (membaca Asset Library). Input
+     berurutan sesuai pemakaian pertama di storyboard. `rights_status` dan `archived` dibaca dari aset saat
+     ini (yang dicek delivery, DESIGN §5.5); `source` dan `license_note` adalah salinan saat render (riwayat).
+     Detail juga membawa laporan QA, versi tool, versi scanner, dan `active_links_to_supersede`.
+   - `active_links_to_supersede` menghitung link aktif proyek ke versi lain. Definisi link aktif (tidak dicabut,
+     tidak dikunci, belum kedaluwarsa, unduhan tersisa) ada di `app/domains/delivery/links.py`, untuk dipakai
+     lagi oleh pencabutan `SUPERSEDED` di Task 14.
+   - `POST …/versions/{id}/media-url` {`purpose`: `PLAY`|`DOWNLOAD`} lewat `MediaUrlService.issue` dengan
+     parameter baru `filename`: nama file di browser `"<judul proyek> v<n>.mp4"`. Kuota, audit
+     `asset.media_url_issued`, dan URL 5 menit sama dengan URL lain.
+7. **Tes.**
+   - `integration/test_renders.py` (22): request, idempotensi (termasuk dua retry bersamaan), satu render per
+     proyek (tiga request bersamaan → 202 + dua 409), cek ulang katalog, status yang boleh, Marketing Op
+     membaca tetapi tidak meminta, Finance, unit dan proyek lain, route read-only.
+   - `integration/test_media_render.py` (12; sandbox, clamd, dan S3 nyata): v1 dari storyboard vertikal
+     (klip berotasi tegak dicek per piksel), 4 `version_inputs`, notifikasi, audit, v2 dari `REVIEW`, lalu
+     dibaca lewat API dan diunduh lewat URL bertanda tangan; QA gagal dengan laporan; laporan QA yang
+     bertentangan → `SANDBOX_RESULT_INVALID` + objek dihapus; aset diarsip setelah request →
+     `ASSET_UNAVAILABLE`; file asli yang bukan file diterima; render tidak aktif; spool penuh lalu retry habis;
+     bug → job `DEAD` + `RENDER_ERROR`; reclaim render terdampar; klaim tanpa lease.
+   - `unit/test_media_render_units.py` (46): rencana (urutan input, angka bulat, teks apa adanya), batas
+     waktu, `still_ms`, kegagalan storyboard, kunci, dan penilaian hasil render dan QA.
+   - `integration/test_versions_api.py` (9): daftar dan paginasi, input dan hak pakai saat ini, hitungan link
+     yang akan dicabut, URL PLAY/DOWNLOAD (Marketing Op, nama file dengan tanda kutip, kuota), Finance 403,
+     unit dan proyek lain 404, body yang salah.
+   - `tests/support/versions.py`: `RecordedRender` mencatat versi lewat jalur worker yang sebenarnya, tetapi
+     tanpa FFmpeg (hasil render buatan), agar tes API cepat.
+
+   Rencana menyebut "aset dikarantina antara request dan job". Versi yang sudah `CLEAN` tidak pernah
+   dikarantina belakangan (tidak ada pemindaian ulang), jadi tesnya memakai aset yang diarsip.
+8. **Bandit.** `assert` yang memilih langkah QA ditolak bandit B101 di CI (job backend berhenti sebelum
+   pytest). Diganti `qa_step_of`, yang melempar `ValueError` bila job tidak punya langkah QA.
+9. **Commit:** `feat(phase-2): render requests queued for the media worker`, `feat(phase-2): media worker
+   renders, checks and records storyboards`, `feat(phase-2): versions of a project's output with inputs,
+   rights and media URLs`, `fix(phase-2): judge the QA report against its step without an assert`, dan commit
+   dokumentasi ini.
 
 ### Task 13: Frontend Creative Studio + E2E M2
 

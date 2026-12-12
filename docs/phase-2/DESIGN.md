@@ -205,6 +205,18 @@ sehingga riwayat versi tetap dalam satu proyek.
    (data dari zona tak tepercaya) → unggah output + preview → `asset_version` baru pada aset output proyek →
    `QA` lulus → `REVIEW`; gagal → `EDITING` dengan laporan QA.
 
+*As-built (Task 12; rinciannya di IMPLEMENTATION_PLAN Task 12):*
+- Langkah 4: body `POST …/renders` hanya `{storyboard_id}`, dan profilnya milik storyboard. Request butuh
+  `creative.edit` + `assets.read` dan `Idempotency-Key`. Satu render aktif per proyek (409
+  `RENDER_ALREADY_ACTIVE`). Total input di atas batas menjadi 409 `STORYBOARD_INVALID` (`inputs_too_large`).
+  Render dari `REVIEW` tidak menaikkan ronde revisi.
+- Langkah 5: worker mengecek storyboard lagi saat job mulai dan saat mencatat versi (baris katalog dikunci),
+  mencocokkan ukuran dan SHA-256 setiap input dengan yang tercatat, memindai video hasil render dengan clamd
+  sebelum QA, dan menilai ulang laporan QA dari box MP4 salinannya sendiri serta durasi hasil decode.
+- Render yang gagal di titik mana pun berakhir `FAILED` atau `QA_FAILED` (dengan laporan): tanpa versi, proyek
+  ke `EDITING`, notifikasi ke peminta, audit. Render yang job-nya mati gagal `RENDER_UNAVAILABLE` atau
+  `RENDER_ERROR`, jadi tidak ada proyek yang tertahan di `QA`.
+
 ### 5.3 Review dan versi
 - Pemutar review memakai **file hasil render yang sebenarnya** (1080p), bukan preview 480p, lewat URL GET
   bertanda tangan (5 menit) yang diterbitkan API setelah otorisasi (§5.6). Preview 480p dan thumbnail hanya
@@ -214,6 +226,15 @@ sehingga riwayat versi tetap dalam satu proyek.
   ≤15 menit, mekanisme Phase 1) atau `REQUEST_CHANGES`.
 - Setiap render sukses = versi baru (v1, v2, …) yang mencatat storyboard, profil, laporan QA, versi
   FFmpeg/ClamAV, dan job yang membuatnya.
+- *As-built (Task 12):*
+  - Daftar versi butuh `creative.read`. Detail versi juga butuh `assets.read`, karena menjelaskan input.
+  - Detail berisi:
+    - input, berurutan sesuai pemakaian pertama di storyboard, dengan `rights_status` dan status arsip saat
+      ini, serta salinan `source`/`license_note` saat render;
+    - laporan QA, versi tool dan scanner;
+    - `active_links_to_supersede`: jumlah link aktif ke versi lain yang akan dicabut bila versi ini disetujui
+      (§5.4).
+  - File diputar atau diunduh lewat `media-url` {`PLAY`|`DOWNLOAD`}. Nama filenya `<judul proyek> v<n>.mp4`.
 
 ### 5.4 Delivery
 1. `POST …/deliveries` (butuh `deliveries.manage` + step-up MFA; proyek `APPROVED` atau `DELIVERED`; hanya
@@ -435,7 +456,10 @@ Batas yang diketahui:
   `testsrc2` terbaca 2,6 detik beku dari 5,7 detik. Verdict tetap ditinjau manusia di REVIEW.
 - `blackdetect` menutup interval hitam yang masih terbuka di akhir file pada awal gambar terakhir (FIXME di
   source FFmpeg), jadi interval itu kurang satu frame.
-- Laporan QA dari sandbox divalidasi model `QaReport` di sandbox. Worker wajib memvalidasinya lagi (Task 12).
+- Laporan QA dari sandbox divalidasi model `QaReport` di sandbox. *As-built (Task 12):* worker
+  memvalidasinya lagi dan menghitung ulang verdict dari ukuran-ukurannya, dari box MP4 salinannya sendiri, dan
+  dari durasi hasil decode. Laporan yang tidak sesuai → `SANDBOX_RESULT_INVALID`. Derivatif yang gagal dibuat
+  membuat render `FAILED`, bukan `QA_FAILED`.
 
 ## 9. Data (migrasi `0003_creative_studio`)
 
@@ -458,6 +482,11 @@ Semua tabel milik unit memakai `business_unit_id` + RLS + FK komposit "unit sama
 - `media_jobs` — kind `INGEST/RENDER/PURGE`, status, attempt, lease (pola ADR-009), referensi target,
   kode error.
 - `render_jobs` — storyboard version, profil, status, output version, laporan QA (JSONB), versi tool.
+  *As-built (Task 12):*
+  - kolom tambahan: peminta, idempotency key + sidik request, `failure_code`, waktu mulai/selesai;
+  - index unik parsial: satu render aktif per proyek;
+  - role API hanya punya `SELECT, INSERT`, dan policy restrictive membatasi INSERT pada render `QUEUED` tanpa
+    kolom hasil.
 - `review_comments` (versi, detik, teks, penulis) dan `review_decisions` (versi, keputusan, penulis,
   step-up).
 - `delivery_links` — versi, `secret_hash`, kedaluwarsa, maks unduhan, hitungan, `failed_attempts`,
@@ -554,6 +583,10 @@ setiap pemegang `creative.edit` juga memegang `assets.read`.
 - `creative-projects`: CRUD, pilih aset, `briefs` (+ `approve`), `storyboards`, `renders` (daftar/detail/
   minta), `versions` (+ `media-url` play/download, daftar input dan status hak pakai), `comments`,
   `decisions`, `reopen`, `deliveries` (buat/daftar/cabut).
+  *As-built (Task 12):*
+  - `GET/POST …/{id}/renders`, `GET …/{id}/renders/{render_id}`;
+  - `GET …/{id}/versions`, `GET …/{id}/versions/{version_id}`;
+  - `POST …/{id}/versions/{version_id}/media-url`.
 - **Publik:** `POST /deliveries/{id}/redeem` (masuk `PUBLIC_ROUTES`, rate limit Redis, gagal-tertutup bila
   Redis tak tersedia).
 - `api/openapi.v1.json` diperbarui; route inventory test diperbarui.
@@ -581,7 +614,10 @@ setiap pemegang `creative.edit` juga memegang `assets.read`.
   - creative: `project.created`, `project.updated` (as-built Task 8: judul atau deskripsi berubah; yang dicatat
     hanya nama field dan versi baru), `project.reopened`, `brief.approved`, `storyboard.created` (as-built Task 9: id,
     versi, hash, jumlah adegan, durasi, status; tanpa teks overlay),
-    `render.requested`, `render.succeeded`, `render.failed`, `review.comment`, `review.decided`;
+    `render.requested`, `render.succeeded`, `render.failed` (as-built Task 12: `succeeded`/`failed` ditulis
+    worker dengan aktor `SYSTEM`; metadata berisi id render, storyboard, dan versi, ukuran, durasi, jumlah
+    input, kode kegagalan QA, dan status proyek sebelum/sesudah; tanpa teks overlay atau kunci storage),
+    `review.comment`, `review.decided`;
   - delivery: `link.created`, `link.revoked` (alasan manual/`SUPERSEDED`), `link.redeemed`,
     `link.redeem_denied` (via `record_independent`), `link.locked`;
   - `media.purged`.
@@ -752,7 +788,9 @@ setiap pemegang `creative.edit` juga memegang `assets.read`.
       | sama, sumber 4K60 HEVC 10-bit, ke vertikal | 10,5 detik (±2,6× durasi) |
 
       Kasus terakhir yang paling lambat: render 180 detik dari sumber seperti itu butuh ±8 menit. Task 12
-      memilih `timeout_s` dari durasi timeline.
+      memilih `timeout_s` dari durasi timeline. *As-built:* `min(7200, max(120, 60 + 5·s))`, dengan `s` durasi
+      timeline dalam detik dibulatkan ke atas. Hasilnya 960 detik untuk 180 detik, dua kali kasus terlambat di
+      atas.
 20. **QA sebagai job tersendiri** (Task 11, §8 as-built). Rencana awalnya `qa` + thumbnail + preview dalam
     satu langkah. Yang dibangun: `probe` → `decode` → `qa` atas file render, dan `derivatives` bisa
     ditambahkan sebagai langkah keempat. `still_ms` dihitung dispatcher (Task 12): lama setiap foto tampil

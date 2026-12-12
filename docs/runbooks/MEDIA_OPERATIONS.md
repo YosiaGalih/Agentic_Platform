@@ -3,15 +3,15 @@
 - **Lingkup:** media worker (`python -m app.media_worker`), sandbox FFmpeg (`media-sandbox`), clamd (`clamav`),
   volume spool (`mediaspool`), dan purge retensi. Berlaku untuk lokal (Docker Compose). Bagian produksi ditandai
   **[PRODUKSI]** dan belum tervalidasi karena belum ada lingkungan produksi. Task 17 melengkapi runbook ini
-  dengan storage, render, dan delivery.
-- **Terkait:** `docs/phase-2/DESIGN.md` §4–§8 dan §15, as-built Task 4–5 dan 11 di
+  dengan storage dan delivery.
+- **Terkait:** `docs/phase-2/DESIGN.md` §4–§8 dan §15, as-built Task 4–5, 11, dan 12 di
   `docs/phase-2/IMPLEMENTATION_PLAN.md`, `INCIDENT_RESPONSE.md`, `SECRET_MANAGEMENT.md`.
 
 ## 1. Komponen
 
 | Komponen | Peran | Secret |
 |---|---|---|
-| `media-worker` | Mengklaim job `INGEST`/`PURGE` (lease 600 s, diperbarui tiap 60 s). Mengunduh upload ke spool, memeriksa ukuran, SHA-256, magic, dan markup, lalu meminta clamd memindai dan sandbox menjalankan probe, decode, dan derivatif. Menyimpan hasil ke `kbt-media` atau `kbt-quarantine`, lalu menulis status, audit, dan notifikasi. | `media_database_url` (role `kbt_media`, dipasang sebagai `database_url`), `storage_media_credentials`, `audit_hmac_keys` |
+| `media-worker` | Mengklaim job `INGEST`/`RENDER`/`PURGE` (lease 600 s, diperbarui tiap 60 s). Ingest: mengunduh upload ke spool, memeriksa ukuran, SHA-256, magic, dan markup, lalu meminta clamd memindai dan sandbox menjalankan probe, decode, dan derivatif. Render: menyalin file asli input ke spool, meminta sandbox merender, clamd memindai hasilnya, dan sandbox menjalankan QA dan derivatif (§10). Menyimpan hasil ke `kbt-media` atau `kbt-quarantine`, lalu menulis status, audit, dan notifikasi. | `media_database_url` (role `kbt_media`, dipasang sebagai `database_url`), `storage_media_credentials`, `audit_hmac_keys` |
 | `media-sandbox` | Menjalankan ffprobe/FFmpeg untuk job di spool. Tanpa jaringan, tanpa secret, uid 10100. | — |
 | `clamav` | clamd (INSTREAM). Signature berasal dari image yang dipatok; freshclam tidak berjalan. | — |
 
@@ -48,16 +48,23 @@ Healthcheck:
 | Event | Arti | Tindakan |
 |---|---|---|
 | `media_worker_started` | Worker hidup. `spool_wiped` = jumlah direktori job lama yang dihapus. | — |
-| `media_readiness_changed` | `ingest: false` berarti upload tidak diklaim. Field `clamd`, `sandbox`, dan `spool` menunjukkan penyebabnya. | §4 |
+| `media_readiness_changed` | `sandbox_jobs: false` berarti upload dan render tidak diklaim. Field `clamd`, `sandbox`, dan `spool` menunjukkan penyebabnya. | §4 |
 | `spool_permissions_weak` | Izin spool lebih lemah dari tata letak yang benar (volume lama). | §5 |
 | `clamav_signatures_stale` | Signature lebih tua dari `CLAMAV_MAX_SIGNATURE_AGE_DAYS`. Di lokal/test hanya peringatan. | §6 |
 | `ingest_done` | Satu upload selesai: `outcome` CLEAN/QUARANTINED/REJECTED, plus `code`. | — |
 | `ingest_failed` | Job mati, dan versinya menjadi REJECTED (`INGEST_UNAVAILABLE` atau `INGEST_FAILED`). | §7 |
-| `sandbox_result_invalid` (error) | Sandbox melanggar protokol, jadi mungkin sudah disusupi. | §7, `INCIDENT_RESPONSE.md` |
+| `sandbox_result_invalid` (error) | Sandbox melanggar protokol, jadi mungkin sudah disusupi. Untuk render, field `render_id` menyebut rendernya. | §7, `INCIDENT_RESPONSE.md` |
 | `media_job_lease_expired` | Worker mati di tengah job, dan job diantrikan ulang. | Cek kenapa worker restart. |
-| `media_fail_target_error` (error) | Versi yang job-nya mati gagal ditolak (biasanya database). Reclaim berikutnya, paling lama sekitar 60 s kemudian, menolaknya lewat sweep. | Bila berulang, periksa database. |
+| `media_fail_target_error` (error) | Target job yang mati gagal ditutup (biasanya database): versi upload tidak ditolak, atau render tidak digagalkan. Reclaim berikutnya, paling lama sekitar 60 s kemudian, menutupnya lewat sweep. | Bila berulang, periksa database. |
 | `media_version_stranded` | Reclaim menemukan versi upload yang masih `SCANNING` tanpa job INGEST aktif, lalu menolaknya `INGEST_UNAVAILABLE`. | Cari `media_fail_target_error` sebelumnya dan `last_error_code` job-nya (§4). |
+| `media_render_stranded` | Reclaim menemukan render aktif tanpa job RENDER yang hidup, lalu menggagalkannya `RENDER_UNAVAILABLE` (proyek kembali ke `EDITING`). | Sama dengan `media_version_stranded` (§10). |
 | `media_leftovers_kept` | Storage tidak terjangkau saat menghapus sisa objek versi REJECTED/QUARANTINED. Objek di `prefix` tetap ada. | §8 |
+| `render_done` | Satu render selesai: `outcome` SUCCEEDED/QA_FAILED/FAILED/SKIPPED (render sudah tidak aktif), plus `code`. | Bila gagal → §10 |
+| `render_failed` | Job render mati, dan rendernya digagalkan (`RENDER_UNAVAILABLE` atau `RENDER_ERROR`). `applied: false` berarti render itu sudah selesai lebih dulu. | §10 |
+| `render_input_missing`, `render_input_integrity_failed` (error) | File asli sebuah input hilang dari `kbt-media`, atau byte-nya berbeda dari yang diterima saat ingest (`version_id`). | §10 |
+| `render_output_detected` (error) | clamd mendeteksi sesuatu di video hasil render (`signature`). Inputnya bersih, jadi sandbox mungkin disusupi, atau ini false positive. | Perlakukan seperti `sandbox_result_invalid`. |
+| `render_plan_invalid` (error) | Storyboard yang lolos validasinya ditolak protokol sandbox yang lebih ketat. | Bug: laporkan dengan `render_id`. |
+| `render_leftovers_kept` | Storage tidak terjangkau saat menghapus objek render yang gagal. Objek di `prefix` tetap ada. | §10 |
 | `sandbox.job_abandoned` | Sandbox melepas job yang direktorinya dihapus worker (timeout, lease hilang, worker restart). | Sesekali wajar. Bila sering, cari `media_job_transient_failure` di log worker. |
 | `sandbox.claim_failed`, `sandbox.result_not_written` | Sandbox tidak bisa mengklaim job atau menulis hasilnya. Field `error` berisi nama errno, misalnya `ENOSPC`. Worker menganggapnya timeout dan mencoba ulang. | Periksa ruang dan izin volume spool (§5). |
 | `media_purge_done` | Hasil purge: jumlah per jenis, plus `errors`. | Bila `errors` tidak kosong → §8 |
@@ -65,9 +72,9 @@ Healthcheck:
 
 ## 4. Upload tertahan di `SCANNING`
 
-Worker hanya mengklaim `INGEST` bila tiga syarat terpenuhi: clamd menjawab `PING`, heartbeat sandbox lebih muda
-dari 30 s, dan (di staging/production) izin spool aman. Bila salah satu gagal, hanya `PURGE` yang berjalan.
-Upload tetap `SCANNING` dan tidak pernah dianggap bersih.
+Worker hanya mengklaim `INGEST` dan `RENDER` bila tiga syarat terpenuhi: clamd menjawab `PING`, heartbeat
+sandbox lebih muda dari 30 s, dan (di staging/production) izin spool aman. Bila salah satu gagal, hanya
+`PURGE` yang berjalan. Upload tetap `SCANNING` dan tidak pernah dianggap bersih; render tetap `QUEUED`.
 
 1. Cari komponen yang bermasalah: `docker compose logs media-worker | grep media_readiness_changed`.
 2. clamd: periksa `docker compose ps clamav`. Setelah start, clamd butuh waktu untuk memuat signature
@@ -203,8 +210,49 @@ make up        # migrate menjalankan alembic upgrade head
 
 ## 10. Render dan QA di sandbox
 
-Sandbox sudah bisa merender storyboard dan memeriksa hasilnya (Task 11, DESIGN §6.3, §7, §8 dan §19 #19–#20).
-Media worker baru mengirim job render dan QA setelah Task 12. Sampai saat itu, render hanya berjalan di tes.
+Sandbox merender storyboard dan memeriksa hasilnya (Task 11, DESIGN §6.3, §7, §8 dan §19 #19–#20). Media
+worker mengirim job render dan QA-nya (Task 12, DESIGN §5.2 as-built): satu job `RENDER` = satu job sandbox
+render, lalu satu job sandbox QA (probe, decode, analisis, thumbnail, preview).
+
+**Ruang spool.** Sebelum mengunduh input, worker memastikan spool muat semua file asli input ditambah ±3,14 GiB
+(`RENDER_ROOM_BYTES`: video di `out/`, salinan worker, segmen di `work/`, derivatif). Bila tidak muat, job
+menunggu dan dicoba ulang; setelah 3 kali render gagal `RENDER_UNAVAILABLE`. Volume spool di produksi perlu
+minimal ±12 GiB (input maksimal 8 GiB per render) **[PRODUKSI]**.
+
+**Batas waktu** (`s` = durasi timeline dalam detik): render `max(120, 60 + 5·s)`, decode `max(60, 3·s)`,
+analisis QA `max(120, 60 + 3·s)`, masing-masing paling lama 7200 detik. Worker menunggu jumlah batas langkah
+job + 60 detik, tetapi tidak lebih dari `MEDIA_SANDBOX_TIMEOUT_SECONDS` (bawaan 3600). Untuk timeline 180
+detik: job render 1020 detik, job QA 2460 detik (probe 60, decode 540, analisis 600, thumbnail dan preview
+masing-masing 600, ditambah 60). Jangan turunkan `MEDIA_SANDBOX_TIMEOUT_SECONDS` di bawah 2460: job QA render
+yang panjang bisa dihentikan sebelum batas langkahnya sendiri, lalu dicoba ulang sampai `RENDER_UNAVAILABLE`.
+
+**Render gagal** (kode di `render_jobs.failure_code`, notifikasi ke peminta, audit `creative.render.failed`):
+
+| Kode | Arti | Tindakan |
+|---|---|---|
+| `ASSET_UNAVAILABLE` | Input diarsip, ditolak, atau dikeluarkan dari seleksi proyek setelah request. | Tidak ada; perbarui storyboard. |
+| `STORYBOARD_INVALID` | Storyboard melanggar batas yang diturunkan setelah request, atau profilnya berbeda dari render. | Tidak ada; perbarui storyboard. |
+| `PROJECT_STATUS_CHANGED` | Proyek meninggalkan `EDITING`/`QA` selama render. | Tidak ada. |
+| `INPUT_NOT_FOUND`, `INPUT_INTEGRITY_FAILED` | File asli input hilang dari `kbt-media`, atau byte-nya berbeda dari yang diterima. | Perlakukan sebagai insiden storage (`INCIDENT_RESPONSE.md`): cari siapa yang menulis ke kunci itu. Versi aset tetap `CLEAN` di database. |
+| `RENDER_OUTPUT_INFECTED` | clamd mendeteksi sesuatu di hasil render (`render_output_detected`). | Seperti `SANDBOX_RESULT_INVALID` (§7). |
+| `RENDER_OUTPUT_UNSCANNABLE` | clamd melaporkan batas scan terlampaui (`LIMIT_EXCEEDED`). Output maksimal 1 GiB dan batas clamd 2100M, jadi ini tidak seharusnya terjadi. | Periksa `infra/clamav/clamd.conf` (DESIGN §6.5). |
+| `RENDER_PLAN_INVALID` | Rencana render ditolak protokol sandbox. | Bug (`render_plan_invalid`). |
+| `SANDBOX_RESULT_INVALID` | Hasil render atau laporan QA tidak sesuai rencana atau ukurannya sendiri. | §7 (insiden). |
+| `RENDER_UNAVAILABLE` | Retry habis (clamd, sandbox, storage, spool), atau render terdampar tanpa job. | Cari penyebabnya di `last_error_code` job (§4). |
+| `RENDER_ERROR` | Bug di worker: job `DEAD`, `last_error_code` = nama kelas exception. | Baca log error worker. |
+| Kode langkah sandbox (`RENDER_*`, `OUTPUT_INVALID`, `PREVIEW_FAILED`, …) | Lihat tabel di bawah. Kegagalan QA berakhir `QA_FAILED` dengan laporan. | — |
+
+Render yang gagal menghapus objek di kuncinya (`<unit>/<aset>/<versi>/{output.mp4,thumb.jpg,preview.mp4}` di
+`kbt-media`). Bila storage tidak terjangkau saat itu (`render_leftovers_kept`), objek tetap ada dan tidak
+dirujuk versi mana pun; hapus dengan kunci root storage seperti §8. Versi hasil render tidak pernah `SCANNING`,
+jadi tidak ada versi render yang tertahan; render aktif tanpa job digagalkan reclaim (`media_render_stranded`).
+
+Untuk melihat render terakhir di lokal:
+
+```bash
+PGPASSWORD="$(cat .secrets/postgres_password)" docker compose exec -T -e PGPASSWORD postgres psql -U postgres -d kbt \
+  -c "SELECT id, status, failure_code, created_at, finished_at FROM app.render_jobs ORDER BY created_at DESC LIMIT 20;"
+```
 
 **File sebuah render:**
 - `work/` di direktori job (spool): H.264 mentah dan PCM per segmen, lalu hasil sambungannya. Dihapus begitu
@@ -217,7 +265,7 @@ Media worker baru mengirim job render dan QA setelah Task 12. Sampai saat itu, r
 
 | Kode | Arti | Tindakan |
 |---|---|---|
-| `INPUT_MISSING` | Input yang disebut storyboard tidak ada di `in/` atau bukan file biasa. `report.inputs` menyebut namanya. | Bug dispatcher atau spool yang diubah. Periksa log worker. |
+| `INPUT_MISSING` | Input yang disebut storyboard tidak ada di `in/` atau bukan file biasa. `report.inputs` menyebut namanya. | Worker menganggapnya masalah spool dan mencoba ulang; retry habis → `RENDER_UNAVAILABLE`. Bila berulang: bug dispatcher atau spool yang diubah. |
 | `OUTPUT_INVALID` | `out/render.mp4` atau `work/` sudah ada sebelum render, atau output bukan file biasa milik sendiri. | Sisa run lama atau spool yang diubah. `work/` lama tidak disentuh; hapus direktori job-nya. |
 | `RENDER_FAILED` | Satu proses FFmpeg gagal, atau hasilnya tidak sesuai rencana (frame, ukuran PCM, file segmen yang ditukar). `report.segment` (nomor atau `mux`) dan `report.error`. | Baris error FFmpeg ada di `error`. Error berulang pada input yang sama: periksa versi asetnya. |
 | `RENDER_TIMEOUT` | Waktu langkah (`timeout_s`) habis. | Lihat waktu terukur di DESIGN §19 #19 sebelum menaikkan batas. |
