@@ -1,6 +1,7 @@
-"""Keyset cursors (``app.core.pagination``, used by tasks, runs, approvals, notifications and assets) and the
-audit log's own cursor. A cursor comes back from the client, so anything but one the server issued is a 400
-``invalid_cursor``: never a 500, never a query with a value the database cannot take."""
+"""Keyset cursors (``app.core.pagination``, used by tasks, runs, approvals, notifications, assets, projects
+and brief versions) and the audit log's own cursor. A cursor comes back from the client, so anything but one
+the server issued is a 400 ``invalid_cursor``: never a 500, never a query with a value the database cannot
+take."""
 
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from app.core.errors import ValidationFailed
-from app.core.pagination import decode_cursor, encode_cursor
+from app.core.pagination import decode_cursor, decode_number_cursor, encode_cursor, encode_number_cursor
 from app.domains.audit import query as audit_query
 
 SOME_ID = str(uuid.UUID(int=1))
@@ -92,4 +93,32 @@ def test_an_issued_audit_cursor_round_trips() -> None:
 def test_anything_but_an_issued_audit_cursor_is_invalid(cursor: str) -> None:
     with pytest.raises(ValidationFailed) as error:
         audit_query.decode_cursor(cursor)
+    assert_invalid(error)
+
+
+@pytest.mark.parametrize("number", [1, 37, 2_147_483_647])
+def test_an_issued_number_cursor_round_trips(number: int) -> None:
+    assert decode_number_cursor(encode_number_cursor(number)) == number
+
+
+@pytest.mark.parametrize(
+    "cursor",
+    [
+        pytest.param("bukan-kursor", id="not base64 json"),
+        pytest.param("x" * 201, id="too long"),
+        pytest.param(raw_cursor({"n": 0}), id="zero"),
+        pytest.param(raw_cursor({"n": -3}), id="negative"),
+        pytest.param(raw_cursor({"n": True}), id="a boolean"),
+        pytest.param(raw_cursor({"n": 2.5}), id="a fraction"),
+        pytest.param(raw_cursor({"n": "3"}), id="a string"),
+        pytest.param(raw_cursor({"n": 2**31}), id="beyond integer"),
+        pytest.param(raw_cursor({"v": 3}), id="another key"),
+        pytest.param(raw_cursor([3]), id="a list"),
+        pytest.param(raw_cursor(3), id="a number"),
+        pytest.param(encode_cursor(datetime(2026, 12, 12, tzinfo=UTC), uuid.UUID(int=1)), id="a time cursor"),
+    ],
+)
+def test_anything_but_an_issued_number_cursor_is_invalid(cursor: str) -> None:
+    with pytest.raises(ValidationFailed) as error:
+        decode_number_cursor(cursor)
     assert_invalid(error)

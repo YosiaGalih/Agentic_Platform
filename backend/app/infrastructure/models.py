@@ -515,7 +515,7 @@ class CreativeBrief(Base):
     version_number: Mapped[int] = mapped_column(Integer)
     objective: Mapped[str] = mapped_column(Text)
     audience: Mapped[str] = mapped_column(Text)
-    key_message: Mapped[str] = mapped_column(Text)
+    key_messages: Mapped[list[str]] = mapped_column(ARRAY(Text))
     target_duration_seconds: Mapped[int] = mapped_column(SmallInteger)
     profile: Mapped[str] = mapped_column(String(30))
     style_notes: Mapped[str | None] = mapped_column(Text)

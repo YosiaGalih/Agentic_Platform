@@ -747,6 +747,112 @@ class OriginalUrlIn(RequestModel):
     purpose: Literal["PLAY", "DOWNLOAD"]  # PLAY opens inline in the browser; DOWNLOAD saves the file
 
 
+# ---------------------------------------------------------------------- creative studio
+ProjectStatusName = Literal[
+    "DRAFT", "BRIEF_APPROVED", "PLANNED", "GENERATING", "EDITING", "QA", "REVIEW", "APPROVED", "DELIVERED"
+]
+RenderProfileName = Literal["landscape_1080p", "vertical_1080p", "square_1080"]
+
+
+class CreativeProjectCreate(RequestModel):
+    business_unit_id: uuid.UUID
+    title: Annotated[str, Field(max_length=1000), _single_line(200)]
+    description: Annotated[str | None, Field(default=None, max_length=16_000), _multi_line(4000)] = None
+    task_id: uuid.UUID | None = Field(
+        default=None, description="A task of the same unit with no project yet."
+    )
+
+
+class CreativeProjectUpdate(RequestModel):
+    """Only the fields present in the body change; ``description`` may be set to null. The title is not part
+    of the approved work: it can change whatever the status."""
+
+    expected_version: Annotated[int, Field(ge=1, strict=True)]
+    # The title may be left out but not set to null (400 null_not_allowed); see AssetUpdate.title.
+    title: Annotated[
+        Annotated[str, Field(max_length=1000), _single_line(200)] | None,
+        WithJsonSchema({"type": "string", "maxLength": 1000}),
+    ] = None
+    description: Annotated[str | None, Field(max_length=16_000), _multi_line(4000)] = None
+
+
+class CreativeProjectOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    title: str
+    description: str | None
+    status: str
+    task_id: uuid.UUID | None
+    revision_round: int
+    approved_brief_id: uuid.UUID | None
+    approved_version_id: uuid.UUID | None
+    output_asset_id: uuid.UUID | None
+    created_by: UserRef
+    created_at: datetime
+    updated_at: datetime
+    version: int
+
+
+class CreativeProjectPageOut(BaseModel):
+    items: list[CreativeProjectOut]
+    next_cursor: str | None
+
+
+class AssetSelectionIn(RequestModel):
+    asset_id: uuid.UUID
+
+
+class SelectedAssetOut(BaseModel):
+    asset: AssetOut
+    added_by: UserRef
+    added_at: datetime
+
+
+class SelectedAssetListOut(BaseModel):
+    items: list[SelectedAssetOut]  # at most 50, in the order they were selected
+
+
+class BriefIn(RequestModel):
+    """A new version of the project's brief. Every text field is plain text, shown as text."""
+
+    objective: Annotated[str, Field(max_length=4000), _required_multi_line(1000)]
+    audience: Annotated[str, Field(max_length=1000), _single_line(200)]
+    key_messages: Annotated[
+        list[Annotated[str, Field(max_length=1000), _single_line(200)]], Field(min_length=1, max_length=5)
+    ]
+    target_duration_seconds: Annotated[int, Field(ge=5, le=180, strict=True)]
+    profile: RenderProfileName
+    style_notes: Annotated[str | None, Field(default=None, max_length=4000), _multi_line(1000)] = None
+
+
+class BriefOut(BaseModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    version_number: int
+    objective: str
+    audience: str
+    key_messages: list[str]
+    target_duration_seconds: int
+    profile: str
+    style_notes: str | None
+    status: str  # DRAFT or APPROVED; the project's approved_brief_id names the current one
+    created_by: UserRef
+    created_by_run_id: uuid.UUID | None  # set when an agent run drafted the version
+    created_at: datetime
+    approved_by: UserRef | None
+    approved_at: datetime | None
+
+
+class BriefPageOut(BaseModel):
+    items: list[BriefOut]
+    next_cursor: str | None
+
+
+class BriefApprovalOut(BaseModel):
+    brief: BriefOut
+    project: CreativeProjectOut
+
+
 # ---------------------------------------------------------------------- health
 class HealthOut(BaseModel):
     status: Literal["ok"]

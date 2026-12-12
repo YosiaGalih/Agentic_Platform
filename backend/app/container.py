@@ -19,6 +19,8 @@ from app.domains.assets.library import AssetLibrary
 from app.domains.assets.media_urls import MediaUrlService
 from app.domains.assets.uploads import UploadService
 from app.domains.audit.service import AuditWriter
+from app.domains.creative.briefs import BriefService
+from app.domains.creative.projects import ProjectService
 from app.domains.identity.admin import UserAdminService
 from app.domains.identity.authz import Authorizer
 from app.domains.identity.login import LoginService
@@ -55,6 +57,8 @@ class Services:
     uploads: UploadService
     media_urls: MediaUrlService
     asset_library: AssetLibrary
+    creative_projects: ProjectService
+    creative_briefs: BriefService
 
     @classmethod
     def build(
@@ -100,6 +104,7 @@ class Services:
         media_urls = MediaUrlService(
             authorizer=authorizer, storage=storage, clock=clock, settings=settings, limiter=limiter
         )
+        asset_library = AssetLibrary(authorizer=authorizer, clock=clock, media_urls=media_urls)
         return cls(
             settings=settings,
             clock=clock,
@@ -137,7 +142,9 @@ class Services:
                 authorizer=authorizer, storage=storage, clock=clock, settings=settings, limiter=limiter
             ),
             media_urls=media_urls,
-            asset_library=AssetLibrary(authorizer=authorizer, clock=clock, media_urls=media_urls),
+            asset_library=asset_library,
+            creative_projects=ProjectService(authorizer=authorizer, clock=clock, asset_library=asset_library),
+            creative_briefs=BriefService(authorizer=authorizer, clock=clock),
         )
 
     async def aclose(self) -> None:

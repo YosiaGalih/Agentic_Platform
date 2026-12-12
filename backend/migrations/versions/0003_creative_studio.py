@@ -328,12 +328,15 @@ def upgrade() -> None:
             business_unit_id uuid NOT NULL,
             project_id uuid NOT NULL,
             version_number integer NOT NULL CHECK (version_number BETWEEN 1 AND 10000),
-            objective text NOT NULL CHECK (length(btrim(objective)) BETWEEN 1 AND 2000),
-            audience text NOT NULL CHECK (length(btrim(audience)) BETWEEN 1 AND 1000),
-            key_message text NOT NULL CHECK (length(btrim(key_message)) BETWEEN 1 AND 2000),
+            objective text NOT NULL CHECK (length(btrim(objective)) BETWEEN 1 AND 1000),
+            audience text NOT NULL CHECK (length(btrim(audience)) BETWEEN 1 AND 200),
+            -- 1 to 5 messages of at most 200 characters each (the API checks each one).
+            key_messages text[] NOT NULL CHECK (
+                cardinality(key_messages) BETWEEN 1 AND 5 AND length(array_to_string(key_messages, '')) <= 1000
+            ),
             target_duration_seconds smallint NOT NULL CHECK (target_duration_seconds BETWEEN 5 AND 180),
             profile varchar(30) NOT NULL CHECK (profile IN ({PROFILES})),
-            style_notes text CHECK (style_notes IS NULL OR length(style_notes) <= 2000),
+            style_notes text CHECK (style_notes IS NULL OR length(style_notes) <= 1000),
             status varchar(20) NOT NULL CHECK (status IN ('DRAFT', 'APPROVED')),
             created_by uuid NOT NULL REFERENCES app.users (id) ON DELETE RESTRICT,
             created_by_run_id uuid,

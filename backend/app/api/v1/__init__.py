@@ -9,6 +9,7 @@ from app.api.v1 import (
     assets,
     audit,
     auth,
+    creative_projects,
     me,
     notifications,
     office,
@@ -31,6 +32,7 @@ for module in (
     approvals,
     notifications,
     assets,
+    creative_projects,
 ):
     api_router.include_router(module.router)
 

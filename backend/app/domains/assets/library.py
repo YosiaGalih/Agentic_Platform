@@ -144,7 +144,7 @@ class AssetLibrary:
         statement = statement.order_by(Asset.updated_at.desc(), Asset.id.desc()).limit(limit + 1)
         assets = list((await uow.session.execute(statement)).scalars())
         page = assets[:limit]
-        items = await self._views(uow.session, page)
+        items = await self.views(uow.session, page)
         next_cursor = None
         if len(assets) > limit:
             next_cursor = encode_cursor(page[-1].updated_at, page[-1].id)
@@ -154,7 +154,7 @@ class AssetLibrary:
         asset = await visible_asset(
             uow.session, principal, asset_id, authorizer=self._authorizer, action="asset.get"
         )
-        return (await self._views(uow.session, [asset]))[0]
+        return (await self.views(uow.session, [asset]))[0]
 
     # ------------------------------------------------------------------ change
     async def update_metadata(
@@ -188,7 +188,7 @@ class AssetLibrary:
         self._check_version(asset, expected_version)
         changed = [name for name in sorted(changes) if getattr(asset, name) != changes[name]]
         if not changed:
-            return (await self._views(uow.session, [asset]))[0]
+            return (await self.views(uow.session, [asset]))[0]
         for name in changed:
             setattr(asset, name, changes[name])
         previous_rights = asset.rights_status
@@ -206,7 +206,7 @@ class AssetLibrary:
             uow.record(
                 self._event(principal, asset, "asset.rights_reset", {"previous_status": previous_rights})
             )
-        return (await self._views(uow.session, [asset]))[0]
+        return (await self.views(uow.session, [asset]))[0]
 
     async def archive(
         self, uow: UnitOfWork, principal: Principal, asset_id: uuid.UUID, *, reason: str
@@ -225,7 +225,7 @@ class AssetLibrary:
             self._touch(asset)
             await uow.session.flush()
             uow.record(self._event(principal, asset, "asset.archived", {"status": asset.status}))
-        return (await self._views(uow.session, [asset]))[0]
+        return (await self.views(uow.session, [asset]))[0]
 
     async def decide_rights(
         self,
@@ -268,7 +268,7 @@ class AssetLibrary:
                     {"previous_status": previous, "source": asset.source},
                 )
             )
-        return (await self._views(uow.session, [asset]))[0]
+        return (await self.views(uow.session, [asset]))[0]
 
     # ------------------------------------------------------------------ helpers
     async def _changeable(
@@ -321,7 +321,7 @@ class AssetLibrary:
             metadata={**metadata, "version": asset.version},
         )
 
-    async def _views(self, session: AsyncSession, assets: list[Asset]) -> list[AssetView]:
+    async def views(self, session: AsyncSession, assets: list[Asset]) -> list[AssetView]:
         """Views with each asset's newest version, the names of its creator and rights decider and (when
         clean) a thumbnail URL of its current version, in at most three queries whatever the number of assets
         and of their versions."""

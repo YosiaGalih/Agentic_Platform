@@ -388,8 +388,8 @@ Semua tabel milik unit memakai `business_unit_id` + RLS + FK komposit "unit sama
   provenance (`UPLOAD` / `RENDER` + `render_job_id`), kunci derivatif.
 - `creative_projects` — judul, status (§5.2), `task_id` opsional, ronde revisi, `output_asset_id`.
 - `project_assets` — aset terpilih per proyek.
-- `creative_briefs` — versi immutable: tujuan, audiens, pesan, durasi target, profil, catatan gaya
-  (teks berbatas), status persetujuan.
+- `creative_briefs` — versi immutable: tujuan, audiens, 1–5 pesan kunci (`text[]`), durasi target, profil,
+  catatan gaya (teks berbatas), status persetujuan.
 - `storyboards` — versi immutable: spesifikasi JSONB tervalidasi, hash kanonik, pembuat (user/run agent).
 - `media_jobs` — kind `INGEST/RENDER/PURGE`, status, attempt, lease (pola ADR-009), referensi target,
   kode error.
@@ -484,7 +484,8 @@ Sumber kebenaran: `policy.py` → `sync-rbac`; matrix test diperbarui.
     `archived`, `metadata.updated`, `rights_confirmed`, `rights_revoked`, `rights_reset` (as-built Task 6:
     `license_note` berubah setelah hak pakai dikonfirmasi; hak pakai yang dicabut tidak di-reset),
     `media_url_issued` (resolusi penuh: hasil render dan file asli);
-  - creative: `project.created`, `project.reopened`, `brief.approved`, `storyboard.created`,
+  - creative: `project.created`, `project.updated` (as-built Task 8: judul atau deskripsi berubah; yang dicatat
+    hanya nama field dan versi baru), `project.reopened`, `brief.approved`, `storyboard.created`,
     `render.requested`, `render.succeeded`, `render.failed`, `review.comment`, `review.decided`;
   - delivery: `link.created`, `link.revoked` (alasan manual/`SUPERSEDED`), `link.redeemed`,
     `link.redeem_denied` (via `record_independent`), `link.locked`;

@@ -742,13 +742,50 @@ upload/storage, dan media. Temuan yang diterima dikerjakan sebelum M2; status di
   `GET/POST /…/{id}/assets`, `DELETE /…/{id}/assets/{asset_id}`, `GET/POST /…/{id}/briefs`,
   `POST /…/{id}/briefs/{brief_id}/approve`.
 
-- [ ] Test tabel transisi (semua pasangan yang diizinkan dan sisanya ditolak).
-- [ ] Test seleksi: aset unit lain → 404; PROCESSING/QUARANTINED → 409 `ASSET_NOT_READY`; arsip → 409
+- [x] Test tabel transisi (semua pasangan yang diizinkan dan sisanya ditolak).
+- [x] Test seleksi: aset unit lain → 404; PROCESSING/QUARANTINED → 409 `ASSET_NOT_READY`; arsip → 409
   `ASSET_ARCHIVED`; `CLIENT_PROVIDED` proyek lain → 409 `ASSET_BOUND_TO_OTHER_PROJECT`; RENDER_OUTPUT → 409;
   aset ke-51 → 409 `PROJECT_ASSET_LIMIT`.
-- [ ] Test brief: Creative Op membuat versi → v1, v2; approve oleh Creative Op → 403; Owner → BRIEF_APPROVED +
+- [x] Test brief: Creative Op membuat versi → v1, v2; approve oleh Creative Op → 403; Owner → BRIEF_APPROVED +
   audit `creative.brief.approved`; `task_id` unit lain → 404; proyek kedua untuk task yang sama → 409.
-- [ ] Commit `feat(phase-2): creative projects, asset selection and versioned briefs`.
+- [x] Commit `feat(phase-2): creative projects, asset selection and versioned briefs`.
+
+*As-built (Task 8):*
+1. **Nama dan bentuk.** `ProjectService.create(uow, principal, NewProject)`, `update(uow, principal, id, *,
+   expected_version, changes)` untuk `title` dan `description` (deskripsi ≤ 4000, boleh null), `select_asset`
+   (bukan `add_asset`) yang mengembalikan `Selection(entry, created)`: memilih aset yang sudah terpilih memberi
+   200 tanpa perubahan, bukan 409. Field brief bernama `target_duration_seconds`, sama dengan kolomnya.
+2. **Skema brief diubah di tempat (0003 belum dirilis).** `key_message` tunggal menjadi `key_messages text[]`
+   dengan CHECK 1–5 item dan total ≤ 1000 karakter; batas `objective` (1000), `audience` (200), dan
+   `style_notes` (1000) di database kini sama dengan API. Database lokal lama perlu migrasi ulang
+   (MEDIA_OPERATIONS §9).
+3. **Validasi di domain** (`validate_brief`), bukan hanya di skema API, karena Task 10 memakai fungsi yang sama
+   untuk argumen tool agent (output model). Semua error field dikumpulkan sekaligus, termasuk
+   `key_messages.{i}`. `add_brief_version()` adalah satu-satunya jalan menulis versi brief.
+4. **Kunci baris.** Setiap perubahan proyek mengunci baris proyek dulu (`FOR NO KEY UPDATE`), lalu baris
+   miliknya. Ini membuat batas 50 aset, nomor versi brief, dan approve bebas balapan. Membuat proyek untuk
+   sebuah task mengunci baris task sebelum memeriksa `TASK_ALREADY_HAS_PROJECT`. Seleksi mengunci aset
+   `FOR SHARE`, jadi arsip yang berjalan bersamaan terlihat (409 `ASSET_ARCHIVED`), bukan aset arsip yang
+   masuk seleksi. Tes konkurensi menahan kunci baris di koneksi lain sampai semua request menunggu
+   (`released_together` di `tests/support/creative.py`); menghapus salah satu kunci membuat tesnya gagal
+   (diperiksa dengan mutasi, 2 dari 2 run).
+5. **Izin.** Seleksi dan daftar aset proyek juga memeriksa `assets.read` di unit proyek, karena kode error
+   seleksi menjelaskan keadaan sebuah aset. Saat ini setiap peran dengan `creative.read` juga punya
+   `assets.read`, jadi pemeriksaan ini hanya dites di level unit.
+6. **Approve brief.** Hanya versi terbaru yang bisa disetujui (409 `BRIEF_NOT_LATEST`); menyetujui ulang versi
+   yang sudah disetujui tidak mengubah apa pun. DRAFT → BRIEF_APPROVED; di status lain status tetap, hanya
+   `approved_brief_id` yang berganti, dan versi lama tetap berstatus APPROVED sebagai riwayat. Proyek
+   APPROVED/DELIVERED menolak memilih dan melepas aset, brief baru, dan approve dengan 409
+   `PROJECT_FINALIZED`; ganti judul tetap boleh.
+7. **Audit.** Ditambah `creative.project.updated` (nama field dan versi baru, tanpa isinya), konsisten dengan
+   `task.update` dan `asset.metadata.updated`; DESIGN §14 diperbarui. Seleksi aset dan versi brief baru tidak
+   diaudit, sesuai daftar §14; render mencatat versi aset yang dipakainya.
+8. **Pagination.** Daftar brief memakai cursor nomor versi (`encode_number_cursor`/`decode_number_cursor` di
+   `app/core/pagination.py`, 1…2^31−1, lainnya 400 `invalid_cursor`).
+9. **Tes:** `unit/test_project_status.py` (88), `unit/test_creative_rules.py` (validasi brief dan
+   pemeriksaan `assets.read`), `integration/test_creative_projects.py` (47: izin diizinkan dan ditolak per
+   peran dengan audit penolakan, isolasi unit, validasi, konkurensi, dan nilai CHECK database yang sama
+   dengan enum di kode).
 
 ### Task 9: Spesifikasi storyboard, validasi bisnis, versi
 

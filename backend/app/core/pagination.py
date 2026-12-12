@@ -1,4 +1,4 @@
-"""Keyset pagination cursors: opaque, URL-safe encodings of ``(created_at, id)``."""
+"""Keyset pagination cursors: opaque, URL-safe encodings of ``(created_at, id)`` or of a version number."""
 
 from __future__ import annotations
 
@@ -36,3 +36,31 @@ def decode_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
     except (ValueError, KeyError, TypeError, OverflowError, UnicodeEncodeError, binascii.Error) as exc:
         raise invalid from exc
     return created_at, task_id
+
+
+# The largest value of an ``integer`` column: a bigger number from a cursor would fail in the driver (a 500).
+_INT4_MAX = 2_147_483_647
+
+
+def encode_number_cursor(value: int) -> str:
+    """A cursor for lists in descending order of a positive number (version numbers): the next page holds the
+    items numbered below ``value``."""
+    raw = json.dumps({"n": value}, separators=(",", ":"))
+    return base64.urlsafe_b64encode(raw.encode()).rstrip(b"=").decode()
+
+
+def decode_number_cursor(cursor: str) -> int:
+    """The number of a cursor ``encode_number_cursor`` issued; anything else is ``invalid_cursor``."""
+    invalid = ValidationFailed(field_errors=[FieldError(field="cursor", code="invalid_cursor")])
+    if len(cursor) > 200:
+        raise invalid
+    try:
+        padded = cursor + "=" * (-len(cursor) % 4)
+        data = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")))
+    except (ValueError, UnicodeEncodeError, binascii.Error) as exc:
+        raise invalid from exc
+    value = data.get("n") if isinstance(data, dict) else None
+    # bool is an int in Python: {"n": true} is not a number.
+    if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= _INT4_MAX:
+        raise invalid
+    return value

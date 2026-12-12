@@ -438,10 +438,9 @@ async def test_agent_worker_reads_the_catalog_and_drafts(
         assert [row["id"] for row in users] == [studio["user"]]
         await agent_db.execute(
             "INSERT INTO app.creative_briefs (id, business_unit_id, project_id, version_number, objective, "
-            "audience, "
-            "key_message, target_duration_seconds, profile, status, created_by, created_at) VALUES ($1, $2, "
-            "$3, 1, "
-            "'Tujuan', 'Penonton', 'Pesan', 30, 'vertical_1080p', 'DRAFT', $4, now())",
+            "audience, key_messages, target_duration_seconds, profile, status, created_by, created_at) "
+            "VALUES ($1, $2, $3, 1, 'Tujuan', 'Penonton', ARRAY['Pesan'], 30, 'vertical_1080p', 'DRAFT', $4, "
+            "now())",
             uuid.uuid4(),
             stock["unit"],
             stock["project"],
@@ -451,9 +450,9 @@ async def test_agent_worker_reads_the_catalog_and_drafts(
         with pytest.raises(Denied, match="row-level security"):
             await agent_db.execute(
                 "INSERT INTO app.creative_briefs (id, business_unit_id, project_id, version_number, "
-                "objective, "
-                "audience, key_message, target_duration_seconds, profile, status, created_by, created_at) "
-                "VALUES ($1, $2, $3, 1, 'x', 'x', 'x', 30, 'vertical_1080p', 'DRAFT', $4, now())",
+                "objective, audience, key_messages, target_duration_seconds, profile, status, created_by, "
+                "created_at) VALUES ($1, $2, $3, 1, 'x', 'x', ARRAY['x'], 30, 'vertical_1080p', 'DRAFT', $4, "
+                "now())",
                 uuid.uuid4(),
                 client["unit"],
                 client["project"],
