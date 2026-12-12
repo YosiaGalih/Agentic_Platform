@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { api, describeApiError, fieldErrorFor } from '@/lib/api';
 import {
@@ -18,7 +18,7 @@ import {
 } from '@/lib/assetFormat';
 import { fieldErrorText } from '@/lib/fieldErrors';
 import { formatDateTime } from '@/lib/format';
-import { usePolledResource } from '@/lib/hooks';
+import { useFocusFirstInvalid, usePolledResource } from '@/lib/hooks';
 import { openSignedUrl } from '@/lib/media';
 import { businessUnitName, PERMISSIONS } from '@/lib/permissions';
 import { isUuid, visibleText } from '@/lib/safeText';
@@ -41,6 +41,7 @@ import {
 import { describeAssetError } from './assetErrors';
 import { MediaPreview } from './MediaPreview';
 import { RightsPanel } from './RightsPanel';
+import { useAssetForm } from './useAssetForm';
 
 /** How often an asset the media worker is still scanning is refreshed. */
 const POLL_MS = 3000;
@@ -176,25 +177,75 @@ function parseTags(value: string): string[] {
     .filter(Boolean);
 }
 
+interface MetadataValues {
+  title: string;
+  description: string;
+  tags: string;
+  licenseNote: string;
+}
+
+const METADATA_FIELDS = ['title', 'description', 'tags', 'licenseNote'] as const;
+
+function metadataOf(asset: Asset): MetadataValues {
+  return {
+    title: asset.title,
+    description: asset.description ?? '',
+    tags: asset.tags.join(', '),
+    licenseNote: asset.license_note ?? '',
+  };
+}
+
+/**
+ * The user's edits on top of a newer copy of the asset: the fields the user left alone take the newer
+ * values. Null when a field the user changed was meanwhile changed to something else.
+ */
+function mergeMetadata(base: Asset, values: MetadataValues, newer: Asset): MetadataValues | null {
+  const before = metadataOf(base);
+  const after = metadataOf(newer);
+  const merged = { ...after };
+  for (const field of METADATA_FIELDS) {
+    if (values[field] === before[field]) {
+      continue;
+    }
+    if (after[field] !== before[field] && after[field] !== values[field]) {
+      return null;
+    }
+    merged[field] = values[field];
+  }
+  return merged;
+}
+
 /** Sends only the fields that changed, with the version the user was looking at. */
 function EditAssetForm({ asset, onSaved }: { asset: Asset; onSaved: (asset: Asset) => void }) {
-  const initialTags = asset.tags.join(', ');
-  const [title, setTitle] = useState(asset.title);
-  const [description, setDescription] = useState(asset.description ?? '');
-  const [tags, setTags] = useState(initialTags);
-  const [licenseNote, setLicenseNote] = useState(asset.license_note ?? '');
+  const form = useAssetForm(asset, metadataOf, mergeMetadata);
+  const { base, values, stale } = form;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
   const [unchanged, setUnchanged] = useState(false);
-  const decided = asset.rights_status !== 'UNCONFIRMED';
+  const formRef = useRef<HTMLFormElement>(null);
+  useFocusFirstInvalid(formRef, error);
+  // Only confirmed rights are reset by a new license note (docs/phase-2/DESIGN.md §5.5).
+  const resetsRights = asset.rights_status === 'CONFIRMED';
+  const edit = (field: keyof MetadataValues) => (value: string) => {
+    form.setValues((previous) => ({ ...previous, [field]: value }));
+    setUnchanged(false);
+  };
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (stale) {
+      return;
+    }
+    const before = metadataOf(base);
     const changes: Record<string, unknown> = {};
-    if (title !== asset.title) changes.title = title;
-    if (description !== (asset.description ?? '')) changes.description = description.trim() ? description : null;
-    if (tags !== initialTags) changes.tags = parseTags(tags);
-    if (licenseNote !== (asset.license_note ?? '')) changes.license_note = licenseNote.trim() ? licenseNote : null;
+    if (values.title !== before.title) changes.title = values.title;
+    if (values.description !== before.description) {
+      changes.description = values.description.trim() ? values.description : null;
+    }
+    if (values.tags !== before.tags) changes.tags = parseTags(values.tags);
+    if (values.licenseNote !== before.licenseNote) {
+      changes.license_note = values.licenseNote.trim() ? values.licenseNote : null;
+    }
     setError(undefined);
     setUnchanged(Object.keys(changes).length === 0);
     if (Object.keys(changes).length === 0) {
@@ -202,7 +253,16 @@ function EditAssetForm({ asset, onSaved }: { asset: Asset; onSaved: (asset: Asse
     }
     setBusy(true);
     try {
-      onSaved(await api.patch<Asset>(`/api/v1/assets/${asset.id}`, { expected_version: asset.version, ...changes }));
+      const updated = await api.patch<Asset>(`/api/v1/assets/${base.id}`, {
+        expected_version: base.version,
+        ...changes,
+      });
+      form.reset(updated);
+      if (updated.version === base.version) {
+        setUnchanged(true); // the API found nothing to change, e.g. only spaces or tag spelling differed
+      } else {
+        onSaved(updated);
+      }
     } catch (caught) {
       setError(caught);
     } finally {
@@ -218,7 +278,22 @@ function EditAssetForm({ asset, onSaved }: { asset: Asset; onSaved: (asset: Asse
   };
   const atField = Object.values(errors).some(Boolean);
   return (
-    <form className="space-y-4" onSubmit={submit} noValidate data-testid="edit-asset">
+    <form ref={formRef} className="space-y-4" onSubmit={submit} noValidate data-testid="edit-asset">
+      {stale ? (
+        <div
+          role="status"
+          className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100"
+          data-testid="edit-asset-stale"
+        >
+          <p>
+            Metadata aset ini baru saja diubah di tempat lain, termasuk kolom yang sedang Anda ubah. Muat versi
+            terbaru sebelum menyimpan.
+          </p>
+          <button type="button" className={`${buttonClass.secondary} mt-2`} onClick={() => form.reset(asset)}>
+            Buang perubahan saya dan muat versi terbaru
+          </button>
+        </div>
+      ) : null}
       <div>
         <label htmlFor="asset-title" className={labelClass}>
           Judul
@@ -226,9 +301,9 @@ function EditAssetForm({ asset, onSaved }: { asset: Asset; onSaved: (asset: Asse
         <input
           id="asset-title"
           className={inputClass}
-          value={title}
+          value={values.title}
           maxLength={200}
-          onChange={(event) => setTitle(event.target.value)}
+          onChange={(event) => edit('title')(event.target.value)}
           aria-invalid={errors.title ? true : undefined}
           aria-describedby={errors.title ? 'asset-title-error' : undefined}
         />
@@ -241,9 +316,9 @@ function EditAssetForm({ asset, onSaved }: { asset: Asset; onSaved: (asset: Asse
         <textarea
           id="asset-description"
           className={`${inputClass} min-h-20`}
-          value={description}
+          value={values.description}
           maxLength={2000}
-          onChange={(event) => setDescription(event.target.value)}
+          onChange={(event) => edit('description')(event.target.value)}
           aria-invalid={errors.description ? true : undefined}
           aria-describedby={errors.description ? 'asset-description-error' : undefined}
         />
@@ -256,8 +331,8 @@ function EditAssetForm({ asset, onSaved }: { asset: Asset; onSaved: (asset: Asse
         <input
           id="asset-tags"
           className={inputClass}
-          value={tags}
-          onChange={(event) => setTags(event.target.value)}
+          value={values.tags}
+          onChange={(event) => edit('tags')(event.target.value)}
           aria-invalid={errors.tags ? true : undefined}
           aria-describedby={errors.tags ? 'asset-tags-error' : 'asset-tags-hint'}
         />
@@ -276,22 +351,24 @@ function EditAssetForm({ asset, onSaved }: { asset: Asset; onSaved: (asset: Asse
         <textarea
           id="asset-license"
           className={`${inputClass} min-h-20`}
-          value={licenseNote}
+          value={values.licenseNote}
           maxLength={1000}
-          onChange={(event) => setLicenseNote(event.target.value)}
+          onChange={(event) => edit('licenseNote')(event.target.value)}
           aria-invalid={errors.license_note ? true : undefined}
-          aria-describedby={errors.license_note ? 'asset-license-error' : decided ? 'asset-license-hint' : undefined}
+          aria-describedby={
+            errors.license_note ? 'asset-license-error' : resetsRights ? 'asset-license-hint' : undefined
+          }
         />
         {errors.license_note ? (
           <FieldHint id="asset-license-error" error={errors.license_note} />
-        ) : decided ? (
+        ) : resetsRights ? (
           <p id="asset-license-hint" className="mt-1 text-xs text-amber-200">
-            Mengubah catatan lisensi mengembalikan hak pakai menjadi “Belum dikonfirmasi”.
+            Mengubah catatan lisensi mengembalikan hak pakai yang sudah dikonfirmasi menjadi “Belum dikonfirmasi”.
           </p>
         ) : null}
       </div>
       <div className="flex justify-end">
-        <button type="submit" className={buttonClass.primary} disabled={busy || !title.trim()}>
+        <button type="submit" className={buttonClass.primary} disabled={busy || stale || !values.title.trim()}>
           {busy ? 'Menyimpan…' : 'Simpan perubahan'}
         </button>
       </div>
@@ -305,6 +382,8 @@ function ArchiveForm({ asset, onSaved }: { asset: Asset; onSaved: (asset: Asset)
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
+  const formRef = useRef<HTMLFormElement>(null);
+  useFocusFirstInvalid(formRef, error);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -321,7 +400,7 @@ function ArchiveForm({ asset, onSaved }: { asset: Asset; onSaved: (asset: Asset)
 
   const reasonError = fieldErrorText(fieldErrorFor(error, 'reason'));
   return (
-    <form className="space-y-3" onSubmit={submit} noValidate data-testid="archive-asset">
+    <form ref={formRef} className="space-y-3" onSubmit={submit} noValidate data-testid="archive-asset">
       <p className="text-sm text-slate-400">
         Aset yang diarsipkan tidak tampil di daftar aset. Filenya tidak dihapus, tetapi arsip belum dapat dibatalkan
         dari aplikasi.
@@ -360,8 +439,10 @@ export function AssetDetailView({ assetId }: { assetId: string }) {
   });
   const [override, setOverride] = useState<Asset | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
-  // The newest of: the loaded asset, or the one returned by the last successful change.
-  const asset = override && (!resource.data || override.version >= resource.data.version) ? override : resource.data;
+  // The newest of: the loaded asset, or the one returned by the last successful change (of this asset: the
+  // page stays mounted when the address moves to another asset).
+  const latest = override?.id === assetId ? override : null;
+  const asset = latest && (!resource.data || latest.version >= resource.data.version) ? latest : resource.data;
 
   if (!valid) {
     return (
@@ -436,8 +517,7 @@ export function AssetDetailView({ assetId }: { assetId: string }) {
         <RightsPanel asset={asset} onSaved={changed('Keputusan hak pakai tersimpan.')} />
         {canEdit ? (
           <Panel title="Ubah metadata" titleId="asset-edit-heading">
-            {/* Re-mounted per version so the form starts from the saved values. */}
-            <EditAssetForm key={asset.version} asset={asset} onSaved={changed('Perubahan tersimpan.')} />
+            <EditAssetForm key={asset.id} asset={asset} onSaved={changed('Perubahan tersimpan.')} />
           </Panel>
         ) : null}
       </div>

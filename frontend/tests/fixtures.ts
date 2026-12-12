@@ -50,7 +50,13 @@ export function jsonResponse(body: unknown, init: { status?: number; headers?: R
   });
 }
 
-type Route = (request: { url: URL; init: RequestInit | undefined }) => Response;
+type Route = (request: { url: URL; init: RequestInit | undefined }) => Response | Promise<Response>;
+
+/**
+ * Requests no route matched during the current test. The fetch stub throws for them, but a component may
+ * swallow that error (a background refresh does), so tests/setup.ts fails the test after the fact.
+ */
+export const unmatchedRequests: string[] = [];
 
 /**
  * Stubs global fetch with a tiny router keyed by "METHOD /path". Unmatched
@@ -64,7 +70,9 @@ export function stubApi(routes: Record<string, Route>) {
     calls.push({ method, url, init });
     const route = routes[`${method} ${url.pathname}`];
     if (!route) {
-      throw new Error(`Unexpected request in test: ${method} ${url.pathname}${url.search}`);
+      const request = `${method} ${url.pathname}${url.search}`;
+      unmatchedRequests.push(request);
+      throw new Error(`Unexpected request in test: ${request}`);
     }
     return route({ url, init });
   });

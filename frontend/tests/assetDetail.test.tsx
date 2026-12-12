@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -26,6 +26,11 @@ import {
 
 const ASSET_PATH = `/api/v1/assets/${ASSET_ID}`;
 const RLO = String.fromCharCode(0x202e);
+/** Fake timers for polling; Date, setImmediate and microtasks stay real. */
+const TIMERS = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] as const;
+const realSetTimeout = globalThis.setTimeout;
+/** Waits real milliseconds, whatever the timers are. */
+const settle = (ms = 50) => new Promise((resolve) => realSetTimeout(resolve, ms));
 
 const producer = makeMe({ global_permissions: [], business_units: [unit(BU.client, MEDIA_PRODUCER_PERMISSIONS)] });
 const viewer = makeMe({ global_permissions: [], business_units: [unit(BU.client, MEDIA_VIEWER_PERMISSIONS)] });
@@ -59,6 +64,7 @@ function bodyOf(calls: ReturnType<typeof stubApi>['calls'], method: string, path
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   setCsrfToken(null);
   setOpenerForTesting(null);
   vi.restoreAllMocks();
@@ -181,6 +187,44 @@ describe('Asset scan outcome', () => {
     expect(screen.queryByText(/File sedang dipindai antivirus/)).not.toBeInTheDocument();
   }, 10_000);
 
+  it('stops asking for an asset that is not found', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: [...TIMERS] });
+    const { calls } = renderDetail(viewer, assetFixture(), {
+      [`GET ${ASSET_PATH}`]: () => jsonResponse({ code: 'NOT_FOUND', message: 'x', request_id: 'req-f' }, { status: 404 }),
+    });
+
+    expect(await screen.findByText(/^Data tidak ditemukan\./)).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(calls.filter((call) => call.url.pathname === ASSET_PATH)).toHaveLength(1);
+  });
+
+  it('waits for a slow answer instead of cancelling it and asking again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: [...TIMERS] });
+    let answer: (response: Response) => void = () => undefined;
+    let reads = 0;
+    renderDetail(viewer, assetFixture(), {
+      [`GET ${ASSET_PATH}`]: () => {
+        reads += 1;
+        return reads === 1
+          ? jsonResponse(assetFixture({ status: 'PROCESSING', version: 1, latest_version: null, thumbnail: null }))
+          : new Promise<Response>((resolve) => {
+              answer = resolve;
+            });
+      },
+    });
+    expect(await screen.findByText(/File sedang dipindai antivirus/)).toBeInTheDocument();
+
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    await act(() => vi.advanceTimersByTimeAsync(9000));
+    expect(reads).toBe(2);
+
+    await act(async () => {
+      answer(jsonResponse(assetFixture()));
+      await settle();
+    });
+    await waitFor(() => expect(screen.getByTestId('asset-status')).toHaveTextContent('Siap'));
+  });
+
   it('says why a file was quarantined and offers no playback or download', async () => {
     renderDetail(
       producer,
@@ -279,6 +323,75 @@ describe('Asset detail for a producer', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Pagi di kebun kopi');
   });
 
+  it('keeps what the user typed while the file was being scanned', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: [...TIMERS] });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    let reads = 0;
+    const { calls } = renderDetail(
+      producer,
+      () => {
+        reads += 1;
+        return reads === 1
+          ? assetFixture({ status: 'PROCESSING', version: 1, latest_version: null, thumbnail: null })
+          : assetFixture({ tags: ['kopi'] }); // the scan finished and someone added a tag
+      },
+      { [`PATCH ${ASSET_PATH}`]: () => jsonResponse(assetFixture({ title: 'Pagi di kebun kopi', tags: ['kopi'], version: 3 })) },
+    );
+    const form = await screen.findByTestId('edit-asset');
+    await user.type(within(form).getByLabelText('Judul'), ' kopi');
+
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    await waitFor(() => expect(screen.getByTestId('asset-status')).toHaveTextContent('Siap'));
+
+    expect(within(form).getByLabelText('Judul')).toHaveValue('Pagi di kebun kopi');
+    expect(within(form).getByLabelText('Tag')).toHaveValue('kopi');
+    expect(within(form).queryByTestId('edit-asset-stale')).not.toBeInTheDocument();
+    await user.click(within(form).getByRole('button', { name: 'Simpan perubahan' }));
+    expect(await screen.findByText('Perubahan tersimpan.')).toBeInTheDocument();
+    expect(bodyOf(calls, 'PATCH', ASSET_PATH)).toEqual({ expected_version: 2, title: 'Pagi di kebun kopi' });
+  });
+
+  it('does not hide a change someone else made to the field the user is editing', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: [...TIMERS] });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    let reads = 0;
+    renderDetail(producer, () => {
+      reads += 1;
+      return reads === 1
+        ? assetFixture({ status: 'PROCESSING', version: 1, latest_version: null, thumbnail: null })
+        : assetFixture({ title: 'Kebun di pagi hari' });
+    });
+    const form = await screen.findByTestId('edit-asset');
+    await user.type(within(form).getByLabelText('Judul'), ' kopi');
+
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+
+    expect(await within(form).findByTestId('edit-asset-stale')).toHaveTextContent(
+      'Metadata aset ini baru saja diubah di tempat lain',
+    );
+    expect(within(form).getByLabelText('Judul')).toHaveValue('Pagi di kebun kopi');
+    expect(within(form).getByRole('button', { name: 'Simpan perubahan' })).toBeDisabled();
+
+    await user.click(within(form).getByRole('button', { name: 'Buang perubahan saya dan muat versi terbaru' }));
+    expect(within(form).getByLabelText('Judul')).toHaveValue('Kebun di pagi hari');
+    expect(within(form).queryByTestId('edit-asset-stale')).not.toBeInTheDocument();
+    expect(within(form).getByRole('button', { name: 'Simpan perubahan' })).toBeEnabled();
+  });
+
+  it('says nothing changed when the API found nothing to change', async () => {
+    const user = userEvent.setup();
+    const asset = assetFixture({ tags: ['kopi'] });
+    renderDetail(producer, asset, { [`PATCH ${ASSET_PATH}`]: () => jsonResponse(asset) });
+    const form = await screen.findByTestId('edit-asset');
+
+    await user.type(within(form).getByLabelText('Tag'), ',');
+    await user.click(within(form).getByRole('button', { name: 'Simpan perubahan' }));
+
+    expect(await within(form).findByText('Tidak ada perubahan untuk disimpan.')).toBeInTheDocument();
+    expect(within(form).getByLabelText('Tag')).toHaveValue('kopi');
+    expect(screen.queryByText('Perubahan tersimpan.')).not.toBeInTheDocument();
+  });
+
   it('explains a concurrent change in asset terms', async () => {
     const user = userEvent.setup();
     renderDetail(producer, assetFixture(), {
@@ -352,8 +465,92 @@ describe('Rights decisions', () => {
     expect(screen.getByTestId('rights-status')).toHaveTextContent('Dikonfirmasi');
     expect(screen.getByTestId('rights-decision')).toHaveTextContent('Dikonfirmasi oleh Owner Demo');
     expect(screen.getByTestId('rights-note')).toHaveTextContent('Direkam tim sendiri.');
-    // The form starts again from the new state: revoking is now the default choice.
-    expect(within(screen.getByTestId('rights-form')).getByRole('radio', { name: 'Cabut hak pakai' })).toBeChecked();
+    // The form starts again from the new state: confirmed rights can only be revoked.
+    const next = screen.getByTestId('rights-form');
+    expect(within(next).getByRole('radio', { name: 'Cabut hak pakai' })).toBeChecked();
+    expect(within(next).queryByRole('radio', { name: 'Konfirmasi hak pakai' })).not.toBeInTheDocument();
+    expect(within(next).getByLabelText('Catatan keputusan')).toHaveValue('');
+  });
+
+  it.each([
+    ['CONFIRMED', 'Cabut hak pakai', 'Konfirmasi hak pakai'],
+    ['REVOKED', 'Konfirmasi hak pakai', 'Cabut hak pakai'],
+  ] as const)('offers only the decision that changes %s rights', async (status, offered, withheld) => {
+    renderDetail(approver, assetFixture({ rights_status: status }));
+
+    const form = await screen.findByTestId('rights-form');
+    expect(within(form).getByRole('radio', { name: offered })).toBeChecked();
+    expect(within(form).queryByRole('radio', { name: withheld })).not.toBeInTheDocument();
+  });
+
+  it('keeps a typed decision note when another panel saves', async () => {
+    const user = userEvent.setup();
+    const { calls } = renderDetail(approver, assetFixture(), {
+      [`PATCH ${ASSET_PATH}`]: () => jsonResponse(assetFixture({ title: 'Pagi di kebun kopi', version: 3 })),
+      [`POST ${ASSET_PATH}/rights`]: () =>
+        jsonResponse(assetFixture({ title: 'Pagi di kebun kopi', rights_status: 'CONFIRMED', version: 4 })),
+    });
+    const rights = await screen.findByTestId('rights-form');
+    await user.type(within(rights).getByLabelText('Catatan keputusan'), 'Direkam tim sendiri.');
+
+    const edit = screen.getByTestId('edit-asset');
+    await user.type(within(edit).getByLabelText('Judul'), ' kopi');
+    await user.click(within(edit).getByRole('button', { name: 'Simpan perubahan' }));
+    expect(await screen.findByText('Perubahan tersimpan.')).toBeInTheDocument();
+
+    expect(within(rights).getByLabelText('Catatan keputusan')).toHaveValue('Direkam tim sendiri.');
+    expect(within(rights).queryByTestId('rights-form-stale')).not.toBeInTheDocument();
+    await user.click(within(rights).getByRole('button', { name: 'Simpan keputusan' }));
+    expect(await screen.findByText('Keputusan hak pakai tersimpan.')).toBeInTheDocument();
+    expect(bodyOf(calls, 'POST', `${ASSET_PATH}/rights`)).toEqual({
+      decision: 'CONFIRM',
+      note: 'Direkam tim sendiri.',
+      expected_version: 3,
+    });
+  });
+
+  it('asks the approver to look again when the license note changed under the decision', async () => {
+    const user = userEvent.setup();
+    const { calls } = renderDetail(approver, assetFixture({ source: 'LICENSED', license_note: 'Lisensi #1' }), {
+      [`PATCH ${ASSET_PATH}`]: () =>
+        jsonResponse(assetFixture({ source: 'LICENSED', license_note: 'Lisensi #2', version: 3 })),
+      [`POST ${ASSET_PATH}/rights`]: () =>
+        jsonResponse(
+          assetFixture({ source: 'LICENSED', license_note: 'Lisensi #2', rights_status: 'CONFIRMED', version: 4 }),
+        ),
+    });
+    const rights = await screen.findByTestId('rights-form');
+    await user.type(within(rights).getByLabelText('Catatan keputusan'), 'Lisensi diperiksa.');
+
+    const edit = screen.getByTestId('edit-asset');
+    await user.clear(within(edit).getByLabelText('Catatan lisensi'));
+    await user.type(within(edit).getByLabelText('Catatan lisensi'), 'Lisensi #2');
+    await user.click(within(edit).getByRole('button', { name: 'Simpan perubahan' }));
+
+    expect(await within(rights).findByTestId('rights-form-stale')).toHaveTextContent(
+      'Hak pakai atau catatan lisensi aset ini baru saja berubah.',
+    );
+    expect(within(rights).getByRole('button', { name: 'Simpan keputusan' })).toBeDisabled();
+    await user.click(within(rights).getByRole('button', { name: 'Saya sudah memeriksa perubahannya' }));
+    expect(within(rights).getByLabelText('Catatan keputusan')).toHaveValue('Lisensi diperiksa.');
+    await user.click(within(rights).getByRole('button', { name: 'Simpan keputusan' }));
+
+    expect(await screen.findByText('Keputusan hak pakai tersimpan.')).toBeInTheDocument();
+    expect(bodyOf(calls, 'POST', `${ASSET_PATH}/rights`)).toEqual({
+      decision: 'CONFIRM',
+      note: 'Lisensi diperiksa.',
+      expected_version: 3,
+    });
+  });
+
+  it('offers no rights decision and no download for a render output, even to an approver', async () => {
+    renderDetail(approver, assetFixture({ kind: 'RENDER_OUTPUT', source: 'RENDERED' }));
+
+    const panel = await screen.findByTestId('rights-panel');
+    expect(within(panel).getByText('Hak pakai hasil render mengikuti aset-aset sumbernya.')).toBeInTheDocument();
+    expect(within(panel).queryByTestId('rights-form')).not.toBeInTheDocument();
+    expect(within(panel).queryByTestId('rights-status')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Unduh file asli' })).not.toBeInTheDocument();
   });
 
   it('shows the field error the API returns for the note', async () => {
@@ -377,6 +574,8 @@ describe('Rights decisions', () => {
 
     await waitFor(() => expect(within(form).getByLabelText('Catatan keputusan')).toHaveAttribute('aria-invalid', 'true'));
     expect(within(form).getByText('Mengandung karakter pengubah arah teks yang tidak diizinkan.')).toBeInTheDocument();
+    // Focus moves to the refused field, so a screen reader reads its error.
+    expect(within(form).getByLabelText('Catatan keputusan')).toHaveFocus();
     // The error is shown at its field, not repeated as a banner.
     expect(within(form).queryByText(/Periksa kembali isian formulir/)).not.toBeInTheDocument();
   });

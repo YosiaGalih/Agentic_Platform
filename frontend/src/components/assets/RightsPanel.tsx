@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 
 import { api, fieldErrorFor } from '@/lib/api';
 import {
@@ -12,13 +12,15 @@ import {
 } from '@/lib/assetFormat';
 import { fieldErrorText } from '@/lib/fieldErrors';
 import { formatDateTime } from '@/lib/format';
+import { useFocusFirstInvalid } from '@/lib/hooks';
 import { PERMISSIONS } from '@/lib/permissions';
 import { visibleText } from '@/lib/safeText';
 import { useSession } from '@/lib/session';
-import type { Asset, AssetSource } from '@/lib/types';
+import type { Asset, AssetSource, RightsStatus } from '@/lib/types';
 
 import { buttonClass, Chip, ErrorBanner, FieldHint, inputClass, labelClass, Panel, UntrustedText } from '../ui';
 import { describeAssetError } from './assetErrors';
+import { useAssetForm } from './useAssetForm';
 
 type Decision = 'CONFIRM' | 'REVOKE';
 
@@ -36,24 +38,66 @@ const SOURCE_REMINDERS: Partial<Record<AssetSource, string>> = {
   CLIENT_PROVIDED: 'Materi klien hanya boleh dipakai untuk proyek klien tersebut.',
 };
 
+/** The decisions that change something: deciding what is already decided changes nothing. */
+function decisionsFor(status: RightsStatus): readonly Decision[] {
+  if (status === 'CONFIRMED') {
+    return ['REVOKE'];
+  }
+  if (status === 'REVOKED') {
+    return ['CONFIRM'];
+  }
+  return ['CONFIRM', 'REVOKE'];
+}
+
+interface DecisionInput {
+  choice: Decision | null;
+  note: string;
+}
+
+const NO_INPUT: DecisionInput = { choice: null, note: '' };
+
+function noInput(): DecisionInput {
+  return NO_INPUT;
+}
+
+/** What an approver decides on. */
+function decisionFacts(asset: Asset): string {
+  return JSON.stringify([asset.kind, asset.source, asset.license_note, asset.rights_status]);
+}
+
+/** The input carries over to a newer copy only when nothing the decision rests on changed. */
+function keepInput(base: Asset, input: DecisionInput, newer: Asset): DecisionInput | null {
+  if (input.choice === null && !input.note) {
+    return NO_INPUT;
+  }
+  return decisionFacts(base) === decisionFacts(newer) ? input : null;
+}
+
 function RightsDecisionForm({ asset, onSaved }: { asset: Asset; onSaved: (asset: Asset) => void }) {
-  const [decision, setDecision] = useState<Decision>(asset.rights_status === 'CONFIRMED' ? 'REVOKE' : 'CONFIRM');
-  const [note, setNote] = useState('');
+  const form = useAssetForm(asset, noInput, keepInput);
+  const { base, values, stale } = form;
+  const options = decisionsFor(base.rights_status);
+  const decision = values.choice !== null && options.includes(values.choice) ? values.choice : options[0];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
+  const formRef = useRef<HTMLFormElement>(null);
+  useFocusFirstInvalid(formRef, error);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (stale || !decision) {
+      return;
+    }
     setBusy(true);
     setError(undefined);
     try {
-      onSaved(
-        await api.post<Asset>(`/api/v1/assets/${asset.id}/rights`, {
-          decision,
-          note,
-          expected_version: asset.version,
-        }),
-      );
+      const updated = await api.post<Asset>(`/api/v1/assets/${base.id}/rights`, {
+        decision,
+        note: values.note,
+        expected_version: base.version,
+      });
+      form.reset(updated);
+      onSaved(updated);
     } catch (caught) {
       setError(caught);
     } finally {
@@ -63,17 +107,35 @@ function RightsDecisionForm({ asset, onSaved }: { asset: Asset; onSaved: (asset:
 
   const noteError = fieldErrorText(fieldErrorFor(error, 'note'));
   return (
-    <form className="mt-4 space-y-3 border-t border-white/10 pt-4" onSubmit={submit} noValidate data-testid="rights-form">
+    <form
+      ref={formRef}
+      className="mt-4 space-y-3 border-t border-white/10 pt-4"
+      onSubmit={submit}
+      noValidate
+      data-testid="rights-form"
+    >
+      {stale ? (
+        <div
+          role="status"
+          className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100"
+          data-testid="rights-form-stale"
+        >
+          <p>Hak pakai atau catatan lisensi aset ini baru saja berubah. Periksa lagi sebelum memutuskan.</p>
+          <button type="button" className={`${buttonClass.secondary} mt-2`} onClick={() => form.accept(asset)}>
+            Saya sudah memeriksa perubahannya
+          </button>
+        </div>
+      ) : null}
       <fieldset className="space-y-2">
         <legend className={labelClass}>Keputusan</legend>
-        {(['CONFIRM', 'REVOKE'] as const).map((value) => (
+        {options.map((value) => (
           <label key={value} className="flex items-center gap-2 text-sm text-slate-200">
             <input
               type="radio"
               name="rights-decision"
               value={value}
               checked={decision === value}
-              onChange={() => setDecision(value)}
+              onChange={() => form.setValues((previous) => ({ ...previous, choice: value }))}
             />
             {DECISION_LABELS[value]}
           </label>
@@ -86,10 +148,10 @@ function RightsDecisionForm({ asset, onSaved }: { asset: Asset; onSaved: (asset:
         <textarea
           id="rights-note"
           className={`${inputClass} min-h-20`}
-          value={note}
+          value={values.note}
           maxLength={500}
           placeholder="Mis. lisensi diperiksa: nomor, cakupan, masa berlaku."
-          onChange={(event) => setNote(event.target.value)}
+          onChange={(event) => form.setValues((previous) => ({ ...previous, note: event.target.value }))}
           aria-invalid={noteError ? true : undefined}
           aria-describedby={noteError ? 'rights-note-error' : undefined}
         />
@@ -99,7 +161,7 @@ function RightsDecisionForm({ asset, onSaved }: { asset: Asset; onSaved: (asset:
         <button
           type="submit"
           className={decision === 'REVOKE' ? buttonClass.danger : buttonClass.primary}
-          disabled={busy || !note.trim()}
+          disabled={busy || stale || !values.note.trim()}
         >
           {busy ? 'Menyimpan…' : 'Simpan keputusan'}
         </button>
@@ -163,7 +225,7 @@ export function RightsPanel({ asset, onSaved }: { asset: Asset; onSaved: (asset:
               </div>
             ) : null}
           </dl>
-          {canDecide ? <RightsDecisionForm key={asset.version} asset={asset} onSaved={onSaved} /> : null}
+          {canDecide ? <RightsDecisionForm key={asset.id} asset={asset} onSaved={onSaved} /> : null}
         </>
       )}
     </Panel>

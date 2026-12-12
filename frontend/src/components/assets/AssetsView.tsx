@@ -1,9 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
-import { ApiError, apiFetch, describeApiError } from '@/lib/api';
+import { ApiError, apiFetch, describeApiError, type QueryValue } from '@/lib/api';
 import {
   ASSET_KIND_LABELS,
   ASSET_STATUS_LABELS,
@@ -19,26 +19,35 @@ import { usePaginatedList } from '@/lib/hooks';
 import { businessUnitName, PERMISSIONS } from '@/lib/permissions';
 import { visibleText } from '@/lib/safeText';
 import { useMe, useSession } from '@/lib/session';
-import { ASSET_STATUSES, type Asset, type AssetKind, type AssetStatus, type Me } from '@/lib/types';
+import { ASSET_STATUSES, type Asset, type AssetKind, type AssetStatus, type Me, type Page } from '@/lib/types';
 
 import { buttonClass, Chip, EmptyState, ErrorBanner, Forbidden, inputClass, LoadingState, PageHeader, Panel } from '../ui';
 import { AssetThumbnail } from './AssetThumbnail';
 import { UploadPanel } from './UploadPanel';
 
 const POLL_MS = 3000;
-/** At most this many assets are refreshed per tick; the rest follow once these are decided. */
-const MAX_POLLED = 10;
+/** After failed refreshes the delay doubles up to this, so a struggling API is not hammered. */
+const MAX_POLL_MS = 30_000;
+/** Assets that left the "processing" list are fetched one by one, at most this many per refresh. */
+const MAX_SINGLE_FETCHES = 5;
 const KIND_FILTERS: readonly AssetKind[] = ['VIDEO', 'IMAGE', 'AUDIO', 'RENDER_OUTPUT'];
 
+/** Fresh copies by id; null means the asset is no longer visible to the user (404). */
+type FreshAssets = ReadonlyMap<string, Asset | null>;
+
 /**
- * Refreshes assets the media worker is still scanning, every few seconds while the tab is visible, until
- * each is READY, QUARANTINED or REJECTED. `apply` receives the fresh copy, or null when the asset is no
- * longer visible to the user (404).
+ * Refreshes the listed assets the media worker is still scanning until each is READY, QUARANTINED or
+ * REJECTED: while the tab is visible, one request for the assets still processing under the same filters
+ * every few seconds (the next one only after the previous answered), plus single requests for the few
+ * that left that list since the last refresh. Failures back off up to 30 seconds.
  */
-function useProcessingRefresh(assets: readonly Asset[], apply: (id: string, fresh: Asset | null) => void) {
+function useProcessingRefresh(
+  assets: readonly Asset[],
+  filters: Readonly<Record<string, QueryValue>>,
+  apply: (fresh: FreshAssets) => void,
+) {
   const ids = assets
     .filter((asset) => asset.status === 'PROCESSING')
-    .slice(0, MAX_POLLED)
     .map((asset) => asset.id)
     .join(',');
 
@@ -46,26 +55,66 @@ function useProcessingRefresh(assets: readonly Asset[], apply: (id: string, fres
     if (!ids) {
       return;
     }
+    const wanted = ids.split(',');
     const controller = new AbortController();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== 'visible') {
-        return;
+    const { signal } = controller;
+    let delay = POLL_MS;
+    let timer: number | undefined;
+
+    async function refresh(): Promise<void> {
+      const page = await apiFetch<Page<Asset>>('/api/v1/assets', {
+        query: { ...filters, status: 'PROCESSING', limit: 100 },
+        signal,
+      });
+      const fresh = new Map<string, Asset | null>();
+      for (const asset of page.items) {
+        if (wanted.includes(asset.id)) {
+          fresh.set(asset.id, asset);
+        }
       }
-      for (const id of ids.split(',')) {
-        apiFetch<Asset>(`/api/v1/assets/${id}`, { signal: controller.signal })
-          .then((fresh) => apply(id, fresh))
-          .catch((error: unknown) => {
-            if (error instanceof ApiError && error.status === 404) {
-              apply(id, null);
+      const left = wanted.filter((id) => !fresh.has(id)).slice(0, MAX_SINGLE_FETCHES);
+      await Promise.all(
+        left.map(async (id) => {
+          try {
+            fresh.set(id, await apiFetch<Asset>(`/api/v1/assets/${id}`, { signal }));
+          } catch (error) {
+            if (!(error instanceof ApiError && error.status === 404)) {
+              throw error;
+            }
+            fresh.set(id, null);
+          }
+        }),
+      );
+      apply(fresh);
+    }
+
+    function schedule() {
+      timer = window.setTimeout(() => {
+        if (document.visibilityState !== 'visible') {
+          schedule();
+          return;
+        }
+        refresh()
+          .then(() => {
+            delay = POLL_MS;
+          })
+          .catch(() => {
+            delay = Math.min(delay * 2, MAX_POLL_MS);
+          })
+          .finally(() => {
+            if (!signal.aborted) {
+              schedule();
             }
           });
-      }
-    }, POLL_MS);
+      }, delay);
+    }
+
+    schedule();
     return () => {
-      window.clearInterval(timer);
       controller.abort();
+      window.clearTimeout(timer);
     };
-  }, [ids, apply]);
+  }, [ids, filters, apply]);
 }
 
 function AssetCard({ asset, me }: { asset: Asset; me: Me }) {
@@ -116,20 +165,24 @@ export function AssetsView() {
   const unitAllowed = !effectiveUnit || readableUnits.some((unit) => unit.id === effectiveUnit);
   const canRead = hasAnyBu(PERMISSIONS.assetsRead);
 
-  const list = usePaginatedList<Asset>(canRead && unitAllowed ? '/api/v1/assets' : null, {
-    business_unit_id: effectiveUnit || undefined,
-    kind: kindFilter || undefined,
-    status: statusFilter || undefined,
-    q: query || undefined,
-    include_archived: includeArchived || undefined,
-    limit: 24,
-  });
+  const filters = useMemo(
+    () => ({
+      business_unit_id: effectiveUnit || undefined,
+      kind: kindFilter || undefined,
+      status: statusFilter || undefined,
+      q: query || undefined,
+      include_archived: includeArchived || undefined,
+      limit: 24,
+    }),
+    [effectiveUnit, kindFilter, statusFilter, query, includeArchived],
+  );
+  const list = usePaginatedList<Asset>(canRead && unitAllowed ? '/api/v1/assets' : null, filters);
   const { update, prepend, reload } = list;
   const apply = useCallback(
-    (id: string, fresh: Asset | null) => update((item) => (item.id === id ? fresh : item)),
+    (fresh: FreshAssets) => update((item) => (fresh.has(item.id) ? (fresh.get(item.id) ?? null) : item)),
     [update],
   );
-  useProcessingRefresh(list.items, apply);
+  useProcessingRefresh(list.items, filters, apply);
 
   if (!canRead) {
     return (
@@ -146,14 +199,17 @@ export function AssetsView() {
   }
 
   function uploaded(asset: Asset) {
+    if (query) {
+      reload(); // only the API knows whether the new asset matches the search text
+      return;
+    }
     // A new upload is PROCESSING: show it right away if it matches the active filters.
     const matches =
       (!effectiveUnit || asset.business_unit_id === effectiveUnit) &&
       (!kindFilter || asset.kind === kindFilter) &&
-      (!statusFilter || asset.status === statusFilter) &&
-      !query;
+      (!statusFilter || asset.status === statusFilter);
     if (matches) {
-      prepend(asset);
+      prepend(asset, (loaded) => loaded.id === asset.id);
     }
   }
 

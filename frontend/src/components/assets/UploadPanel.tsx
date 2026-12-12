@@ -1,11 +1,12 @@
 'use client';
 
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 
 import { api, ApiError, describeApiError, fieldErrorFor } from '@/lib/api';
 import { ASSET_SOURCE_LABELS, formatBytes, SOURCE_HINTS, UPLOAD_SOURCES } from '@/lib/assetFormat';
 import { useBusinessUnit } from '@/lib/businessUnit';
 import { fieldErrorText } from '@/lib/fieldErrors';
+import { useFocusFirstInvalid } from '@/lib/hooks';
 import { PERMISSIONS } from '@/lib/permissions';
 import { useSession } from '@/lib/session';
 import type { Asset, UploadIntent } from '@/lib/types';
@@ -37,6 +38,19 @@ const KIND_LIMITS = `Video maksimal ${formatBytes(MAX_UPLOAD_BYTES.VIDEO)}, gamb
 
 function newKey(): string {
   return crypto.randomUUID();
+}
+
+/**
+ * The steps of one declared upload already done, so a retry (after a failed or cancelled step) only does
+ * what is left: the file is hashed once, and once storage has the bytes only the completion is repeated.
+ * A new file or a changed form (a new Idempotency-Key) starts a new job.
+ */
+interface UploadJob {
+  file: File;
+  key: string;
+  sha256?: string;
+  /** Set once storage accepted the bytes for this intent. */
+  sentIntentId?: string;
 }
 
 function isAbort(error: unknown): boolean {
@@ -103,7 +117,17 @@ export function UploadPanel({
   const [uploaded, setUploaded] = useState(false);
   const [idempotencyKey, setIdempotencyKey] = useState(newKey);
   const controller = useRef<AbortController | null>(null);
+  const job = useRef<UploadJob | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  // The callbacks of the latest render: the list's filters may change while a file is being sent.
+  const callbacks = useRef({ onUploaded, onAlreadyCompleted });
+  useEffect(() => {
+    callbacks.current = { onUploaded, onAlreadyCompleted };
+  });
+  // Leaving the page stops a transfer in progress.
+  useEffect(() => () => controller.current?.abort(), []);
+  useFocusFirstInvalid(formRef, error);
 
   if (units.length === 0) {
     return null;
@@ -146,45 +170,64 @@ export function UploadPanel({
     if (!file || !format || problem || busy) {
       return;
     }
+    if (job.current?.file !== file || job.current.key !== idempotencyKey) {
+      job.current = { file, key: idempotencyKey };
+    }
+    const current = job.current;
     const abort = new AbortController();
     controller.current = abort;
     setError(undefined);
     setUploaded(false);
     try {
-      setStage('hashing');
-      setProgress(0);
-      const sha256 = await sha256File(file, (hashed) => setProgress(hashed / file.size), { signal: abort.signal });
-      setStage('declaring');
-      const intent = await api.post<UploadIntent>(
-        '/api/v1/assets/upload-intents',
-        {
-          business_unit_id: unitId,
-          kind: format.kind,
-          filename: file.name,
-          mime_type: format.mime,
-          size_bytes: file.size,
-          sha256,
-          title: title.trim(),
-          source,
-          license_note: licenseNote.trim() ? licenseNote : undefined,
-        },
-        { idempotencyKey, signal: abort.signal },
-      );
-      setStage('uploading');
-      setProgress(0);
-      await uploadFile(intent, file, { onProgress: (sent) => setProgress(sent / file.size), signal: abort.signal });
+      let intentId = current.sentIntentId;
+      if (!intentId) {
+        if (!current.sha256) {
+          setStage('hashing');
+          setProgress(0);
+          current.sha256 = await sha256File(file, (hashed) => setProgress(hashed / file.size), {
+            signal: abort.signal,
+          });
+        }
+        // Declared again on a retry: the same key returns the same intent, with a freshly signed URL.
+        setStage('declaring');
+        const intent = await api.post<UploadIntent>(
+          '/api/v1/assets/upload-intents',
+          {
+            business_unit_id: unitId,
+            kind: format.kind,
+            filename: file.name,
+            mime_type: format.mime,
+            size_bytes: file.size,
+            sha256: current.sha256,
+            title: title.trim(),
+            source,
+            license_note: licenseNote.trim() ? licenseNote : undefined,
+          },
+          { idempotencyKey: current.key, signal: abort.signal },
+        );
+        setStage('uploading');
+        setProgress(0);
+        await uploadFile(intent, file, { onProgress: (sent) => setProgress(sent / file.size), signal: abort.signal });
+        current.sentIntentId = intentId = intent.id;
+      }
       setStage('completing');
-      const asset = await api.post<Asset>(`/api/v1/assets/upload-intents/${intent.id}/complete`, undefined, {
+      const asset = await api.post<Asset>(`/api/v1/assets/upload-intents/${intentId}/complete`, undefined, {
         signal: abort.signal,
       });
-      onUploaded(asset);
+      job.current = null;
+      callbacks.current.onUploaded(asset);
       setUploaded(true);
       reset();
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === 'UPLOAD_ALREADY_COMPLETED') {
-        onAlreadyCompleted();
+        // An earlier try completed it but its answer was lost: the asset exists, so the list is reloaded.
+        job.current = null;
+        callbacks.current.onAlreadyCompleted();
+        setUploaded(true);
         reset();
-      } else if (caught instanceof ApiError && caught.code === 'UPLOAD_INTENT_EXPIRED') {
+        return;
+      }
+      if (caught instanceof ApiError && caught.code === 'UPLOAD_INTENT_EXPIRED') {
         setIdempotencyKey(newKey()); // the old intent is gone: the next try declares a new one
       }
       setError(isAbort(caught) ? new UploadFailed('aborted') : caught);
@@ -208,7 +251,7 @@ export function UploadPanel({
 
   return (
     <Panel title="Upload aset" titleId="upload-heading" data-testid="upload-panel">
-      <form className="grid gap-4 md:grid-cols-2" onSubmit={submit} noValidate>
+      <form ref={formRef} className="grid gap-4 md:grid-cols-2" onSubmit={submit} noValidate>
         <div className="md:col-span-2">
           <label htmlFor="upload-file" className={labelClass}>
             File
@@ -318,9 +361,16 @@ export function UploadPanel({
         <div className="space-y-2 md:col-span-2" aria-live="polite">
           {busy ? (
             <div data-testid="upload-progress">
-              <p className="text-sm text-slate-300">{STAGE_LABELS[stage]}</p>
+              <p id="upload-stage" className="text-sm text-slate-300">
+                {STAGE_LABELS[stage]}
+              </p>
               {stage === 'hashing' || stage === 'uploading' ? (
-                <progress className="mt-2 w-full" max={100} value={Math.round(progress * 100)}>
+                <progress
+                  className="mt-2 w-full"
+                  max={100}
+                  value={Math.round(progress * 100)}
+                  aria-labelledby="upload-stage"
+                >
                   {Math.round(progress * 100)}%
                 </progress>
               ) : null}
