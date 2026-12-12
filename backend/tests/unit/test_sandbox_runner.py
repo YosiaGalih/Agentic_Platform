@@ -1,0 +1,862 @@
+"""The sandbox runner (docs/phase-2/DESIGN.md section 4): the spool protocol, the commands it builds, how it
+treats links and leftovers in a job directory, and the limits ``run_process`` puts on every tool process.
+
+The runner tests use a fake in place of ffprobe and FFmpeg; the ``run_process`` tests start real (Python)
+processes. ``tests/integration/test_sandbox_container.py`` runs the real tools in the real container."""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import resource
+import shutil
+import signal
+import stat
+import sys
+import time
+import uuid
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from app.media_sandbox import commands, runner
+from app.media_sandbox.derivatives import preview_argv, preview_size, thumbnail_argv, thumbnail_size
+from app.media_sandbox.limits import (
+    DERIVATIVE_LIMITS,
+    GIB,
+    MIB,
+    PROBE_LIMITS,
+    VERSION_LIMITS,
+    CompletedRun,
+    ProcessLimits,
+    decode_limits,
+    run_process,
+)
+from app.media_sandbox.probe import ProbeReport, parse_probe
+from app.media_sandbox.protocol import MAX_RESULT_FILE_BYTES, JobLayout, JobResult, StepResult
+
+OK = CompletedRun(0, b"", b"")
+
+CLIP: dict[str, Any] = {
+    "streams": [
+        {
+            "index": 0,
+            "codec_type": "video",
+            "codec_name": "h264",
+            "width": 1920,
+            "height": 1080,
+            "sample_aspect_ratio": "1:1",
+            "avg_frame_rate": "30/1",
+            "r_frame_rate": "30/1",
+            "duration": "12.0",
+            "disposition": {"attached_pic": 0},
+        },
+        {
+            "index": 1,
+            "codec_type": "audio",
+            "codec_name": "aac",
+            "channels": 2,
+            "sample_rate": "48000",
+            "duration": "12.0",
+            "disposition": {"attached_pic": 0},
+        },
+    ],
+    "format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2", "duration": "12.0", "nb_streams": 2},
+}
+PHOTO: dict[str, Any] = {
+    "streams": [
+        {
+            "index": 0,
+            "codec_type": "video",
+            "codec_name": "png",
+            "width": 1200,
+            "height": 800,
+            "sample_aspect_ratio": "1:1",
+            "avg_frame_rate": "25/1",
+            "r_frame_rate": "25/1",
+        }
+    ],
+    "format": {"format_name": "png_pipe", "nb_streams": 1},
+}
+SONG: dict[str, Any] = {
+    "streams": [
+        {"index": 0, "codec_type": "audio", "codec_name": "mp3", "channels": 2, "sample_rate": "44100"},
+    ],
+    "format": {"format_name": "mp3", "duration": "180.0", "nb_streams": 1},
+}
+
+
+def steps(kind: str = "VIDEO", demuxer: str = "mov", source: str = "original") -> list[dict[str, Any]]:
+    probe = {"op": "probe", "input": source, "demuxer": demuxer, "expected_kind": kind}
+    decode = {"op": "decode", "input": source, "demuxer": demuxer, "timeout_s": 300}
+    derive = {"op": "derivatives", "input": source, "demuxer": demuxer, "kind": kind}
+    return [probe, decode, derive]
+
+
+def make_job(
+    spool: Path,
+    job_steps: list[dict[str, Any]] | None = None,
+    *,
+    source: str = "original",
+    limits: dict[str, int] | None = None,
+) -> JobLayout:
+    job_id = uuid.uuid4()
+    layout = JobLayout.of(spool, job_id)
+    layout.input_dir.mkdir(parents=True)
+    layout.output_dir.mkdir()
+    layout.input(source).write_bytes(b"media")
+    envelope = {"version": 1, "job_id": str(job_id), "steps": job_steps or steps(), "limits": limits or {}}
+    layout.job_file.write_text(json.dumps(envelope))
+    return layout
+
+
+Writer = Callable[[Path], CompletedRun]
+
+
+def writes(data: bytes = b"x" * 1000) -> Writer:
+    def write(target: Path) -> CompletedRun:
+        target.write_bytes(data)
+        return OK
+
+    return write
+
+
+class FakeTools:
+    """Stands in for ffprobe and FFmpeg: records every call and answers from a script. FFmpeg's output file
+    is created by the writer registered for its name, as the real tool would."""
+
+    def __init__(
+        self,
+        probe: dict[str, Any] | CompletedRun | None = None,
+        decode: CompletedRun = OK,
+        writers: dict[str, Writer] | None = None,
+    ) -> None:
+        self.probe = CLIP if probe is None else probe
+        self.decode = decode
+        self.writers = writers or {}
+        self.calls: list[tuple[list[str], ProcessLimits]] = []
+
+    def __call__(self, argv: Sequence[str], limits: ProcessLimits) -> CompletedRun:
+        command = list(argv)
+        self.calls.append((command, limits))
+        if command[0] == commands.FFPROBE:
+            if isinstance(self.probe, CompletedRun):
+                return self.probe
+            return CompletedRun(0, json.dumps(self.probe).encode(), b"")
+        if command[-3:] == ["-f", "null", "-"]:
+            return self.decode
+        target = Path(command[-1].removeprefix("file:"))
+        return self.writers.get(target.name, writes())(target)
+
+
+def codes(result: JobResult) -> list[tuple[str, str, bool]]:
+    return [(step.op, step.code, step.ok) for step in result.steps]
+
+
+def run_job(layout: JobLayout, tools: FakeTools | None = None) -> tuple[JobResult, FakeTools]:
+    tools = tools or FakeTools()
+    return runner.process_job_dir(layout.directory, execute=tools), tools
+
+
+# The runner with a fake tool -------------------------------------------------------------------------------
+
+
+def test_a_video_job_is_probed_decoded_and_gets_a_thumbnail_and_a_preview(tmp_path: Path) -> None:
+    layout = make_job(tmp_path)
+    tools = FakeTools()
+    versions = {"ffmpeg": "9.1", "ffprobe": "9.1"}
+    result = runner.process_job_dir(layout.directory, execute=tools, tool_versions=versions)
+    assert result.code == "OK"
+    assert result.job_id == runner.job_id_of(layout.directory)
+    assert result.tool_versions == versions
+    assert codes(result) == [("probe", "OK", True), ("decode", "OK", True), ("derivatives", "OK", True)]
+    probe = result.steps[0].report
+    assert (probe["display_width"], probe["display_height"], probe["duration_s"]) == (1920, 1080, 12.0)
+    assert (probe["reasons"], probe["warnings"]) == ([], [])
+    assert [(o.name, o.size) for o in result.steps[2].outputs] == [("thumb.jpg", 1000), ("preview.mp4", 1000)]
+    assert [limits for _, limits in tools.calls] == [
+        PROBE_LIMITS,
+        decode_limits(300),
+        DERIVATIVE_LIMITS,
+        DERIVATIVE_LIMITS,
+    ]
+
+
+def test_every_command_is_a_pinned_tool_with_the_mandatory_options(tmp_path: Path) -> None:
+    layout = make_job(tmp_path, steps(source="clip-01.mp4"), source="clip-01.mp4")
+    _, tools = run_job(layout)
+    assert len(tools.calls) == 4
+    for argv, _ in tools.calls:
+        assert argv[0] in (commands.FFPROBE, commands.FFMPEG)  # absolute paths of the pinned binaries
+        assert argv.count("-i") == 1
+        assert argv[argv.index("-i") + 1] == f"file:{layout.input('clip-01.mp4')}"
+        before_input = argv[: argv.index("-i")]
+        for option, value in (
+            ("-v", "error"),
+            ("-max_alloc", "268435456"),
+            ("-protocol_whitelist", "file"),
+            ("-f", "mov"),  # the demuxer is forced, never guessed from the content
+            ("-enable_drefs", "0"),
+            ("-use_absolute_path", "0"),
+        ):
+            assert before_input[before_input.index(option) + 1] == value, option
+        assert "-hide_banner" in before_input
+        assert "-threads" in before_input
+        if argv[0] == commands.FFMPEG:
+            assert "-nostdin" in before_input
+        else:
+            assert "-nostdin" not in argv  # ffprobe has no such option; its stdin is /dev/null
+    assert [argv[-2:] for argv, _ in tools.calls[2:]] == [
+        ["-n", f"file:{layout.output('thumb.jpg')}"],  # never overwrites
+        ["-n", f"file:{layout.output('preview.mp4')}"],
+    ]
+
+
+def test_the_limits_in_the_job_apply(tmp_path: Path) -> None:
+    result, tools = run_job(make_job(tmp_path, limits={"video_max_seconds": 10}))
+    assert codes(result) == [
+        ("probe", "TOO_LONG", False),
+        ("decode", "SKIPPED", False),
+        ("derivatives", "SKIPPED", False),
+    ]
+    assert len(tools.calls) == 1
+
+
+@pytest.mark.parametrize(
+    "case", ["missing", "not json", "extra field", "other job", "too large", "directory", "link", "fifo"]
+)
+def test_a_job_file_that_is_not_a_valid_job_gives_job_invalid(tmp_path: Path, case: str) -> None:
+    layout = make_job(tmp_path / "spool")
+    valid = layout.job_file.read_text()
+    envelope = json.loads(valid)
+    job_file = layout.job_file
+    if case == "missing":
+        job_file.unlink()
+    elif case == "not json":
+        job_file.write_text("{")
+    elif case == "extra field":
+        job_file.write_text(json.dumps({**envelope, "command": "rm -rf /"}))
+    elif case == "other job":
+        job_file.write_text(json.dumps({**envelope, "job_id": str(uuid.uuid4())}))
+    elif case == "too large":
+        job_file.write_text(valid + " " * 65536)
+    elif case == "directory":
+        job_file.unlink()
+        job_file.mkdir()
+    elif case == "link":
+        elsewhere = tmp_path / "elsewhere.json"
+        elsewhere.write_text(valid)
+        job_file.unlink()
+        job_file.symlink_to(elsewhere)
+    else:
+        job_file.unlink()
+        os.mkfifo(job_file)  # opening it must not wait for a writer
+    result, tools = run_job(layout)
+    assert result.code == "JOB_INVALID"
+    assert result.steps == ()
+    assert tools.calls == []
+
+
+def test_a_job_directory_is_named_after_its_job_id(tmp_path: Path) -> None:
+    job_id = uuid.uuid4()
+    assert runner.job_id_of(tmp_path / str(job_id)) == job_id
+    assert runner.job_id_of(tmp_path / str(job_id).upper()) is None
+    assert runner.job_id_of(tmp_path / job_id.hex) is None
+    assert runner.job_id_of(tmp_path / "jobs") is None
+    with pytest.raises(ValueError, match="job id"):
+        runner.process_job_dir(tmp_path / "not-a-job", execute=FakeTools())
+
+
+@pytest.mark.parametrize("case", ["missing", "link", "directory", "input folder is a link"])
+def test_the_input_must_be_a_regular_file_inside_in(tmp_path: Path, case: str) -> None:
+    layout = make_job(tmp_path / "spool")
+    source = layout.input("original")
+    outside = tmp_path / "outside.mp4"
+    outside.write_bytes(b"media")
+    source.unlink()
+    if case == "link":
+        source.symlink_to(outside)
+    elif case == "directory":
+        source.mkdir()
+    elif case == "input folder is a link":
+        other = tmp_path / "other"
+        other.mkdir()
+        (other / "original").write_bytes(b"media")
+        shutil.rmtree(layout.input_dir)
+        layout.input_dir.symlink_to(other)
+    result, tools = run_job(layout)
+    assert codes(result) == [
+        ("probe", "INPUT_MISSING", False),
+        ("decode", "SKIPPED", False),
+        ("derivatives", "SKIPPED", False),
+    ]
+    assert tools.calls == []
+
+
+@pytest.mark.parametrize(
+    ("run", "code"),
+    [
+        (
+            CompletedRun(1, b"", b"[mov,mp4,m4a,3gp,3g2,mj2 @ 0x55d0c0ffee00] moov atom not found\n"),
+            "PROBE_FAILED",
+        ),
+        (CompletedRun(None, b"", b"", timed_out=True), "PROBE_TIMEOUT"),
+        (CompletedRun(None, b"{", b"", stdout_overflow=True), "PROBE_OUTPUT_TOO_LARGE"),
+        (CompletedRun(0, b"not json", b""), "PROBE_FAILED"),
+        (CompletedRun(0, b"[1, 2]", b""), "PROBE_FAILED"),
+    ],
+)
+def test_a_failed_probe_stops_the_job(tmp_path: Path, run: CompletedRun, code: str) -> None:
+    result, tools = run_job(make_job(tmp_path), FakeTools(probe=run))
+    assert codes(result) == [
+        ("probe", code, False),
+        ("decode", "SKIPPED", False),
+        ("derivatives", "SKIPPED", False),
+    ]
+    assert len(tools.calls) == 1
+    if run.returncode == 1:
+        assert result.steps[0].report == {"error": "[mov,mp4,m4a,3gp,3g2,mj2] moov atom not found"}
+
+
+def test_a_refused_file_reports_every_reason_and_stops_the_job(tmp_path: Path) -> None:
+    clip = copy.deepcopy(CLIP)
+    clip["streams"][0].update(codec_name="vp9", avg_frame_rate="120/1", r_frame_rate="120/1")
+    result, tools = run_job(make_job(tmp_path), FakeTools(probe=clip))
+    assert codes(result)[0] == ("probe", "CODEC_NOT_ALLOWED", False)
+    assert result.steps[0].report["reasons"] == ["CODEC_NOT_ALLOWED", "FPS_TOO_HIGH"]
+    assert [step.code for step in result.steps[1:]] == ["SKIPPED", "SKIPPED"]
+    assert len(tools.calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("run", "code"),
+    [
+        (
+            CompletedRun(0, b"", b"[h264 @ 0x5581d2a0c0c0] Invalid NAL unit size (802 > 73).\n"),
+            "DECODE_FAILED",
+        ),
+        (CompletedRun(1, b"", b""), "DECODE_FAILED"),
+        (CompletedRun(None, b"", b"", timed_out=True), "DECODE_TIMEOUT"),
+        (CompletedRun(0, b"", b"\n  \n"), "OK"),
+    ],
+)
+def test_a_decode_passes_only_without_any_error(tmp_path: Path, run: CompletedRun, code: str) -> None:
+    result, _ = run_job(make_job(tmp_path), FakeTools(decode=run))
+    assert result.steps[1].code == code
+    if code != "OK":
+        assert result.steps[2].code == "SKIPPED"
+    if run.stderr.startswith(b"[h264"):
+        assert result.steps[1].report == {"error": "[h264] Invalid NAL unit size (802 > 73)."}
+
+
+def test_error_excerpts_are_one_short_line_of_printable_ascii() -> None:
+    noisy = "\n\n[mov @ 0xdeadbeef] bad atom " + chr(0x202E) + "\x1b[31m" + "x" * 500 + "\nsecond line"
+    excerpt = runner._excerpt(noisy.encode())
+    assert excerpt.startswith("[mov] bad atom ????[31mxxx")
+    assert len(excerpt) == 200
+    assert all(" " <= character <= "~" for character in excerpt)
+    assert runner._excerpt(b"") == ""
+    assert runner._excerpt(b"\n \n") == ""
+
+
+def _link_to(destination: Path) -> Writer:
+    def write(target: Path) -> CompletedRun:
+        target.symlink_to(destination)
+        return OK
+
+    return write
+
+
+def _hard_link_to(destination: Path) -> Writer:
+    def write(target: Path) -> CompletedRun:
+        os.link(destination, target)
+        return OK
+
+    return write
+
+
+def _nothing(target: Path) -> CompletedRun:
+    return OK
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "output exists",
+        "output is a link",
+        "output folder is a link",
+        "output folder missing",
+        "tool leaves a link",
+        "tool leaves a hard link",
+        "tool writes nothing",
+        "tool writes an empty file",
+    ],
+)
+def test_outputs_are_new_regular_files_or_nothing_is_reported(tmp_path: Path, case: str) -> None:
+    layout = make_job(tmp_path / "spool")
+    secret = tmp_path / "secret"
+    secret.write_bytes(b"not for the library")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    thumb = layout.output("thumb.jpg")
+    writers: dict[str, Writer] = {}
+    if case == "output exists":
+        thumb.write_bytes(b"left over")
+    elif case == "output is a link":
+        thumb.symlink_to(secret)
+    elif case == "output folder is a link":
+        layout.output_dir.rmdir()
+        layout.output_dir.symlink_to(elsewhere)
+    elif case == "output folder missing":
+        layout.output_dir.rmdir()
+    elif case == "tool leaves a link":
+        writers["thumb.jpg"] = _link_to(secret)
+    elif case == "tool leaves a hard link":
+        writers["thumb.jpg"] = _hard_link_to(secret)
+    elif case == "tool writes nothing":
+        writers["thumb.jpg"] = _nothing
+    else:
+        writers["thumb.jpg"] = writes(b"")
+    result, tools = run_job(layout, FakeTools(writers=writers))
+    derivatives = result.steps[2]
+    assert (derivatives.code, derivatives.ok, derivatives.outputs) == ("OUTPUT_INVALID", False, ())
+    if case.startswith("output"):
+        assert len(tools.calls) == 2  # the tool never ran
+    assert list(elsewhere.iterdir()) == []
+    assert secret.read_bytes() == b"not for the library"
+
+
+@pytest.mark.parametrize(
+    ("run", "code"),
+    [
+        (CompletedRun(1, b"", b"[libx264 @ 0x1] broken\n"), "DERIVATIVE_FAILED"),
+        (CompletedRun(None, b"", b"", True), "DERIVATIVE_TIMEOUT"),
+    ],
+)
+def test_a_failed_derivative_reports_no_output(tmp_path: Path, run: CompletedRun, code: str) -> None:
+    result, _ = run_job(make_job(tmp_path), FakeTools(writers={"preview.mp4": lambda target: run}))
+    derivatives = result.steps[2]
+    assert (derivatives.code, derivatives.outputs) == (code, ())  # the thumbnail made before is not reported
+    assert derivatives.report["output"] == "preview.mp4"
+
+
+def test_an_image_gets_a_thumbnail_only(tmp_path: Path) -> None:
+    image_steps = [steps("IMAGE", "png_pipe")[0], steps("IMAGE", "png_pipe")[2]]
+    result, tools = run_job(make_job(tmp_path, image_steps), FakeTools(probe=PHOTO))
+    assert codes(result) == [("probe", "OK", True), ("derivatives", "OK", True)]
+    assert [o.name for o in result.steps[1].outputs] == ["thumb.jpg"]
+    thumbnail = tools.calls[1][0]
+    assert "-ss" not in thumbnail
+    assert "-enable_drefs" not in thumbnail
+    assert thumbnail[thumbnail.index("-f") + 1] == "png_pipe"
+
+
+def test_audio_has_no_derivatives(tmp_path: Path) -> None:
+    audio_steps = [steps("AUDIO", "mp3")[0], steps("AUDIO", "mp3")[2]]
+    result, tools = run_job(make_job(tmp_path, audio_steps), FakeTools(probe=SONG))
+    assert codes(result) == [("probe", "OK", True), ("derivatives", "OK", True)]
+    assert result.steps[1].outputs == ()
+    assert len(tools.calls) == 1
+
+
+# Derivative commands -------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("size", "thumbnail", "preview"),
+    [
+        ((1920, 1080), (640, 360), (854, 480)),
+        ((1080, 1920), (360, 640), (480, 854)),
+        ((3840, 2160), (640, 360), (854, 480)),
+        ((1279, 719), (640, 360), (854, 480)),
+        ((320, 240), (320, 240), (320, 240)),  # never upscaled
+        ((2, 2), (2, 2), (2, 2)),
+    ],
+)
+def test_derivative_sizes(
+    size: tuple[int, int], thumbnail: tuple[int, int], preview: tuple[int, int]
+) -> None:
+    assert thumbnail_size(*size) == thumbnail
+    assert preview_size(*size) == preview
+
+
+def _report(duration: str | None = "12.0", rotation: int | None = None) -> ProbeReport:
+    clip = copy.deepcopy(CLIP)
+    clip["format"]["duration"] = duration
+    for stream in clip["streams"]:
+        stream["duration"] = duration
+    if rotation is not None:
+        clip["streams"][0]["side_data_list"] = [{"rotation": rotation}]
+    return parse_probe(clip, "VIDEO")
+
+
+def test_derivative_commands_follow_the_display_orientation_and_strip_metadata() -> None:
+    source, target = Path("/spool/jobs/j/in/original"), Path("/spool/jobs/j/out/thumb.jpg")
+    portrait = _report(rotation=90)
+    thumbnail = thumbnail_argv(source, target, "mov", portrait)
+    assert thumbnail[thumbnail.index("-vf") + 1] == "scale=360:640:flags=bicubic,setsar=1"
+    assert thumbnail[thumbnail.index("-ss") + 1] == "1.000"
+    assert thumbnail.index("-ss") < thumbnail.index("-i")
+    assert thumbnail[thumbnail.index("-frames:v") + 1] == "1"
+    assert thumbnail[thumbnail.index("-map") + 1] == "0:V:0"  # never cover art
+    preview = preview_argv(source, target.with_name("preview.mp4"), "mov", portrait)
+    assert preview[preview.index("-vf") + 1] == "scale=480:854:flags=bicubic,setsar=1,format=yuv420p"
+    for option, value in (("-t", "30"), ("-fpsmax", "30"), ("-c:v", "libx264"), ("-movflags", "+faststart")):
+        assert preview[preview.index(option) + 1] == value
+    assert "0:a:0?" in preview
+    for argv in (thumbnail, preview):
+        assert {"-sn", "-dn"} <= set(argv)
+        assert argv[argv.index("-map_metadata") + 1] == "-1"
+        assert argv[argv.index("-map_chapters") + 1] == "-1"
+        assert argv[-2] == "-n"
+    short = thumbnail_argv(source, target, "mov", _report(duration="1.2"))
+    assert short[short.index("-ss") + 1] == "0.600"
+
+
+def test_derivatives_need_the_display_size() -> None:
+    clip = copy.deepcopy(CLIP)
+    clip["streams"][0]["width"] = None
+    report = parse_probe(clip, "VIDEO")
+    with pytest.raises(ValueError, match="display size"):
+        thumbnail_argv(Path("/in"), Path("/out"), "mov", report)
+
+
+# Spool handling ------------------------------------------------------------------------------------------
+
+
+def _result(layout: JobLayout, *step_results: StepResult) -> JobResult:
+    job_id = runner.job_id_of(layout.directory)
+    assert job_id is not None
+    return JobResult(version=1, job_id=job_id, code="OK", steps=step_results)
+
+
+def test_results_are_written_atomically_without_access_for_others(tmp_path: Path) -> None:
+    layout = make_job(tmp_path)
+    result = _result(layout, StepResult(op="decode", ok=True, code="OK"))
+    victim = tmp_path / "victim"
+    victim.write_text("keep")
+    layout.result_file.symlink_to(victim)  # a planted link is replaced, never followed
+    runner.write_result(layout, result)
+    assert JobResult.model_validate_json(layout.result_file.read_bytes()) == result
+    assert not layout.result_file.is_symlink()
+    assert victim.read_text() == "keep"
+    assert stat.S_IMODE(layout.result_file.stat().st_mode) & 0o007 == 0
+    assert sorted(p.name for p in layout.directory.iterdir()) == ["in", "job.json", "out", "result.json"]
+
+
+def test_an_oversized_result_keeps_its_codes_and_drops_its_reports(tmp_path: Path) -> None:
+    layout = make_job(tmp_path)
+    big = StepResult(op="probe", ok=True, code="OK", report={"note": "x" * (300 * 1024)})
+    runner.write_result(layout, _result(layout, big))
+    written = JobResult.model_validate_json(layout.result_file.read_bytes())
+    assert (written.steps[0].code, written.steps[0].report) == ("OK", {})
+    assert layout.result_file.stat().st_size <= MAX_RESULT_FILE_BYTES
+
+
+def test_a_job_is_claimed_once(tmp_path: Path) -> None:
+    layout = make_job(tmp_path)
+    assert runner.claim(layout) is True
+    assert runner.claim(layout) is False
+    assert layout.claim_file.read_text().split()[0] == str(os.getpid())
+
+
+def test_pending_jobs_are_unclaimed_job_directories_oldest_first(tmp_path: Path) -> None:
+    spool = tmp_path / "spool"
+    newer, older = make_job(spool), make_job(spool)
+    runner.claim(make_job(spool))
+    make_job(spool).result_file.write_text("{}")
+    JobLayout.of(spool, uuid.uuid4()).directory.mkdir()  # no job file
+    (spool / "jobs" / "not-a-job").mkdir()
+    upper = spool / "jobs" / str(uuid.uuid4()).upper()
+    upper.mkdir()
+    (upper / "job.json").write_text("{}")
+    elsewhere = make_job(tmp_path / "elsewhere")
+    (spool / "jobs" / str(uuid.uuid4())).symlink_to(elsewhere.directory)
+    linked = make_job(spool)
+    linked.job_file.unlink()
+    linked.job_file.symlink_to(elsewhere.job_file)
+    os.utime(older.directory, (1_000, 1_000))
+    os.utime(newer.directory, (2_000, 2_000))
+    assert runner.pending_jobs(spool) == [older, newer]
+    assert runner.pending_jobs(tmp_path / "nowhere") == []
+    linked_spool = tmp_path / "linked-spool"
+    linked_spool.mkdir()
+    (linked_spool / "jobs").symlink_to(spool / "jobs")
+    assert runner.pending_jobs(linked_spool) == []
+
+
+def test_run_once_claims_runs_and_answers_one_job(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    layout = make_job(tmp_path)
+    job_id = runner.run_once(tmp_path, execute=FakeTools(), tool_versions={"ffmpeg": "9.1"})
+    assert job_id == runner.job_id_of(layout.directory)
+    assert layout.claim_file.exists()
+    result = JobResult.model_validate_json(layout.result_file.read_bytes())
+    assert (result.code, result.tool_versions) == ("OK", {"ffmpeg": "9.1"})
+    assert runner.run_once(tmp_path, execute=FakeTools(), tool_versions={}) is None
+    done = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert (done["event"], done["job_id"], done["code"]) == ("sandbox.job_done", str(job_id), "OK")
+    assert done["steps"] == ["probe:OK", "decode:OK", "derivatives:OK"]
+
+
+def test_an_invalid_or_failing_job_still_gets_a_result(tmp_path: Path) -> None:
+    invalid = make_job(tmp_path)
+    invalid.job_file.write_text("[]")
+    runner.run_once(tmp_path, execute=FakeTools(), tool_versions={})
+    assert JobResult.model_validate_json(invalid.result_file.read_bytes()).code == "JOB_INVALID"
+
+    failing = make_job(tmp_path)
+
+    def broken(argv: Sequence[str], limits: ProcessLimits) -> CompletedRun:
+        raise OSError("the tool vanished")
+
+    runner.run_once(tmp_path, execute=broken, tool_versions={})
+    result = JobResult.model_validate_json(failing.result_file.read_bytes())
+    assert (result.code, result.steps) == ("SANDBOX_ERROR", ())
+
+
+def _versions(argv: Sequence[str], limits: ProcessLimits) -> CompletedRun:
+    assert limits == VERSION_LIMITS
+    assert list(argv[1:]) == ["-hide_banner", "-version"]
+    name = Path(argv[0]).name
+    return CompletedRun(
+        0, f"{name} version 9.1 Copyright (c) 2000-2026 the FFmpeg developers\n".encode(), b""
+    )
+
+
+def test_tool_versions_come_from_the_binaries() -> None:
+    assert runner.detect_tool_versions(_versions) == {"ffmpeg": "9.1", "ffprobe": "9.1"}
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        CompletedRun(1, b"ffmpeg version 9.1\n", b""),
+        CompletedRun(0, b"", b""),
+        CompletedRun(0, b"something else\n", b""),
+        CompletedRun(0, b"ffmpeg version 9.1<b>\n", b""),
+    ],
+)
+def test_a_tool_without_a_version_stops_the_sandbox(run: CompletedRun) -> None:
+    with pytest.raises(RuntimeError, match="version"):
+        runner.detect_tool_versions(lambda argv, limits: run)
+
+
+def test_the_heartbeat_is_touched_at_most_every_few_seconds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = SimpleNamespace(now=100.0)
+    monkeypatch.setattr(runner, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    path = tmp_path / "heartbeat"
+    beat = runner._Heartbeat(str(path))
+    beat()
+    assert path.exists()
+    path.unlink()
+    clock.now += 1
+    beat()
+    assert not path.exists()
+    clock.now += runner.HEARTBEAT_INTERVAL_SECONDS
+    beat()
+    assert path.exists()
+    runner._Heartbeat(None)()  # no heartbeat file configured
+
+
+def test_main_answers_jobs_until_it_is_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    layout = make_job(tmp_path)
+    tools = FakeTools()
+    handlers: dict[int, Any] = {}
+
+    def fake_run_process(
+        argv: Sequence[str], limits: ProcessLimits, *, on_tick: Callable[[], None] | None = None
+    ) -> CompletedRun:
+        assert on_tick is not None
+        on_tick()
+        return _versions(argv, limits) if argv[-1] == "-version" else tools(argv, limits)
+
+    def stop_instead_of_sleeping(seconds: float) -> None:
+        handlers[signal.SIGTERM](signal.SIGTERM, None)
+
+    monkeypatch.setenv("MEDIA_SPOOL_DIR", str(tmp_path))
+    monkeypatch.setenv("SANDBOX_HEARTBEAT_FILE", str(tmp_path / "heartbeat"))
+    monkeypatch.setattr(runner, "run_process", fake_run_process)
+    monkeypatch.setattr(
+        runner, "time", SimpleNamespace(monotonic=time.monotonic, sleep=stop_instead_of_sleeping)
+    )
+    monkeypatch.setattr(
+        runner,
+        "signal",
+        SimpleNamespace(signal=handlers.__setitem__, SIGTERM=signal.SIGTERM, SIGINT=signal.SIGINT),
+    )
+    previous = os.umask(0o022)
+    try:
+        assert runner.main() == 0
+        umask = os.umask(previous)
+    finally:
+        os.umask(previous)
+    assert umask == 0o007
+    assert set(handlers) == {signal.SIGTERM, signal.SIGINT}
+    assert JobResult.model_validate_json(layout.result_file.read_bytes()).code == "OK"
+    assert (tmp_path / "heartbeat").exists()
+    events = [json.loads(line)["event"] for line in capsys.readouterr().out.splitlines()]
+    assert events == ["sandbox.started", "sandbox.job_done", "sandbox.stopped"]
+
+
+# run_process with real processes -------------------------------------------------------------------------
+
+QUICK = ProcessLimits(timeout_s=20, cpu_seconds=20)
+
+
+def python(code: str, *arguments: str) -> list[str]:
+    return [sys.executable, "-I", "-c", code, *arguments]
+
+
+def _gone(pid: int, wait_s: float = 5.0) -> bool:
+    deadline = time.monotonic() + wait_s
+    while time.monotonic() < deadline:
+        try:
+            state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+        except (FileNotFoundError, ProcessLookupError):
+            return True
+        if state in ("Z", "X"):  # killed, waiting for its new parent to reap it
+            return True
+        time.sleep(0.05)
+    return False
+
+
+@pytest.mark.parametrize("argv", [[], ["python3", "-c", "pass"], ["./ffmpeg"]])
+def test_the_executable_must_be_an_absolute_path(argv: list[str]) -> None:
+    with pytest.raises(ValueError, match="absolute"):
+        run_process(argv, QUICK)
+
+
+def test_arguments_reach_the_tool_verbatim_without_a_shell() -> None:
+    run = run_process(python("import sys; print(sys.argv[1:])", "a; touch x", "$(id)", "*"), QUICK)
+    assert run.succeeded
+    assert run.stdout.decode().strip() == "['a; touch x', '$(id)', '*']"
+
+
+REPORT = """
+import json, os, resource
+names = ["RLIMIT_CORE", "RLIMIT_CPU", "RLIMIT_AS", "RLIMIT_FSIZE", "RLIMIT_NPROC", "RLIMIT_NOFILE"]
+with open("/proc/self/environ", "rb") as environ:
+    initial_environment = environ.read().decode()
+print(json.dumps({
+    "limits": {name: list(resource.getrlimit(getattr(resource, name))) for name in names},
+    "environ": initial_environment,
+    "stdin_is_devnull": os.path.samestat(os.fstat(0), os.stat("/dev/null")),
+    "cwd": os.getcwd(),
+    "own_session": os.getsid(0) == os.getpid() == os.getpgid(0),
+    "fds": sorted(int(fd) for fd in os.listdir("/proc/self/fd")),
+}))
+"""
+
+
+def test_the_tool_gets_limits_an_empty_environment_and_no_input() -> None:
+    limits = ProcessLimits(
+        timeout_s=20,
+        cpu_seconds=17,
+        address_space_bytes=3 * GIB,
+        file_size_bytes=5 * MIB,
+        max_processes=48,
+        max_open_files=200,
+    )
+    run = run_process(python(REPORT), limits)
+    assert run.succeeded, run.stderr
+    child = json.loads(run.stdout)
+
+    def lowered(name: str, soft: int, hard: int | None = None) -> list[int]:
+        _, ceiling = resource.getrlimit(getattr(resource, name))
+        if ceiling == resource.RLIM_INFINITY:
+            ceiling = sys.maxsize
+        return [min(soft, ceiling), min(soft if hard is None else hard, ceiling)]
+
+    assert child["limits"] == {
+        "RLIMIT_CORE": lowered("RLIMIT_CORE", 0),
+        "RLIMIT_CPU": lowered("RLIMIT_CPU", 17, 22),
+        "RLIMIT_AS": lowered("RLIMIT_AS", 3 * GIB),
+        "RLIMIT_FSIZE": lowered("RLIMIT_FSIZE", 5 * MIB),
+        "RLIMIT_NPROC": lowered("RLIMIT_NPROC", 48),
+        "RLIMIT_NOFILE": lowered("RLIMIT_NOFILE", 200),
+    }
+    assert child["environ"] == ""
+    assert child["stdin_is_devnull"] is True
+    assert child["cwd"] == "/"
+    assert child["own_session"] is True
+    assert set(child["fds"]) <= {0, 1, 2, 3}  # 3 is the listing itself; nothing is inherited
+
+
+SPAWN_AND_HANG = """
+import subprocess, sys, time
+grandchild = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(60)"])
+print(grandchild.pid, flush=True)
+time.sleep(60)
+"""
+
+
+def test_a_timeout_kills_the_tool_and_everything_it_started() -> None:
+    started = time.monotonic()
+    run = run_process(
+        python(SPAWN_AND_HANG), ProcessLimits(timeout_s=2, cpu_seconds=20, max_processes=100_000)
+    )
+    assert time.monotonic() - started < 10
+    assert (run.timed_out, run.returncode, run.succeeded) == (True, None, False)
+    assert _gone(int(run.stdout.split()[0]))
+
+
+def test_stdout_beyond_its_limit_stops_the_tool() -> None:
+    limits = ProcessLimits(timeout_s=20, cpu_seconds=20, max_stdout_bytes=64 * 1024)
+    code = "import sys, time\nsys.stdout.write('x' * 1_000_000)\nsys.stdout.flush()\ntime.sleep(60)"
+    started = time.monotonic()
+    run = run_process(python(code), limits)
+    assert time.monotonic() - started < 10
+    assert (run.stdout_overflow, run.timed_out, run.returncode) == (True, False, None)
+    assert len(run.stdout) <= 64 * 1024
+
+
+def test_only_the_tail_of_stderr_is_kept() -> None:
+    limits = ProcessLimits(timeout_s=20, cpu_seconds=20, max_stderr_bytes=1024)
+    run = run_process(python("import sys\nsys.stderr.write('a' * 100_000 + 'THE END')\nsys.exit(3)"), limits)
+    assert (run.returncode, run.succeeded) == (3, False)
+    assert len(run.stderr) == 1024
+    assert run.stderr.endswith(b"THE END")
+
+
+def test_the_cpu_limit_stops_a_busy_tool() -> None:
+    run = run_process(python("while True:\n    pass"), ProcessLimits(timeout_s=30, cpu_seconds=1))
+    assert run.returncode == -signal.SIGXCPU
+
+
+def test_the_file_size_limit_stops_a_growing_file(tmp_path: Path) -> None:
+    code = (
+        "import errno, sys\n"
+        "try:\n"
+        "    with open(sys.argv[1], 'wb') as f:\n"
+        "        f.write(b'x' * 2_000_000)\n"
+        "except OSError as e:\n"
+        "    print(errno.errorcode[e.errno])\n"
+        "    sys.exit(5)\n"
+    )
+    run = run_process(python(code, str(tmp_path / "big")), ProcessLimits(20, 20, file_size_bytes=1_000_000))
+    assert (run.returncode, run.stdout.strip()) == (5, b"EFBIG")
+    assert (tmp_path / "big").stat().st_size <= 1_000_000
+
+
+def test_the_address_space_limit_refuses_large_allocations() -> None:
+    code = "import sys\ntry:\n    bytearray(1024 ** 3)\nexcept MemoryError:\n    sys.exit(7)"
+    run = run_process(python(code), ProcessLimits(20, 20, address_space_bytes=512 * MIB))
+    assert run.returncode == 7
+
+
+def test_on_tick_runs_while_the_tool_runs() -> None:
+    ticks: list[float] = []
+    run = run_process(python("import time; time.sleep(1.5)"), QUICK, on_tick=lambda: ticks.append(1.0))
+    assert run.succeeded
+    assert ticks
+
+
+def test_decode_limits_follow_the_timeout() -> None:
+    assert decode_limits(300) == ProcessLimits(timeout_s=300, cpu_seconds=660)

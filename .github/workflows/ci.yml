@@ -45,7 +45,7 @@ jobs:
           python-version: "3.13"
       - name: Install uv (hash-pinned)
         run: python -m pip install --no-deps --require-hashes -r ../.github/uv-requirements.txt
-      - name: Start the test object storage and clamd (pinned images, 127.0.0.1 only)
+      - name: Start the test object storage, clamd and the media sandbox (pinned images, 127.0.0.1 only)
         run: ../scripts/test-media-services.sh start
       - name: Install dependencies (uv.lock, hash-checked)
         run: uv sync --frozen
@@ -57,7 +57,7 @@ jobs:
         run: uv run --frozen bandit -q -r app -c pyproject.toml
       - name: Dependency audit
         run: uv run --frozen pip-audit --strict
-      - name: Wait for the test object storage and clamd
+      - name: Wait for the test object storage, clamd and the media sandbox
         run: ../scripts/test-media-services.sh up
       - name: Tests (unit + integration, branch coverage)
         run: uv run --frozen pytest --cov --cov-report=term --cov-fail-under=85
@@ -152,6 +152,8 @@ jobs:
         run: make build
       - name: Start the stack
         run: docker compose up -d --no-build --wait --wait-timeout 240
+      - name: The media sandbox has no network, no secret and no privilege
+        run: docker compose exec -T media-sandbox python -m app.media_sandbox.selfcheck
       - uses: actions/setup-node@v4
         with:
           node-version: "24"

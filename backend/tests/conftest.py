@@ -6,6 +6,8 @@ Requires the test services (``make test-services``):
   TEST_REDIS_URL           default redis://127.0.0.1:56379/15
   TEST_S3_URL              default http://127.0.0.1:57070 (VersityGW; admin API TEST_S3_ADMIN_URL :57071)
   TEST_CLAMD_ADDR          default 127.0.0.1:53310
+  TEST_MEDIA_SPOOL_DIR     default ${TMPDIR:-/tmp}/kbt-test-spool (shared with the media sandbox container)
+  TEST_SANDBOX_CONTAINER   default kbt-test-sandbox
 """
 
 from __future__ import annotations

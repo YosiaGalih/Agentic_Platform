@@ -11,6 +11,8 @@
 #   api signs storage URLs but never connects to storage; storage-init (one-shot) -> storage admin API
 #   worker (AI agents) -> postgres            nothing connects to the worker
 #   clamav (virus scanner, signatures from the image) is reached by the media worker (later in Phase 2)
+#   media-sandbox (ffprobe/FFmpeg on untrusted media) has no network at all: it only shares the mediaspool
+#   volume with the media worker (later in Phase 2)
 # Only edge and dev-idp publish ports, on 127.0.0.1. The other networks are internal (no egress).
 # The worker runs the scripted planner here (no model, no network, no key). To use Claude, add
 # docker-compose.anthropic.yml (docs/runbooks/AGENT_OPERATIONS.md): only then does the worker get
@@ -312,6 +314,42 @@ services:
       start_period: 180s
     restart: unless-stopped
 
+  media-sandbox:
+    <<: *hardening
+    image: kbt-media-sandbox:dev
+    pull_policy: never
+    init: true
+    # ffprobe/FFmpeg on untrusted media (docs/phase-2/DESIGN.md section 4): no network, no secret, a user of its
+    # own (uid 10100: RLIMIT_NPROC counts per user), and a small process budget. It sees only the spool volume,
+    # which it shares with the media worker through the group kbt-media-spool (gid 10100).
+    #   docker compose exec media-sandbox python -m app.media_sandbox.selfcheck   (CI runs it)
+    user: "10100:10100"
+    network_mode: none
+    pids_limit: 64
+    mem_limit: 4g
+    memswap_limit: 4g
+    cpus: 2
+    environment:
+      MEDIA_SPOOL_DIR: /spool
+      SANDBOX_HEARTBEAT_FILE: /tmp/sandbox-heartbeat
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    volumes:
+      - mediaspool:/spool
+    healthcheck:
+      # The runner touches the file between jobs and every few seconds while a tool runs.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/sandbox-heartbeat') < 30 else 1)"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    stop_grace_period: 30s
+    restart: unless-stopped
+
   web:
     <<: *hardening
     build:
@@ -385,6 +423,8 @@ volumes:
   pgdata: {}
   storagedata: {}
   clamavtmp: {}
+  # Created from the sandbox image's /spool (10100:10100, setgid 2770) the first time it is mounted.
+  mediaspool: {}
 
 secrets:
   postgres_password:

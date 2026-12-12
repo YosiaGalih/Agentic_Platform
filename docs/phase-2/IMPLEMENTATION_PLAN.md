@@ -244,6 +244,37 @@ e2e: `docker compose exec -T media-sandbox python -m app.media_sandbox.selfcheck
 - `selfcheck` keluar 0 hanya bila koneksi TCP keluar gagal, `/run/secrets` tidak ada, rootfs read-only, uid ≠ 0,
   dan tidak ada capability efektif.
 
+*As-built (Task 4):*
+1. Sandbox berjalan sebagai uid/gid **10100** (`kbt-sandbox` / grup `kbt-media-spool`), bukan 10001: RLIMIT_NPROC
+   menghitung thread per uid nyata lintas container, dan 10001 dipakai bersama api, worker, dan storage. `/spool`
+   dan `/spool/jobs` di image dimiliki 10100:10100 dengan mode setgid 2770. Runner memakai umask 007 (output 0660).
+   Container uji: `--user 10100:10100 --group-add $(id -g)`; spool host dimiliki pemanggil, mode 2770.
+   **Untuk Task 5:** media worker mendapat `group_add: ["10100"]`, dan image API harus membuat `/spool` yang
+   identik (10100:10100, 2770, berisi `jobs/`), supaya volume yang tersalin dari image mana pun sama.
+2. Stream data (`tmcd`, `mebx`, `gpmd`) **diabaikan** dengan peringatan `DATA_STREAMS_IGNORED`, tidak ditolak
+   seperti tertulis di DESIGN §6.1. Alasannya: stream ini umum pada rekaman ponsel dan kamera, dan tidak pernah
+   di-map atau di-decode (`-dn`). Attachment dan tipe stream tak dikenal tetap `STREAM_NOT_ALLOWED`; cover art
+   (`attached_pic`) diabaikan. *Menunggu konfirmasi pemilik produk.*
+3. `JobResult` punya `code` tingkat job: `OK`, `JOB_INVALID`, atau `SANDBOX_ERROR`.
+4. Ada modul tambahan `commands.py`: path biner, prefix argv, dan opsi input bersama.
+5. ffprobe 9.1 tidak mengenal `-nostdin`, jadi hanya ffmpeg yang memakainya. Stdin setiap proses adalah
+   `/dev/null`.
+6. Jumlah thread eksplisit: ffprobe `-threads 1`; ffmpeg `-filter_threads 2`, decoder dan encoder `-threads 2`.
+   Tanpa ini, pool thread mengikuti jumlah CPU host dan bisa melampaui anggaran NPROC/pids 64.
+7. Decode lulus hanya bila rc 0 **dan** stderr kosong (`-xerror -v error`).
+8. Derivatif tidak memakai tonemapping HDR: zscale gagal pada klip tanpa tag transfer. Sumber HDR mendapat
+   peringatan `HDR_SOURCE` (best effort, §6.2).
+9. Selfcheck menganggap jalur keluar tertutup hanya bila ada galat "no route" seketika (ENETUNREACH,
+   EHOSTUNREACH, EADDRNOTAVAIL) ke alamat TEST-NET. Timeout atau penolakan berarti tidak tertutup. `GPG_KEY`
+   dikecualikan karena berisi fingerprint kunci publik dari image Python.
+10. Toleransi FPS 0,5: jitter rata-rata klip VFR (mis. 60,02) diterima; 72, 90, 100, 119,88, 120 ditolak.
+11. Venv sandbox hanya berisi pydantic dan 4 dependensinya (versi dan hash dari `uv.lock`). Build gagal bila paket
+    membutuhkan lebih. Ukuran image sekitar 600 MB; ffmpeg dan ffprobe statis sekitar 300 MB.
+12. Fixture media dan `scripts/make-test-media.sh` dipindah dari Task 5 ke sini, karena test container
+    membutuhkannya. Ditambah `photo_rotated.jpg` (EXIF 6). Hasilnya identik byte per byte (bitexact, satu thread).
+13. Volume compose bernama `mediaspool` (seperti volume lain), bukan `media-spool`.
+14. `read_job` membuka dengan `O_NONBLOCK`, supaya FIFO bernama `job.json` tidak bisa menggantung runner.
+
 - [ ] Test protokol: field ekstra, `version` lain, nama input `../a`, `/etc/passwd`, nama ber-spasi → ditolak.
 - [ ] Test probe (fixture JSON ffprobe): stream `attachment`/`data` → `STREAM_NOT_ALLOWED`; 2 video →
   `TOO_MANY_VIDEO_STREAMS`; 3 audio → `TOO_MANY_AUDIO_STREAMS`; 4096×2160 → `RESOLUTION_TOO_HIGH`; 120 fps →
@@ -260,11 +291,11 @@ e2e: `docker compose exec -T media-sandbox python -m app.media_sandbox.selfcheck
 
 **Files:** `backend/app/media_worker.py` (baru), `backend/app/domains/media/{magic,scanner,spool,ingest,purge,
 context}.py` (baru), `docker-compose.yml` (`media-worker`: image `kbt-api:dev`, `python -m app.media_worker`,
-jaringan `data`+`storage`+`scan`, volume `media-spool`, secret `media_database_url`→`database_url`,
+jaringan `data`+`storage`+`scan`, volume `mediaspool`, `group_add: ["10100"]` (lihat as-built Task 4), secret
+`media_database_url`→`database_url`,
 `storage_media_credentials`→`storage_credentials`, `audit_hmac_keys`; healthcheck file heartbeat; `clamav`
-memakai volume temp sendiri), `scripts/make-test-media.sh` (baru) + `backend/tests/fixtures/media/`
-(`clip_a.mp4`, `clip_b.mp4`, `clip_rotated.mp4`, `photo.png`, `music.mp3`, dibuat dari `lavfi` dengan image
-sandbox, total < 300 KB, di-commit); tests `unit/test_magic.py`, `unit/test_scanner.py`, `unit/test_spool.py`,
+memakai volume temp sendiri; fixture media sudah ada sejak Task 4); tests `unit/test_magic.py`,
+`unit/test_scanner.py`, `unit/test_spool.py`,
 `integration/test_ingest.py`, `integration/test_media_purge.py`.
 
 **Interfaces — Produces:**

@@ -22,7 +22,10 @@ HIDDEN = (
     | set(range(0x2060, 0x2070))  # word joiner, invisible operators, bidi isolates
     | set(range(0xE0000, 0xE0080))  # tag characters
 )
-BINARY_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".ico", ".webp", ".woff", ".woff2", ".pdf", ".zip"}
+BINARY_SUFFIXES = {
+    ".png", ".jpg", ".jpeg", ".gif", ".ico", ".webp", ".woff", ".woff2", ".pdf", ".zip",
+    ".mp4", ".mov", ".m4a", ".mp3", ".wav",
+}
 
 
 def main() -> int:
