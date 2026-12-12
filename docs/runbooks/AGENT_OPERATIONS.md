@@ -34,6 +34,9 @@ make up-anthropic       # docker-compose.yml + docker-compose.anthropic.yml
   mencetak kunci. `scripts/anthropic-key.sh --remove` menghapusnya.
 - Kunci dibaca saat worker start. Setelah mengganti kunci: `make up-anthropic` lagi (worker dibuat ulang).
 - Kembali ke scripted: `make up` (override tidak dipakai, worker dibuat ulang tanpa kunci dan tanpa egress).
+- Definisi agent ada di kode (`registry.py`); `migrate` menjalankan `sync-agents` setiap `make up`
+  (Phase 2: Orchestrator v2 dengan `draft_creative_brief` dan `draft_storyboard`). `is_enabled` tidak
+  disentuh. **[PRODUKSI]** jalankan `python -m app.cli sync-agents` setelah migrasi di setiap deploy.
 
 ## 3. Sinyal kesehatan
 
@@ -76,6 +79,12 @@ investigasi (fail closed).
 - Harga per model ada di `backend/app/domains/agents/pricing.py`. Model yang tidak ada di tabel dihargai
   plafon (fail closed). Perubahan harga provider = perubahan kode yang direview.
 - Rate limit: 20 run per user per jam (`AGENT_RUNS_PER_USER_PER_HOUR`).
+- **Run pada task berproyek video (Phase 2)** membawa proyek, brief, katalog aset, dan skema tool kreatif, jadi
+  reservasinya lebih besar (§10). Dengan budget run bawaan $1, run kreatif hanya mendapat **satu** panggilan
+  model. Satu timeout (ditagih pada nilai reservasi) membuat retry-nya ditolak `BUDGET_EXCEEDED`. Teks
+  maksimum dengan karakter 4-byte tidak bisa direncanakan sama sekali. Bila run kreatif dipakai rutin,
+  rekomendasinya `AGENT_RUN_BUDGET_USD=2.00` (keputusan Owner seperti di atas). Budget harian tetap
+  membatasi total.
 
 ## 6. Kode kegagalan run
 
@@ -142,16 +151,20 @@ SQL
 
 Hanya dengan persetujuan Owner. Angka di bawah dihitung dengan `pricing.py` untuk brief ±400 karakter:
 
-- reservasi terburuk per panggilan **±US$0,48** (estimasi ±6.700 token input, yaitu 1 token per byte
-  ditambah 1.000, dihargai sebagai cache write plafon + 8.000 token output plafon, ×2 percobaan karena
-  fallback penolakan aktif; ±US$0,24 bila `AGENT_REFUSAL_FALLBACK=false`). Deskripsi terpanjang (10.000
-  karakter 4-byte) memberi ±US$0,98, masih di bawah budget run. Reservasi diganti biaya aktual saat settle;
+- reservasi terburuk per panggilan **±US$0,49** (estimasi 1 token per byte ditambah 1.000, dihargai sebagai
+  cache write plafon + 8.000 token output plafon, ×2 percobaan karena fallback penolakan aktif; setengahnya
+  bila `AGENT_REFUSAL_FALLBACK=false`). Deskripsi terpanjang (10.000 karakter 4-byte) memberi ±US$0,99,
+  masih di bawah budget run. Reservasi diganti biaya aktual saat settle;
+- run pada task berproyek video (Orchestrator v2, Phase 2): ±US$0,56 dengan brief pendek dan 2 aset,
+  ±US$0,64 dengan 50 aset, ±US$0,91 bila semua teks proyek dan task maksimum (ASCII), ±US$1,72 bila
+  maksimum dengan karakter 4-byte. Dihitung oleh `tests/unit/test_agent_prompts_pricing.py`; akibatnya di §5;
 - biaya aktual terukur (smoke test 2026-12-12, dua rencana Orchestrator): ±310 token input, ±1.900 token output
   (termasuk *thinking*), 2.104 token cache write untuk system prompt + tool → **±US$0,05 per rencana**. Cache
   write hanya terjadi bila rencana sebelumnya lebih dari 5 menit lalu; dalam 5 menit prefix dibaca dari cache.
 
-Akibatnya budget run $1 menampung paling banyak dua reservasi yang belum di-settle sekaligus: dua panggilan
-yang timeout (ditagih penuh pada nilai reservasi) membuat panggilan ketiga ditolak `BUDGET_EXCEEDED`.
+Akibatnya budget run $1 menampung paling banyak dua reservasi run biasa yang belum di-settle sekaligus
+(run kreatif: satu): dua panggilan yang timeout (ditagih penuh pada nilai reservasi) membuat panggilan ketiga
+ditolak `BUDGET_EXCEEDED`.
 Kegagalan membuka koneksi (DNS, TCP, TLS, proxy) tidak ditagih: kode `connect_failed`/`connect_timeout`,
 `request_sent: false` di log dan audit, dan setelah 3 percobaan run gagal `WORKER_RETRIES_EXHAUSTED`. Bila itu
 yang muncul, periksa DNS, CA, dan proxy worker, bukan kuncinya. Contoh nyata: di lingkungan yang mencegat TLS

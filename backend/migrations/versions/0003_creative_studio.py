@@ -27,6 +27,8 @@ PROFILES = "'landscape_1080p','vertical_1080p','square_1080'"
 PROJECT_STATUSES = (
     "'DRAFT','BRIEF_APPROVED','PLANNED','GENERATING','EDITING','QA','REVIEW','APPROVED','DELIVERED'"
 )
+# Where the agent worker may draft (docs/phase-2/DESIGN.md section 11): not while generating, not once final.
+DRAFTABLE_STATUSES = "'DRAFT','BRIEF_APPROVED','PLANNED','EDITING','QA','REVIEW'"
 UPLOAD_SOURCES = "'OWN','CLIENT_PROVIDED','LICENSED','AI_GENERATED'"
 ASSET_SOURCES = UPLOAD_SOURCES + ",'RENDERED'"
 UPLOAD_KINDS = "'VIDEO','IMAGE','AUDIO'"
@@ -647,6 +649,15 @@ def upgrade() -> None:
         f"TO \"{runtime}\" WITH CHECK (provenance = 'UPLOAD' AND scan_status = 'SCANNING' AND {unset})"
     )
 
+    # The agent worker's drafting tools lock the project row and move it from BRIEF_APPROVED to PLANNED, nothing
+    # else (section 11). Its column grant cannot say which values it writes, so this restrictive policy holds it
+    # to projects it may draft in: it can neither change nor lock a generating or finalized project (row locks
+    # apply UPDATE policies), nor leave one generating, approved or delivered.
+    op.execute(
+        "CREATE POLICY creative_projects_agent_drafts_only ON app.creative_projects AS RESTRICTIVE FOR UPDATE "
+        f'TO "{agent}" USING (status IN ({DRAFTABLE_STATUSES})) WITH CHECK (status IN ({DRAFTABLE_STATUSES}))'
+    )
+
     for statement in _runtime_grants(runtime) + _media_grants(media) + _agent_worker_grants(agent):
         op.execute(statement)
 
@@ -746,10 +757,12 @@ def _agent_worker_grants(role: str) -> list[str]:
         f"GRANT UPDATE (provider, version, started_at, last_seen_at) ON app.worker_heartbeats TO {r}",
         # Phase 2 drafting tools (docs/phase-2/DESIGN.md s11): read the project and its catalog, add drafts.
         f"GRANT SELECT ON app.creative_projects, app.project_assets TO {r}",
+        # Lock the project row, record changes, BRIEF_APPROVED -> PLANNED (see creative_projects_agent_drafts_only).
+        f"GRANT UPDATE (status, updated_at, version) ON app.creative_projects TO {r}",
         "GRANT SELECT (id, business_unit_id, kind, title, status, current_version_id, source, bound_project_id, "
         f"archived_at) ON app.assets TO {r}",
         "GRANT SELECT (id, business_unit_id, asset_id, version_number, provenance, scan_status, mime_type, "
-        f"duration_seconds, display_width, display_height, has_audio) ON app.asset_versions TO {r}",
+        f"size_bytes, duration_seconds, display_width, display_height, has_audio) ON app.asset_versions TO {r}",
         f"GRANT SELECT, INSERT ON app.creative_briefs, app.storyboards TO {r}",
     ]
 

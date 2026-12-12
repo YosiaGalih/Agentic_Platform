@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 
@@ -34,7 +35,7 @@ def _request(*, fallback: bool = True, snapshot: dict[str, Any] | None = None) -
     snapshot = snapshot or NOW_SNAPSHOT
     return PlanRequest(
         model="claude-opus-5-5",
-        system_prompt=system_prompt("orchestrator.v1", max_tool_calls=8),
+        system_prompt=system_prompt("orchestrator.v1", max_tool_calls=8, tools=TOOLS),
         user_message=render_task_brief(snapshot),
         tools=tuple(TOOLS[name].api_definition() for name in sorted(TOOLS)),
         max_tokens=8000,
@@ -315,6 +316,13 @@ async def test_base_url_is_pinned_against_inherited_environment(monkeypatch: pyt
     assert seen == ["api.anthropic.com"]
 
 
+def test_a_request_without_tools_sends_no_tool_fields() -> None:
+    provider = ClaudeProvider(api_key=FAKE_KEY)
+    params = provider.build_params(replace(_request(), tools=()))
+    assert not {"tools", "tool_choice"} & set(params)
+    assert set(provider.build_params(_request())) >= {"tools", "tool_choice"}
+
+
 # ---------------------------------------------------------------------- scripted provider
 async def test_scripted_provider_is_deterministic_and_proposes_valid_steps() -> None:
     from datetime import UTC, datetime
@@ -345,3 +353,80 @@ async def test_scripted_provider_keywords() -> None:
     assert [p.name for p in plain.proposals] == ["create_subtask_draft", "create_subtask_draft"]
     brief = await provider.plan(_request(snapshot={"task": {"title": "Konten promo"}, "business_unit": {}}))
     assert [p.name for p in brief.proposals][-1] == "draft_content_brief"
+
+
+CREATIVE = ("draft_creative_brief", "draft_storyboard")
+
+
+def _creative_snapshot(brief: dict[str, Any] | None, catalog: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "task": {"title": "Video promo Natal", "description": "Buat video pendek."},
+        "business_unit": {"code": "STOCK_VIDEO"},
+        "creative_project": {
+            "id": "p",
+            "title": "Promo",
+            "description": "",
+            "status": "DRAFT",
+            "brief": brief,
+        },
+        "asset_catalog": catalog,
+    }
+
+
+def _asset(n: int, kind: str, duration: str | None) -> dict[str, Any]:
+    return {
+        "version_id": f"00000000-0000-4000-8000-{n:012d}",
+        "kind": kind,
+        "title": f"Aset {n}",
+        "duration_s": duration,
+        "display_width": 1920 if kind != "AUDIO" else None,
+        "display_height": 1080 if kind != "AUDIO" else None,
+    }
+
+
+async def test_scripted_provider_drafts_a_brief_until_one_is_approved() -> None:
+    from datetime import UTC, datetime
+
+    provider = ScriptedProvider()
+    for brief, profile in (
+        (None, "landscape_1080p"),
+        ({"status": "DRAFT", "profile": "vertical_1080p", "target_duration_seconds": 15}, "vertical_1080p"),
+    ):
+        response = await provider.plan(
+            _request(snapshot=_creative_snapshot(brief, [_asset(1, "VIDEO", "9")]))
+        )
+        [creative] = [p for p in response.proposals if p.name in CREATIVE]
+        assert creative.name == "draft_creative_brief"
+        assert creative.input["profile"] == profile
+        TOOLS[creative.name].validate_args(creative.input, datetime.now(UTC))
+
+
+async def test_scripted_provider_storyboards_the_catalog_after_the_brief_is_approved() -> None:
+    from datetime import UTC, datetime
+
+    provider = ScriptedProvider()
+    brief = {"status": "APPROVED", "profile": "square_1080", "target_duration_seconds": 12}
+    catalog = [
+        _asset(1, "AUDIO", "60.00"),
+        _asset(2, "VIDEO", "3.21"),  # shorter than a scene: used whole
+        _asset(3, "IMAGE", None),
+        _asset(4, "VIDEO", "0.30"),  # too short for a scene
+        _asset(5, "VIDEO", "30.00"),
+        _asset(6, "IMAGE", None),  # the target is reached before it
+    ]
+    response = await provider.plan(_request(snapshot=_creative_snapshot(brief, catalog)))
+    [proposal] = [p for p in response.proposals if p.name in CREATIVE]
+    assert proposal.name == "draft_storyboard"
+    args = TOOLS["draft_storyboard"].validate_args(proposal.input, datetime.now(UTC))
+    spec = args.model_dump(mode="json")
+    assert spec["profile"] == "square_1080"
+    assert [(s["asset_version_id"][-1], s["kind"]) for s in spec["scenes"]] == [
+        ("2", "VIDEO"),
+        ("3", "IMAGE"),
+        ("5", "VIDEO"),
+    ]
+    assert [s["out_s"] or s["duration_s"] for s in spec["scenes"]] == [3.21, 5.0, 3.79]  # 12 s in all
+    assert spec["music"]["asset_version_id"].endswith("1")
+    # Nothing it could use: no storyboard, and no proposal that would only fail.
+    silent = await provider.plan(_request(snapshot=_creative_snapshot(brief, [_asset(1, "AUDIO", "60")])))
+    assert not [p for p in silent.proposals if p.name in CREATIVE]

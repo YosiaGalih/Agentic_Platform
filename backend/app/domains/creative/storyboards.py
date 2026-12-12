@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -96,9 +97,15 @@ async def add_storyboard_version(
     run_id: uuid.UUID | None,
     now: datetime,
     limits: MediaLimits,
+    lock_assets: bool,
 ) -> Storyboard:
     """Check ``spec`` against the project's catalog and store it as the next version. The caller holds the
-    project row lock and has checked who may write (the API here; an agent's tool call from Task 10)."""
+    project row lock and has checked who may write (the API here; an agent's ``draft_storyboard`` tool call).
+
+    ``lock_assets`` holds the catalog's assets ``FOR SHARE`` while the version is written (see
+    ``load_catalog``). The agent worker cannot take that lock: it may not change assets, and PostgreSQL row
+    locks need an UPDATE grant. Its drafts may therefore, in a narrow race, name an asset archived while they
+    are written; a render request checks the catalog again, so such a draft is never rendered."""
     require_open_content(project)
     status = parse_status(project.status)
     if status is ProjectStatus.DRAFT:
@@ -107,7 +114,7 @@ async def add_storyboard_version(
         raise Conflict(
             "The project cannot be planned in its current status.", code="INVALID_PROJECT_TRANSITION"
         )
-    catalog = await load_catalog(session, project, lock=True)
+    catalog = await load_catalog(session, project, lock=lock_assets)
     checked = validate_storyboard(spec, catalog, project_id=project.id, limits=limits)
     newest = (
         await session.execute(
@@ -135,6 +142,23 @@ async def add_storyboard_version(
     project.updated_at = now
     await session.flush()
     return storyboard
+
+
+def storyboard_created_metadata(
+    storyboard: Storyboard, *, project: CreativeProject, status_from: str
+) -> dict[str, Any]:
+    """What ``creative.storyboard.created`` records, whoever wrote the version: identifiers, numbers and
+    statuses, never overlay text."""
+    return {
+        "storyboard_id": str(storyboard.id),
+        "storyboard_version": storyboard.version_number,
+        "spec_hash": storyboard.spec_hash,
+        "scenes": len(storyboard.spec["scenes"]),
+        "total_duration_s": str(storyboard.total_duration_seconds),
+        "status_from": status_from,
+        "status_to": project.status,
+        "version": project.version,
+    }
 
 
 async def storyboard_views(session: AsyncSession, storyboards: Sequence[Storyboard]) -> list[StoryboardView]:
@@ -227,22 +251,14 @@ class StoryboardService:
             run_id=None,
             now=self._clock.now(),
             limits=self._limits,
+            lock_assets=True,
         )
         uow.record(
             project_event(
                 principal,
                 project,
                 "creative.storyboard.created",
-                {
-                    "storyboard_id": str(storyboard.id),
-                    "storyboard_version": storyboard.version_number,
-                    "spec_hash": storyboard.spec_hash,
-                    "scenes": len(spec.scenes),
-                    "total_duration_s": str(storyboard.total_duration_seconds),
-                    "status_from": status_from,
-                    "status_to": project.status,
-                    "version": project.version,
-                },
+                storyboard_created_metadata(storyboard, project=project, status_from=status_from),
             )
         )
         return StoryboardCreated(

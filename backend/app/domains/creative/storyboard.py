@@ -241,7 +241,7 @@ def validate_storyboard(
     def usable(version_id: uuid.UUID, field: str) -> CatalogEntry | None:
         entry = catalog.get(version_id)
         # Unknown, of another unit, not selected and not current look the same: the catalog is all there is.
-        code = "asset_not_in_project" if entry is None else _unusable(entry, project_id)
+        code = "asset_not_in_project" if entry is None else unusable_reason(entry, project_id)
         if entry is None or code is not None:
             errors.append(FieldError(field=field, code=code or "asset_not_in_project"))
             return None
@@ -299,7 +299,8 @@ def validate_storyboard(
     )
 
 
-def _unusable(entry: CatalogEntry, project_id: uuid.UUID) -> str | None:
+def unusable_reason(entry: CatalogEntry, project_id: uuid.UUID) -> str | None:
+    """Why a selected asset cannot be used in the project's storyboards (None when it can)."""
     if entry.archived:
         return "asset_archived"
     if not entry.ready:

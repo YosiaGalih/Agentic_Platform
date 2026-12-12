@@ -13,6 +13,7 @@ from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import Clock
 from app.core.config import BaseAppSettings
@@ -32,12 +33,12 @@ from app.domains.agents import budget, events, jobs
 from app.domains.agents.approvals import ApprovalService, ApprovalView, user_names
 from app.domains.agents.canonical import canonical_json, sha256_hex
 from app.domains.agents.lifecycle import ActorRef, finish_run, is_active, lock_run, task_title
-from app.domains.agents.prompts import prompt_fingerprint, system_prompt
+from app.domains.agents.prompts import prompt_fingerprint, run_prompt
 from app.domains.agents.registry import AGENTS
 from app.domains.agents.states import ACTIVE_RUN_STATUSES, ApprovalStatus, RunMode, RunStatus
-from app.domains.agents.tools import TOOLS
 from app.domains.audit.service import ActorType, AuditEvent, Outcome
 from app.domains.audit.unit_of_work import UnitOfWork
+from app.domains.creative.drafts import agent_context
 from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
@@ -211,7 +212,8 @@ def _may_cancel(principal: Principal, run: AgentRun) -> bool:
 
 
 def snapshot_of(task: Task, unit: BusinessUnit) -> dict[str, Any]:
-    """What the agent may see of the task: the brief, frozen at request time (untrusted user content)."""
+    """What the agent may see of the task: the brief, frozen at request time (untrusted user content).
+    ``creative_snapshot`` adds the task's creative project, if any."""
     return {
         "task": {
             "id": str(task.id),
@@ -223,6 +225,21 @@ def snapshot_of(task: Task, unit: BusinessUnit) -> dict[str, Any]:
         },
         "business_unit": {"id": str(unit.id), "code": unit.code, "name": unit.name},
     }
+
+
+async def creative_snapshot(session: AsyncSession, principal: Principal, task: Task) -> dict[str, Any]:
+    """The task's creative project and its usable assets, frozen at request time. The agent is never shown
+    more than the requester may read: the project needs ``creative.read`` in the task's unit, the asset
+    catalog also ``assets.read``."""
+    unit = task.business_unit_id
+    if not principal.can_in_business_unit(Permission.CREATIVE_READ, unit):
+        return {"creative_project": None, "asset_catalog": []}
+    return await agent_context(
+        session,
+        task_id=task.id,
+        business_unit_id=unit,
+        with_catalog=principal.can_in_business_unit(Permission.ASSETS_READ, unit),
+    )
 
 
 class RunService:
@@ -344,7 +361,7 @@ class RunService:
         unit = (
             await session.execute(select(BusinessUnit).where(BusinessUnit.id == task.business_unit_id))
         ).scalar_one()
-        tools = [TOOLS[name].api_definition() for name in spec.allowed_tools]
+        snapshot = snapshot_of(task, unit) | await creative_snapshot(session, principal, task)
         run = AgentRun(
             id=uuid.uuid4(),
             business_unit_id=task.business_unit_id,
@@ -362,9 +379,9 @@ class RunService:
             model_id=None,
             prompt_version=spec.prompt_version,
             prompt_sha256=prompt_fingerprint(
-                system_prompt(spec.prompt_version, max_tool_calls=spec.max_tool_calls), tools
+                *run_prompt(spec, snapshot, requester=principal, business_unit_id=task.business_unit_id)
             ),
-            input_snapshot=snapshot_of(task, unit),
+            input_snapshot=snapshot,
             plan_summary=None,
             result_summary=None,
             model_calls=0,

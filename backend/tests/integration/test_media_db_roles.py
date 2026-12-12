@@ -430,10 +430,10 @@ async def test_agent_worker_reads_the_catalog_and_drafts(
     async with agent_db.transaction():
         await _in_unit(agent_db, stock["unit"])
         catalog = await agent_db.fetch(
-            "SELECT a.id, a.kind, a.title, v.id AS version_id, v.duration_seconds, v.display_width "
-            "FROM app.assets a JOIN app.asset_versions v ON v.id = a.current_version_id"
+            "SELECT a.id, a.kind, a.title, v.id AS version_id, v.duration_seconds, v.display_width, "
+            "v.size_bytes FROM app.assets a JOIN app.asset_versions v ON v.id = a.current_version_id"
         )
-        assert [row["id"] for row in catalog] == [stock["asset"]]
+        assert [(row["id"], row["size_bytes"]) for row in catalog] == [(stock["asset"], 1000)]
         users = await agent_db.fetch("SELECT id, display_name, status FROM app.users")
         assert [row["id"] for row in users] == [studio["user"]]
         await agent_db.execute(
@@ -480,7 +480,11 @@ async def test_agent_worker_reads_the_catalog_and_drafts(
         "SELECT license_note FROM app.assets",
         "SELECT * FROM app.upload_intents",
         "INSERT INTO app.render_jobs (id) VALUES (gen_random_uuid())",
-        "UPDATE app.creative_projects SET status = 'APPROVED'",
+        "UPDATE app.creative_projects SET approved_version_id = NULL",
+        "UPDATE app.creative_projects SET approved_brief_id = NULL",
+        "UPDATE app.creative_projects SET title = 'x'",
+        "UPDATE app.assets SET archived_at = now()",
+        "SELECT * FROM app.assets",
         "UPDATE app.creative_briefs SET status = 'APPROVED'",
         "UPDATE app.storyboards SET spec = '{}'::jsonb",
         "INSERT INTO app.media_jobs (id) VALUES (gen_random_uuid())",
@@ -495,6 +499,42 @@ async def test_agent_worker_cannot_touch_what_it_is_not_trusted_with(
     # "permission denied" (a missing grant), not a row-level security refusal, which shares the SQLSTATE.
     with pytest.raises(Denied, match="permission denied"):
         await agent_db.execute(statement)
+
+
+async def test_agent_worker_changes_only_projects_it_may_draft_in(
+    agent_db: asyncpg.Connection, admin_db: asyncpg.Connection, studio: dict[str, Any]
+) -> None:
+    """The drafting tools lock the project row and move it from BRIEF_APPROVED to PLANNED. The agent worker's
+    restrictive policy keeps it away from generating and finalized projects, whatever its code does."""
+    stock = studio["units"]["STOCK_VIDEO"]
+    project = stock["project"]  # PLANNED
+    lock = "SELECT id FROM app.creative_projects WHERE id = $1 FOR NO KEY UPDATE"
+    change = (
+        "UPDATE app.creative_projects SET status = $2, updated_at = now(), version = version + 1 "
+        "WHERE id = $1"
+    )
+    async with agent_db.transaction():
+        await _in_unit(agent_db, stock["unit"])
+        assert await agent_db.fetchval(lock, project) == project
+        assert await agent_db.execute(change, project, "PLANNED") == "UPDATE 1"
+        for status in ("GENERATING", "APPROVED", "DELIVERED"):
+            with pytest.raises(Denied, match="row-level security"):
+                async with agent_db.transaction():
+                    await agent_db.execute(change, project, status)
+    for status in ("GENERATING", "APPROVED", "DELIVERED"):
+        await admin_db.execute(
+            "UPDATE app.creative_projects SET status = $2, approved_version_id = $3 WHERE id = $1",
+            project,
+            status,
+            stock["version"],
+        )
+        async with agent_db.transaction():
+            await _in_unit(agent_db, stock["unit"])
+            read = "SELECT status FROM app.creative_projects WHERE id = $1"
+            assert await agent_db.fetchval(read, project) == status  # still readable
+            assert await agent_db.fetchval(lock, project) is None  # row locks apply UPDATE policies
+            assert await agent_db.execute(change, project, "PLANNED") == "UPDATE 0"
+            assert await agent_db.fetchval(read, project) == status
 
 
 # ---------------------------------------------------------------------- API runtime role

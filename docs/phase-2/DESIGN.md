@@ -420,6 +420,17 @@ worker tidak terkena policy ini. Penjagaan ini ada di database, jadi tetap berla
 penyerang. Namun API seperti itu tetap bisa menandatangani URL untuk file mana pun di `kbt-media`, karena API
 memegang kunci tanda tangan storage.
 
+*As-built (Task 10):* `kbt_agent_worker` mendapat:
+- `SELECT` pada `creative_projects` dan `project_assets`;
+- `SELECT` per kolom pada `assets`/`asset_versions` (tanpa kunci storage, SHA-256, atau probe);
+- `INSERT` pada `creative_briefs` dan `storyboards`;
+- `UPDATE (status, updated_at, version)` pada `creative_projects`.
+
+Policy *restrictive* `creative_projects_agent_drafts_only` menahan `UPDATE` dan kunci baris role itu pada
+proyek berstatus `DRAFT`…`REVIEW`, sebelum dan sesudah perubahan. Jadi bug di worker agent tidak bisa
+menyetujui, mengirim, atau mengubah proyek yang sedang dirender atau sudah final. Karena tidak punya
+`UPDATE` pada aset, worker tidak bisa mengunci baris aset (`FOR SHARE`). Akibatnya ada di §19 #18.
+
 ## 10. Permission dan role (perubahan kebijakan — disetujui bersama dokumen ini)
 
 | Permission (scope unit) | Untuk | Owner | Admin¹ | Creative Op | Stock Op | Marketing Op | Viewer/Auditor |
@@ -444,7 +455,7 @@ Sumber kebenaran: `policy.py` → `sync-rbac`; matrix test diperbarui.
 | Tool | Risiko | Permission | Efek |
 |---|---|---|---|
 | `draft_creative_brief` | LOW | `creative.edit` | membuat versi brief berstatus draf |
-| `draft_storyboard` | LOW | `creative.edit` | membuat versi storyboard draf; divalidasi dengan aturan §7 |
+| `draft_storyboard` | LOW | `creative.edit` + `assets.read`² | membuat versi storyboard draf; divalidasi dengan aturan §7 |
 
 - Keduanya hanya berlaku bila task run terhubung ke proyek kreatif. Proyek ditentukan server dari task,
   **bukan oleh model**. Keduanya tidak memerlukan approval (aturan B): hasilnya draf yang tetap harus
@@ -454,6 +465,25 @@ Sumber kebenaran: `policy.py` → `sync-rbac`; matrix test diperbarui.
   dimensi, dan tidak ada yang lain. Model tidak pernah melihat isi media.
 - Tool render, review, dan delivery **tidak** tersedia untuk agent di Phase 2.
 - ADR-008 tetap berlaku (tanpa loop observasi). Addendum menjelaskan alasannya.
+
+² Sama dengan API storyboard (Task 9): jawabannya menjelaskan aset terpilih. Dengan role bawaan (§10),
+setiap pemegang `creative.edit` juga memegang `assets.read`.
+
+*As-built (Task 10; rinciannya di IMPLEMENTATION_PLAN Task 10):*
+- **Yang ditawarkan ke model.** Model hanya ditawari tool agent yang izinnya dipegang peminta di unit run dan
+  yang prasyaratnya dipenuhi snapshot run (tool kreatif butuh proyek). Panduan proyek video di system prompt
+  hanya ada bersama tool kreatif. Ini tidak mengubah otorisasi: planner dan executor tetap memeriksa setiap
+  usulan. Audit `agent.model.call` mencatat tool yang ditawarkan dan fingerprint prompt yang dikirim.
+- **Yang ditunjukkan ke model.** Proyek hanya bila peminta punya `creative.read` di unit task. Katalog hanya
+  bila juga punya `assets.read`. Isinya versi terkini aset terpilih yang bisa dipakai storyboard saat itu:
+  siap dan `CLEAN`, tidak diarsipkan, dan bukan materi klien milik proyek lain.
+- **Kapan draf boleh ditulis.** Hanya saat status proyek `DRAFT`…`REVIEW`, dijaga di kode dan di database
+  (§9). Brief draf tetap `DRAFT` sampai disetujui manusia. Storyboard pertama memindahkan proyek
+  `BRIEF_APPROVED → PLANNED`, sama dengan API.
+- **Budget.** Prompt dan katalog membuat reservasi terburuk run kreatif ±US$0,56–0,91 per panggilan
+  (±US$1,72 bila semua teks maksimum dengan karakter 4-byte). Dengan budget run bawaan $1, run kreatif
+  hanya mendapat satu panggilan model. Menaikkan `AGENT_RUN_BUDGET_USD` adalah keputusan Owner
+  (runbook AGENT_OPERATIONS §5, §10).
 
 ## 12. API (`/api/v1`, semua butuh sesi + CSRF untuk perintah, kecuali yang ditandai publik)
 - `assets`: daftar/detail, `upload-intents` (+ `complete`), metadata, `archive`, `preview-url`,
@@ -530,7 +560,8 @@ Sumber kebenaran: `policy.py` → `sync-rbac`; matrix test diperbarui.
 - ADR-014: render FFmpeg dari timeline bertipe. Keputusan §14 #6 untuk Phase 2; generasi AI kelak masuk
   lewat ingest.
 - ADR-015: delivery link dan retensi (§14 #10).
-- Addendum ADR-008: tinjauan awal Phase 2.
+- Addendum ADR-008: tinjauan awal Phase 2, dan tool yang ditawarkan per run (§11 as-built).
+- Addendum ADR-011: reservasi run kreatif dan budget run (§11 as-built, §19 #18).
 
 ## 17. Pengujian
 - **Unit:**
@@ -622,6 +653,16 @@ Sumber kebenaran: `policy.py` → `sync-rbac`; matrix test diperbarui.
       status (→ `PLANNED`).
 
     Hak pakai tidak diperiksa saat menyusun storyboard (§5.5).
+18. **Tool agent kreatif** (Task 10):
+    - `draft_storyboard` juga butuh `assets.read`, sama dengan API (§11 ²).
+    - Model hanya ditawari tool yang izinnya dipegang peminta dan yang prasyaratnya terpenuhi. Panduan prompt
+      mengikuti tool itu. Ini mempersempit yang dilihat model dan tidak mengotorisasi apa pun. Tanpa ini,
+      setiap run membawa skema tool kreatif, dan run biasa kehilangan ruang retry dalam budget run $1.
+    - Draf agent tidak mengunci aset (worker tidak boleh mengubah aset, dan kunci baris butuh `UPDATE`).
+      Aset yang diarsipkan bersamaan bisa masuk draf, jadi **permintaan render (Task 12) memeriksa katalog
+      lagi**.
+    - Budget run bawaan tidak diubah. Run kreatif mendapat satu panggilan model tanpa retry. Menaikkannya
+      keputusan Owner (rekomendasi `AGENT_RUN_BUDGET_USD=2.00` bila dipakai rutin).
 
 ## 20. Pertanyaan pemilik produk yang sudah dijawab
 Pemeriksaan desain oleh pembaca independen menghasilkan dua pertanyaan kebijakan. Pada 2026-12-12 pemilik

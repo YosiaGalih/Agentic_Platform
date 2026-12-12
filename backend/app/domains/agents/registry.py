@@ -37,17 +37,19 @@ ORCHESTRATOR = AgentSpec(
     name="Orchestrator",
     description=(
         "Membaca task, menyusun rencana kerja, dan mengusulkan langkah (draft subtask, brief konten, "
-        "pesan klien, posting media sosial). Tidak pernah mengeksekusi sendiri: kebijakan dan manusia "
-        "yang memutuskan."
+        "pesan klien, posting media sosial, serta draf brief dan storyboard untuk proyek video task). "
+        "Tidak pernah mengeksekusi sendiri: kebijakan dan manusia yang memutuskan."
     ),
-    version=1,
+    version=2,  # 2: the drafting tools of Phase 2 (docs/phase-2/DESIGN.md section 11)
     model_alias="planner",
-    prompt_version="orchestrator.v1",
+    prompt_version="orchestrator.v2",
     allowed_tools=(
         "create_subtask_draft",
         "draft_content_brief",
         "send_client_message",
         "publish_social_post",
+        "draft_creative_brief",
+        "draft_storyboard",
     ),
     max_turns=3,
     max_tool_calls=8,

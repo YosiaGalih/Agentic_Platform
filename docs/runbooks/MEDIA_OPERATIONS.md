@@ -191,8 +191,10 @@ perlu dibersihkan, hapus `original.*`, `thumb.jpg`, dan `preview.mp4` di bawah `
 menerapkan versi lama tidak punya kolom atau policy barunya. Kolom yang hilang (misalnya
 `upload_intents.incoming_purged_at`) membuat media worker gagal dengan galat "column does not exist". Policy yang
 hilang (misalnya policy INSERT role API pada `assets` dan `asset_versions`, dari review M1) tidak menimbulkan
-galat apa pun, jadi database lokal diam-diam berjalan tanpa penjagaan itu. Jalankan langkah ini setiap kali
-`0003` berubah (data Phase 2 lokal akan hilang):
+galat apa pun, jadi database lokal diam-diam berjalan tanpa penjagaan itu. Contoh lain: Task 10 menambah grant
+worker agent pada tabel studio. Tanpa grant itu, tool `draft_creative_brief`/`draft_storyboard` gagal
+`TOOL_FAILED` (log `tool_handler_failed`). Jalankan langkah ini setiap kali `0003` berubah (data Phase 2 lokal
+akan hilang):
 
 ```bash
 docker compose run --rm --no-deps migrate alembic downgrade 0002_agents

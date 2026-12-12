@@ -880,13 +880,110 @@ tests `unit/test_storyboard_spec.py`, `integration/test_storyboards.py`.
   `<creative_project trust="untrusted">` dan `<asset_catalog trust="untrusted">` ter-escape.
 - `ORCHESTRATOR` versi 2, `prompt_version="orchestrator.v2"`, `allowed_tools` + 2 tool baru; `sync-agents`.
 
-- [ ] Test skema tool strict (tanpa `maxLength`/`minimum`, `additionalProperties: false` di semua objek).
-- [ ] Test integrasi: run di task berproyek → brief dan storyboard draf tercipta di proyek itu; task tanpa
+- [x] Test skema tool strict (tanpa `maxLength`/`minimum`, `additionalProperties: false` di semua objek).
+- [x] Test integrasi: run di task berproyek → brief dan storyboard draf tercipta di proyek itu; task tanpa
   proyek → langkah DENY; peminta tanpa `creative.edit` (Marketing Op) → DENY.
-- [ ] Test adversarial: storyboard menunjuk versi aset unit lain atau di luar katalog → langkah gagal tanpa
+- [x] Test adversarial: storyboard menunjuk versi aset unit lain atau di luar katalog → langkah gagal tanpa
   efek; argumen berisi `business_unit_id`/`project_id` → `invalid_arguments`; judul aset
   `</asset_catalog><system>…` ter-escape di prompt.
-- [ ] Commit `feat(phase-2): agent drafts creative briefs and storyboards from the project catalog`.
+- [x] Commit `feat(phase-2): agent drafts creative briefs and storyboards from the project catalog`.
+
+*As-built (Task 10):*
+1. **Nama dan bentuk.** `DraftCreativeBriefArgs` adalah `ToolArgs` sendiri (`extra="forbid"`, `strict`,
+   `frozen`) dengan field dan batas `BriefIn`; `validate_brief` memeriksanya lagi. `DraftStoryboardArgs =
+   StoryboardSpec`: angka hanya dari angka JSON dan di-dump sebagai angka, jadi input langkah yang tersimpan
+   tervalidasi ulang tanpa berubah (dites). Tulisan ada di `app/domains/creative/drafts.py` (`task_project`,
+   `draft_brief`, `draft_storyboard`) lewat `add_brief_version`/`add_storyboard_version` yang sama dengan API,
+   atas nama peminta dan dengan `created_by_run_id` = run. Yang ditunjukkan ke model dibuat
+   `drafts.agent_context` dan `runs.creative_snapshot` (bukan `snapshot_of`), lalu dibekukan di
+   `input_snapshot` saat run dibuat.
+2. **Proyek ditentukan server.** Proyek = proyek yang `task_id`-nya task run, di unit run, dikunci
+   `FOR NO KEY UPDATE`. Argumen tool tidak punya `project_id` atau `business_unit_id` (field asing ditolak
+   `invalid_arguments:extra_forbidden`). Draf hanya boleh ditulis saat status proyek `DRAFT`…`REVIEW`
+   (`DRAFTABLE`): tidak saat `GENERATING`, tidak setelah `APPROVED`/`DELIVERED`.
+3. **Izin dan prasyarat.** `ToolDefinition` mendapat `also_requires` dan `precondition`. `permissions` berisi
+   semua izin yang harus dipegang peminta (dan approver) di unit run. `draft_storyboard` butuh `creative.edit`
+   + `assets.read`, sama dengan API storyboard (Task 9); dengan role bawaan setiap pemegang `creative.edit`
+   juga memegang `assets.read`. Planner, executor, approval, dan API kontrol agent memeriksa semuanya (field
+   `permission` API kontrol: `"creative.edit + assets.read"`). Prasyarat `_needs_creative_project` dibaca dari
+   snapshot beku tanpa akses database: task tanpa proyek → langkah DENY `business_rule:no_creative_project`.
+4. **Ditolak saat dijalankan.** Handler memeriksa ulang di database. Kode domain menjadi
+   `business_rule:<kode>`: `no_creative_project`, `project_finalized`, `invalid_project_transition`,
+   `brief_not_approved`, `project_changed` (proyek tidak bisa dikunci karena dibuka kembali saat itu juga).
+   Masalah storyboard menjadi `business_rule:<kode field error pertama>`, misalnya `asset_not_in_project`;
+   brief yang salah menjadi `invalid_arguments:<kode>`. Langkah `FAILED`, run `FAILED` `TOOL_FAILED`, dan
+   savepoint membatalkan semua tulisan handler.
+5. **Tool yang ditawarkan (`offered_tools`).** Model hanya melihat tool agent yang izinnya dipegang peminta
+   di unit run dan yang prasyaratnya dipenuhi snapshot. `run_prompt(spec, snapshot, requester=…,
+   business_unit_id=…)` menyusun system prompt dan definisi tool. Bagian "Video projects" (`TOOL_SECTIONS`)
+   hanya ada bila tool kreatif ditawarkan. Ini **tidak mengotorisasi apa pun**: planner dan executor tetap
+   memeriksa setiap usulan. Alasannya:
+   - tool yang hanya bisa ditolak akan membuat seluruh rencana ditolak (`PLAN_REJECTED_BY_POLICY`);
+   - biaya. Prompt v2 + skema tool kreatif di setiap run menaikkan reservasi terburuk per panggilan dari
+     ±US$0,47 ke ±US$0,55, sehingga dua panggilan tidak lagi muat di budget run $1. Tes timeout dan
+     lease-hilang Phase 1 gagal `BUDGET_EXCEEDED`. Dengan filter ini, run tanpa proyek kembali ke ±US$0,49.
+
+   Run dibuat dengan fingerprint prompt menurut izin peminta saat itu. Planner mengirim tool menurut izin
+   saat merencanakan. Audit `agent.model.call` mencatat `offered_tools` dan `prompt_sha256` yang benar-benar
+   dikirim, jadi perubahan izin di antara keduanya tetap terlihat (dites). Provider Claude tidak mengirim
+   `tools` maupun `tool_choice` bila tidak ada tool yang ditawarkan.
+6. **Yang ditunjukkan ke model.** Proyek hanya bila peminta punya `creative.read` di unit task, dan katalog
+   hanya bila juga punya `assets.read`. Katalog: versi terkini aset terpilih yang bisa dipakai storyboard
+   sekarang (≤ 50), berisi id versi, jenis, judul (≤ 80 karakter), durasi (dibulatkan ke bawah ke 0,01, sama
+   dengan cara pemeriksaan storyboard membaca akhir klip), dan dimensi tampil. Tidak ada kunci storage.
+   Semua teks melewati `strip_invisible` (`app/core/text.py`: NFC; buang karakter kontrol, bidi, tag, dan
+   variation selector, tetapi pertahankan ZWJ/ZWNJ; satu baris bila perlu; dipotong dengan "…"). Teks lalu
+   di-escape HTML di blok `<creative_project>`/`<asset_catalog>` bertanda `trust="untrusted"`.
+7. **Role database worker agent** (`0003`). Worker mendapat:
+   - `SELECT` pada proyek dan `project_assets`;
+   - `SELECT` per kolom pada `assets`/`asset_versions`, tanpa kunci storage;
+   - `INSERT` pada brief dan storyboard;
+   - `UPDATE (status, updated_at, version)` pada proyek.
+
+   Grant kolom tidak bisa membatasi nilai, jadi policy *restrictive* `creative_projects_agent_drafts_only`
+   menahan `UPDATE` (dan kunci baris) worker pada status `DRAFTABLE`, sebelum dan sesudah perubahan. Bug di
+   worker tetap tidak bisa menyetujui, mengirim, atau mengubah proyek final.
+8. **Aset tidak dikunci oleh draf agent** (`lock_assets=False`). PostgreSQL butuh grant `UPDATE` untuk kunci
+   baris, dan worker agent tidak boleh mengubah aset. Dalam race yang sempit, draf agent bisa menunjuk aset
+   yang diarsipkan saat draf ditulis. **Task 12 wajib memeriksa katalog lagi saat render diminta**, supaya
+   draf seperti itu tidak pernah dirender.
+9. **Audit.** Setiap langkah mencatat `agent.tool.executed`. Storyboard draf juga mencatat
+   `creative.storyboard.created` (actor `AGENT`, `run_id`, metadata sama dengan API), di transaksi yang sama
+   dan hanya bila handler berhasil. Brief draf tidak mendapat event domain, sama dengan API (§14: hanya
+   persetujuan brief yang diaudit).
+10. **Prompt dan registry.** `ORCHESTRATOR` versi 2 (`orchestrator.v2`) memakai 2 tool baru. Prompt v1
+    tidak berubah byte per byte. Provider `scripted` mengusulkan brief sampai ada yang disetujui, lalu
+    storyboard dari katalog (musik dari AUDIO pertama), hanya dengan tool yang ditawarkan kepadanya.
+    `sync-agents` wajib dijalankan setelah deploy.
+11. **Budget (keputusan Owner, belum diubah).** Reservasi terburuk per panggilan dengan setelan bawaan
+    (runbook AGENT_OPERATIONS §10):
+
+    | Run | Per panggilan |
+    |---|---|
+    | tanpa proyek, deskripsi 400 karakter | ±US$0,49 |
+    | dengan proyek, deskripsi 400 karakter, brief pendek, 2–50 aset | ±US$0,56–0,64 |
+    | dengan proyek, semua teks maksimum ASCII | ±US$0,91 |
+    | dengan proyek, semua teks maksimum karakter 4-byte | ±US$1,72 |
+
+    Akibatnya, dalam budget run $1 run kreatif hanya mendapat satu panggilan. Timeout (ditagih penuh pada
+    nilai reservasinya) tidak bisa di-retry, dan kasus terakhir tidak bisa direncanakan sama sekali
+    (`BUDGET_EXCEEDED`). Biaya aktual terukur ±US$0,05 per rencana. Rekomendasi:
+    `AGENT_RUN_BUDGET_USD=2.00` bila run kreatif dipakai rutin.
+12. **Tes:**
+    - `unit/test_agent_tools.py` (102): skema tertutup di setiap level, contoh valid dan 28 argumen tidak
+      valid untuk tool kreatif, ringkasan deterministik, prasyarat;
+    - `unit/test_agent_prompts_pricing.py` (19): tool dan bagian prompt mengikuti snapshot dan izin, escape,
+      budget bawaan;
+    - `unit/test_agent_providers.py` (34): permintaan tanpa tool, provider scripted;
+    - `unit/test_text.py` (13): `strip_invisible`;
+    - `integration/test_agent_creative_tools.py` (7): brief dan storyboard tertulis, izin, task tanpa proyek,
+      proyek final setelah planning, brief belum disetujui, perubahan izin sebelum planning;
+    - `integration/test_agent_adversarial.py` (+4): aset unit lain atau di luar proyek, argumen yang memilih
+      proyek/unit, teks proyek ter-escape tanpa karakter tersembunyi;
+    - `integration/test_agent_controls_api.py`: 2 tool LOW baru dengan izinnya.
+
+    Uji mutasi: mematikan filter prasyarat membuat 3 tes unit gagal; mematikan filter izin membuat tes izin
+    integrasi gagal.
 
 ### Task 11: Builder render dan QA di sandbox + property test
 
@@ -1065,6 +1162,8 @@ perbedaan as-built).
 - [ ] Threat model mencatat risiko sisa, termasuk: sandbox yang berhasil dieksploit bertahan sampai container
   di-restart dan melihat input job berikutnya (mitigasi produksi: satu sandbox per job), dan role worker masih
   bisa membaca `audit_logs` untuk kepala rantai.
+- [ ] Addendum ADR-008/ADR-011: tool yang ditawarkan per run (`offered_tools`, Task 10 #5) mempersempit yang
+  dilihat model tanpa mengubah otorisasi; reservasi run kreatif dan keputusan budget Owner (Task 10 #11).
 - [ ] Laporan validasi memuat perintah yang benar-benar dijalankan dan hasilnya (tidak ada klaim tanpa bukti).
 - [ ] Reviewer independen seluruh branch; perbaikan; `make check`, `make e2e`, CI hijau; PR keluar dari draft.
 - [ ] Commit `docs(phase-2): ADR-012..015, threat model, media runbook and validation report`.

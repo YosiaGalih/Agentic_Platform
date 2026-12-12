@@ -15,7 +15,7 @@ import asyncpg
 import httpx
 
 from tests.conftest import Harness, SeededUser, SeedUser
-from tests.support.agents import signed_in
+from tests.support.agents import create_task, signed_in
 
 PROJECTS = "/api/v1/creative-projects"
 
@@ -225,3 +225,53 @@ async def released_together(
         return list(await asyncio.gather(*pending))
     finally:
         await holder.close()
+
+
+# ---------------------------------------------------------------------- agent runs on video projects
+AGENT_BRIEF: dict[str, Any] = {  # draft_creative_brief arguments
+    "objective": "Memperkenalkan menu musim hujan kepada pelanggan kedai.",
+    "audience": "Pelanggan tetap",
+    "key_messages": ["Minuman hangat", "Harga tetap"],
+    "target_duration_seconds": 20,
+    "profile": "square_1080",
+    "style_notes": None,
+}
+
+
+def agent_scene(asset: StoredAsset, **fields: Any) -> dict[str, Any]:
+    """A storyboard scene as the model must write it: every field present (strict tool schema)."""
+    value: dict[str, Any] = {
+        "asset_version_id": str(asset.version_id),
+        "kind": "VIDEO",
+        "in_s": 0,
+        "out_s": 4,
+        "duration_s": None,
+        "fit": "FILL",
+        "keep_audio": False,
+        "audio_volume": 1,
+        "transition": "CUT",
+        "transition_s": 0.5,
+        "text": None,
+    }
+    value.update(fields)
+    return value
+
+
+async def video_task(creative: Member, *assets: StoredAsset) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A task and the video project made for it, with ``assets`` selected."""
+    task = await create_task(creative.client, creative.unit, "Video menu musim hujan", "Video 20 detik.")
+    project = await create_project(creative.client, creative.unit, "Menu musim hujan", task_id=task["id"])
+    for asset in assets:
+        selected = await creative.client.post(
+            f"{PROJECTS}/{project['id']}/assets", json={"asset_id": str(asset.id)}
+        )
+        assert selected.status_code == 201, selected.text
+    return task, project
+
+
+async def approve_brief(creative: Member, owner: Member, project_id: str) -> dict[str, Any]:
+    """A brief written by ``creative`` and approved by ``owner``: the project is BRIEF_APPROVED."""
+    brief = await create_brief(creative.client, project_id, profile="square_1080", target_duration_seconds=20)
+    approved = await owner.client.post(f"{PROJECTS}/{project_id}/briefs/{brief['id']}/approve")
+    assert approved.status_code == 200, approved.text
+    return dict(approved.json()["project"])

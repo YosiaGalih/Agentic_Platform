@@ -219,6 +219,7 @@ def entry(version: uuid.UUID, kind: str = "VIDEO", **fields: Any) -> CatalogEntr
         "asset_id": uuid.uuid5(version, "asset"),
         "version_id": version,
         "kind": kind,
+        "title": f"{kind.title()} {version.hex[-2:]}",
         "duration_s": {"VIDEO": Decimal("12.5"), "AUDIO": Decimal("95.25")}.get(kind),
         "display_width": None if kind == "AUDIO" else 1920,
         "display_height": None if kind == "AUDIO" else 1080,
