@@ -29,6 +29,7 @@ from app.domains.media.render import (
     accepted_render,
     build_plan,
     judged_output,
+    qa_step_of,
     qa_steps,
     qa_wait_seconds,
     render_timeout,
@@ -264,6 +265,14 @@ def test_the_qa_job_probes_decodes_judges_and_previews_the_video() -> None:
     assert (qa.profile, qa.expected_duration_ms, qa.still_ms) == ("vertical_1080p", 4000, 500)
     # probe 60 + decode 60 + QA 120 + thumbnail and preview 600 each + a minute.
     assert qa_wait_seconds(steps) == 60 + 60 + 120 + 1200 + 60
+
+
+def test_the_qa_report_is_judged_against_the_jobs_own_qa_step() -> None:
+    steps = qa_steps(plan_of())
+
+    assert qa_step_of(steps) is steps[2]
+    with pytest.raises(ValueError, match="no QA step"):  # a bug: the worker buries the job (RENDER_ERROR)
+        qa_step_of(steps[:2] + steps[3:])
 
 
 def test_the_longest_storyboard_fits_the_default_sandbox_timeout() -> None:

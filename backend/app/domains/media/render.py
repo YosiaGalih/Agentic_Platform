@@ -422,6 +422,14 @@ def qa_steps(plan: RenderPlan) -> tuple[Step, ...]:
     )
 
 
+def qa_step_of(steps: Sequence[Step]) -> QaStep:
+    """The QA step of a job ``qa_steps`` made: the QA report is judged against what it asked for."""
+    for step in steps:
+        if isinstance(step, QaStep):
+            return step
+    raise ValueError("the job has no QA step")
+
+
 def qa_wait_seconds(steps: Sequence[Step]) -> float:
     """How long the QA job may take at most: every step at its own limit, plus a minute."""
     total = 0.0
@@ -760,9 +768,7 @@ class RenderProcessor:
             scanner = await self._scan(video)
             steps = qa_steps(plan)
             run = await self._run(workspace, steps, wait_s=qa_wait_seconds(steps))
-            qa_step = steps[2]
-            assert isinstance(qa_step, QaStep)
-            report, qa_report = judged_output(run.result, qa_step, boxes_of(video.handle.fileno()))
+            report, qa_report = judged_output(run.result, qa_step_of(steps), boxes_of(video.handle.fileno()))
             for output in run.outputs.values():
                 _check_derivative(output)
             await self._renew(job, target)
@@ -1239,6 +1245,7 @@ __all__ = [
     "accepted_render",
     "build_plan",
     "judged_output",
+    "qa_step_of",
     "qa_steps",
     "render_timeout",
     "still_ms",
