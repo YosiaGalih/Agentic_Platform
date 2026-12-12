@@ -192,10 +192,23 @@ async def test_http_errors_are_mapped_without_sdk_retries(status: int, code: str
 
 
 @pytest.mark.parametrize(
-    ("raised", "code"),
-    [(httpx2.ReadTimeout, "timeout"), (httpx2.ConnectError, "connection_error")],
+    ("raised", "code", "sent"),
+    [
+        # The request may have reached the API (and been billed): the reservation is charged.
+        (httpx2.ReadTimeout, "timeout", True),
+        (httpx2.WriteTimeout, "timeout", True),
+        (httpx2.ReadError, "connection_error", True),
+        (httpx2.RemoteProtocolError, "connection_error", True),
+        # No connection was made (DNS, TCP, TLS or proxy), so nothing was sent and nothing billed.
+        (httpx2.ConnectError, "connect_failed", False),
+        (httpx2.ProxyError, "connect_failed", False),
+        (httpx2.ConnectTimeout, "connect_timeout", False),
+        (httpx2.PoolTimeout, "connect_timeout", False),
+    ],
 )
-async def test_network_failures_are_transient_and_unbilled_status(raised: type[Exception], code: str) -> None:
+async def test_network_failures_are_transient_and_say_whether_the_request_left(
+    raised: type[Exception], code: str, sent: bool
+) -> None:
     def fail(request: httpx2.Request) -> httpx2.Response:
         raise raised("network down", request=request)  # type: ignore[call-arg]
 
@@ -204,6 +217,15 @@ async def test_network_failures_are_transient_and_unbilled_status(raised: type[E
         await provider.plan(_request())
     await provider.aclose()
     assert (exc.value.code, exc.value.transient, exc.value.status) == (code, True, None)
+    assert exc.value.request_sent is sent
+
+
+async def test_http_errors_count_as_sent() -> None:
+    provider = _provider(Recorder(lambda r: httpx2.Response(529, json={"type": "error"})))
+    with pytest.raises(ProviderError) as exc:
+        await provider.plan(_request())
+    await provider.aclose()
+    assert exc.value.request_sent is True
 
 
 async def test_the_api_key_never_reaches_errors_or_logs(

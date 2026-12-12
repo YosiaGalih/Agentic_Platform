@@ -22,6 +22,11 @@ REFUSAL_FALLBACK_BETA = "server-side-fallback-2026-07-01"
 # Pinned: the SDK would otherwise honour an inherited ANTHROPIC_BASE_URL and send the key elsewhere.
 DEFAULT_BASE_URL = "https://api.anthropic.com"
 _TRANSIENT_STATUSES = frozenset({408, 409, 429})
+# Failures before any byte of the request left: no connection was made (DNS, TCP, TLS handshake, proxy
+# CONNECT) or none came free in the pool. Nothing can have been billed, so the reservation is released.
+# Every other transport failure (read/write errors, timeouts mid-request) may have been billed.
+_NOT_SENT_ERRORS = (httpx2.ConnectError, httpx2.ProxyError)
+_NOT_SENT_TIMEOUTS = (httpx2.ConnectTimeout, httpx2.PoolTimeout)
 
 
 def _usage(value: Any) -> TokenUsage:
@@ -76,8 +81,12 @@ class ClaudeProvider:
                 **self.build_params(request), timeout=request.timeout_seconds
             )
         except anthropic.APITimeoutError as exc:
+            if isinstance(exc.__cause__, _NOT_SENT_TIMEOUTS):
+                raise self._failure("connect_timeout", transient=True, request_sent=False) from exc
             raise self._failure("timeout", transient=True) from exc
         except anthropic.APIConnectionError as exc:
+            if isinstance(exc.__cause__, _NOT_SENT_ERRORS):
+                raise self._failure("connect_failed", transient=True, request_sent=False) from exc
             raise self._failure("connection_error", transient=True) from exc
         except anthropic.APIStatusError as exc:
             status = int(exc.status_code)
@@ -109,12 +118,24 @@ class ClaudeProvider:
 
     @staticmethod
     def _failure(
-        code: str, *, transient: bool, status: int | None = None, request_id: str | None = None
+        code: str,
+        *,
+        transient: bool,
+        status: int | None = None,
+        request_id: str | None = None,
+        request_sent: bool = True,
     ) -> ProviderError:
         log.warning(
-            "model_call_failed", code=code, status=status, transient=transient, provider_request_id=request_id
+            "model_call_failed",
+            code=code,
+            status=status,
+            transient=transient,
+            request_sent=request_sent,
+            provider_request_id=request_id,
         )
-        return ProviderError(code, transient=transient, status=status, request_id=request_id)
+        return ProviderError(
+            code, transient=transient, status=status, request_id=request_id, request_sent=request_sent
+        )
 
     async def aclose(self) -> None:
         await self._client.close()

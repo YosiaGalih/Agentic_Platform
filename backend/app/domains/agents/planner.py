@@ -221,7 +221,9 @@ class Planner:
             cost = await budget.close_failed_call(
                 session,
                 prepared.reservation,
-                billable=exc.status is None,  # no HTTP response: the call may have been billed
+                # No HTTP response but the request left: it may have been billed. A request that never
+                # left (no connection) cannot have been, so its reservation is released.
+                billable=exc.status is None and exc.request_sent,
                 request_id=exc.request_id,
                 outcome=exc.code,
                 now=now,
@@ -246,6 +248,7 @@ class Planner:
                         "model": prepared.request.model,
                         "status": exc.status,
                         "transient": exc.transient,
+                        "request_sent": exc.request_sent,
                         "provider_request_id": exc.request_id,
                         "cost_usd": str(cost),
                     },

@@ -43,15 +43,26 @@ class PlanResponse:
 
 
 class ProviderError(Exception):
-    """A failed model call. ``transient`` errors are retried by the job queue; others fail the run."""
+    """A failed model call. ``transient`` errors are retried by the job queue; others fail the run.
+
+    ``request_sent`` is False only when the request provably never left (no connection was made); the
+    planner then releases the reservation instead of charging it. When in doubt it stays True.
+    """
 
     def __init__(
-        self, code: str, *, transient: bool, status: int | None = None, request_id: str | None = None
+        self,
+        code: str,
+        *,
+        transient: bool,
+        status: int | None = None,
+        request_id: str | None = None,
+        request_sent: bool = True,
     ) -> None:
         self.code = code
         self.transient = transient
         self.status = status
         self.request_id = request_id
+        self.request_sent = request_sent
         super().__init__(code)
 
 

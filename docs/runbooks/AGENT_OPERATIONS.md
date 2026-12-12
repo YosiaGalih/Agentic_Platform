@@ -151,6 +151,10 @@ Hanya dengan persetujuan Owner. Angka di bawah dihitung dengan `pricing.py` untu
 
 Akibatnya budget run $1 menampung paling banyak dua reservasi yang belum di-settle sekaligus: dua panggilan
 yang timeout (ditagih penuh pada nilai reservasi) membuat panggilan ketiga ditolak `BUDGET_EXCEEDED`.
+Kegagalan membuka koneksi (DNS, TCP, TLS, proxy) tidak ditagih: kode `connect_failed`/`connect_timeout`,
+`request_sent: false` di log dan audit, dan setelah 3 percobaan run gagal `WORKER_RETRIES_EXHAUSTED`. Bila itu
+yang muncul, periksa DNS, CA, dan proxy worker, bukan kuncinya. Contoh nyata: di lingkungan yang mencegat TLS
+(proxy perusahaan, sandbox cloud) container worker tidak mempercayai CA pencegat sehingga handshake gagal.
 
 1. `make anthropic-key`, lalu `make up-anthropic`; pastikan `docker compose ps worker` healthy dan log
    `worker_started` menyebut provider `anthropic`.

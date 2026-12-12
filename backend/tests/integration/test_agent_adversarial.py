@@ -313,6 +313,43 @@ async def test_a_timeout_is_billed_at_the_reserved_amount(
     assert Decimal(detail["run"]["cost_usd"]) == cost + second_cost
 
 
+async def test_a_call_that_never_left_is_released_not_billed(
+    harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID], admin_db: asyncpg.Connection
+) -> None:
+    # DNS, TCP, TLS or proxy failure: no byte of the request reached the API, so nothing can be billed.
+    provider = FakeProvider(
+        ProviderError("connect_failed", transient=True, request_sent=False), plan(SUBTASK)
+    )
+    started = await _start(harness, seed_user, business_units, provider)
+    await _retry_until_settled(harness, started.worker, attempts=3)
+    (status, _, cost, outcome), (second_status, _, second_cost, _) = await _ledger(admin_db, started.run_id)
+    assert (status, cost, outcome) == ("RELEASED", Decimal(0), "connect_failed")
+    assert second_status == "SETTLED"
+    assert second_cost is not None
+    detail = await run_detail(started.client, started.run_id)
+    assert Decimal(detail["run"]["cost_usd"]) == second_cost
+    failed, *_ = await _audit(admin_db, started.run_id, "agent.model.call")
+    assert (failed["outcome"], failed["reason_code"]) == ("FAILED", "connect_failed")
+    assert failed["safe_metadata"]["request_sent"] is False
+    assert failed["safe_metadata"]["cost_usd"] == "0"
+
+
+async def test_failing_to_connect_exhausts_the_retries_not_the_budget(
+    harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID], admin_db: asyncpg.Connection
+) -> None:
+    # A broken network (or CA bundle) must surface as a retry failure, not as a spent budget.
+    provider = FakeProvider(ProviderError("connect_failed", transient=True, request_sent=False))
+    started = await _start(harness, seed_user, business_units, provider)
+    await _retry_until_settled(harness, started.worker, attempts=3)
+    detail = await run_detail(started.client, started.run_id)
+    assert (detail["run"]["status"], detail["run"]["failure_code"]) == ("FAILED", "WORKER_RETRIES_EXHAUSTED")
+    assert len(provider.requests) == 3
+    assert [(s, c, o) for s, _, c, o in await _ledger(admin_db, started.run_id)] == [
+        ("RELEASED", Decimal(0), "connect_failed")
+    ] * 3
+    assert Decimal(detail["run"]["cost_usd"]) == 0
+
+
 async def test_a_permanent_error_fails_the_run_after_one_call(
     harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID], admin_db: asyncpg.Connection
 ) -> None:
