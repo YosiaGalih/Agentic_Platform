@@ -4,7 +4,7 @@
   volume spool (`mediaspool`), dan purge retensi. Berlaku untuk lokal (Docker Compose). Bagian produksi ditandai
   **[PRODUKSI]** dan belum tervalidasi karena belum ada lingkungan produksi. Task 17 melengkapi runbook ini
   dengan storage, render, dan delivery.
-- **Terkait:** `docs/phase-2/DESIGN.md` §4–§6 dan §15, as-built Task 4–5 di
+- **Terkait:** `docs/phase-2/DESIGN.md` §4–§8 dan §15, as-built Task 4–5 dan 11 di
   `docs/phase-2/IMPLEMENTATION_PLAN.md`, `INCIDENT_RESPONSE.md`, `SECRET_MANAGEMENT.md`.
 
 ## 1. Komponen
@@ -200,3 +200,39 @@ akan hilang):
 docker compose run --rm --no-deps migrate alembic downgrade 0002_agents
 make up        # migrate menjalankan alembic upgrade head
 ```
+
+## 10. Render dan QA di sandbox
+
+Sandbox sudah bisa merender storyboard dan memeriksa hasilnya (Task 11, DESIGN §6.3, §7, §8 dan §19 #19–#20).
+Media worker baru mengirim job render dan QA setelah Task 12. Sampai saat itu, render hanya berjalan di tes.
+
+**File sebuah render:**
+- `work/` di direktori job (spool): H.264 mentah dan PCM per segmen, lalu hasil sambungannya. Dihapus begitu
+  render selesai, apa pun hasilnya.
+- Filtergraph dan teks overlay: direktori `render-*` di tmpfs sandbox (`/tmp`, 64 MB; ganti dengan
+  `SANDBOX_SCRATCH_DIR`). Ukurannya beberapa KB per render. Dihapus begitu render selesai.
+- Output: `out/render.mp4`, maksimal 1 GiB.
+
+**Kode langkah render** (di `result.json`, field `report` berisi detailnya):
+
+| Kode | Arti | Tindakan |
+|---|---|---|
+| `INPUT_MISSING` | Input yang disebut storyboard tidak ada di `in/` atau bukan file biasa. `report.inputs` menyebut namanya. | Bug dispatcher atau spool yang diubah. Periksa log worker. |
+| `OUTPUT_INVALID` | `out/render.mp4` atau `work/` sudah ada sebelum render, atau output bukan file biasa milik sendiri. | Sisa run lama atau spool yang diubah. `work/` lama tidak disentuh; hapus direktori job-nya. |
+| `RENDER_FAILED` | Satu proses FFmpeg gagal, atau hasilnya tidak sesuai rencana (frame, ukuran PCM, file segmen yang ditukar). `report.segment` (nomor atau `mux`) dan `report.error`. | Baris error FFmpeg ada di `error`. Error berulang pada input yang sama: periksa versi asetnya. |
+| `RENDER_TIMEOUT` | Waktu langkah (`timeout_s`) habis. | Lihat waktu terukur di DESIGN §19 #19 sebelum menaikkan batas. |
+| `RENDER_OUTPUT_TOO_LARGE` | Output mencapai 1 GiB. | Tidak terjadi dengan batas bitrate saat ini; perlakukan sebagai bug. |
+
+**Kode QA** (`QA_*`, DESIGN §8 as-built). `QA_PROBE_*`, `QA_ANALYSIS_*`, dan `QA_TIMEOUT` berarti
+pemeriksaannya sendiri gagal, bukan hasil render. Bila berulang untuk render yang wajar, periksa beban host
+sandbox. `QA_TOO_MUCH_FROZEN` bisa salah untuk shot yang memang diam (kamera terkunci, pola uji): orang yang
+meninjau memutuskan. `QA_LOUDNESS_OUT_OF_RANGE` hanya peringatan.
+
+**Memeriksa render secara manual** (layanan tes, `make test-services`):
+
+```bash
+cd backend && uv run --frozen pytest tests/integration/test_render_sandbox.py
+```
+
+Tes yang sama menunjukkan cara mengambil satu frame dari render di dalam sandbox (`docker exec … ffmpeg … -f
+rawvideo`) ke `out/` job-nya. Jangan memutar render dari spool produksi di mesin kerja.

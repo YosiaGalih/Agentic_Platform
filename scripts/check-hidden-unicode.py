@@ -24,7 +24,7 @@ HIDDEN = (
 )
 BINARY_SUFFIXES = {
     ".png", ".jpg", ".jpeg", ".gif", ".ico", ".webp", ".woff", ".woff2", ".pdf", ".zip",
-    ".mp4", ".mov", ".m4a", ".mp3", ".wav",
+    ".mp4", ".mov", ".m4a", ".mp3", ".wav", ".ttf", ".otf",
 }
 
 

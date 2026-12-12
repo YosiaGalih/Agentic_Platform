@@ -330,6 +330,12 @@ membaca header dan gambar pertama, jadi decode penuh ikut memeriksa batas §6:
 - MP4 H.264 High `yuv420p` 30 fps, AAC 48 kHz stereo, `+faststart`.
 - Profil: `landscape_1080p` (1920×1080), `vertical_1080p` (1080×1920), `square_1080` (1080×1080).
 - Durasi ≤ 180 detik.
+- *As-built (Task 11):*
+  - Video: H.264 High level 4.1, CRF 20 dengan VBV 20 Mbit/s (buffer 40 Mbit), GOP 60 tanpa B-frame,
+    tag warna bt709 rentang TV.
+  - Audio: AAC 192 kbit/s.
+  - Metadata dan chapter input tidak dibawa (`-map_metadata -1`).
+  - Setiap output dan file antara berhenti di 1 GiB (`-fs`).
 
 ### 6.4 Signature ClamAV
 - Usia signature dicatat di setiap versi aset.
@@ -367,12 +373,69 @@ scene: { asset_version_id, kind VIDEO|IMAGE, in_s?, out_s?, duration_s 0.5..60 (
   `ebur128`, opsi `-max_alloc` dan `-protocol_whitelist` tersedia.
 - Property test: untuk teks/angka acak (termasuk `:`, `'`, `\`, `;`, `[`, `]`, `%{`, newline, bidi), argv dan
   filtergraph yang dihasilkan tidak pernah memuat teks user.
+- *As-built (Task 11, `app/media_sandbox/{render,filtergraph}.py`; cara render: §19 #19):*
+  - **Satuan waktu.** Protokol sandbox memakai milidetik bulat (`start_ms`, `length_ms`, `transition_ms`,
+    `duration_ms`). Pembulatan 0,01 detik (§19 #17) menjadi bilangan bulat tanpa sisa. Timeline berjalan di
+    grid 30 frame per detik dan 1600 sampel per frame. Batas adegan dibulatkan ke grid, panjangnya tidak,
+    sehingga jumlah frame semua adegan selalu sama dengan frame timeline.
+  - **Rotasi.** Tidak ada field rotasi. FFmpeg memutar gambar menurut display matrix atau orientasi EXIF
+    (`-autorotate`), dan builder memakai ukuran tampil yang disimpan dispatcher. `clip_rotated.mp4` tampil
+    tegak di profil vertikal (dites dengan piksel di container nyata).
+  - **Penempatan.** `FIT` = scale + pad hitam di tengah. `FILL` = crop dulu ke bentuk frame (di tengah, ukuran
+    genap), baru scale. Dengan urutan ini, gambar antara tidak pernah lebih besar dari sumbernya.
+  - **Teks overlay.** Teks ditulis ke `text_<n>.txt` dan digambar oleh `drawtext=textfile=…:expansion=none`
+    dengan Noto Sans Bold (OFL, `app/media_sandbox/fonts/`), rata tengah (`text_align=C`).
+    - Ukuran S/M/L: 44/60/80 px per 1080 px sisi pendek frame.
+    - Ukuran dikecilkan bila baris terpanjang tidak muat di 90% lebar frame (minimal 12 px).
+    - Teks yang memuat karakter kontrol atau tak terlihat (bidi, ZWSP, U+2028, soft hyphen, tag, BOM)
+      ditolak protokol sebelum apa pun dibangun. ZWJ/ZWNJ tetap boleh.
+    - **Batas yang diketahui.** Font ini hanya memuat glyph untuk sebagian aksara. Dicek dengan render di
+      container nyata (2026-12-12): Latin (termasuk `é`, `ß`) dan Sirilik tampil benar, sedangkan huruf CJK,
+      Arab, dan emoji tampil sebagai kotak kosong. Render tetap `OK` karena QA tidak membaca teks. Teks
+      Indonesia dan Inggris tidak terpengaruh. Masih terbuka sebagai keputusan produk: menolak teks seperti itu
+      di API, atau menambah font.
+  - **File privat.** Filtergraph dan teks ditulis ke direktori privat sandbox (`SANDBOX_SCRATCH_DIR`, bawaan
+    `/tmp`, tmpfs 64 MB; direktori 0700, file 0600). Direktori itu tidak di spool, jadi dispatcher tidak
+    bisa menggantinya. File antara ada di `work/` di spool dan dihapus apa pun hasilnya.
+  - **Property test.** 1000 kasus dengan seed tetap. Setiap argv cocok dengan `[A-Za-z0-9_.:/+\-\[\]]+`. Setiap
+    filtergraph cocok dengan himpunan karakter tanpa kutip, backslash, `%`, `{`, dan karakter non-ASCII.
+    Opsi `drawtext` tepat yang diizinkan, dan `expansion=none` selalu ada.
 
 ## 8. QA otomatis (deterministik, di sandbox)
 `ffprobe` pada output: kontainer, kodek, resolusi = profil, fps = 30, durasi = rencana ± 0,1 detik, ada stream
 audio bila direncanakan; uji decode penuh (`-v error -f null -`, nol error); `blackdetect` dan `freezedetect`
 (proporsi maksimal dapat dikonfigurasi, default gagal bila > 50%); `ebur128` integrated loudness dicatat
 (peringatan di luar −23…−9 LUFS, bukan gagal). Hasil disimpan sebagai laporan QA berversi.
+
+*As-built (Task 11, `app/media_sandbox/qa.py`):* QA adalah job sandbox tersendiri atas output render:
+`probe` → `decode` → `qa` pada file yang sama (protokol menolak `qa` tanpa probe dan decode sebelumnya). Tiga
+tahap; tahap berikutnya hanya berjalan bila tahap sebelumnya lulus, dan langkah gagal dengan kode pertama.
+1. **Format.** Diukur dari probe QA sendiri dan dari header box MP4 tingkat atas yang dibaca Python.
+   - Kode `QA_CONTAINER_INVALID`: bukan MP4 (`ftyp` brand `isom`), box tidak menutupi file tepat, bukan satu
+     `moov` dan ada `mdat`, atau ada stream lain (data, subtitle, cover art).
+   - `QA_NOT_FASTSTART`: `moov` sesudah `mdat`.
+   - `QA_VIDEO_INVALID`: bukan satu stream H.264 High `yuv420p` dengan piksel persegi.
+   - `QA_RESOLUTION_MISMATCH`: ukuran tidak sama dengan profil.
+   - `QA_FRAME_RATE_MISMATCH`: `avg_frame_rate` atau `r_frame_rate` bukan `30/1`.
+   - `QA_AUDIO_INVALID`: bukan satu stream AAC 48 kHz stereo.
+2. **Durasi.** Durasi yang didekode (bukan header) harus dalam ±100 ms dari rencana (`QA_DURATION_MISMATCH`).
+   Decode yang gagal membuat QA `SKIPPED`.
+3. **Analisis.** Satu pass FFmpeg (`blackdetect` d=0,5 pic_th=0,98 pix_th=0,10, `freezedetect` n=0,001 d=0,5,
+   `ebur128`) dengan log level `info`, dibaca dari log. Log ≥ 512 KiB, ringkasan loudness yang tidak ada atau
+   ganda, dan waktu di luar rentang ditolak (`QA_ANALYSIS_FAILED`).
+   - Hitam > 50% durasi → `QA_TOO_MUCH_BLACK`.
+   - Freeze dinilai hanya pada waktu yang seharusnya bergerak: `max(0, beku − still_ms) / (rencana − still_ms)`
+     > 50% → `QA_TOO_MUCH_FROZEN`. `still_ms` = lama foto tampil sendirian; timeline yang seluruhnya foto
+     tidak pernah gagal karena freeze. Freeze yang tidak punya akhir di log berlangsung sampai akhir file.
+   - Loudness di luar −23…−9 LUFS → peringatan `QA_LOUDNESS_OUT_OF_RANGE` saja. Senyap terbaca −70 LUFS.
+   - Batas dapat diatur per langkah (`thresholds`).
+
+Batas yang diketahui:
+- `freezedetect` tidak bisa membedakan shot diam (kamera terkunci, pola uji) dari decoder yang macet. Fixture
+  `testsrc2` terbaca 2,6 detik beku dari 5,7 detik. Verdict tetap ditinjau manusia di REVIEW.
+- `blackdetect` menutup interval hitam yang masih terbuka di akhir file pada awal gambar terakhir (FIXME di
+  source FFmpeg), jadi interval itu kurang satu frame.
+- Laporan QA dari sandbox divalidasi model `QaReport` di sandbox. Worker wajib memvalidasinya lagi (Task 12).
 
 ## 9. Data (migrasi `0003_creative_studio`)
 
@@ -663,6 +726,37 @@ setiap pemegang `creative.edit` juga memegang `assets.read`.
       lagi**.
     - Budget run bawaan tidak diubah. Run kreatif mendapat satu panggilan model tanpa retry. Menaikkannya
       keputusan Owner (rekomendasi `AGENT_RUN_BUDGET_USD=2.00` bila dipakai rutin).
+19. **Render bersegmen** (Task 11). Rencana awalnya satu proses FFmpeg dengan `concat` dan `acrossfade`;
+    yang dibangun berbeda:
+    - **Satu proses per segmen.** Segmen adalah satu adegan sendirian atau crossfade dua adegan, jadi satu
+      proses membaca paling banyak dua input adegan. Alasannya terukur di sandbox: proses yang membaca sepuluh
+      input tidak bisa lagi memulai thread-nya dalam batas 64 proses, dan memorinya tumbuh dengan setiap input.
+    - **Penyambungan oleh sandbox.** Setiap segmen menulis H.264 mentah dan PCM s16le ke `work/`. Parameter
+      encode semua segmen identik dan tanpa B-frame. Sandbox menyambung file-file itu sendiri, tanpa demuxer
+      `concat` dan tanpa daftar file. Satu proses terakhir menyalin video ke MP4, meng-encode AAC (dengan
+      musik di bawahnya), dan menaruh index di depan.
+    - **Setiap segmen dicek terhadap rencana:** jumlah frame (laporan `-progress`) dan ukuran PCM tepat.
+    - **Mux membaca H.264 mentah dengan `-framerate 30 -r 30`.** Tanpa `-r`, FFmpeg memperkirakan timestamp
+      dalam mikrodetik. Trek MP4 lalu kehilangan satu tick setelah ±3 detik: `avg_frame_rate` menjadi
+      2626560/87551 dan QA gagal `QA_FRAME_RATE_MISMATCH`.
+    - **Crossfade audio memakai `afade` + `amix`**, bukan `acrossfade`. `acrossfade` membaca seluruh sumber
+      pertama lebih dulu, dan FFmpeg menahan gambarnya di memori: ±2 GB untuk 9 detik 4K (terukur).
+    - **Seek dijangkar 30 frame** sebelum frame pertama yang dibutuhkan, lalu dipotong di grid. Frame sumber
+      jatuh di tempat yang sama seperti bila adegan dibaca dari awal.
+    - **Waktu terukur** (sandbox 2 CPU, 4 GB):
+
+      | Timeline | Waktu render |
+      |---|---|
+      | fixture 5,7 detik: 4 adegan, 2 crossfade, teks, musik | 4,3–4,5 detik |
+      | 4 detik dari dua sumber 4K30 H.264, crossfade 2 detik | 5,6 detik |
+      | sama, sumber 4K60 HEVC 10-bit, ke vertikal | 10,5 detik (±2,6× durasi) |
+
+      Kasus terakhir yang paling lambat: render 180 detik dari sumber seperti itu butuh ±8 menit. Task 12
+      memilih `timeout_s` dari durasi timeline.
+20. **QA sebagai job tersendiri** (Task 11, §8 as-built). Rencana awalnya `qa` + thumbnail + preview dalam
+    satu langkah. Yang dibangun: `probe` → `decode` → `qa` atas file render, dan `derivatives` bisa
+    ditambahkan sebagai langkah keempat. `still_ms` dihitung dispatcher (Task 12): lama setiap foto tampil
+    sendirian, yaitu bagian adegan foto di luar crossfade-nya.
 
 ## 20. Pertanyaan pemilik produk yang sudah dijawab
 Pemeriksaan desain oleh pembaca independen menghasilkan dua pertanyaan kebijakan. Pada 2026-12-12 pemilik

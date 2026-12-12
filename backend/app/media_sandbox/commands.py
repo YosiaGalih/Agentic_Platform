@@ -45,14 +45,15 @@ def ffprobe_prefix() -> list[str]:
     return [FFPROBE, "-hide_banner", "-v", "error", "-max_alloc", str(MAX_ALLOC_BYTES), "-threads", "1"]
 
 
-def ffmpeg_prefix() -> list[str]:
+def ffmpeg_prefix(log_level: str = "error") -> list[str]:
+    """``log_level`` is ``error`` except for the QA analysis, which reads what its filters log at ``info``."""
     return [
         FFMPEG,
         "-nostdin",
         "-hide_banner",
         "-nostats",
         "-v",
-        "error",
+        log_level,
         "-max_alloc",
         str(MAX_ALLOC_BYTES),
         "-filter_threads",

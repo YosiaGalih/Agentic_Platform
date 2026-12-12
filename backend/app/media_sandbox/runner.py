@@ -42,16 +42,18 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from app.media_sandbox import commands, derivatives
+from app.media_sandbox import commands, derivatives, qa, render
 from app.media_sandbox.decode import DecodeReport, check_decode, parse_progress
+from app.media_sandbox.files import OutputInvalid, fresh_output, is_directory, is_regular, written_output
 from app.media_sandbox.limits import (
     DERIVATIVE_LIMITS,
     PROBE_LIMITS,
     VERSION_LIMITS,
-    CompletedRun,
     Execute,
     decode_limits,
+    failure_code,
     run_process,
+    stderr_excerpt,
 )
 from app.media_sandbox.probe import ProbeReport, check_probe, parse_probe, probe_argv, warnings
 from app.media_sandbox.protocol import (
@@ -67,6 +69,8 @@ from app.media_sandbox.protocol import (
     JobResult,
     OutputFile,
     ProbeStep,
+    QaStep,
+    RenderStep,
     SandboxLimits,
     StepResult,
 )
@@ -75,8 +79,9 @@ POLL_INTERVAL_SECONDS = 0.5
 HEARTBEAT_INTERVAL_SECONDS = 5.0
 DECODE_MIN_TIMEOUT_SECONDS = 60
 DECODE_TIME_FACTOR = 3
-_ADDRESS = re.compile(r" @ 0x[0-9a-f]+")
-_UNPRINTABLE = re.compile(r"[^\x20-\x7e]")
+# Where renders write their filtergraphs and overlay texts: the sandbox's own tmpfs, which the dispatcher
+# cannot reach (``app.media_sandbox.render``).
+DEFAULT_SCRATCH_DIR = Path("/tmp")  # noqa: S108  # nosec B108  # the container's private tmpfs
 _VERSION = re.compile(r"^(?:ffmpeg|ffprobe) version (\S{1,64})")
 _TOOL_VERSION = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$")
 _DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -95,22 +100,9 @@ class JobAbandoned(Exception):
     """The dispatcher no longer waits for the job: its directory was emptied, removed or replaced."""
 
 
-class _OutputInvalid(Exception):
-    pass
-
-
 def _log(event: str, **fields: Any) -> None:
     record = {"ts": datetime.now(UTC).isoformat(), "event": event, **fields}
     print(json.dumps(record, sort_keys=True), flush=True)  # the sandbox logs JSON lines to stdout
-
-
-def _excerpt(stderr: bytes) -> str:
-    """The first error line, printable ASCII only and short: it ends up in logs and reports."""
-    for line in stderr.decode("ascii", errors="replace").splitlines():
-        cleaned = _UNPRINTABLE.sub("?", _ADDRESS.sub("", line)).strip()
-        if cleaned:
-            return cleaned[:200]
-    return ""
 
 
 def job_id_of(directory: Path) -> uuid.UUID | None:
@@ -120,20 +112,6 @@ def job_id_of(directory: Path) -> uuid.UUID | None:
     except ValueError:
         return None
     return job_id if str(job_id) == directory.name else None
-
-
-def _is_regular(path: Path) -> bool:
-    try:
-        return stat.S_ISREG(os.lstat(path).st_mode)
-    except OSError:
-        return False
-
-
-def _is_directory(path: Path) -> bool:
-    try:
-        return stat.S_ISDIR(os.lstat(path).st_mode)
-    except OSError:
-        return False
 
 
 def _os_error(exc: OSError) -> str:
@@ -207,21 +185,11 @@ def _step_result(op: str, code: str, report: Mapping[str, Any] | None = None, **
     )
 
 
-def _failed_run(run: CompletedRun, prefix: str) -> str | None:
-    if run.timed_out:
-        return f"{prefix}_TIMEOUT"
-    if run.stdout_overflow:
-        return f"{prefix}_OUTPUT_TOO_LARGE"
-    if not run.succeeded:
-        return f"{prefix}_FAILED"
-    return None
-
-
 def _probe(
     step: ProbeStep, source: Path, limits: SandboxLimits, execute: Execute
 ) -> tuple[StepResult, ProbeReport | None]:
     run = execute(probe_argv(source, step.demuxer, step.expected_kind), PROBE_LIMITS)
-    failure = _failed_run(run, "PROBE")
+    failure = failure_code(run, "PROBE")
     if failure is None:
         try:
             raw = json.loads(run.stdout)
@@ -231,7 +199,7 @@ def _probe(
             if not isinstance(raw, dict):
                 failure = "PROBE_FAILED"
     if failure is not None:
-        return _step_result("probe", failure, {"error": _excerpt(run.stderr)}), None
+        return _step_result("probe", failure, {"error": stderr_excerpt(run.stderr)}), None
     report = parse_probe(raw, step.expected_kind)
     reasons = check_probe(report, step.expected_kind, limits)
     details = {**report.model_dump(mode="json"), "reasons": reasons, "warnings": warnings(report)}
@@ -251,34 +219,18 @@ def _decode(
 ) -> tuple[StepResult, DecodeReport | None]:
     argv = commands.decode_argv(source, step.demuxer, commands.max_pixels(step.kind, limits))
     run = execute(argv, decode_limits(decode_timeout(step, report)))
-    failure = _failed_run(run, "DECODE")
+    failure = failure_code(run, "DECODE")
     # Section 8: a decode passes only with no error at all (ffmpeg logs at the "error" level only).
     if failure is None and run.stderr.strip():
         failure = "DECODE_FAILED"
     if failure is not None:
-        return _step_result("decode", failure, {"error": _excerpt(run.stderr)}), None
+        return _step_result("decode", failure, {"error": stderr_excerpt(run.stderr)}), None
     decoded = parse_progress(run.stdout)
     if decoded is None:
         return _step_result("decode", "DECODE_FAILED", {"error": "no final progress report"}), None
     reasons = check_decode(decoded, step.kind, step.demuxer, limits)
     details = {**decoded.model_dump(mode="json"), "reasons": reasons}
     return _step_result("decode", reasons[0] if reasons else "OK", details), (None if reasons else decoded)
-
-
-def _fresh_output(layout: JobLayout, name: str) -> Path:
-    if not _is_directory(layout.output_dir):
-        raise _OutputInvalid("out/ is not a directory")
-    target = layout.output(name)
-    if os.path.lexists(target):
-        raise _OutputInvalid(f"{name} already exists")
-    return target
-
-
-def _written_output(target: Path) -> OutputFile:
-    info = os.lstat(target)  # never follows a link
-    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size == 0:
-        raise _OutputInvalid(f"{target.name} is not a regular file of its own")
-    return OutputFile(name=target.name, size=info.st_size)
 
 
 def _derivatives(
@@ -298,17 +250,20 @@ def _derivatives(
     outputs: list[OutputFile] = []
     try:
         for name, build in builders:
-            target = _fresh_output(layout, name)
+            target = fresh_output(layout, name)
             run = execute(build(source, target, step.demuxer, report, budget), DERIVATIVE_LIMITS)
-            failure = _failed_run(run, "DERIVATIVE")
+            failure = failure_code(run, "DERIVATIVE")
             if failure is not None:
-                return _step_result("derivatives", failure, {"output": name, "error": _excerpt(run.stderr)})
-            output = _written_output(target)
+                return _step_result(
+                    "derivatives", failure, {"output": name, "error": stderr_excerpt(run.stderr)}
+                )
+            output = written_output(target)
             if output.size > derivatives.MAX_OUTPUT_BYTES[name]:
-                details = {"output": name, "size": output.size}
-                return _step_result("derivatives", "DERIVATIVE_TOO_LARGE", details)
+                return _step_result(
+                    "derivatives", "DERIVATIVE_TOO_LARGE", {"output": name, "size": output.size}
+                )
             outputs.append(output)
-    except (_OutputInvalid, FileNotFoundError) as exc:
+    except (OutputInvalid, FileNotFoundError) as exc:
         return _step_result("derivatives", "OUTPUT_INVALID", {"error": str(exc)[:200]})
     return _step_result("derivatives", "OK", outputs=tuple(o.model_dump() for o in outputs))
 
@@ -319,10 +274,12 @@ def process_job_dir(
     execute: Execute,
     tool_versions: Mapping[str, str] = MappingProxyType({}),
     check: Check = _nothing,
+    scratch_root: Path = DEFAULT_SCRATCH_DIR,
 ) -> JobResult:
     """Run one claimed job and return its result (the caller writes it). ``job_dir`` must be named after a job
     id; ``execute`` runs one argv under limits (``limits.run_process`` in the container, a fake in tests).
-    ``check`` runs before every step and raises ``JobAbandoned`` once nobody waits for the job."""
+    ``check`` runs before every step (and between the processes of a render) and raises ``JobAbandoned`` once
+    nobody waits for the job. ``scratch_root`` holds the private files of a render."""
     job_id = job_id_of(job_dir)
     if job_id is None:
         raise ValueError("a job directory is named after its job id")
@@ -336,13 +293,19 @@ def process_job_dir(
 
     results: list[StepResult] = []
     probes: dict[str, ProbeReport] = {}
+    decodes: dict[str, DecodeReport] = {}
     for step in envelope.steps:
         check()
         if results and not results[-1].ok:
             results.append(_step_result(step.op, "SKIPPED"))
             continue
+        if isinstance(step, RenderStep):  # the only step of its job (JobEnvelope)
+            results.append(
+                render.run_render(step, layout, envelope.limits, execute, check, scratch_root=scratch_root)
+            )
+            continue
         source = layout.input(step.input)
-        if not (_is_directory(layout.input_dir) and _is_regular(source)):
+        if not (is_directory(layout.input_dir) and is_regular(source)):
             results.append(_step_result(step.op, "INPUT_MISSING"))
             continue
         if isinstance(step, ProbeStep):
@@ -352,8 +315,14 @@ def process_job_dir(
         elif isinstance(step, DecodeStep):
             probed = probes.get(step.input)
             result, decoded = _decode(step, source, probed, envelope.limits, execute)
+            if decoded is not None:
+                decodes[step.input] = decoded
             if probed is not None and decoded is not None and step.kind != "IMAGE":
                 probes[step.input] = probed.model_copy(update={"duration_s": decoded.duration_s})
+        elif isinstance(step, QaStep):
+            # The envelope guarantees an earlier probe and decode of this input; both passed, or this step was
+            # skipped.
+            result = qa.run_qa(step, source, decodes.get(step.input), envelope.limits, execute)
         else:
             # The envelope guarantees an earlier probe of this input; it passed, or this step was skipped.
             result = _derivatives(step, source, layout, probes[step.input], envelope.limits, execute)
@@ -403,7 +372,7 @@ def pending_jobs(spool: Path) -> list[JobLayout]:
     """Unclaimed jobs with a job file, oldest first. Links, oddly named entries and entries removed while they
     are listed are ignored."""
     jobs_dir = spool / JOBS_DIR
-    if not _is_directory(jobs_dir):
+    if not is_directory(jobs_dir):
         return []
     try:
         entries = list(os.scandir(jobs_dir))
@@ -416,7 +385,7 @@ def pending_jobs(spool: Path) -> list[JobLayout]:
             continue
         layout = JobLayout(directory)
         if (
-            not _is_regular(layout.job_file)
+            not is_regular(layout.job_file)
             or os.path.lexists(layout.claim_file)
             or os.path.lexists(layout.result_file)
         ):
@@ -435,9 +404,16 @@ def _results_of(
     execute: Execute,
     check: Check,
     tool_versions: Mapping[str, str],
+    scratch_root: Path,
 ) -> JobResult:
     try:
-        return process_job_dir(layout.directory, execute=execute, tool_versions=tool_versions, check=check)
+        return process_job_dir(
+            layout.directory,
+            execute=execute,
+            tool_versions=tool_versions,
+            check=check,
+            scratch_root=scratch_root,
+        )
     except JobAbandoned:
         raise
     except Exception as exc:  # noqa: BLE001 - every claimed job gets a result, whatever went wrong
@@ -454,7 +430,13 @@ def _elapsed_ms(started: float) -> int:
     return round((time.monotonic() - started) * 1000)
 
 
-def run_once(spool: Path, *, executor: Executor, tool_versions: Mapping[str, str]) -> uuid.UUID | None:
+def run_once(
+    spool: Path,
+    *,
+    executor: Executor,
+    tool_versions: Mapping[str, str],
+    scratch_root: Path = DEFAULT_SCRATCH_DIR,
+) -> uuid.UUID | None:
     """Claim and run the oldest pending job; returns its id, or ``None`` when there was nothing to do.
 
     A job the dispatcher abandons (``JobWatch``) is dropped as soon as the check sees it: the running tool is
@@ -478,6 +460,7 @@ def run_once(spool: Path, *, executor: Executor, tool_versions: Mapping[str, str
                     execute=executor(watch.check),
                     check=watch.check,
                     tool_versions=tool_versions,
+                    scratch_root=scratch_root,
                 )
                 watch.check()
                 write_result(layout, result)
@@ -524,6 +507,7 @@ class _Heartbeat:
 
 def main() -> int:
     spool = Path(os.environ.get("MEDIA_SPOOL_DIR", "/spool"))
+    scratch_root = Path(os.environ.get("SANDBOX_SCRATCH_DIR", str(DEFAULT_SCRATCH_DIR)))
     heartbeat = _Heartbeat(os.environ.get("SANDBOX_HEARTBEAT_FILE"))
     os.umask(0o007)  # outputs are shared with the dispatcher through the spool group, nobody else
     stopping = False
@@ -549,7 +533,7 @@ def main() -> int:
     _log("sandbox.started", spool=str(spool), tools=tool_versions, protocol=PROTOCOL_VERSION)
     while not stopping:
         heartbeat()
-        if run_once(spool, executor=executor, tool_versions=tool_versions) is None:
+        if run_once(spool, executor=executor, tool_versions=tool_versions, scratch_root=scratch_root) is None:
             time.sleep(POLL_INTERVAL_SECONDS)
     _log("sandbox.stopped")
     return 0

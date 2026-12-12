@@ -1004,16 +1004,68 @@ tests `unit/test_storyboard_spec.py`, `integration/test_storyboards.py`.
 - `qa_verdict(probe, decode_errors, black_ratio, freeze_ratio, integrated_lufs, step) -> QaReport(passed,
   failures[], warnings[])`.
 
-- [ ] Test builder: `FILL` landscape→vertical menghasilkan crop yang benar; klip rotasi 90 dihitung dari dimensi
+- [x] Test builder: `FILL` landscape→vertical menghasilkan crop yang benar; klip rotasi 90 dihitung dari dimensi
   tampil; adegan tanpa audio + `keep_audio` → silence; argv cocok allowlist pola (opsi, angka berformat tetap,
   nama `SafeName`).
-- [ ] Property test (seed tetap, 1000 kasus): teks acak dari alfabet `:` `'` `\` `;` `[` `]` `,` `=` `%{`
+- [x] Property test (seed tetap, 1000 kasus): teks acak dari alfabet `:` `'` `\` `;` `[` `]` `,` `=` `%{`
   newline + angka batas → tidak ada argv atau baris filtergraph yang memuat potongan teks ≥ 3 karakter; teks
   hanya ada di file `text_<n>.txt`.
-- [ ] Test QA: durasi meleset 0,2 s → gagal; 60% hitam → gagal; −30 LUFS → peringatan saja.
-- [ ] Test container nyata: 2 klip + foto + musik, teks berisi metakarakter → MP4 1920×1080 30 fps H.264 High
+- [x] Test QA: durasi meleset 0,2 s → gagal; 60% hitam → gagal; −30 LUFS → peringatan saja.
+- [x] Test container nyata: 2 klip + foto + musik, teks berisi metakarakter → MP4 1920×1080 30 fps H.264 High
   yuv420p + AAC 48 kHz stereo, durasi ± 0,1 s, `+faststart`; `clip_rotated.mp4` tegak di `vertical_1080p`.
-- [ ] Commit `feat(phase-2): deterministic FFmpeg render and QA built from typed storyboards`.
+- [x] Commit `feat(phase-2): deterministic FFmpeg render and QA built from typed storyboards`.
+
+*As-built (Task 11):*
+1. **Bentuk protokol berbeda dari Interfaces di atas.**
+   - `RenderInput(name, kind, demuxer, display_width, display_height, duration_ms, has_audio)`: milidetik
+     bulat, tanpa `rotation` (FFmpeg `-autorotate` + ukuran tampil, DESIGN §7 as-built).
+   - `RenderStep(op, profile, inputs, scenes, music, timeout_s)`: satu-satunya langkah di job-nya.
+   - `QaStep(op, input, demuxer, profile, expected_duration_ms, still_ms, thresholds, timeout_s)`: butuh
+     `probe` dan `decode` file yang sama lebih dulu di job yang sama.
+   - Teks overlay ditolak protokol bila memuat karakter kontrol atau tak terlihat, dengan aturan yang sama
+     dengan `clean_visible_text` di API.
+2. **Builder.** `build_render(step, RenderPaths(inputs, work, scratch, output, font), limits) ->
+   RenderPlan(files, segments, video, audio, mux, frames)`. Rendernya bersegmen (DESIGN §19 #19):
+   - `plan_segments` memotong timeline menjadi segmen;
+   - `filtergraph.py` membangun graph per segmen;
+   - `run_render` menjalankan dan memeriksa setiap proses.
+3. **QA.** `run_qa(step, source, decoded, limits, execute)` menjalankan probe QA, membaca box MP4, menilai
+   durasi decode, lalu analisis (DESIGN §8 as-built). `qa_verdict(analysis, duration_ms, step) -> (failures,
+   warnings)`. `QaReport` divalidasi di sandbox; worker wajib memvalidasinya lagi (Task 12).
+4. **Runner.**
+   - `process_job_dir(..., scratch_root)`: scratch dari `SANDBOX_SCRATCH_DIR` (bawaan `/tmp`, tmpfs 64 MB
+     sandbox).
+   - Render memanggil `check()` sebelum setiap proses. Job yang ditinggalkan berhenti, dan `work/` serta
+     scratch dihapus.
+   - `out/render.mp4` atau `work/` sisa run lama → `OUTPUT_INVALID`, tanpa menyentuh `work/` itu.
+   - Input yang bukan file biasa → `INPUT_MISSING`.
+   - Kode render: `RENDER_FAILED` (dengan `segment` dan `error`), `RENDER_TIMEOUT`,
+     `RENDER_OUTPUT_TOO_LARGE`, `OUTPUT_INVALID`.
+5. **FIFO di spool.** File segmen di `work/` dan file render yang dibaca QA dibuka dengan `O_NONBLOCK`,
+   seperti `job.json`. FIFO yang ditaruh di tempatnya ditolak, tidak menggantung sandbox. Tanpa perbaikan ini,
+   tes FIFO menggantung sampai dihentikan `timeout`.
+6. **Font.** Noto Sans Bold + `OFL.txt` di `app/media_sandbox/fonts/`, ikut image sandbox
+   (`/app/app/media_sandbox/fonts/`). `.ttf` dan `.otf` dikecualikan dari `unicode-scan` sebagai biner.
+7. **Tes** (nama `unit/test_qa_rules.py` di rencana menjadi `unit/test_render_qa.py`):
+   - `unit/test_render_protocol.py` (81): langkah render dan QA, aturan timeline dan input, teks overlay;
+   - `unit/test_render_builder.py` (36): grid, segmen (setiap frame tepat sekali untuk 500 timeline acak),
+     tabel penempatan FIT/FILL, rotasi, seek, silence, argv mux, musik, teks;
+   - `unit/test_render_property.py` (11): 1000 storyboard acak berisi metakarakter, skrip lain, dan emoji.
+     Setiap argv dan graph hanya terdiri dari karakter aman, jadi teks yang memuat metakarakter, huruf
+     non-ASCII, atau emoji tidak mungkin ada di sana. Teks hanya ada di `text_<n>.txt`. Aturan "potongan teks
+     ≥ 3 karakter" di rencana tidak dipakai, karena potongan huruf biasa bisa kebetulan sama dengan nama
+     filter. Karakter tersembunyi ditolak;
+   - `unit/test_render_qa.py` (84): aturan format dari output probe asli, box MP4 buatan (64-bit, ukuran 0,
+     terpotong, `moov` ganda, link, FIFO), log analisis asli FFmpeg 9.1, batas verdict, `run_qa` dengan fake;
+   - `unit/test_render_runner.py` (31): FFmpeg palsu yang menulis segmen; pembersihan, mode file scratch,
+     batas waktu, frame/PCM yang salah, kegagalan per proses, job ditinggalkan, sisa run lama, file yang
+     ditukar (link, FIFO, hard link), job QA;
+   - `integration/test_render_sandbox.py` (3, container nyata): storyboard lengkap → 171 frame, 6 segmen,
+     QA OK; klip berotasi tegak dan penempatan FILL/FIT diperiksa per piksel; foto hitam →
+     `QA_TOO_MUCH_BLACK`.
+
+   Uji mutasi `run_render`: menghapus cek hard link, cek ukuran PCM, cek frame, pembersihan `work/`,
+   pembersihan scratch, atau `check()` sebelum mux masing-masing membuat tes gagal.
 
 ### Task 12: Pipeline render (API + worker), versi, `version_inputs`, URL hasil render
 

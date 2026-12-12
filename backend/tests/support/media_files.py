@@ -12,14 +12,14 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _MP4_CONTAINERS = frozenset({b"moov", b"trak", b"mdia"})
 
 
-def png(width: int, height: int) -> bytes:
-    """A mid-grey PNG of ``width`` x ``height``: 8-bit greyscale, one IDAT."""
+def png(width: int, height: int, level: int = 0x80) -> bytes:
+    """A grey PNG of ``width`` x ``height`` (``level``: 0 is black, 255 white): 8-bit greyscale, one IDAT."""
 
     def chunk(kind: bytes, data: bytes) -> bytes:
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 
     header = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)
-    rows = (b"\x00" + b"\x80" * width) * height  # filter type 0 before every row
+    rows = (b"\x00" + bytes([level]) * width) * height  # filter type 0 before every row
     return PNG_SIGNATURE + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
 

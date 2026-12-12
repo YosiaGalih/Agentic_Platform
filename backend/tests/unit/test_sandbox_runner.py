@@ -23,7 +23,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from app.media_sandbox import commands, derivatives, runner
+from app.media_sandbox import commands, derivatives, limits, runner
 from app.media_sandbox.derivatives import preview_argv, preview_size, thumbnail_argv, thumbnail_size
 from app.media_sandbox.limits import (
     DERIVATIVE_LIMITS,
@@ -453,12 +453,12 @@ def test_a_derivative_above_its_ceiling_is_refused(tmp_path: Path, monkeypatch: 
 
 def test_error_excerpts_are_one_short_line_of_printable_ascii() -> None:
     noisy = "\n\n[mov @ 0xdeadbeef] bad atom " + chr(0x202E) + "\x1b[31m" + "x" * 500 + "\nsecond line"
-    excerpt = runner._excerpt(noisy.encode())
+    excerpt = limits.stderr_excerpt(noisy.encode())
     assert excerpt.startswith("[mov] bad atom ????[31mxxx")
     assert len(excerpt) == 200
     assert all(" " <= character <= "~" for character in excerpt)
-    assert runner._excerpt(b"") == ""
-    assert runner._excerpt(b"\n \n") == ""
+    assert limits.stderr_excerpt(b"") == ""
+    assert limits.stderr_excerpt(b"\n \n") == ""
 
 
 def _link_to(destination: Path) -> Writer:

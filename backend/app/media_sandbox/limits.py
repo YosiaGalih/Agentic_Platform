@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import functools
 import os
+import re
 import resource
 import selectors
 import signal
@@ -65,6 +66,29 @@ class CompletedRun:
 
 
 Execute = Callable[[Sequence[str], ProcessLimits], CompletedRun]
+
+_ADDRESS = re.compile(r" @ 0x[0-9a-f]+")
+_UNPRINTABLE = re.compile(r"[^\x20-\x7e]")
+
+
+def failure_code(run: CompletedRun, prefix: str) -> str | None:
+    """Why a run failed (``<prefix>_TIMEOUT``, ``_OUTPUT_TOO_LARGE`` or ``_FAILED``); ``None``: it did not."""
+    if run.timed_out:
+        return f"{prefix}_TIMEOUT"
+    if run.stdout_overflow:
+        return f"{prefix}_OUTPUT_TOO_LARGE"
+    if not run.succeeded:
+        return f"{prefix}_FAILED"
+    return None
+
+
+def stderr_excerpt(stderr: bytes) -> str:
+    """The first error line, printable ASCII only and short: it ends up in logs and reports."""
+    for line in stderr.decode("ascii", errors="replace").splitlines():
+        cleaned = _UNPRINTABLE.sub("?", _ADDRESS.sub("", line)).strip()
+        if cleaned:
+            return cleaned[:200]
+    return ""
 
 
 def _lower(limit: int, value: int, hard_value: int | None = None) -> None:

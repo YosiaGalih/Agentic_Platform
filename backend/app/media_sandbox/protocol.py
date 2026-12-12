@@ -8,13 +8,22 @@ Layout of one job, all names fixed or validated (``SafeName``)::
     <spool>/jobs/<job_id>/claim         created by the sandbox with O_CREAT|O_EXCL: one sandbox per job
     <spool>/jobs/<job_id>/result.json   written last by the sandbox (temporary file, then rename)
 
+    <spool>/jobs/<job_id>/work/         created by the sandbox for the intermediate files of a render, and
+                                        removed by it when the render ends
+
 Both sides validate what they read with these models: extra fields, another version, unsafe names, unknown
 demuxers and limits above the ceilings of section 6 are refused. The sandbox builds each argv from the
 validated values; a job file never contains a command, a path or an option.
+
+A render (``RenderStep``) is a job of its own: its inputs are described from what the dispatcher stored when
+each file was accepted, and its timeline is in whole milliseconds and percentages, so that the dispatcher's
+``Decimal`` storyboard and the builder agree on every number. The QA of a render output (``QaStep``) runs in a
+second job, after the probe and the decode of that output.
 """
 
 from __future__ import annotations
 
+import unicodedata
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -39,6 +48,8 @@ RESULT_FILE = "result.json"
 CLAIM_FILE = "claim"
 INPUT_DIR = "in"
 OUTPUT_DIR = "out"
+WORK_DIR = "work"
+RENDER_OUTPUT = "render.mp4"
 MAX_JOB_FILE_BYTES = 64 * 1024
 MAX_RESULT_FILE_BYTES = 256 * 1024
 MAX_OUTPUT_BYTES = 4 * 1024**3
@@ -139,7 +150,198 @@ class DerivativesStep(_Message):
         return self
 
 
-Step = Annotated[ProbeStep | DecodeStep | DerivativesStep, Field(discriminator="op")]
+# ------------------------------------------------------------- render (docs/phase-2/DESIGN.md 6.3 and 7)
+RenderProfileName = Literal["landscape_1080p", "vertical_1080p", "square_1080"]
+# Width and height of each output profile (app.domains.creative.profiles.RenderProfile names them).
+PROFILE_SIZES: Mapping[str, tuple[int, int]] = MappingProxyType(
+    {"landscape_1080p": (1920, 1080), "vertical_1080p": (1080, 1920), "square_1080": (1080, 1080)}
+)
+MAX_RENDER_SCENES = 30
+MAX_RENDER_MS = 180_000
+MIN_SCENE_MS = 500
+MIN_TRANSITION_MS = 250
+MAX_TRANSITION_MS = 2_000
+MAX_FADE_MS = 5_000
+MAX_SOURCE_MS = 900_000  # the longest upload (an audio file) the limits of section 6 accept
+TEXT_MAX_CHARACTERS = 120
+TEXT_MAX_LINES = 2
+# Joiners keep emoji sequences and some scripts intact (app.core.text.clean_visible_text keeps them too).
+_JOINERS = frozenset((chr(0x200C), chr(0x200D)))
+_REFUSED_CATEGORIES = frozenset({"Cc", "Cs", "Zl", "Zp"})
+
+
+def _overlay_text(value: str) -> str:
+    """The checks of ``app.core.text.clean_visible_text``, again: the storyboard stored the text already
+    cleaned, and the sandbox refuses anything else rather than draw it."""
+    if not value.strip() or len(value) > TEXT_MAX_CHARACTERS or value.count("\n") >= TEXT_MAX_LINES:
+        raise ValueError(f"overlay text: 1 to {TEXT_MAX_CHARACTERS} characters on {TEXT_MAX_LINES} lines")
+    for character in value:
+        if character == "\n":
+            continue
+        category = unicodedata.category(character)
+        if category in _REFUSED_CATEGORIES or (category == "Cf" and character not in _JOINERS):
+            raise ValueError("overlay text holds a control or invisible character")
+    return value
+
+
+OverlayText = Annotated[str, AfterValidator(_overlay_text)]
+
+
+class RenderInput(_Message):
+    """One input file of a render, as the dispatcher stored it when the file was accepted (probe and decode).
+    The builder sizes and times the render from these values, never from what the file says."""
+
+    name: SafeName
+    kind: MediaKindName
+    demuxer: Demuxer
+    display_width: int | None = Field(default=None, ge=2, le=8192)
+    display_height: int | None = Field(default=None, ge=2, le=8192)
+    duration_ms: int | None = Field(default=None, ge=1, le=MAX_SOURCE_MS)
+    has_audio: bool
+
+    @model_validator(mode="after")
+    def _described_for_its_kind(self) -> RenderInput:
+        _check_kind(self.demuxer, self.kind)
+        if self.kind != "AUDIO" and (self.display_width is None or self.display_height is None):
+            raise ValueError(f"{self.name} needs its display size")
+        if self.kind != "IMAGE" and self.duration_ms is None:
+            raise ValueError(f"{self.name} needs its decoded duration")
+        if self.has_audio != (self.kind == "AUDIO") and self.kind != "VIDEO":
+            raise ValueError(f"an {self.kind} input {'has' if self.kind == 'AUDIO' else 'has no'} audio")
+        return self
+
+
+class RenderText(_Message):
+    content: OverlayText
+    position: Literal["TOP", "CENTER", "BOTTOM"]
+    size: Literal["S", "M", "L"]
+
+
+class RenderScene(_Message):
+    """A scene of the timeline: ``length_ms`` of its input from ``start_ms`` (0 for an image), crossfades
+    included. ``transition`` is how it follows the previous scene; ``transition_ms`` is 0 for a cut."""
+
+    input: SafeName
+    start_ms: int = Field(ge=0, le=MAX_SOURCE_MS)
+    length_ms: int = Field(ge=MIN_SCENE_MS, le=MAX_RENDER_MS)
+    fit: Literal["FIT", "FILL"]
+    keep_audio: bool
+    audio_volume_pct: int = Field(ge=0, le=100)
+    transition: Literal["CUT", "CROSSFADE"]
+    transition_ms: int = Field(ge=0, le=MAX_TRANSITION_MS)
+    text: RenderText | None = None
+
+    @model_validator(mode="after")
+    def _transition_has_its_length(self) -> RenderScene:
+        if self.transition == "CUT" and self.transition_ms != 0:
+            raise ValueError("a cut has no transition length")
+        if self.transition == "CROSSFADE" and self.transition_ms < MIN_TRANSITION_MS:
+            raise ValueError(f"a crossfade lasts at least {MIN_TRANSITION_MS} ms")
+        return self
+
+
+class RenderMusic(_Message):
+    input: SafeName
+    volume_pct: int = Field(ge=0, le=100)
+    fade_in_ms: int = Field(ge=0, le=MAX_FADE_MS)
+    fade_out_ms: int = Field(ge=0, le=MAX_FADE_MS)
+
+
+def timeline_ms(scenes: tuple[RenderScene, ...]) -> int:
+    """How long the timeline plays: the scenes, minus the crossfades where two scenes overlap."""
+    return sum(scene.length_ms - scene.transition_ms for scene in scenes)
+
+
+def music_played_ms(music_duration_ms: int, total_ms: int) -> int:
+    """How much of the music plays: the timeline, or the whole track in hundredths (the storyboard rule)."""
+    return min(music_duration_ms // 10 * 10, total_ms)
+
+
+class RenderStep(_Message):
+    """Render the timeline into ``out/render.mp4`` (section 6.3). The rules of the storyboard (section 7) are
+    checked again on the numbers the sandbox receives: it does not trust the dispatcher's arithmetic."""
+
+    op: Literal["render"]
+    profile: RenderProfileName
+    inputs: tuple[RenderInput, ...] = Field(min_length=1, max_length=MAX_RENDER_SCENES + 1)
+    scenes: tuple[RenderScene, ...] = Field(min_length=1, max_length=MAX_RENDER_SCENES)
+    music: RenderMusic | None = None
+    timeout_s: int = Field(ge=60, le=7200)
+
+    @model_validator(mode="after")
+    def _timeline_fits(self) -> RenderStep:
+        by_name: dict[str, RenderInput] = {}
+        for item in self.inputs:
+            if item.name in by_name:
+                raise ValueError(f"{item.name} is listed twice")
+            by_name[item.name] = item
+        used = set()
+        for index, scene in enumerate(self.scenes):
+            source = by_name.get(scene.input)
+            if source is None or source.kind == "AUDIO":
+                raise ValueError(f"scene {index} needs a video or image input")
+            used.add(scene.input)
+            if source.kind == "IMAGE" and scene.start_ms != 0:
+                raise ValueError(f"scene {index} shows an image from its start")
+            if source.duration_ms is not None and scene.start_ms + scene.length_ms > source.duration_ms:
+                raise ValueError(f"scene {index} plays past the end of {scene.input}")
+            outgoing = self.scenes[index + 1].transition_ms if index + 1 < len(self.scenes) else 0
+            if scene.transition_ms + outgoing >= scene.length_ms:
+                raise ValueError(f"scene {index} is not longer than its crossfades")
+        if self.scenes[0].transition != "CUT":
+            raise ValueError("the first scene has no scene before it to crossfade from")
+        total = timeline_ms(self.scenes)
+        if total > MAX_RENDER_MS:
+            raise ValueError(f"the timeline lasts more than {MAX_RENDER_MS} ms")
+        if self.music is not None:
+            music = by_name.get(self.music.input)
+            if music is None or music.kind != "AUDIO" or music.duration_ms is None:
+                raise ValueError("the music needs an audio input")
+            used.add(self.music.input)
+            if self.music.fade_in_ms + self.music.fade_out_ms > music_played_ms(music.duration_ms, total):
+                raise ValueError("the music fades do not fit the music played")
+        if used != set(by_name):
+            raise ValueError("every input of a render is used by its timeline")
+        return self
+
+
+class QaThresholds(_Message):
+    """Section 8: a render fails QA outside these bounds; loudness outside its range is only a warning."""
+
+    duration_tolerance_ms: int = Field(default=100, ge=0, le=1000)
+    black_max_pct: int = Field(default=50, ge=0, le=100)
+    freeze_max_pct: int = Field(default=50, ge=0, le=100)
+    loudness_min_lufs: int = Field(default=-23, ge=-70, le=0)
+    loudness_max_lufs: int = Field(default=-9, ge=-70, le=0)
+
+    @model_validator(mode="after")
+    def _range_is_ordered(self) -> QaThresholds:
+        if self.loudness_min_lufs > self.loudness_max_lufs:
+            raise ValueError("the loudness range is reversed")
+        return self
+
+
+class QaStep(_Message):
+    """Check a render output against its plan (section 8), after a probe and a decode of the same file in the
+    same job. ``still_ms`` is how long the timeline shows still images: a still is not a frozen video."""
+
+    op: Literal["qa"]
+    input: SafeName
+    demuxer: Literal["mov"]
+    profile: RenderProfileName
+    expected_duration_ms: int = Field(ge=MIN_SCENE_MS, le=MAX_RENDER_MS)
+    still_ms: int = Field(default=0, ge=0, le=MAX_RENDER_MS)
+    thresholds: QaThresholds = Field(default_factory=QaThresholds)
+    timeout_s: int = Field(ge=60, le=7200)
+
+    @model_validator(mode="after")
+    def _stills_fit(self) -> QaStep:
+        if self.still_ms > self.expected_duration_ms:
+            raise ValueError("the stills last longer than the video")
+        return self
+
+
+Step = Annotated[ProbeStep | DecodeStep | DerivativesStep | RenderStep | QaStep, Field(discriminator="op")]
 
 
 class JobEnvelope(_Message):
@@ -150,18 +352,30 @@ class JobEnvelope(_Message):
 
     @model_validator(mode="after")
     def _steps_are_consistent(self) -> JobEnvelope:
+        if len(self.steps) > 1 and any(isinstance(step, RenderStep) for step in self.steps):
+            raise ValueError("a render is a job of its own")
         probed: dict[str, ProbeStep] = {}
+        decoded: set[str] = set()
         for step in self.steps:
+            if isinstance(step, RenderStep):
+                continue
             earlier = probed.get(step.input)
             if earlier is not None and earlier.demuxer != step.demuxer:
                 raise ValueError(f"{step.input} is read with two demuxers")
             if isinstance(step, ProbeStep):
                 probed[step.input] = step
-            elif earlier is not None and earlier.expected_kind != step.kind:
+                continue
+            kind = "VIDEO" if isinstance(step, QaStep) else step.kind
+            if earlier is not None and earlier.expected_kind != kind:
                 raise ValueError(f"{step.input} is read as two kinds")
+            if isinstance(step, DecodeStep):
+                decoded.add(step.input)
             # Derivatives are sized from the probe (display size after rotation and pixel aspect ratio).
             elif isinstance(step, DerivativesStep) and earlier is None:
                 raise ValueError(f"derivatives of {step.input} need an earlier probe of the same kind")
+            # QA judges the decode (errors, decoded duration) and sizes its checks from the probe.
+            elif isinstance(step, QaStep) and (earlier is None or step.input not in decoded):
+                raise ValueError(f"the QA of {step.input} needs an earlier probe and decode of it")
         return self
 
 
@@ -171,7 +385,7 @@ class OutputFile(_Message):
 
 
 class StepResult(_Message):
-    op: Literal["probe", "decode", "derivatives"]
+    op: Literal["probe", "decode", "derivatives", "render", "qa"]
     ok: bool
     code: Code  # "OK" or the reason the step failed (or "SKIPPED" after an earlier failure)
     report: dict[str, JsonValue] = Field(default_factory=dict)
