@@ -110,13 +110,18 @@ clamav:3310 — belum ada pemakai sampai media worker (Phase 2)                 
 |---|---|
 | `make ps` / `make logs` | status / ikuti log semua service (log API berupa JSON terstruktur dengan `request_id`) |
 | `make down` | hentikan stack, data tetap ada |
-| `make reset` | **destruktif**: hentikan stack dan hapus volume database lokal |
+| `make reset` | **destruktif**: hentikan stack dan hapus semua volume lokal (database, object storage, spool media) |
 | `make audit-verify` | verifikasi rantai hash audit database lokal |
 | `make backup` / `make restore-drill` | lihat `BACKUP_RESTORE.md` |
 | `make help` | daftar semua target |
 
 Setelah mengubah file di `.secrets/`, container yang memakainya **harus dibuat ulang** — lihat
 `SECRET_MANAGEMENT.md` §3.
+
+Selama PR Phase 2 belum di-merge, migrasi `0003_creative_studio` masih boleh berubah. Alembic tidak menjalankan
+ulang migrasi yang sudah tercatat, jadi database lokal yang dimigrasikan dengan isi `0003` yang lebih lama tidak
+mendapat tabel atau kolom barunya. Gejalanya: API menjawab 500 dan log-nya berisi `column … does not exist`.
+Jalankan `make reset` lalu `make up` (semua data lokal hilang).
 
 ## 5. Pengujian
 

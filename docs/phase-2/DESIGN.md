@@ -604,6 +604,11 @@ setiap pemegang `creative.edit` juga memegang `assets.read`.
 - **Teks tak tepercaya** (judul, brief, komentar, teks overlay, alasan) lewat `safeText.ts`.
 - **Pemutar video:** `<video>` dari URL bertanda tangan. CSP diperbarui untuk `media-src`/`img-src` ke origin
   sendiri saja.
+- *As-built (Task 13; rinciannya di IMPLEMENTATION_PLAN Task 13):*
+  - Setelah M2, tab kelima bernama "Versi": pemutar, unduh MP4, input dengan status hak pakainya, dan laporan
+    QA. Komentar bercap waktu dan keputusan review menyusul di Task 14, tab Delivery di Task 15.
+  - Pemutar meminta URL baru saat `error` atau saat URL hampir kedaluwarsa, lalu melanjutkan di posisi yang sama.
+    Penyegaran dibatasi sekali per 60 detik.
 
 ## 14. Audit
 - **Event baru:**
@@ -698,6 +703,8 @@ setiap pemegang `creative.edit` juga memegang `assets.read`.
 - **E2E (Playwright):** upload 2 klip + musik → brief → approve → storyboard → render → QA lulus → review
   approve (step-up) → link delivery ditolak karena hak pakai belum dikonfirmasi → konfirmasi hak pakai →
   link delivery → unduh di konteks tanpa sesi → cabut → link ditolak.
+  *As-built (Task 13):* bagian M2 (sampai QA lulus, REVIEW, dan video diputar) ada di
+  `frontend/e2e/phase2-studio.spec.ts`. Bagian review dan delivery menyusul di M3.
 
 ## 18. Milestone (satu PR draft, commit bertahap; setiap milestone lulus `make check` + E2E)
 1. **M1 Storage & Asset Library:** storage, bucket, edge, upload intent, media-worker + clamd + sandbox,

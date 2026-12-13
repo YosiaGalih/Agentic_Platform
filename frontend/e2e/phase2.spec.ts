@@ -1,9 +1,8 @@
-import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
+import { apiCall, collectCspViolations, MEDIA, SCAN_TIMEOUT, sha256Of, upload } from './media';
 import { appOrigin, signIn } from './support';
 
 /**
@@ -15,78 +14,17 @@ import { appOrigin, signIn } from './support';
 
 test.describe.configure({ mode: 'serial' });
 
-const MEDIA = path.resolve(__dirname, '../../backend/tests/fixtures/media');
 const STAMP = Date.now();
 const VIDEO_TITLE = `E2E klip kebun ${STAMP}`;
 const FAKE_TITLE = `E2E bukan video ${STAMP}`;
 const PHOTO_TITLE = `E2E foto kopi ${STAMP}`;
-/** The worker scans and probes before an asset is ready; ClamAV on a cold CI runner is the slow part. */
-const SCAN_TIMEOUT = 120_000;
 
 let videoAssetId: string | null = null;
 let clientUnitId: string | null = null;
 let photoAssetId: string | null = null;
 
-type UploadFile = string | { name: string; mimeType: string; buffer: Buffer };
-
-/** Uploads through the Asset Library form and returns the new asset's id once the upload is completed. */
-async function upload(page: Page, file: UploadFile, title: string, unit?: string): Promise<string> {
-  await page.goto('/assets');
-  const panel = page.getByTestId('upload-panel');
-  await panel.locator('#upload-file').setInputFiles(typeof file === 'string' ? path.join(MEDIA, file) : file);
-  if (unit) {
-    await panel.locator('#upload-bu').selectOption({ label: unit });
-  }
-  await panel.locator('#upload-title').fill(title);
-  const declared = page.waitForResponse(
-    (response) =>
-      response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/v1/assets/upload-intents',
-  );
-  const sent = page.waitForResponse(
-    (response) => response.request().method() === 'PUT' && new URL(response.url()).pathname.startsWith('/kbt-incoming/'),
-  );
-  const completed = page.waitForResponse(
-    (response) =>
-      response.request().method() === 'POST' &&
-      /^\/api\/v1\/assets\/upload-intents\/[0-9a-f-]{36}\/complete$/.test(new URL(response.url()).pathname),
-  );
-  await panel.getByRole('button', { name: 'Upload' }).click();
-
-  const intent = await declared;
-  expect(intent.status()).toBe(201);
-  expect(intent.request().headers()['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/);
-  const put = await sent;
-  expect(put.status()).toBe(200);
-  expect(new URL(put.url()).origin).toBe(appOrigin);
-  const done = await completed;
-  expect(done.status()).toBe(200);
-  return ((await done.json()) as { id: string }).id;
-}
-
 function card(page: Page, assetId: string): Locator {
   return page.locator(`[data-testid="asset-card"][data-asset-id="${assetId}"]`);
-}
-
-/** Calls the API from the page with the session's CSRF token, as the UI would. */
-async function apiCall(page: Page, method: 'GET' | 'POST', apiPath: string, body?: unknown): Promise<number> {
-  return page.evaluate(
-    async ({ method, apiPath, body }) => {
-      const me = (await (await fetch('/api/v1/me')).json()) as { csrf_token: string };
-      const response = await fetch(apiPath, {
-        method,
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': me.csrf_token },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      return response.status;
-    },
-    { method, apiPath, body },
-  );
-}
-
-async function sha256Of(file: string): Promise<string> {
-  return createHash('sha256')
-    .update(await readFile(file))
-    .digest('hex');
 }
 
 test('A creative operator uploads a video; the worker scans it and it previews and downloads from private storage', async ({
@@ -244,10 +182,7 @@ test('The Owner finds the original download and the refused one in the audit log
 test('Asset pages, thumbnails and the preview player run under the nonce CSP without violations', async ({ page }) => {
   expect(videoAssetId, 'the video must have been uploaded by the first scenario').not.toBeNull();
   await signIn(page, 'owner@kbt.test', 'Owner Demo');
-  const violations: string[] = [];
-  page.on('console', (message) => {
-    if (message.text().includes('Content Security Policy')) violations.push(message.text());
-  });
+  const violations = collectCspViolations(page);
 
   await page.goto('/assets', { waitUntil: 'networkidle' });
   const thumbnail = card(page, videoAssetId ?? '').getByTestId('asset-thumbnail');

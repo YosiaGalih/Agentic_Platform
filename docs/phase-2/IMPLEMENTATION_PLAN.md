@@ -1209,13 +1209,71 @@ VideoPlayer}.tsx`, `frontend/src/lib/{types,permissions,nav}.ts`; Vitest untuk t
 **Interfaces — Produces:** modul `creative` → `/studio` (butuh `creative.read`); `VideoPlayer({fetchUrl})`
 meminta URL baru saat event `error`/kedaluwarsa dan melanjutkan di `currentTime` yang sama.
 
-- [ ] Test Vitest: `StoryboardEditor` menghasilkan spec yang lolos skema (tambah/hapus/urutkan adegan, pemilih
+- [x] Test Vitest: `StoryboardEditor` menghasilkan spec yang lolos skema (tambah/hapus/urutkan adegan, pemilih
   aset hanya aset terpilih); `VideoPlayer` me-refresh URL setelah error dan seek ke posisi terakhir (Review
   Focus 1); laporan QA dan judul lewat `safeText`.
-- [ ] E2E: proyek → pilih 2 klip + musik → brief → approve (Owner) → storyboard → render → QA lulus → status
+- [x] E2E: proyek → pilih 2 klip + musik → brief → approve (Owner) → storyboard → render → QA lulus → status
   REVIEW, video diputar.
 - [ ] `make check` + `make e2e` lulus; push; CI hijau; reviewer independen M2; perbaikan.
-- [ ] Commit `feat(phase-2): creative studio UI from brief to rendered version`.
+- [x] Commit `feat(phase-2): creative studio UI from brief to rendered version` (dipecah, as-built 8).
+
+*As-built (Task 13):*
+1. **Halaman.** `/studio` (`ProjectList`) menampilkan proyek di unit tempat pengguna punya `creative.read`,
+   dengan filter unit dan status, plus form "Proyek baru" di unit dengan `creative.edit`. `/studio/[id]`
+   (`ProjectView`) punya tab Brief, Aset, Storyboard, Render & QA, dan Versi, yang bisa dipindah dengan panah
+   kiri/kanan. Tab awal mengikuti status proyek: `PLANNED` → Storyboard, `EDITING`/`QA` → Render & QA,
+   `REVIEW`/`APPROVED`/`DELIVERED` → Versi, selain itu Brief. Proyek `APPROVED`/`DELIVERED` hanya bisa dibaca.
+   Semua kemampuan di UI hanya tampilan; API memeriksa ulang setiap request.
+2. **Brief.** Draf ditulis oleh pemegang `creative.edit`. Tombol "Setujui brief vN" hanya muncul untuk
+   pemegang `creative.approve`; yang lain melihat "Menunggu persetujuan…". Kotak pesan kunci yang kosong dibuang
+   sebelum dikirim, supaya galat `key_messages.N` menunjuk kotak yang benar.
+3. **Aset.** Pemilih menampilkan aset `READY` di unit proyek, tanpa `RENDER_OUTPUT`, tanpa aset terarsip, dan
+   tanpa materi klien proyek lain. Materi klien diupload dari form di tab ini (`project_id`, `CLIENT_PROVIDED`),
+   lalu dipilih dari pemilih setelah selesai diproses. Upload tidak otomatis memilih aset.
+4. **Storyboard** (`StoryboardEditor` + `lib/storyboardDraft.ts`).
+   - Editor memakai draf string (koma desimal diterima) yang diubah menjadi spec bertipe sebelum dikirim. Angka
+     yang salah ditandai di field-nya tanpa request.
+   - Hanya aset terpilih yang bisa dipakai, pada versi terbarunya yang `CLEAN` dan belum terarsip. Profil awal
+     diambil dari brief yang disetujui.
+   - Volume suara klip yang tersembunyi (suara klip dimatikan) tidak ikut divalidasi dan dikirim sebagai 0.
+   - Galat API `scenes.N` dihapus saat adegan ditambah, dipindah, atau dihapus, karena indeksnya tidak berlaku
+     lagi. Galat di luar field yang tampil dicantumkan di bawah editor.
+   - Versi lama bisa dibuka untuk dijadikan dasar storyboard baru.
+5. **Render & QA.** "Render storyboard vN" mengirim `Idempotency-Key` dari `crypto.randomUUID()`. Kunci yang
+   sama dipakai ulang saat request diulang untuk storyboard yang sama, dan kunci baru dibuat untuk render
+   berikutnya. Render aktif di-poll tiap 3 detik sampai selesai, lalu proyek dimuat ulang. Kegagalan dan kode QA
+   ditampilkan dengan teks tetap dari `studioFormat.ts`; kode yang tidak dikenal tampil sebagai teks terlihat
+   lewat `safeText`, tidak pernah sebagai teks dari server.
+6. **Versi dan pemutar.**
+   - Tab Versi: daftar versi, detail berisi input dan status hak pakainya ("X dari Y input terkonfirmasi…";
+     `AI_GENERATED`/`LICENSED` diberi pengingat lisensi), dan laporan QA. Detail butuh `assets.read`.
+   - `VideoPlayer({fetchUrl})` baru meminta URL saat tombol putar ditekan. URL ditolak bila bukan dari origin
+     sendiri. Saat event `error`, atau bila URL tinggal ≤ 5 detik dari kedaluwarsa ketika diputar, pemutar
+     meminta URL baru lalu melanjutkan di `currentTime` yang sama. Status putar/jeda juga dipertahankan.
+     Penyegaran dibatasi satu kali per 60 detik. Kegagalan berikutnya dalam rentang itu menampilkan pesan dan
+     tidak meminta URL lagi (Review Focus 1).
+   - "Unduh MP4" meminta URL `DOWNLOAD` dan membukanya hanya bila same-origin.
+7. **Tes.**
+   - Vitest (53): `studio.test.tsx` (7, daftar dan pembuatan proyek), `studioProject.test.tsx` (15: header, tab,
+     brief, aset, upload materi klien), `studioProduction.test.tsx` (12: storyboard, render, versi),
+     `storyboardDraft.test.ts` (12), `videoPlayer.test.tsx` (7).
+   - Body storyboard dicek terhadap skema `StoryboardSpec` di `api/openapi.v1.json` lewat pemeriksa skema kecil
+     (`tests/openapiSchema.ts`). Pemeriksa itu gagal bila skema memakai kata kunci yang tidak dikenalnya. Ada juga
+     40 urutan acak tambah/pindah/hapus adegan, masing-masing 25 langkah dengan seed tetap.
+   - Mutasi dicek manual: tanpa seek, 3 tes `VideoPlayer` gagal; tanpa batas 60 detik, 1 tes gagal.
+   - E2E `frontend/e2e/phase2-studio.spec.ts` (4), terpisah dari `phase2.spec.ts` (M1) agar bisa gagal sendiri.
+     Isinya: Creative Op mengupload 2 klip + musik ke library dan foto klien lewat proyek, membuat proyek,
+     memilih 4 aset, dan menulis brief vertikal (API menolak approve-nya dengan 403). Owner menyetujui brief.
+     Creative Op lalu menyusun storyboard (klip A `FILL` dengan suaranya → foto 1,5 detik crossfade 0,5 → klip
+     berotasi crossfade 0,5 dengan volume 0,5, plus musik 0,5 dengan fade 0,3/0,5; perkiraan 4,5 detik), me-render,
+     dan menunggu QA lulus dan status REVIEW. Hak pakai menunjukkan 0 dari 4 input terkonfirmasi. Versi diputar
+     dari URL same-origin (1080 × 1920, ±4,5 detik) dan diunduh sebagai MP4, tanpa pelanggaran CSP. Terakhir,
+     unit lain mendapat 404 untuk proyek dan versinya. Helper upload M1 dipindah ke `e2e/media.ts`.
+   - E2E menemukan database lokal yang dimigrasikan dengan `0003` versi lama (500, `column … does not exist`).
+     Itu masalah lingkungan, bukan kode; caranya ditambahkan ke `docs/runbooks/LOCAL_DEVELOPMENT.md` §4.
+8. **Commit:** `feat(phase-2): creative studio project list and studio texts`, `feat(phase-2): creative studio
+   project page from brief to rendered version`, `test(phase-2): creative studio components, storyboard spec
+   against OpenAPI, video player`, dan commit E2E + dokumentasi ini.
 
 ---
 
