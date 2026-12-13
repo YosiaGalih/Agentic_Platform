@@ -99,6 +99,8 @@ export function RenderTab({ project, can, onProjectChanged, reloadProject }: Pro
   }, [finishedId, reloadRenders, reloadProject]);
 
   const storyboard = storyboards.data?.items[0];
+  // Stored under earlier rules and no longer readable: the API would refuse it (STORYBOARD_UNREADABLE).
+  const unreadable = storyboard !== undefined && storyboard.spec === null;
   const allowed = can.edit && can.readAssets && !can.finalized && RENDERABLE_STATUSES.has(project.status);
 
   async function request() {
@@ -141,7 +143,7 @@ export function RenderTab({ project, can, onProjectChanged, reloadProject }: Pro
               Storyboard terbaru: v{storyboard.version_number} · {profileLabel(storyboard.profile)} ·{' '}
               {storyboard.total_duration_seconds.toLocaleString('id-ID', { maximumFractionDigits: 2 })} detik
             </p>
-            {allowed ? (
+            {allowed && !unreadable ? (
               <button
                 type="button"
                 className={buttonClass.primary}
@@ -153,6 +155,12 @@ export function RenderTab({ project, can, onProjectChanged, reloadProject }: Pro
             ) : null}
           </div>
         )}
+        {storyboard && unreadable ? (
+          <p className="mt-3 text-sm text-amber-200" data-testid="render-unreadable">
+            Storyboard v{storyboard.version_number} tidak dapat dirender: isinya tidak lagi memenuhi aturan storyboard saat
+            ini. Simpan versi baru di tab Storyboard.
+          </p>
+        ) : null}
         {allowed && active ? (
           <p className="mt-3 text-xs text-slate-400">Satu proyek merender satu video dalam satu waktu.</p>
         ) : null}

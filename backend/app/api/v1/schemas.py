@@ -858,7 +858,9 @@ class StoryboardOut(BaseModel):
     id: uuid.UUID
     project_id: uuid.UUID
     version_number: int
-    spec: StoryboardSpec  # as checked and stored: seconds and volumes in hundredths
+    # As checked and stored: seconds and volumes in hundredths. Null when the stored version no longer reads
+    # under the current rules (it was valid when written): it is listed, but not opened or rendered.
+    spec: StoryboardSpec | None
     spec_hash: str  # SHA-256 of the canonical JSON of ``spec``
     profile: str
     total_duration_seconds: float  # the scenes minus the crossfade overlaps

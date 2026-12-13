@@ -632,7 +632,8 @@ export interface Storyboard {
   project_id: string;
   version_number: number;
   profile: RenderProfile | string;
-  spec: StoryboardSpec;
+  /** Null: stored under earlier rules and no longer readable; listed, but neither opened nor rendered. */
+  spec: StoryboardSpec | null;
   spec_hash: string;
   total_duration_seconds: number;
   created_by: UserRef;

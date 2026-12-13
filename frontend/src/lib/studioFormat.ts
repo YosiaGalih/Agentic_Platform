@@ -183,6 +183,8 @@ const STUDIO_ERRORS: Record<string, string> = {
   BRIEF_NOT_LATEST: 'Hanya versi brief terbaru yang dapat disetujui. Muat ulang halaman.',
   BRIEF_NOT_APPROVED: 'Setujui brief lebih dulu sebelum menyusun storyboard.',
   STORYBOARD_INVALID: 'Storyboard tidak memenuhi aturan. Periksa isian yang ditandai.',
+  STORYBOARD_UNREADABLE:
+    'Storyboard ini tidak lagi memenuhi aturan storyboard saat ini, sehingga tidak dapat dirender. Simpan versi baru di tab Storyboard, lalu render versi itu.',
   RENDER_ALREADY_ACTIVE: 'Render proyek ini masih berjalan. Tunggu sampai selesai.',
   INVALID_PROJECT_TRANSITION: 'Tindakan ini tidak diizinkan pada status proyek saat ini.',
   PROJECT_ASSET_LIMIT: 'Proyek sudah memakai 50 aset, batas maksimalnya. Keluarkan aset yang tidak dipakai lebih dulu.',

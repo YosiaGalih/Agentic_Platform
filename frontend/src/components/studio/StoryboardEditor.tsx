@@ -679,6 +679,8 @@ export function StoryboardEditor({ project, can, onProjectChanged }: ProjectTabP
 
   const latest = storyboards.items[0];
   const base = storyboards.items.find((item) => item.id === baseId) ?? latest;
+  // A version stored under earlier rules that no longer reads: listed, not opened (a new one starts empty).
+  const unreadable = base !== undefined && base.spec === null;
   const plannable = PLANNABLE_STATUSES.has(project.status);
   const editable = can.edit && can.readAssets && !can.finalized && plannable;
   const approvedProfile = briefs.data?.items.find((brief) => brief.id === project.approved_brief_id)?.profile;
@@ -737,14 +739,27 @@ export function StoryboardEditor({ project, can, onProjectChanged }: ProjectTabP
         ) : !base && !editable ? (
           <EmptyState>Belum ada storyboard.</EmptyState>
         ) : (
-          <EditorBody
-            key={base?.id ?? 'new'}
-            initial={base ? draftFromSpec(base.spec) : emptyDraft(profile)}
-            choices={choices}
-            editable={editable}
-            nextVersion={(latest?.version_number ?? 0) + 1}
-            onSave={save}
-          />
+          <>
+            {unreadable ? (
+              <p
+                className="mb-4 rounded-lg border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100"
+                data-testid="storyboard-unreadable"
+              >
+                Storyboard v{base.version_number} tidak dapat dibuka: isinya tidak lagi memenuhi aturan storyboard saat
+                ini, sehingga versi ini juga tidak dapat dirender.{editable ? ' Susun versi baru di bawah ini.' : ''}
+              </p>
+            ) : null}
+            {unreadable && !editable ? null : (
+              <EditorBody
+                key={base?.id ?? 'new'}
+                initial={base?.spec ? draftFromSpec(base.spec) : emptyDraft(profile)}
+                choices={choices}
+                editable={editable}
+                nextVersion={(latest?.version_number ?? 0) + 1}
+                onSave={save}
+              />
+            )}
+          </>
         )}
       </Panel>
 

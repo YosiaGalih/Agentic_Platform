@@ -31,6 +31,7 @@ from tests.support.creative import (
     member,
     project_events,
     released_together,
+    request_render,
 )
 
 BIDI = chr(0x202E)  # RIGHT-TO-LEFT OVERRIDE; make unicode-scan refuses it written literally
@@ -288,6 +289,39 @@ async def test_later_versions_keep_the_status_and_are_listed_newest_first(
         (2, "PLANNED", "PLANNED"),
         (3, "PLANNED", "PLANNED"),
     ]
+
+
+async def test_a_stored_version_that_no_longer_reads_is_listed_without_its_timeline(
+    creative: Member, owner: Member, admin_db: asyncpg.Connection
+) -> None:
+    """A version was valid when written. Should the rules tighten later (or the row be damaged), it is still
+    listed, with ``spec`` null, and is not rendered; the other versions read as before."""
+    clip = await _asset(admin_db, creative)
+    project = await _planning(creative, owner, clip)
+    first = (await _written(creative.client, project["id"], _spec(_scene(clip, out_s=2))))["storyboard"]
+    second = (await _written(creative.client, project["id"], _spec(_scene(clip, out_s=3))))["storyboard"]
+    # No role may change a stored version: as superuser, standing in for rules that tightened since.
+    await admin_db.execute(
+        "UPDATE app.storyboards SET spec = $2 WHERE id = $1",
+        uuid.UUID(first["id"]),
+        {**first["spec"], "scenes": []},
+    )
+    path = f"{PROJECTS}/{project['id']}/storyboards"
+
+    page = await _get(creative.client, path)
+    single = await _get(creative.client, f"{path}/{first['id']}")
+    rendered = await request_render(creative.client, project["id"], first["id"])
+
+    assert page["items"] == [second, {**first, "spec": None}]
+    assert single == {**first, "spec": None}
+    assert error_of(rendered) == (409, "STORYBOARD_UNREADABLE")
+    assert (
+        await admin_db.fetchval(
+            "SELECT count(*) FROM app.render_jobs WHERE project_id = $1", uuid.UUID(project["id"])
+        )
+        == 0
+    )
+    assert (await request_render(creative.client, project["id"], second["id"])).status_code == 202
 
 
 async def test_the_same_timeline_has_the_same_hash_however_its_json_is_written(

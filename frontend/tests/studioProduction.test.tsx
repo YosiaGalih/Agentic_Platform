@@ -39,6 +39,7 @@ import {
   renderFixture,
   selected,
   SONG,
+  specFixture,
   STORYBOARD_ID,
   storyboardFixture,
   versionDetail,
@@ -266,7 +267,7 @@ describe('Storyboard tab', () => {
   it('shows the API’s verdict next to the fields it names and lists the rest', async () => {
     const user = userEvent.setup();
     renderProject(producer, projectFixture({ status: 'PLANNED', approved_brief_id: BRIEF_ID }), {
-      ...storyboardRoutes([storyboardFixture().spec]),
+      ...storyboardRoutes([specFixture()]),
       [`POST ${PROJECT_PATH}/storyboards`]: () =>
         jsonResponse(
           {
@@ -306,7 +307,7 @@ describe('Storyboard tab', () => {
   it('refuses to send a length that is not a number, and says which', async () => {
     const user = userEvent.setup();
     const { calls } = renderProject(producer, projectFixture({ status: 'PLANNED', approved_brief_id: BRIEF_ID }), {
-      ...storyboardRoutes([storyboardFixture().spec]),
+      ...storyboardRoutes([specFixture()]),
     });
     await openStoryboard();
 
@@ -327,7 +328,7 @@ describe('Storyboard tab', () => {
     const older = storyboardFixture({
       id: '5c5c5c5c-5c5c-45c5-85c5-5c5c5c5c5c5c',
       version_number: 1,
-      spec: { ...storyboardFixture().spec, scenes: [storyboardFixture().spec.scenes[0]!] },
+      spec: { ...specFixture(), scenes: [specFixture().scenes[0]!] },
     });
     renderProject(producer, projectFixture({ status: 'PLANNED', approved_brief_id: BRIEF_ID }), {
       ...storyboardRoutes(),
@@ -341,6 +342,39 @@ describe('Storyboard tab', () => {
     expect(await screen.findByRole('heading', { name: 'Storyboard v1' })).toBeInTheDocument();
     expect(scenes()).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Simpan sebagai storyboard v3' })).toBeInTheDocument();
+  });
+
+  it('says a stored version that no longer reads cannot be opened, and starts a new one', async () => {
+    const user = userEvent.setup();
+    const older = storyboardFixture({ id: '5c5c5c5c-5c5c-45c5-85c5-5c5c5c5c5c5c', version_number: 1 });
+    renderProject(producer, projectFixture({ status: 'PLANNED', approved_brief_id: BRIEF_ID }), {
+      ...storyboardRoutes(),
+      [`GET ${PROJECT_PATH}/storyboards`]: () => page([storyboardFixture({ version_number: 2, spec: null }), older]),
+    });
+    await openStoryboard();
+
+    expect(screen.getByTestId('storyboard-unreadable')).toHaveTextContent(
+      'Storyboard v2 tidak dapat dibuka: isinya tidak lagi memenuhi aturan storyboard saat ini',
+    );
+    expect(scenes()).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Simpan sebagai storyboard v3' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Buka v1' }));
+
+    expect(await screen.findByRole('heading', { name: 'Storyboard v1' })).toBeInTheDocument();
+    expect(screen.queryByTestId('storyboard-unreadable')).not.toBeInTheDocument();
+    expect(scenes()).toHaveLength(2);
+  });
+
+  it('shows a reader that a stored version no longer reads, with no editor', async () => {
+    renderProject(viewer, projectFixture({ status: 'PLANNED', approved_brief_id: BRIEF_ID }), {
+      ...storyboardRoutes(),
+      [`GET ${PROJECT_PATH}/storyboards`]: () => page([storyboardFixture({ spec: null })]),
+    });
+    await userEvent.click(await screen.findByRole('tab', { name: 'Storyboard' }));
+
+    expect(await screen.findByTestId('storyboard-unreadable')).toHaveTextContent('Storyboard v1 tidak dapat dibuka');
+    expect(screen.queryByTestId('storyboard-editor')).not.toBeInTheDocument();
   });
 
   it('waits for an approved brief before any storyboard', async () => {
@@ -357,7 +391,7 @@ describe('Storyboard tab', () => {
   });
 
   it('shows a reader the storyboard without a way to change it', async () => {
-    renderProject(viewer, projectFixture({ status: 'PLANNED', approved_brief_id: BRIEF_ID }), storyboardRoutes([storyboardFixture().spec]));
+    renderProject(viewer, projectFixture({ status: 'PLANNED', approved_brief_id: BRIEF_ID }), storyboardRoutes([specFixture()]));
     await openStoryboard();
 
     expect(scenes()).toHaveLength(2);
@@ -481,6 +515,42 @@ describe('Render & QA tab', () => {
     expect(failures.textContent).not.toContain(RLO);
     expect(screen.getByTestId('qa-warnings')).toHaveTextContent('Kenyaringan audio di luar');
     expect(screen.getByRole('button', { name: 'Render storyboard v1' })).toBeEnabled();
+  });
+
+  it('offers no render of a stored storyboard that no longer reads, and says why', async () => {
+    renderProject(producer, projectFixture({ status: 'PLANNED', approved_brief_id: BRIEF_ID }), {
+      [`GET ${PROJECT_PATH}/renders`]: () => page([]),
+      [`GET ${PROJECT_PATH}/storyboards`]: () => page([storyboardFixture({ spec: null })]),
+      [`GET ${PROJECT_PATH}/assets`]: () => jsonResponse({ items: [] }),
+      [`GET ${PROJECT_PATH}/briefs`]: () => page([approvedBrief()]),
+    });
+    await userEvent.click(await screen.findByRole('tab', { name: 'Render & QA' }));
+
+    expect(await screen.findByTestId('render-unreadable')).toHaveTextContent(
+      'Storyboard v1 tidak dapat dirender: isinya tidak lagi memenuhi aturan storyboard saat ini. Simpan versi baru di tab Storyboard.',
+    );
+    expect(screen.queryByRole('button', { name: /Render storyboard/ })).not.toBeInTheDocument();
+  });
+
+  it('says so when the API finds the storyboard no longer reads', async () => {
+    const user = userEvent.setup();
+    renderProject(producer, projectFixture({ status: 'PLANNED', approved_brief_id: BRIEF_ID }), {
+      [`GET ${PROJECT_PATH}/renders`]: () => page([]),
+      [`GET ${PROJECT_PATH}/storyboards`]: () => page([storyboardFixture()]),
+      [`GET ${PROJECT_PATH}/assets`]: () => jsonResponse({ items: [] }),
+      [`GET ${PROJECT_PATH}/briefs`]: () => page([approvedBrief()]),
+      [`POST ${PROJECT_PATH}/renders`]: () =>
+        jsonResponse({ code: 'STORYBOARD_UNREADABLE', message: 'No longer reads.', request_id: 'req-9' }, { status: 409 }),
+    });
+    await user.click(await screen.findByRole('tab', { name: 'Render & QA' }));
+
+    await user.click(await screen.findByRole('button', { name: 'Render storyboard v1' }));
+
+    expect(
+      await screen.findByText(
+        'Storyboard ini tidak lagi memenuhi aturan storyboard saat ini, sehingga tidak dapat dirender. Simpan versi baru di tab Storyboard, lalu render versi itu. (ID permintaan: req-9)',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('offers a reader the history but no render button', async () => {

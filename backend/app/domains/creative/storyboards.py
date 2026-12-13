@@ -16,11 +16,13 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import Clock
 from app.core.errors import Conflict, NotFound
+from app.core.logging import get_logger
 from app.core.pagination import decode_number_cursor, encode_number_cursor
 from app.domains.assets.views import user_names
 from app.domains.audit.unit_of_work import UnitOfWork
@@ -48,6 +50,7 @@ from app.domains.media.limits import MediaLimits
 from app.infrastructure.models import CreativeProject, Storyboard
 
 MAX_PAGE_SIZE = 100
+log = get_logger("kbt.creative.storyboards")
 # Statuses in which a new storyboard may be written (APPROVED and DELIVERED are finalized: reopen first).
 PLANNABLE = frozenset(
     {
@@ -66,7 +69,7 @@ class StoryboardView:
     project_id: uuid.UUID
     business_unit_id: uuid.UUID
     version_number: int
-    spec: StoryboardSpec
+    spec: StoryboardSpec | None  # None: the stored timeline no longer reads (see ``stored_spec``)
     spec_hash: str
     profile: str
     total_duration_s: Decimal
@@ -161,6 +164,17 @@ def storyboard_created_metadata(
     }
 
 
+def stored_spec(storyboard: Storyboard) -> StoryboardSpec | None:
+    """The version's timeline as stored, or None when it no longer reads under the current rules: it was
+    valid when written, but the rules may tighten since (or the row be damaged). Such a version is still
+    listed, so the others are, but it is neither opened nor rendered (``STORYBOARD_UNREADABLE``)."""
+    try:
+        return StoryboardSpec.model_validate(storyboard.spec)
+    except ValidationError as exc:
+        log.warning("storyboard_unreadable", storyboard_id=str(storyboard.id), errors=exc.error_count())
+        return None
+
+
 async def storyboard_views(session: AsyncSession, storyboards: Sequence[Storyboard]) -> list[StoryboardView]:
     names = await user_names(session, {storyboard.created_by for storyboard in storyboards})
     return [
@@ -169,7 +183,7 @@ async def storyboard_views(session: AsyncSession, storyboards: Sequence[Storyboa
             project_id=storyboard.project_id,
             business_unit_id=storyboard.business_unit_id,
             version_number=storyboard.version_number,
-            spec=StoryboardSpec.model_validate(storyboard.spec),
+            spec=stored_spec(storyboard),
             spec_hash=storyboard.spec_hash,
             profile=storyboard.profile,
             total_duration_s=storyboard.total_duration_seconds,

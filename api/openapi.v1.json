@@ -3800,7 +3800,14 @@
             "type": "string"
           },
           "spec": {
-            "$ref": "#/components/schemas/StoryboardSpec"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StoryboardSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "spec_hash": {
             "title": "Spec Hash",

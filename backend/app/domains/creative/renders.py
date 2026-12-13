@@ -53,6 +53,7 @@ from app.domains.creative.projects import (
 )
 from app.domains.creative.status import ProjectStatus, parse_status, require_transition
 from app.domains.creative.storyboard import StoryboardSpec, validate_storyboard
+from app.domains.creative.storyboards import stored_spec
 from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
@@ -267,7 +268,13 @@ class RenderService:
             raise Conflict(
                 "The project cannot be rendered in its current status.", code="INVALID_PROJECT_TRANSITION"
             )
-        spec = StoryboardSpec.model_validate(storyboard.spec)
+        spec = stored_spec(storyboard)
+        if spec is None:
+            raise Conflict(
+                "This storyboard version no longer reads under the current rules. Save a new version and "
+                "render that.",
+                code="STORYBOARD_UNREADABLE",
+            )
         catalog = await load_catalog(session, project, lock=True)
         checked = validate_storyboard(spec, catalog, project_id=project.id, limits=self._limits)
 
