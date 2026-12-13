@@ -27,8 +27,10 @@ PROFILES = "'landscape_1080p','vertical_1080p','square_1080'"
 PROJECT_STATUSES = (
     "'DRAFT','BRIEF_APPROVED','PLANNED','GENERATING','EDITING','QA','REVIEW','APPROVED','DELIVERED'"
 )
-# Where the agent worker may draft (docs/phase-2/DESIGN.md section 11): not while generating, not once final.
+# Where the agent worker may draft (docs/phase-2/DESIGN.md section 11): not while generating, not once final;
+# a storyboard only once a brief is approved.
 DRAFTABLE_STATUSES = "'DRAFT','BRIEF_APPROVED','PLANNED','EDITING','QA','REVIEW'"
+PLANNABLE_STATUSES = "'BRIEF_APPROVED','PLANNED','EDITING','QA','REVIEW'"
 UPLOAD_SOURCES = "'OWN','CLIENT_PROVIDED','LICENSED','AI_GENERATED'"
 ASSET_SOURCES = UPLOAD_SOURCES + ",'RENDERED'"
 UPLOAD_KINDS = "'VIDEO','IMAGE','AUDIO'"
@@ -660,12 +662,94 @@ def upgrade() -> None:
     )
 
     # The agent worker's drafting tools lock the project row and move it from BRIEF_APPROVED to PLANNED, nothing
-    # else (section 11). Its column grant cannot say which values it writes, so this restrictive policy holds it
-    # to projects it may draft in: it can neither change nor lock a generating or finalized project (row locks
-    # apply UPDATE policies), nor leave one generating, approved or delivered.
+    # else (section 11). This restrictive policy keeps its role off the rows of projects it may not draft in: it
+    # can neither lock nor change a generating or finalized project (row locks apply UPDATE policies). Which
+    # status changes it makes is app.guard_project_update's to hold (below).
     op.execute(
         "CREATE POLICY creative_projects_agent_drafts_only ON app.creative_projects AS RESTRICTIVE FOR UPDATE "
         f'TO "{agent}" USING (status IN ({DRAFTABLE_STATUSES})) WITH CHECK (status IN ({DRAFTABLE_STATUSES}))'
+    )
+
+    # A brief is approved by an update, through the API's approval (permission checked, audited): no role
+    # inserts one approved, or naming an approver. What an agent run drafts records the run, and nothing else
+    # claims one, so a person's version and an agent's are never confused. The agent worker drafts only into a
+    # project open to that draft: a brief while it is DRAFTABLE, a storyboard while it is PLANNABLE.
+    unapproved = "status = 'DRAFT' AND approved_by IS NULL AND approved_at IS NULL"
+    op.execute(
+        "CREATE POLICY creative_briefs_api_inserts_drafts ON app.creative_briefs AS RESTRICTIVE FOR INSERT "
+        f'TO "{runtime}" WITH CHECK ({unapproved} AND created_by_run_id IS NULL)'
+    )
+    op.execute(
+        "CREATE POLICY storyboards_api_inserts_drafts ON app.storyboards AS RESTRICTIVE FOR INSERT "
+        f'TO "{runtime}" WITH CHECK (created_by_run_id IS NULL)'
+    )
+    op.execute(
+        "CREATE POLICY creative_briefs_agent_inserts_run_drafts ON app.creative_briefs AS RESTRICTIVE FOR INSERT "
+        f'TO "{agent}" WITH CHECK ({unapproved} AND created_by_run_id IS NOT NULL AND EXISTS ('
+        "SELECT 1 FROM app.creative_projects p WHERE p.id = creative_briefs.project_id "
+        f"AND p.status IN ({DRAFTABLE_STATUSES})))"
+    )
+    op.execute(
+        "CREATE POLICY storyboards_agent_inserts_run_drafts ON app.storyboards AS RESTRICTIVE FOR INSERT "
+        f'TO "{agent}" WITH CHECK (created_by_run_id IS NOT NULL AND EXISTS ('
+        "SELECT 1 FROM app.creative_projects p WHERE p.id = storyboards.project_id "
+        f"AND p.status IN ({PLANNABLE_STATUSES})))"
+    )
+
+    # The workers' column grants on creative_projects cannot say which values they write either. This trigger
+    # holds each worker role to the only status changes it makes (sections 5.2 and 9): the agent worker's first
+    # storyboard plans a project whose brief was approved; the media worker starts QA, then passes or fails it.
+    # So no bug in a worker approves, delivers or reopens a project, requests a render or skips QA; a reopened
+    # project still names its approved version, so the approval check constraint alone would not stop that.
+    # A project also names its render output once, and only a render output asset. The API changes statuses for
+    # people (state machine checked, audited) and is not held; neither are superusers (operators). A login
+    # role that inherits a worker role is held like it. TG_ARGV: the agent worker role, the media worker role.
+    op.execute(
+        """
+        CREATE FUNCTION app.guard_project_update() RETURNS trigger
+            LANGUAGE plpgsql
+            SET search_path = pg_catalog, pg_temp
+        AS $$
+        DECLARE
+            worker text;
+            allowed boolean;
+        BEGIN
+            IF (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+                RETURN NEW;
+            END IF;
+            IF NEW.output_asset_id IS DISTINCT FROM OLD.output_asset_id AND (
+                OLD.output_asset_id IS NOT NULL
+                OR NOT EXISTS (
+                    SELECT 1 FROM app.assets a WHERE a.id = NEW.output_asset_id AND a.kind = 'RENDER_OUTPUT'
+                )
+            ) THEN
+                RAISE EXCEPTION 'a project names its render output once, and only a render output asset'
+                    USING ERRCODE = 'insufficient_privilege';
+            END IF;
+            IF NEW.status IS NOT DISTINCT FROM OLD.status THEN
+                RETURN NEW;
+            END IF;
+            IF pg_has_role(current_user, TG_ARGV[0], 'USAGE') THEN
+                worker := 'agent worker';
+                allowed := OLD.status = 'BRIEF_APPROVED' AND NEW.status = 'PLANNED';
+            ELSIF pg_has_role(current_user, TG_ARGV[1], 'USAGE') THEN
+                worker := 'media worker';
+                allowed := (OLD.status, NEW.status) IN (('EDITING', 'QA'), ('QA', 'REVIEW'), ('QA', 'EDITING'));
+            ELSE
+                RETURN NEW;
+            END IF;
+            IF NOT allowed THEN
+                RAISE EXCEPTION 'the % may not move a project from % to %', worker, OLD.status, NEW.status
+                    USING ERRCODE = 'insufficient_privilege';
+            END IF;
+            RETURN NEW;
+        END;
+        $$
+        """
+    )
+    op.execute(
+        "CREATE TRIGGER trg_creative_projects_guard BEFORE UPDATE ON app.creative_projects "
+        f"FOR EACH ROW EXECUTE FUNCTION app.guard_project_update('{agent}', '{media}')"
     )
 
     for statement in _runtime_grants(runtime) + _media_grants(media) + _agent_worker_grants(agent):
@@ -720,6 +804,7 @@ def _media_grants(role: str) -> list[str]:
         f"GRANT UPDATE (scan_status, {', '.join(WORKER_VERSION_COLUMNS)}, updated_at) ON app.asset_versions TO {r}",
         f"GRANT SELECT, INSERT ON app.version_inputs TO {r}",
         f"GRANT SELECT ON app.creative_projects TO {r}",
+        # QA starts, passes or fails; the first render names the output (held by app.guard_project_update).
         f"GRANT UPDATE (status, output_asset_id, updated_at, version) ON app.creative_projects TO {r}",
         f"GRANT SELECT ON app.project_assets, app.storyboards TO {r}",
         f"GRANT SELECT ON app.render_jobs TO {r}",
@@ -767,7 +852,8 @@ def _agent_worker_grants(role: str) -> list[str]:
         f"GRANT UPDATE (provider, version, started_at, last_seen_at) ON app.worker_heartbeats TO {r}",
         # Phase 2 drafting tools (docs/phase-2/DESIGN.md s11): read the project and its catalog, add drafts.
         f"GRANT SELECT ON app.creative_projects, app.project_assets TO {r}",
-        # Lock the project row, record changes, BRIEF_APPROVED -> PLANNED (see creative_projects_agent_drafts_only).
+        # Lock the project row, record changes, BRIEF_APPROVED -> PLANNED (held by creative_projects_agent_drafts_only
+        # and app.guard_project_update); drafts as their run's (creative_briefs/storyboards_agent_inserts_run_drafts).
         f"GRANT UPDATE (status, updated_at, version) ON app.creative_projects TO {r}",
         "GRANT SELECT (id, business_unit_id, kind, title, status, current_version_id, source, bound_project_id, "
         f"archived_at) ON app.assets TO {r}",
@@ -785,6 +871,7 @@ def downgrade() -> None:
         "app.project_assets, app.asset_versions, app.upload_intents, app.assets, app.creative_projects CASCADE"
     )
     op.execute("DROP FUNCTION IF EXISTS app.delivery_link_unit(uuid)")
+    op.execute("DROP FUNCTION IF EXISTS app.guard_project_update()")
     op.execute("DELETE FROM app.notifications WHERE kind NOT IN (" + OLD_NOTIFICATION_KINDS + ")")
     op.execute("ALTER TABLE app.notifications DROP CONSTRAINT notifications_kind_check")
     op.execute(

@@ -9,14 +9,26 @@ from __future__ import annotations
 import uuid
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import asyncpg
 import pytest
+from app.domains.creative.drafts import DRAFTABLE
+from app.domains.creative.status import TRANSITIONS, ProjectStatus
+from app.domains.creative.storyboards import PLANNABLE
 
 from tests.conftest import TestDatabase
 
 HASH = "b" * 64
+STATUSES = tuple(status.value for status in ProjectStatus)
+# The only status changes each worker makes (docs/phase-2/DESIGN.md sections 5.2 and 9). The agent worker's
+# first storyboard plans a project whose brief was approved (``add_storyboard_version``); the media worker
+# starts QA, then passes or fails it (``RenderProcessor``). Everything else is a person's decision, made
+# through the API.
+AGENT_MOVES = frozenset({("BRIEF_APPROVED", "PLANNED")})
+MEDIA_MOVES = frozenset({("EDITING", "QA"), ("QA", "REVIEW"), ("QA", "EDITING")})
+MOVE = "UPDATE app.creative_projects SET status = $2, updated_at = now(), version = version + 1 WHERE id = $1"
 PHASE2_UNIT_TABLES = {
     "creative_projects",
     "assets",
@@ -179,6 +191,94 @@ async def studio(admin_db: asyncpg.Connection, business_units: dict[str, uuid.UU
             "link": link,
         }
     return rows
+
+
+@pytest.fixture
+async def runs(admin_db: asyncpg.Connection, studio: dict[str, Any]) -> dict[str, uuid.UUID]:
+    """Per unit: an agent run working on a task (the drafts an agent writes record their run)."""
+    runs: dict[str, uuid.UUID] = {}
+    for code, unit in studio["units"].items():
+        task, run = uuid.uuid4(), uuid.uuid4()
+        await admin_db.execute(
+            "INSERT INTO app.tasks (id, business_unit_id, title, task_type, status, priority, requested_by) "
+            "VALUES ($1, $2, $3, 'GENERAL', 'ASSIGNED', 3, $4)",
+            task,
+            unit["unit"],
+            f"Task {code}",
+            studio["user"],
+        )
+        await admin_db.execute(
+            "INSERT INTO app.agent_runs (id, business_unit_id, task_id, agent_key, agent_version, mode, "
+            "status, requested_by, requester_mfa, idempotency_key, request_fingerprint, model_alias, "
+            "prompt_version, prompt_sha256, input_snapshot, created_at, updated_at) VALUES ($1, $2, $3, "
+            "'orchestrator', 2, 'PLAN_AND_EXECUTE', 'RUNNING', $4, false, $5, $6, 'planner', "
+            "'orchestrator.v2', $6, '{}'::jsonb, now(), now())",
+            run,
+            unit["unit"],
+            task,
+            studio["user"],
+            f"key-{run}",
+            HASH,
+        )
+        runs[code] = run
+    return runs
+
+
+async def _set_status(admin_db: asyncpg.Connection, unit: dict[str, Any], status: str) -> None:
+    """Put the unit's project in ``status`` (as superuser). It keeps naming an approved version, as a
+    reopened project does, so the approval check constraint never stops a change: only the guards do."""
+    await admin_db.execute(
+        "UPDATE app.creative_projects SET status = $2, approved_version_id = $3 WHERE id = $1",
+        unit["project"],
+        status,
+        unit["version"],
+    )
+
+
+def _brief(unit: dict[str, Any], user: uuid.UUID, run: uuid.UUID | None) -> dict[str, Any]:
+    """The row ``add_brief_version`` writes: a DRAFT, with the run that wrote it when an agent did."""
+    return {
+        "id": uuid.uuid4(),
+        "business_unit_id": unit["unit"],
+        "project_id": unit["project"],
+        "version_number": 1,
+        "objective": "Tujuan",
+        "audience": "Penonton",
+        "key_messages": ["Pesan"],
+        "target_duration_seconds": 30,
+        "profile": "vertical_1080p",
+        "status": "DRAFT",
+        "created_by": user,
+        "created_by_run_id": run,
+        "created_at": datetime.now(UTC),
+    }
+
+
+def _storyboard(unit: dict[str, Any], user: uuid.UUID, run: uuid.UUID | None) -> dict[str, Any]:
+    """The row ``add_storyboard_version`` writes after the fixture's version 1."""
+    return {
+        "id": uuid.uuid4(),
+        "business_unit_id": unit["unit"],
+        "project_id": unit["project"],
+        "version_number": 2,
+        "spec": "{}",
+        "spec_hash": HASH,
+        "profile": "landscape_1080p",
+        "total_duration_seconds": Decimal("4.5"),
+        "created_by": user,
+        "created_by_run_id": run,
+        "created_at": datetime.now(UTC),
+    }
+
+
+def _drafts(unit: dict[str, Any], user: uuid.UUID, run: uuid.UUID | None) -> dict[str, dict[str, Any]]:
+    return {"creative_briefs": _brief(unit, user, run), "storyboards": _storyboard(unit, user, run)}
+
+
+def test_worker_moves_are_project_transitions() -> None:
+    """What the database lets a worker do is a subset of the state machine the API enforces."""
+    for current, target in AGENT_MOVES | MEDIA_MOVES:
+        assert ProjectStatus(target) in TRANSITIONS[ProjectStatus(current)]
 
 
 # ---------------------------------------------------------------------- roles and row-level security
@@ -422,9 +522,58 @@ async def test_media_role_cannot_touch_what_it_is_not_trusted_with(
         await media_db.execute(statement)
 
 
+async def test_media_worker_moves_a_project_only_through_qa(
+    media_db: asyncpg.Connection, admin_db: asyncpg.Connection, studio: dict[str, Any]
+) -> None:
+    """A render starts QA, then passes it (REVIEW) or fails it (back to EDITING). The media worker's column
+    grant cannot say which values it writes: a trigger holds its role to those moves, so no bug in the
+    worker approves, delivers or reopens a project, starts a render or skips QA. A reopened project still
+    names its approved version, so the approval check constraint alone would not stop it."""
+    stock = studio["units"]["STOCK_VIDEO"]
+    for current in STATUSES:
+        for target in STATUSES:
+            await _set_status(admin_db, stock, current)
+            async with media_db.transaction():
+                await _in_unit(media_db, stock["unit"])
+                if target == current or (current, target) in MEDIA_MOVES:
+                    assert await media_db.execute(MOVE, stock["project"], target) == "UPDATE 1"
+                    continue
+                with pytest.raises(
+                    Denied, match=f"media worker may not move a project from {current} to {target}"
+                ):
+                    async with media_db.transaction():
+                        await media_db.execute(MOVE, stock["project"], target)
+
+
+async def test_media_worker_names_a_render_output_once(
+    media_db: asyncpg.Connection, studio: dict[str, Any]
+) -> None:
+    """The first successful render names the project's output asset; every later version is added to it."""
+    stock = studio["units"]["STOCK_VIDEO"]
+    output = uuid.uuid4()
+    name = "UPDATE app.creative_projects SET output_asset_id = $2, updated_at = now() WHERE id = $1"
+    async with media_db.transaction():
+        await _in_unit(media_db, stock["unit"])
+        await media_db.execute(
+            "INSERT INTO app.assets (id, business_unit_id, kind, title, status, source, created_at, "
+            "updated_at) VALUES ($1, $2, 'RENDER_OUTPUT', 'Project', 'READY', 'RENDERED', now(), now())",
+            output,
+            stock["unit"],
+        )
+        with pytest.raises(Denied, match="render output"):  # an uploaded clip is not a render output
+            async with media_db.transaction():
+                await media_db.execute(name, stock["project"], stock["asset"])
+        assert await media_db.execute(name, stock["project"], output) == "UPDATE 1"
+        assert await media_db.execute(name, stock["project"], output) == "UPDATE 1"  # unchanged
+        for other in (stock["asset"], None):
+            with pytest.raises(Denied, match="render output"):
+                async with media_db.transaction():
+                    await media_db.execute(name, stock["project"], other)
+
+
 # ---------------------------------------------------------------------- agent worker role
 async def test_agent_worker_reads_the_catalog_and_drafts(
-    agent_db: asyncpg.Connection, studio: dict[str, Any]
+    agent_db: asyncpg.Connection, studio: dict[str, Any], runs: dict[str, uuid.UUID]
 ) -> None:
     stock, client = studio["units"]["STOCK_VIDEO"], studio["units"]["CLIENT_SERVICES"]
     async with agent_db.transaction():
@@ -436,28 +585,75 @@ async def test_agent_worker_reads_the_catalog_and_drafts(
         assert [(row["id"], row["size_bytes"]) for row in catalog] == [(stock["asset"], 1000)]
         users = await agent_db.fetch("SELECT id, display_name, status FROM app.users")
         assert [row["id"] for row in users] == [studio["user"]]
-        await agent_db.execute(
-            "INSERT INTO app.creative_briefs (id, business_unit_id, project_id, version_number, objective, "
-            "audience, key_messages, target_duration_seconds, profile, status, created_by, created_at) "
-            "VALUES ($1, $2, $3, 1, 'Tujuan', 'Penonton', ARRAY['Pesan'], 30, 'vertical_1080p', 'DRAFT', $4, "
-            "now())",
-            uuid.uuid4(),
-            stock["unit"],
-            stock["project"],
-            studio["user"],
-        )
+        for table, row in _drafts(stock, studio["user"], runs["STOCK_VIDEO"]).items():
+            assert await agent_db.execute(*_insert(table, row)) == "INSERT 0 1"
         # A draft for another unit's project is refused by row-level security.
         with pytest.raises(Denied, match="row-level security"):
             await agent_db.execute(
-                "INSERT INTO app.creative_briefs (id, business_unit_id, project_id, version_number, "
-                "objective, audience, key_messages, target_duration_seconds, profile, status, created_by, "
-                "created_at) VALUES ($1, $2, $3, 1, 'x', 'x', ARRAY['x'], 30, 'vertical_1080p', 'DRAFT', $4, "
-                "now())",
-                uuid.uuid4(),
-                client["unit"],
-                client["project"],
-                studio["user"],
+                *_insert("creative_briefs", _brief(client, studio["user"], runs["CLIENT_SERVICES"]))
             )
+
+
+DraftOverrides = Callable[[uuid.UUID, uuid.UUID, datetime], dict[str, Any]]  # (user, run, now) -> columns
+APPROVALS: dict[str, tuple[str, DraftOverrides]] = {
+    # Approving a brief is a person's decision: an update, through the route that checks the approver and
+    # audits it. No role inserts one already approved.
+    "an approved brief": (
+        "creative_briefs",
+        lambda user, run, now: {"status": "APPROVED", "approved_by": user, "approved_at": now},
+    ),
+    "a brief naming its approver": ("creative_briefs", lambda user, run, now: {"approved_by": user}),
+}
+AGENT_FORGERIES: dict[str, tuple[str, DraftOverrides]] = APPROVALS | {
+    # What an agent writes says which run wrote it: it never passes for a person's version.
+    "a brief without its run": ("creative_briefs", lambda user, run, now: {"created_by_run_id": None}),
+    "a storyboard without its run": ("storyboards", lambda user, run, now: {"created_by_run_id": None}),
+}
+
+
+@pytest.mark.parametrize("case", list(AGENT_FORGERIES))
+async def test_agent_worker_inserts_only_drafts_of_its_run(
+    agent_db: asyncpg.Connection, studio: dict[str, Any], runs: dict[str, uuid.UUID], case: str
+) -> None:
+    """Grants cannot say which values an INSERT writes: restrictive policies hold the agent worker's role to
+    DRAFT briefs and storyboards that record their run, whatever its code does."""
+    table, overrides = AGENT_FORGERIES[case]
+    stock = studio["units"]["STOCK_VIDEO"]
+    run = runs["STOCK_VIDEO"]
+    row = _drafts(stock, studio["user"], run)[table] | overrides(studio["user"], run, datetime.now(UTC))
+    async with agent_db.transaction():
+        await _in_unit(agent_db, stock["unit"])
+        with pytest.raises(Denied, match="row-level security policy"):
+            await agent_db.execute(*_insert(table, row))
+
+
+async def test_agent_worker_drafts_only_into_projects_open_to_drafts(
+    agent_db: asyncpg.Connection,
+    admin_db: asyncpg.Connection,
+    studio: dict[str, Any],
+    runs: dict[str, uuid.UUID],
+) -> None:
+    """No brief while generating or once final, no storyboard before a brief is approved either: the same
+    statuses the drafting tools check (``DRAFTABLE``, ``PLANNABLE``), held in the database."""
+    stock = studio["units"]["STOCK_VIDEO"]
+    open_to = {
+        "creative_briefs": {status.value for status in DRAFTABLE},
+        "storyboards": {status.value for status in PLANNABLE},
+    }
+    for status in STATUSES:
+        await _set_status(admin_db, stock, status)
+        for table, row in _drafts(stock, studio["user"], runs["STOCK_VIDEO"]).items():
+            transaction = agent_db.transaction()
+            await transaction.start()
+            try:
+                await _in_unit(agent_db, stock["unit"])
+                if status in open_to[table]:
+                    assert await agent_db.execute(*_insert(table, row)) == "INSERT 0 1"
+                else:
+                    with pytest.raises(Denied, match="row-level security policy"):
+                        await agent_db.execute(*_insert(table, row))
+            finally:
+                await transaction.rollback()  # the next status writes the same version numbers
 
 
 @pytest.mark.parametrize(
@@ -501,40 +697,47 @@ async def test_agent_worker_cannot_touch_what_it_is_not_trusted_with(
         await agent_db.execute(statement)
 
 
-async def test_agent_worker_changes_only_projects_it_may_draft_in(
+async def test_agent_worker_only_plans_a_project(
     agent_db: asyncpg.Connection, admin_db: asyncpg.Connection, studio: dict[str, Any]
 ) -> None:
-    """The drafting tools lock the project row and move it from BRIEF_APPROVED to PLANNED. The agent worker's
-    restrictive policy keeps it away from generating and finalized projects, whatever its code does."""
+    """The drafting tools change a project's status in one way: the first storyboard plans a project whose
+    brief was approved. The agent worker's column grant cannot say which values it writes: a trigger holds its
+    role to that move, so no bug in the worker approves a brief, starts or ends QA, or leaves review."""
     stock = studio["units"]["STOCK_VIDEO"]
-    project = stock["project"]  # PLANNED
+    for current in sorted(status.value for status in DRAFTABLE):
+        for target in STATUSES:
+            await _set_status(admin_db, stock, current)
+            async with agent_db.transaction():
+                await _in_unit(agent_db, stock["unit"])
+                if target == current or (current, target) in AGENT_MOVES:
+                    assert await agent_db.execute(MOVE, stock["project"], target) == "UPDATE 1"
+                    continue
+                with pytest.raises(
+                    Denied, match=f"agent worker may not move a project from {current} to {target}"
+                ):
+                    async with agent_db.transaction():
+                        await agent_db.execute(MOVE, stock["project"], target)
+
+
+async def test_agent_worker_cannot_lock_projects_closed_to_drafts(
+    agent_db: asyncpg.Connection, admin_db: asyncpg.Connection, studio: dict[str, Any]
+) -> None:
+    """Row locks apply UPDATE policies: the agent worker reads a project being generated or already final but
+    can neither lock nor change it, so it never holds up the people working on it."""
+    stock = studio["units"]["STOCK_VIDEO"]
+    project = stock["project"]
     lock = "SELECT id FROM app.creative_projects WHERE id = $1 FOR NO KEY UPDATE"
-    change = (
-        "UPDATE app.creative_projects SET status = $2, updated_at = now(), version = version + 1 "
-        "WHERE id = $1"
-    )
-    async with agent_db.transaction():
-        await _in_unit(agent_db, stock["unit"])
-        assert await agent_db.fetchval(lock, project) == project
-        assert await agent_db.execute(change, project, "PLANNED") == "UPDATE 1"
-        for status in ("GENERATING", "APPROVED", "DELIVERED"):
-            with pytest.raises(Denied, match="row-level security"):
-                async with agent_db.transaction():
-                    await agent_db.execute(change, project, status)
-    for status in ("GENERATING", "APPROVED", "DELIVERED"):
-        await admin_db.execute(
-            "UPDATE app.creative_projects SET status = $2, approved_version_id = $3 WHERE id = $1",
-            project,
-            status,
-            stock["version"],
-        )
+    read = "SELECT status FROM app.creative_projects WHERE id = $1"
+    for status in STATUSES:
+        await _set_status(admin_db, stock, status)
         async with agent_db.transaction():
             await _in_unit(agent_db, stock["unit"])
-            read = "SELECT status FROM app.creative_projects WHERE id = $1"
-            assert await agent_db.fetchval(read, project) == status  # still readable
-            assert await agent_db.fetchval(lock, project) is None  # row locks apply UPDATE policies
-            assert await agent_db.execute(change, project, "PLANNED") == "UPDATE 0"
-            assert await agent_db.fetchval(read, project) == status
+            assert await agent_db.fetchval(read, project) == status  # always readable
+            if ProjectStatus(status) in DRAFTABLE:
+                assert await agent_db.fetchval(lock, project) == project
+            else:
+                assert await agent_db.fetchval(lock, project) is None
+                assert await agent_db.execute(MOVE, project, status) == "UPDATE 0"
 
 
 # ---------------------------------------------------------------------- API runtime role
@@ -761,6 +964,40 @@ async def test_runtime_role_cannot_insert_how_a_render_ends(
         await _in_unit(app_db, stock["unit"])
         with pytest.raises(Denied, match="row-level security policy"):
             await app_db.execute(*_insert("render_jobs", row))
+
+
+async def test_runtime_role_inserts_drafts_people_write(
+    app_db: asyncpg.Connection, studio: dict[str, Any]
+) -> None:
+    stock = studio["units"]["STOCK_VIDEO"]
+    async with app_db.transaction():
+        await _in_unit(app_db, stock["unit"])
+        for table, row in _drafts(stock, studio["user"], None).items():
+            assert await app_db.execute(*_insert(table, row)) == "INSERT 0 1"
+
+
+API_FORGERIES: dict[str, tuple[str, DraftOverrides]] = APPROVALS | {
+    # Only the agent worker writes what an agent run drafted.
+    "a brief claiming a run": ("creative_briefs", lambda user, run, now: {"created_by_run_id": run}),
+    "a storyboard claiming a run": ("storyboards", lambda user, run, now: {"created_by_run_id": run}),
+}
+
+
+@pytest.mark.parametrize("case", list(API_FORGERIES))
+async def test_runtime_role_inserts_only_unapproved_drafts_of_people(
+    app_db: asyncpg.Connection, studio: dict[str, Any], runs: dict[str, uuid.UUID], case: str
+) -> None:
+    """The API writes a person's brief as a DRAFT and approves it by an update (``approve``, audited): a
+    restrictive policy holds its INSERT to that, and to versions no agent run claims."""
+    table, overrides = API_FORGERIES[case]
+    stock = studio["units"]["STOCK_VIDEO"]
+    row = _drafts(stock, studio["user"], None)[table] | overrides(
+        studio["user"], runs["STOCK_VIDEO"], datetime.now(UTC)
+    )
+    async with app_db.transaction():
+        await _in_unit(app_db, stock["unit"])
+        with pytest.raises(Denied, match="row-level security policy"):
+            await app_db.execute(*_insert(table, row))
 
 
 async def test_delivery_link_unit_reveals_only_the_unit(
