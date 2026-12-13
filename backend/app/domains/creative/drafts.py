@@ -6,10 +6,11 @@ The worker has already checked the requester's permissions in the run's unit; wh
 when it may be written are the API's rules (``validate_brief``, ``add_brief_version``,
 ``add_storyboard_version``). Every version written here records the run.
 
-Drafts are written only while the project is a draft in progress (``DRAFTABLE``): never while it is
-generating, never once it is approved or delivered. The agent worker's database role is held to the same
-statuses by the restrictive policy ``creative_projects_agent_drafts_only``, which also hides other projects
-from its row locks.
+Drafts are written only while the project is a draft in progress (``DRAFTABLE``; storyboards ``PLANNABLE``):
+never while it is generating, never once it is approved or delivered. The database holds the agent worker's
+role to the same rules: restrictive INSERT policies admit only unapproved drafts of a run into projects open
+to them, ``creative_projects_agent_drafts_only`` keeps its updates and row locks on draftable projects, and
+the trigger ``trg_creative_projects_guard`` lets it move a project only from BRIEF_APPROVED to PLANNED.
 """
 
 from __future__ import annotations

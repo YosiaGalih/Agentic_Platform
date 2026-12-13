@@ -65,6 +65,7 @@ Healthcheck:
 | `render_output_detected` (error) | clamd mendeteksi sesuatu di video hasil render (`signature`). Inputnya bersih, jadi sandbox mungkin disusupi, atau ini false positive. | Perlakukan seperti `sandbox_result_invalid`. |
 | `render_plan_invalid` (error) | Storyboard yang lolos validasinya ditolak protokol sandbox yang lebih ketat. | Bug: laporkan dengan `render_id`. |
 | `render_leftovers_kept` | Storage tidak terjangkau saat menghapus objek render yang gagal. Objek di `prefix` tetap ada. | §10 |
+| `storyboard_unreadable` (API) | Versi storyboard tersimpan tidak lagi memenuhi aturan storyboard saat ini (`storyboard_id`, `errors` = jumlah kesalahan). | §10 |
 | `sandbox.job_abandoned` | Sandbox melepas job yang direktorinya dihapus worker (timeout, lease hilang, worker restart). | Sesekali wajar. Bila sering, cari `media_job_transient_failure` di log worker. |
 | `sandbox.claim_failed`, `sandbox.result_not_written` | Sandbox tidak bisa mengklaim job atau menulis hasilnya. Field `error` berisi nama errno, misalnya `ENOSPC`. Worker menganggapnya timeout dan mencoba ulang. | Periksa ruang dan izin volume spool (§5). |
 | `media_purge_done` | Hasil purge: jumlah per jenis, plus `errors`. | Bila `errors` tidak kosong → §8 |
@@ -246,6 +247,14 @@ Render yang gagal menghapus objek di kuncinya (`<unit>/<aset>/<versi>/{output.mp
 `kbt-media`). Bila storage tidak terjangkau saat itu (`render_leftovers_kept`), objek tetap ada dan tidak
 dirujuk versi mana pun; hapus dengan kunci root storage seperti §8. Versi hasil render tidak pernah `SCANNING`,
 jadi tidak ada versi render yang tertahan; render aktif tanpa job digagalkan reclaim (`media_render_stranded`).
+
+**Storyboard yang tidak lagi terbaca.** Versi storyboard tidak pernah diubah. Rilis yang memperketat aturan
+storyboard bisa membuat versi lama melanggar aturan baru. API tetap mendaftarkan versi itu dengan `spec: null`
+(log `storyboard_unreadable`, tanpa isi storyboard), editor tidak membukanya, dan request render-nya ditolak
+409 `STORYBOARD_UNREADABLE` sebelum job dibuat. Pengguna cukup menyimpan versi baru. Lonjakan
+`storyboard_unreadable` setelah rilis berarti rilis itu mengubah aturan tanpa memperhitungkan versi lama.
+Perbaiki di rilis berikutnya (migrasi data yang membuat versi baru, atau aturan yang tetap membaca versi lama).
+Jangan ubah baris `storyboards` dengan tangan: `spec_hash` dan render yang sudah ada merujuk isinya.
 
 Untuk melihat render terakhir di lokal:
 

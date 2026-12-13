@@ -1274,6 +1274,47 @@ meminta URL baru saat event `error`/kedaluwarsa dan melanjutkan di `currentTime`
 8. **Commit:** `feat(phase-2): creative studio project list and studio texts`, `feat(phase-2): creative studio
    project page from brief to rendered version`, `test(phase-2): creative studio components, storyboard spec
    against OpenAPI, video player`, dan commit E2E + dokumentasi ini.
+9. **Review independen M2** (Task 8–13; tanpa Critical, satu Important, dua Minor, lima rekomendasi). Keputusan:
+   - *Important — role worker agent lebih longgar daripada yang didokumentasikan* (bisa menyisipkan brief
+     berstatus disetujui, dan memindahkan proyek di antara status draf, termasuk saat render). **Diperbaiki** di
+     database (DESIGN §9 as-built review M2): trigger `trg_creative_projects_guard` membatasi perpindahan status
+     per role worker, policy INSERT *restrictive* untuk brief dan storyboard role API dan worker agent, dan
+     `output_asset_id` hanya diisi sekali ke aset `RENDER_OUTPUT`. Rekomendasi 2 (pola yang sama untuk
+     `kbt_media`) ikut di trigger yang sama. Tes: setiap pasangan status untuk kedua worker, penolakan
+     persetujuan dan run id palsu untuk kedua role, serta kunci baris pada proyek yang tertutup.
+   - *Rekomendasi 4 — satu spec tersimpan yang tidak lagi valid membuat daftar storyboard 500.* **Diperbaiki**:
+     versi itu terdaftar dengan `spec: null`, render-nya ditolak 409 `STORYBOARD_UNREADABLE`, dan UI
+     menjelaskannya (DESIGN §7, MEDIA_OPERATIONS §10).
+   - *Minor 1 dan Rekomendasi 3 — URL hanya diperbarui lebih awal saat play.* **Diperbaiki**: seek dan `waiting`
+     juga memperbarui URL yang hampir habis, dan kegagalan URL yang sedang diganti diabaikan. E2E baru di browser
+     sungguhan: jam halaman dimajukan 5 menit dengan `page.clock`, lalu seek pada video yang dijeda meminta URL
+     baru dan mendarat di posisi yang diminta, tetap dijeda. Karena hanya jam halaman yang maju, tes menunggu
+     detik server berganti: storage menandatangani per detik, jadi dua URL dalam detik yang sama identik.
+   - *Minor 2 — pemutar membandingkan `expires_at` server dengan jam browser.* **Diperbaiki**: respons URL
+     bertanda tangan membawa `expires_in_seconds`, dan pemutar menghitung tenggat dari saat ia meminta URL.
+   - *Rekomendasi 5 — kuota render per pengguna atau unit.* Ditunda: satu render aktif per proyek dan brief yang
+     harus disetujui sudah membatasi beban. Dicatat untuk saat pemakaian tumbuh.
+   - *Ditolak dinilai reviewer, diputuskan di sini:*
+     - Tanpa kuota render per pengguna: sama dengan Rekomendasi 5.
+     - Thumbnail daftar versi untuk pemegang `creative.read` tanpa `assets.read`: diterima. Resolusi penuh render
+       yang sama juga hanya butuh `creative.read`, jadi tidak ada eskalasi.
+     - Kunci idempotensi yang dipakai ulang setelah pengguna kehilangan unit render aslinya menghasilkan 409
+       `CONFLICT` umum: diterima, karena jarang terjadi dan tidak membocorkan apa pun.
+     - Render basi yang menimpa kunci deterministik setelah kehilangan lease: diterima. Lease diperiksa saat
+       mencatat, dan pembuangan dijaga status.
+     - `usableVersionId` memakai `latest_version`: setara selama upload selalu versi 1. Periksa lagi bila upload
+       ulang versi ditambahkan.
+     - Upload materi klien tidak memeriksa `creative.read` pada proyek: tidak bisa dieksploitasi dengan policy
+       sekarang, karena setiap role yang punya `assets.upload` juga punya `creative.read` dan `creative.edit`
+       di unit yang sama (`_MEDIA_PRODUCER`, Owner, Administrator). Bila policy memisahkannya, tambahkan
+       pemeriksaan `creative.edit` di `UploadService._require_project` beserta tes ditolaknya.
+     - Pesan "Render … dimulai" saat request diulang untuk render yang sudah selesai: diterima, karena klik
+       berikutnya memulihkan keadaan.
+     - Ambang QA hitam/beku untuk footage gelap atau diam, dan font tanpa emoji/CJK: keputusan produk yang sudah
+       terdokumentasi (§19, laporan validasi).
+   - *Hasil lokal setelah perbaikan:* backend 2372 lulus (cakupan 93,88%, dijalankan sendirian), Vitest 304
+     (`videoPlayer.test.tsx` 13, `studioProduction.test.tsx` 16), E2E 27 (`phase2-studio.spec.ts` 5), serta
+     lint, mypy/tsc, bandit, pip-audit, npm audit, bundle canary, gitleaks, dan unicode scan.
 
 ---
 

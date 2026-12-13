@@ -384,6 +384,10 @@ scene: { asset_version_id, kind VIDEO|IMAGE, in_s?, out_s?, duration_s 0.5..60 (
 - Validasi bisnis di service: aset satu unit dengan proyek, `CLEAN`, dipilih ke proyek, jenis cocok,
   `in_s < out_s ≤ durasi aset`, total durasi ≤ 180 detik setelah crossfade. As-built Task 9: aturan tambahan
   di §19 #17; semua masalah dilaporkan sekaligus sebagai 409 `STORYBOARD_INVALID` dengan `field_errors`.
+- *As-built (review M2):* versi storyboard immutable, jadi rilis yang memperketat aturan bisa membuat versi
+  lama tidak lagi terbaca. Versi seperti itu tetap terdaftar dengan `spec: null` (log `storyboard_unreadable`
+  hanya berisi id dan jumlah kesalahan), tidak bisa dibuka di editor, dan render-nya ditolak 409
+  `STORYBOARD_UNREADABLE` sebelum job dibuat. Pengguna menyimpan versi baru.
 - **Argv builder** hanya menerima enum, angka yang sudah dibatasi, dan path workspace yang ia buat sendiri.
   Teks overlay ditulis ke file workspace dan dipakai lewat `drawtext=textfile=…:expansion=none` dengan font
   yang dibundel di image (lisensi OFL disertakan) — teks tidak pernah menjadi bagian filtergraph. Filtergraph
@@ -519,9 +523,27 @@ memegang kunci tanda tangan storage.
 - `UPDATE (status, updated_at, version)` pada `creative_projects`.
 
 Policy *restrictive* `creative_projects_agent_drafts_only` menahan `UPDATE` dan kunci baris role itu pada
-proyek berstatus `DRAFT`…`REVIEW`, sebelum dan sesudah perubahan. Jadi bug di worker agent tidak bisa
-menyetujui, mengirim, atau mengubah proyek yang sedang dirender atau sudah final. Karena tidak punya
-`UPDATE` pada aset, worker tidak bisa mengunci baris aset (`FOR SHARE`). Akibatnya ada di §19 #18.
+proyek berstatus `DRAFT`…`REVIEW` selain `GENERATING`, sebelum dan sesudah perubahan; proyek lain tidak
+terjangkau kunci barisnya. Karena tidak punya `UPDATE` pada aset, worker tidak bisa mengunci baris aset
+(`FOR SHARE`). Akibatnya ada di §19 #18.
+
+*As-built (review M2):* policy itu saja masih membiarkan worker agent memindahkan status ke mana pun di
+antara status-status itu, dan grant INSERT tidak membatasi nilai yang ditulis. Kini penjagaannya ada di database:
+- Trigger `trg_creative_projects_guard` (`app.guard_project_update()`, `BEFORE UPDATE`) membatasi perpindahan
+  status per role. Worker agent hanya boleh `BRIEF_APPROVED → PLANNED` (storyboard pertama). Worker media
+  (`UPDATE (status, output_asset_id, updated_at, version)`) hanya boleh `EDITING → QA`, `QA → REVIEW`, dan
+  `QA → EDITING`. Perpindahan lain ditolak dengan `insufficient_privilege`; role API tidak dibatasi trigger
+  ini (aturannya ada di service, §5.2).
+- Trigger yang sama membuat proyek menamai `output_asset_id` sekali saja, dan hanya ke aset `RENDER_OUTPUT`.
+- Policy INSERT *restrictive*: role API hanya menyisipkan brief dan storyboard orang (tanpa
+  `created_by_run_id`; brief berstatus `DRAFT`, belum disetujui). Worker agent hanya menyisipkan draf sebuah run
+  (dengan `created_by_run_id`; brief belum disetujui), dan hanya ke proyek yang terbuka: brief ke proyek
+  `DRAFT`…`REVIEW`, storyboard ke proyek `BRIEF_APPROVED`…`REVIEW`, keduanya selain `GENERATING`.
+
+Jadi bug atau pernyataan palsu di worker agent tidak bisa menyetujui brief, memindahkan proyek selain
+merencanakannya, menulis atas nama orang, atau menulis ke proyek berstatus `GENERATING`, `APPROVED`, atau
+`DELIVERED`. Bug di worker media tidak bisa menyetujui atau mengirim proyek, atau mengarahkan proyek ke aset
+output lain.
 
 ## 10. Permission dan role (perubahan kebijakan — disetujui bersama dokumen ini)
 
@@ -609,6 +631,11 @@ setiap pemegang `creative.edit` juga memegang `assets.read`.
     QA. Komentar bercap waktu dan keputusan review menyusul di Task 14, tab Delivery di Task 15.
   - Pemutar meminta URL baru saat `error` atau saat URL hampir kedaluwarsa, lalu melanjutkan di posisi yang sama.
     Penyegaran dibatasi sekali per 60 detik.
+  - *As-built (review M2):* respons URL bertanda tangan kini membawa `expires_in_seconds`. Pemutar menghitung
+    masa berlaku dari saat ia meminta URL, dengan jam browser sendiri, sehingga jam perangkat yang berbeda dari
+    server tidak membuatnya memperbarui URL terus-menerus atau terlambat. URL yang hampir habis juga diperbarui
+    sebelum seek dan saat pemutar menunggu data, bukan hanya saat play. Kegagalan URL yang sedang diganti
+    diabaikan.
 
 ## 14. Audit
 - **Event baru:**

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Response } from '@playwright/test';
 
 import { apiCall, collectCspViolations, fetchAsset, SCAN_TIMEOUT, upload, uploadThrough, waitUntilReady } from './media';
 import { appOrigin, signIn } from './support';
@@ -30,6 +30,10 @@ let briefId: string | null = null;
 function projectPath(): string {
   expect(projectId, 'the project must have been created by the first scenario').not.toBeNull();
   return `/studio/${projectId}`;
+}
+
+function isMediaUrl(response: Response): boolean {
+  return response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/media-url');
 }
 
 async function openTab(page: Page, name: string) {
@@ -179,9 +183,7 @@ test('The operator storyboards two clips, the photo and music; the render passes
   await expect(detail.getByTestId('rights-summary')).toContainText('0 dari 4 input');
 
   // The full-resolution output is signed only when asked for, same-origin, and decodes in the browser.
-  const signedPlay = page.waitForResponse(
-    (response) => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/media-url'),
-  );
+  const signedPlay = page.waitForResponse(isMediaUrl);
   await detail.getByRole('button', { name: 'Putar v1 (resolusi penuh)' }).click();
   const playResponse = await signedPlay;
   expect(playResponse.status()).toBe(200);
@@ -210,6 +212,50 @@ test('The operator storyboards two clips, the photo and music; the render passes
   const head = (await readFile(await saved.path())).subarray(4, 8).toString('latin1');
   expect(head).toBe('ftyp');
 
+  expect(violations).toEqual([]);
+});
+
+test('A paused version asks for a new URL before a seek at the end of the URL life, and lands where asked', async ({
+  page,
+}) => {
+  await signIn(page, 'client@kbt.test', 'Client Creative Demo');
+  const violations = collectCspViolations(page);
+  // The player measures a URL's life with the page's own clock (review M2), which this test moves ahead.
+  await page.clock.install();
+  await page.goto(projectPath());
+  await openTab(page, 'Versi');
+  const detail = page.getByTestId('version-detail');
+
+  const signedPlay = page.waitForResponse(isMediaUrl);
+  await detail.getByRole('button', { name: 'Putar v1 (resolusi penuh)' }).click();
+  const firstUrl = ((await (await signedPlay).json()) as { url: string }).url;
+  const player = detail.getByTestId('version-player');
+  await expect(player).toHaveAttribute('src', firstUrl);
+  await expect
+    .poll(() => player.evaluate((video: HTMLVideoElement) => video.readyState), { timeout: 15_000 })
+    .toBeGreaterThanOrEqual(1);
+  await player.evaluate((video: HTMLVideoElement) => video.pause());
+
+  // Five minutes on, the URL is at the end of its life: the seek gets a new one before reading. Only the
+  // page's clock moves; storage signs to the second, so let the server's second change too, or the new URL
+  // would be the same as the old one.
+  await page.clock.setSystemTime(Date.now() + 5 * 60_000);
+  await page.waitForTimeout(1_100);
+  const renewed = page.waitForResponse(isMediaUrl);
+  await player.evaluate((video: HTMLVideoElement) => {
+    video.currentTime = 3.2;
+  });
+  const renewedResponse = await renewed;
+  expect(renewedResponse.status()).toBe(200);
+  expect(renewedResponse.request().postDataJSON()).toEqual({ purpose: 'PLAY' });
+  const secondUrl = ((await renewedResponse.json()) as { url: string }).url;
+  expect(secondUrl).not.toBe(firstUrl);
+  expect(new URL(secondUrl).origin).toBe(appOrigin);
+  await expect(player).toHaveAttribute('src', secondUrl);
+
+  // The new URL continues where the seek asked, still paused.
+  await expect.poll(() => player.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeCloseTo(3.2, 1);
+  expect(await player.evaluate((video: HTMLVideoElement) => video.paused)).toBe(true);
   expect(violations).toEqual([]);
 });
 
