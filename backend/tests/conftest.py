@@ -305,10 +305,11 @@ class Harness:
         """Release a resource (e.g. a worker's own database engine) when the test ends."""
         self._closers.append(closer)
 
-    def client(self, **headers: str) -> httpx.AsyncClient:
-        """A browser-like client with its own cookie jar (same-origin requests by default)."""
+    def client(self, *, client_ip: str = "127.0.0.1", **headers: str) -> httpx.AsyncClient:
+        """A browser-like client with its own cookie jar (same-origin requests by default), connecting from
+        ``client_ip`` (what the API sees behind the edge)."""
         client = httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=self.app),
+            transport=httpx.ASGITransport(app=self.app, client=(client_ip, 50_000)),
             base_url="https://testserver",
             headers={"Origin": APP_ORIGIN, "Sec-Fetch-Site": "same-origin"} | headers,
         )

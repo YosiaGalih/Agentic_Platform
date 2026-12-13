@@ -2,9 +2,9 @@
 
 - **Lingkup:** media worker (`python -m app.media_worker`), sandbox FFmpeg (`media-sandbox`), clamd (`clamav`),
   volume spool (`mediaspool`), dan purge retensi. Berlaku untuk lokal (Docker Compose). Bagian produksi ditandai
-  **[PRODUKSI]** dan belum tervalidasi karena belum ada lingkungan produksi. Task 17 melengkapi runbook ini
-  dengan storage dan delivery.
-- **Terkait:** `docs/phase-2/DESIGN.md` §4–§8 dan §15, as-built Task 4–5, 11, dan 12 di
+  **[PRODUKSI]** dan belum tervalidasi karena belum ada lingkungan produksi. Review dan link delivery ada di
+  §11–§12; Task 17 melengkapi runbook ini dengan storage.
+- **Terkait:** `docs/phase-2/DESIGN.md` §4–§8 dan §15, as-built Task 4–5, 11, 12, 14, dan 15 di
   `docs/phase-2/IMPLEMENTATION_PLAN.md`, `INCIDENT_RESPONSE.md`, `SECRET_MANAGEMENT.md`.
 
 ## 1. Komponen
@@ -322,3 +322,43 @@ yang ditulis orang). Riwayatnya juga tersedia di `GET /api/v1/creative-projects/
 | `PROJECT_NOT_FINALIZED` | Hanya proyek `APPROVED`/`DELIVERED` yang dibuka kembali. | Tidak ada. |
 | `REVISION_LIMIT` | Proyek sudah memakai 1000 ronde revisi. | Mulai proyek baru. Jangan ubah `revision_round` dengan tangan. |
 | `VERSION_ALREADY_DECIDED` | Versi yang sedang ditinjau sudah punya keputusan. Mesin status tidak pernah menghasilkan keadaan ini. | Perlakukan sebagai insiden (`INCIDENT_RESPONSE.md`): cari siapa yang mengubah status proyek di luar API. |
+
+## 12. Link delivery
+
+Aturan lengkapnya ada di DESIGN §5.4 (as-built Task 15). Rahasia link hanya ditampilkan sekali saat link
+dibuat. Database hanya menyimpan hash SHA-256-nya, jadi **link yang hilang tidak bisa dipulihkan**: cabut lalu
+buat link baru.
+
+**Klien melapor link tidak bisa dipakai.** Klien selalu melihat jawaban yang sama
+(`DELIVERY_UNAVAILABLE`). Sebab sebenarnya ada di audit:
+
+```bash
+PGPASSWORD="$(cat .secrets/postgres_password)" docker compose exec -T -e PGPASSWORD postgres psql -U postgres -d kbt \
+  -c "SELECT occurred_at, reason_code FROM app.audit_logs WHERE action = 'delivery.link.redeem_denied' AND resource_id = '<link_id>' ORDER BY seq DESC LIMIT 20;"
+```
+
+| `reason_code` | Arti | Tindakan |
+|---|---|---|
+| `wrong_secret` | Rahasia tidak cocok, misalnya URL terpotong saat disalin. | Minta klien menyalin URL lengkap, termasuk bagian setelah `#`. |
+| `locked` | 10 rahasia salah; link terkunci untuk selamanya. Id link ada di path URL, jadi orang yang tidak memegang rahasia pun bisa menguncinya. | Buat link baru. Bila banyak link terkunci, perlakukan sebagai insiden (`INCIDENT_RESPONSE.md`). |
+| `expired`, `used_up` | Masa berlaku atau jatah unduhan habis. | Buat link baru. |
+| `revoked` | Dicabut manual, atau `SUPERSEDED` karena versi lain disetujui (§11). | Buat link ke versi yang disetujui. |
+| `superseded` | Versi link bukan lagi versi yang disetujui, tetapi link belum tercabut. Persetujuan selalu mencabutnya, jadi ini tidak terjadi lewat API. | Perlakukan sebagai insiden: cari siapa yang mengubah `approved_version_id` di luar API. |
+| `rights_not_confirmed` | Hak pakai salah satu input dicabut atau di-reset setelah link dibuat. | Pemegang `creative.approve` meninjau hak pakai input versi itu. Link langsung bekerja lagi begitu semua input `CONFIRMED`. |
+| `not_ready` | File versi tidak lagi `CLEAN`. | Periksa versi itu seperti upload yang dikarantina (§7). |
+| `unknown_link` | Tidak ada link dengan id itu. | Periksa apakah URL-nya utuh. |
+
+**429 saat redeem.** Batasnya 30 percobaan per IP dan 30 per link, masing-masing per 10 menit
+(`DELIVERY_REDEEM_RATE_LIMIT_PER_IP`, `DELIVERY_REDEEM_RATE_LIMIT_PER_LINK`, 1–300). Batas ini dicatat di log
+(`rate_limited`, bucket `delivery_redeem_ip` atau `delivery_redeem_link`), bukan di audit. Jangan menaikkannya
+untuk satu klien: tunggu jendela berikutnya (`Retry-After`).
+
+**503 saat redeem** berarti Redis tidak terjangkau. Redeem sengaja gagal-tertutup; pulihkan Redis.
+
+**Mencabut link** (`DELETE /api/v1/creative-projects/{id}/deliveries/{link_id}`) berlaku seketika dan tidak
+butuh step-up. URL unduhan yang sudah diterbitkan sebelum pencabutan tetap berlaku sampai habis (maksimal 5
+menit).
+
+**Privasi.** `app.delivery_downloads` hanya menyimpan jaringan klien (/24 IPv4, /48 IPv6) dan dihapus setelah
+satu tahun (§8). Audit menyimpan IP lengkap untuk setiap event, termasuk redeem. Masa simpan dan pseudonimisasinya
+masih keputusan terbuka (ADR-005).

@@ -25,6 +25,8 @@ from app.domains.creative.renders import RenderService
 from app.domains.creative.review import ReviewService
 from app.domains.creative.storyboards import StoryboardService
 from app.domains.creative.versions import VersionService
+from app.domains.delivery.redeem import RedeemService
+from app.domains.delivery.service import DeliveryService
 from app.domains.identity.admin import UserAdminService
 from app.domains.identity.authz import Authorizer
 from app.domains.identity.login import LoginService
@@ -67,6 +69,8 @@ class Services:
     creative_renders: RenderService
     creative_versions: VersionService
     creative_review: ReviewService
+    deliveries: DeliveryService
+    delivery_redeem: RedeemService
 
     @classmethod
     def build(
@@ -160,6 +164,20 @@ class Services:
             creative_versions=VersionService(authorizer=authorizer, clock=clock, media_urls=media_urls),
             creative_review=ReviewService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            deliveries=DeliveryService(
+                authorizer=authorizer,
+                clock=clock,
+                has_fresh_mfa=sessions.has_fresh_mfa,
+                base_url=settings.app_base_url,
+            ),
+            delivery_redeem=RedeemService(
+                database=database,
+                audit=audit,
+                limiter=limiter,
+                media_urls=media_urls,
+                clock=clock,
+                settings=settings,
             ),
         )
 

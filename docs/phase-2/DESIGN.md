@@ -298,6 +298,53 @@ sehingga riwayat versi tetap dalam satu proyek.
 - `revoked_by` = penyetuju. Setiap link mendapat satu event `delivery.link.revoked` dengan metadata alasan,
   id proyek, versi link, dan versi yang disetujui. Jawaban persetujuan menyebut `superseded_links`.
 
+*As-built (Task 15), membuat, mendaftar, dan mencabut link:*
+- `POST …/deliveries` menerima `expires_in_hours` (1–720, default 72), `max_downloads` (1–20, default 5), dan
+  `label` (satu baris ≤ 80; kosong berarti tanpa label). Jawabannya 201 {`link`, `url`, `project`}.
+- Urutan jawaban: 400 → 404 → 403 (diaudit) → 401 step-up → 409. Kode 409-nya:
+  - `PROJECT_NOT_APPROVED`;
+  - `RIGHTS_NOT_CONFIRMED`, dengan pesan "X of Y inputs …";
+  - `DELIVERY_LINK_LIMIT`.
+- Link aktif dihitung dengan aturan yang sama dengan pencabutan `SUPERSEDED`. Pembuatan mengunci baris proyek
+  lebih dulu, jadi dua pembuatan bersamaan tidak melewati batas 10.
+- Tanpa `Idempotency-Key`. Jawaban ulang harus memuat rahasia yang sama, padahal yang disimpan hanya hash-nya.
+  Link yang hilang karena retry tetap terlihat di daftar dan bisa dicabut.
+- `GET …/deliveries` (`creative.read`, terbaru dulu, cursor) menampilkan:
+  - `state`, yang pertama berlaku dari `REVOKED`, `LOCKED`, `USED_UP`, `EXPIRED`, lalu `ACTIVE`;
+  - hitungan unduhan dan percobaan gagal;
+  - siapa yang membuat dan mencabut.
+
+  Daftar ini tidak pernah memuat rahasia, hash, atau URL.
+- `DELETE …/deliveries/{link_id}` butuh `deliveries.manage`, **tanpa step-up**, karena hanya mencabut akses.
+  Jawabannya 200 dengan link itu. Mencabut ulang tidak mengubah apa pun dan tidak diaudit lagi. Link milik
+  proyek lain → 404.
+
+*As-built (Task 15), redeem `POST /api/v1/deliveries/{link_id}/redeem` {`secret` ≤ 128}:*
+- Sebelum link dibaca, request memakai dua rate limit Redis, masing-masing per 10 menit:
+  - per IP: `DELIVERY_REDEEM_RATE_LIMIT_PER_IP`, 30;
+  - per link: `DELIVERY_REDEEM_RATE_LIMIT_PER_LINK` (setting baru), 30, dari IP mana pun.
+
+  Tanpa Redis → 503. Melewati batas → 429 + `Retry-After`; ini hanya di-log, tidak diaudit.
+- Urutan pemeriksaan (link dikunci `FOR UPDATE`; baris proyek hanya dibaca, tidak dikunci, sehingga urutan
+  kunci tetap):
+  1. link terkunci;
+  2. rahasia, dibandingkan dengan waktu konstan. Rahasia salah menambah `failed_attempts`, dan yang ke-10
+     mengunci link. Keduanya di-commit sebelum penolakan;
+  3. dicabut, unduhan habis, atau kedaluwarsa;
+  4. versi link = `approved_version_id` proyek saat ini;
+  5. file versi `CLEAN`;
+  6. semua input `CONFIRMED`.
+- Proyek yang dibuka kembali tetap menamai versi yang disetujui, jadi link-nya tetap bisa dipakai sampai versi
+  lain disetujui (as-built Task 14, §5.2).
+- Jawaban sukses: {`url`, `filename` = "<judul proyek> v<n>.mp4", `expires_at`, `expires_in_seconds`}, dengan
+  URL `attachment` 5 menit. `delivery_downloads` mencatat jaringan klien dari alamat yang dilihat API (edge
+  meneruskan IP asli lewat `X-Forwarded-For`).
+- Semua penolakan menjawab 404 `DELIVERY_UNAVAILABLE` dengan body yang sama.
+- CSRF tetap berlaku: Origin harus origin aplikasi. Bila cookie sesi ikut terkirim, token CSRF juga wajib, jadi
+  halaman publik harus memanggil dengan `credentials: "omit"` (Task 16).
+- Risiko yang diterima: siapa pun yang tahu id link (ada di path URL, tidak rahasia) bisa menguncinya dengan 10
+  rahasia salah. Penanganannya adalah membuat link baru (runbook MEDIA_OPERATIONS §12).
+
 ### 5.5 Hak pakai (keputusan pemilik produk)
 - Setiap aset punya `rights_status`:
   - `UNCONFIRMED` (default);
@@ -655,6 +702,9 @@ setiap pemegang `creative.edit` juga memegang `assets.read`.
   - `POST …/{id}/versions/{version_id}/media-url`.
 - **Publik:** `POST /deliveries/{id}/redeem` (masuk `PUBLIC_ROUTES`, rate limit Redis, gagal-tertutup bila
   Redis tak tersedia).
+- *As-built (Task 15):* `POST/GET /creative-projects/{id}/deliveries`,
+  `DELETE /creative-projects/{id}/deliveries/{link_id}`, dan publik `POST /deliveries/{link_id}/redeem`
+  (rinciannya di §5.4).
 - `api/openapi.v1.json` diperbarui; route inventory test diperbarui.
 
 ## 13. Frontend
@@ -707,6 +757,19 @@ setiap pemegang `creative.edit` juga memegang `assets.read`.
     `link.redeem_denied` (via `record_independent`), `link.locked`;
     - *as-built (Task 14):* `delivery.link.revoked` karena `SUPERSEDED` ditulis per link, dengan alasan, id
       proyek, versi link, dan versi yang disetujui;
+    - *as-built (Task 15):*
+      - `delivery.link.created`: id proyek, versi (id dan nomor), `expires_at`, `max_downloads`, status
+        proyek sebelum/sesudah. Label, rahasia, dan URL tidak pernah masuk.
+      - `delivery.link.revoked` (`MANUAL`): alasan, id proyek, versi link.
+      - `delivery.link.redeemed` (aktor `ANONYMOUS`): id proyek, versi, `download_count`, `max_downloads`.
+      - `delivery.link.redeem_denied` (`ANONYMOUS`, `DENIED`, lewat `record_independent`). `reason_code` salah
+        satu dari `unknown_link`, `locked`, `wrong_secret`, `revoked`, `used_up`, `expired`, `superseded`,
+        `not_ready`, `rights_not_confirmed`. Unit diisi bila link dikenal.
+      - `delivery.link.locked` (`ANONYMOUS`): id proyek, `failed_attempts`.
+      - Penolakan izin dicatat dengan aksi `delivery.link.create` dan `delivery.link.revoke`.
+      - Privasi: seperti semua event audit, event redeem menyimpan IP klien lengkap (`client_ip`), sedangkan
+        `delivery_downloads` hanya menyimpan /24 atau /48. Keputusan masa simpan dan pseudonimisasi
+        `client_ip` masih terbuka (ADR-005) dan berlaku untuk semua event, bukan hanya delivery.
   - `media.purged`.
 - **Aturan:** semua event ditulis dalam transaksi yang sama dengan perubahannya. Rahasia link dan URL
   bertanda tangan tidak pernah masuk metadata audit.

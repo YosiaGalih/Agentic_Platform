@@ -68,6 +68,20 @@ def _required_multi_line(max_length: int) -> AfterValidator:
     return AfterValidator(validate)
 
 
+def _optional_single_line(max_length: int) -> AfterValidator:
+    """A single line that may be left blank: blank is no value."""
+
+    def validate(value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            return clean_single_line(value, max_length=max_length, min_length=0) or None
+        except TextRejected as exc:
+            raise PydanticCustomError(exc.code, "text rejected") from exc
+
+    return AfterValidator(validate)
+
+
 def _tag(value: str) -> str:
     """One tag: a single line of at most 40 characters. A blank tag passes as "" and is dropped by the
     library, with repeats that differ only in case."""
@@ -1106,6 +1120,82 @@ class ReopeningPageOut(BaseModel):
 class ReopenedOut(BaseModel):
     project: CreativeProjectOut  # EDITING, still naming the version approved before
     reopening: ReopeningOut
+
+
+# ---------------------------------------------------------------------- delivery (Task 15)
+DeliveryLinkStateName = Literal["ACTIVE", "EXPIRED", "USED_UP", "LOCKED", "REVOKED"]
+RevokeReasonName = Literal["MANUAL", "SUPERSEDED"]
+
+
+class DeliveryIn(RequestModel):
+    """A link that delivers the project's approved version to a client. It needs ``deliveries.manage``, a
+    fresh MFA step-up (401 ``STEP_UP_REQUIRED``), an approved or delivered project (409
+    ``PROJECT_NOT_APPROVED``), confirmed rights for every input of the version (409 ``RIGHTS_NOT_CONFIRMED``)
+    and fewer than 10 active links (409 ``DELIVERY_LINK_LIMIT``). The first link moves the project to
+    ``DELIVERED``."""
+
+    expires_in_hours: Annotated[int, Field(ge=1, le=720, strict=True)] = 72
+    max_downloads: Annotated[int, Field(ge=1, le=20, strict=True)] = 5
+    label: Annotated[str | None, Field(max_length=1000), _optional_single_line(80)] = Field(
+        default=None, description="Who the link is for, for the team's eyes only; blank is no label."
+    )
+
+
+class DeliveryLinkOut(BaseModel):
+    """A delivery link, never with its secret: that is shown once, in the URL returned when the link is
+    made."""
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    version_id: uuid.UUID
+    version_number: int
+    label: str | None
+    state: DeliveryLinkStateName = Field(
+        description="The first that applies: REVOKED, LOCKED (too many wrong secrets), USED_UP, EXPIRED, "
+        "else ACTIVE."
+    )
+    expires_at: datetime
+    max_downloads: int
+    download_count: int
+    failed_attempts: int
+    locked_at: datetime | None
+    revoked_at: datetime | None
+    revoke_reason: RevokeReasonName | None
+    revoked_by: UserRef | None
+    last_redeemed_at: datetime | None
+    created_by: UserRef
+    created_at: datetime
+
+
+class DeliveryLinkPageOut(BaseModel):
+    items: list[DeliveryLinkOut]
+    next_cursor: str | None
+
+
+class DeliveryCreatedOut(BaseModel):
+    link: DeliveryLinkOut
+    url: str = Field(
+        description="The link to give the client, shown this once. Its secret is in the fragment (after "
+        "'#'), which browsers do not send to servers. Share it over a channel you trust: it cannot be shown "
+        "again."
+    )
+    project: CreativeProjectOut  # DELIVERED
+
+
+class RedeemIn(RequestModel):
+    """The secret from the fragment of a delivery link's URL (everything after '#')."""
+
+    secret: Annotated[str, Field(min_length=1, max_length=128, strict=True)]
+
+
+class RedeemOut(BaseModel):
+    """A signed URL that saves the delivered file, for one download: use it at once (5 minutes). Every redeem
+    takes one of the link's downloads."""
+
+    url: str
+    filename: str = Field(description="The name the file is saved as.")
+    expires_at: datetime
+    expires_in_seconds: int = Field(description="The URL's lifetime from when it was signed.")
 
 
 # ---------------------------------------------------------------------- health

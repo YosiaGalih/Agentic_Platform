@@ -168,6 +168,16 @@ class MediaUrlService:
         )
         return signed
 
+    # ------------------------------------------------------------------ delivery links (no principal)
+    def delivery_url(self, version: AssetVersion, filename: str) -> SignedUrl:
+        """A render output saved as ``filename``, for a redeemed delivery link
+        (``app.domains.delivery.redeem``). The caller has checked the link, that ``version`` is the one the
+        project approved and the rights of its inputs, applies the links' own rate limits and audits the
+        redeem. No other caller may use it: there is no permission check here."""
+        if version.scan_status != "CLEAN" or version.storage_key is None:
+            raise _not_ready()
+        return self._sign(version.storage_key, version.mime_type, "attachment", filename)
+
     async def _take_quota(self, principal: Principal) -> None:
         """Full-resolution URLs per user and hour; without Redis no URL is issued (fails closed)."""
         try:

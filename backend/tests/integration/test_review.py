@@ -634,9 +634,10 @@ async def test_approving_a_new_version_revokes_the_links_to_older_ones(
     assert {link: rows[link] for link in active} == dict.fromkeys(active, ("SUPERSEDED", owner.user.id, 2))
     assert rows[revoked] == ("MANUAL", creative.user.id, 1)  # already revoked: kept as it was
     assert rows[expired] == (None, None, 1)  # no longer active: nothing to revoke
-    events = await admin_db.fetch(
+    events = await admin_db.fetch(  # the audit log outlives each test: only this project's events
         "SELECT resource_id, actor_user_id, safe_metadata FROM app.audit_logs "
-        "WHERE action = 'delivery.link.revoked' ORDER BY seq"
+        "WHERE action = 'delivery.link.revoked' AND safe_metadata->>'project_id' = $1 ORDER BY seq",
+        project["id"],
     )
     assert sorted(row["resource_id"] for row in events) == sorted(str(link) for link in active)
     assert {row["actor_user_id"] for row in events} == {owner.user.id}

@@ -1412,14 +1412,94 @@ tests `integration/test_review.py`.
   `POST /api/v1/deliveries/{link_id}/redeem` (rate limit IP + link, Redis gagal-tertutup; CSRF tetap memeriksa
   Origin karena tanpa cookie).
 
-- [ ] Test token: panjang 43, hash 32 byte, perbandingan waktu-konstan dipakai.
-- [ ] Test buat: input UNCONFIRMED → 409 `RIGHTS_NOT_CONFIRMED`; tanpa step-up → 401; Creative Op → 403; proyek
+- [x] Test token: panjang 43, hash 32 byte, perbandingan waktu-konstan dipakai.
+- [x] Test buat: input UNCONFIRMED → 409 `RIGHTS_NOT_CONFIRMED`; tanpa step-up → 401; Creative Op → 403; proyek
   REVIEW → 409; link ke-11 → 409; rahasia tidak ada di DB, audit, atau log (`caplog`).
-- [ ] Test redeem: sukses → URL `attachment` + hitungan; kedaluwarsa, maks unduhan, dicabut, hak pakai input
+- [x] Test redeem: sukses → URL `attachment` + hitungan; kedaluwarsa, maks unduhan, dicabut, hak pakai input
   dicabut setelah link dibuat, versi tergantikan → 404 dengan body identik; 10 rahasia salah → terkunci, lalu
   rahasia benar → 404; IP tersimpan terpotong; Redis mati → 503; Origin lain → 403; IP ke-31 → 429.
-- [ ] Test purge `delivery_downloads` > 1 tahun.
-- [ ] Commit `feat(phase-2): expiring, revocable delivery links with rights re-checked on every redeem`.
+- [x] Test purge `delivery_downloads` > 1 tahun.
+- [x] Commit `feat(phase-2): expiring, revocable delivery links with rights re-checked on every redeem`.
+
+*As-built (Task 15):*
+1. **Penyimpangan dari rencana:**
+   - Domain delivery dibagi empat: `tokens.py` (rahasia dan pemotongan IP), `links.py` (aturan bersama:
+     `link_state`, `input_rights`, batas), `service.py` (`DeliveryService`: buat, daftar, cabut, untuk staf), dan
+     `redeem.py` (`RedeemService`, publik). Rencana hanya menyebut `{tokens,links}.py`.
+   - `truncate_ip(ip) -> IPv4Network | IPv6Network | None` (rencana: `-> str`), karena kolom
+     `delivery_downloads.client_network` bertipe `cidr` dengan CHECK /24 atau /48. Alamat IPv4-mapped menjadi
+     IPv4, zona IPv6 dibuang, dan alamat yang tidak terbaca disimpan `NULL`.
+   - `RedeemOut` menambah `expires_in_seconds` di samping `expires_at`, supaya halaman publik Task 16 tidak
+     bergantung pada jam perangkat.
+   - Setelan baru `DELIVERY_REDEEM_RATE_LIMIT_PER_LINK` (30 per 10 menit dari IP mana pun, 1..300) di samping
+     `DELIVERY_REDEEM_RATE_LIMIT_PER_IP` (30, 1..300).
+   - `MediaUrlService.delivery_url(version, filename)` menandatangani file versi sebagai `attachment` tanpa cek
+     izin. Hanya redeem yang boleh memanggilnya, sesudah semua pemeriksaannya lulus.
+   - Error baru `DeliveryUnavailable` (404 `DELIVERY_UNAVAILABLE`) di `core/errors.py`, dan validator
+     `_optional_single_line` di `schemas.py` untuk label.
+   - Tes log memakai `capsys` atas log JSON structlog (rencana: `caplog`, yang tidak melihat keluaran itu).
+     `Harness.client(client_ip=…)` di `conftest.py` mengatur alamat klien ASGI. Tes batas per link memakai
+     `make_harness` dengan batas 2.
+   - Purge `delivery_downloads` > 1 tahun sudah dibangun di Task 5 (`media/purge.py`) dan dites di
+     `test_media_purge.py::test_delivery_downloads_are_deleted_after_their_retention`, jadi tidak ada perubahan.
+2. **Keputusan pembangun (DESIGN §5.4, §12, §14):**
+   - Urutan jawaban pembuatan: 404 proyek → 403 → 401 step-up → 409 `PROJECT_NOT_APPROVED` →
+     `RIGHTS_NOT_CONFIRMED` (pesan memuat "x of y inputs") → `DELIVERY_LINK_LIMIT`. Input yang asetnya tidak
+     terlihat dihitung belum dikonfirmasi (gagal tertutup).
+   - Pembuatan tidak memakai `Idempotency-Key`: setiap link adalah rahasia baru yang hanya ditampilkan sekali.
+     POST yang diulang membuat link kedua yang ikut dihitung dalam batas 10 dan bisa dicabut.
+   - Proyek yang dibuka kembali (EDITING) tidak bisa membuat link baru, tetapi link lamanya tetap berlaku sampai
+     versi lain disetujui (keputusan Task 14). Redeem membandingkan `approved_version_id` dengan versi link,
+     bukan status proyek.
+   - Urutan redeem: batas per IP → batas per link (dihitung sebelum link dibaca, jadi ID yang tidak ada juga
+     dibatasi) → unit lewat `app.delivery_link_unit` → kunci link `FOR UPDATE` → terkunci → rahasia → status
+     (dicabut > terkunci > habis > kedaluwarsa) → tergantikan → file belum siap → hak pakai → hitung.
+     Proyek dibaca tanpa kunci, sesuai urutan kunci Task 14.
+   - Semua penolakan menjawab 404 `DELIVERY_UNAVAILABLE` yang identik. Sebabnya hanya tercatat di audit
+     `delivery.link.redeem_denied` (`reason_code`: `unknown_link`, `locked`, `wrong_secret`, `revoked`,
+     `used_up`, `expired`, `superseded`, `not_ready`, `rights_not_confirmed`). ID yang tidak dikenal dicatat
+     tanpa unit.
+   - Rate limit redeem gagal tertutup (503) bila Redis tidak tersedia. Permintaan yang kena 429 hanya dicatat
+     di log, tidak di audit, supaya audit tidak bisa dibanjiri.
+   - Audit redeem memuat `client_ip` penuh dari konteks permintaan, seperti semua permintaan lain (keputusan
+     terbuka ADR-005 soal retensi dan pseudonimisasi). `delivery_downloads` hanya menyimpan jaringan /24 atau /48.
+   - Risiko yang diterima: siapa pun yang tahu ID link (tanpa rahasia) bisa menguncinya dengan 10 rahasia salah.
+     Pemilik membuat link baru (runbook `MEDIA_OPERATIONS.md` §12).
+   - Pencabutan tidak butuh step-up (sesuai rencana) dan idempoten. URL bertanda tangan yang sudah keluar tetap
+     berlaku paling lama 5 menit.
+3. **Tes:**
+   - `tests/unit/test_delivery_tokens.py` (14): panjang dan alfabet rahasia, hanya SHA-256 yang disimpan,
+     `hmac.compare_digest` dipakai, pemotongan IPv4/IPv6/IPv4-mapped/zona, dan alamat yang tidak terbaca.
+   - `tests/integration/test_delivery.py` (20): link dibuat untuk versi yang disetujui dan rahasianya tidak ada
+     di DB, audit, atau log; proyek berpindah ke `DELIVERED`; link kedua dan label; validasi syarat (8 kasus);
+     hak pakai (409 "0 of 1", lalu dikonfirmasi → 201); step-up; izin (Creative Op dan Viewer 403 diaudit, unit
+     lain 404, Administrator boleh); status proyek salah (dibuka kembali, `PLANNED`, `REVIEW`); batas 10 yang
+     tidak menghitung link mati; daftar (status, urutan terbaru dulu, halaman, kursor salah, Viewer boleh, unit
+     lain 404); pencabutan (tanpa step-up, idempoten, izin, link proyek lain); CSRF.
+   - `tests/integration/test_delivery_public.py` (25): redeem sukses (`no-store`, URL 5 menit, `attachment`,
+     nama file, hitungan, jaringan IPv4 /24 dan IPv6 /48, audit tanpa rahasia dan tanda tangan, lalu habis);
+     8 sebab penolakan dengan jawaban identik dan alasan audit masing-masing; versi tergantikan; penguncian
+     setelah 10 rahasia salah, termasuk rahasia benar dan salah sesudahnya; unduhan terakhir hanya keluar sekali
+     saat bersamaan; batas per IP (ke-31 → 429) dan per link lintas IP; Redis mati → 503; Origin lain, tanpa
+     Origin, dan `cross-site` → 403; browser yang login tanpa token CSRF → 403; body rusak → 400; ID bukan UUID.
+   - `tests/unit/test_media_config.py` (+3): batas per IP dan per link di luar rentang.
+   - Langkah merah: tanpa route, tes pertama `test_delivery.py` gagal 404; tanpa setelan baru, 2 tes konfigurasi
+     gagal; sebelum implementasi, `test_delivery_public.py` gagal 21 dan lulus 4 (tes CSRF, karena middleware
+     menolak sebelum routing).
+   - Mutasi dicek manual dan semuanya tertangkap. `service.py` (7): tanpa cek hak pakai, tanpa step-up, batas
+     `>`, link mati ikut dihitung, pencabutan tidak idempoten, pencabutan di proyek mana pun, tanpa perpindahan
+     ke `DELIVERED`. `redeem.py` (10): tanpa `FOR UPDATE`, tanpa cek rahasia, terkunci di percobaan ke-11, tanpa
+     cek tergantikan, tanpa cek hak pakai, tanpa cek status, tanpa cek terkunci di awal, jaringan tidak
+     dicatat, batas per link memakai alamat, limiter gagal terbuka.
+   - OpenAPI hanya bertambah: 3 path dan 6 skema baru, tanpa yang berubah atau dihapus.
+   - Perbaikan tes Task 14: `test_approving_a_new_version_revokes_the_links_to_older_ones` membaca semua event
+     `delivery.link.revoked`, padahal log audit tidak dibersihkan antar-tes. Tes Task 15 yang berjalan lebih dulu
+     kini juga menulis event itu, jadi suite penuh gagal 1. Query-nya kini dibatasi ke proyek tes itu (merah
+     dengan urutan `test_delivery.py` lalu tes itu, hijau sesudah diperbaiki).
+   - *Hasil lokal:* backend 2476 lulus (cakupan 94,22%, dijalankan sendirian). Juga lint, mypy/tsc, dev-idp
+     (36), Vitest (304), bandit, pip-audit, npm audit, bundle canary, gitleaks, dan unicode scan. Bandit menandai
+     kode alasan `wrong_secret` (B105, kini `# nosec B105` dengan alasannya) dan unicode scan menemukan karakter
+     bidi literal di tes baru (kini escape).
 
 ### Task 16: Frontend review dan delivery + halaman publik + E2E penuh
 

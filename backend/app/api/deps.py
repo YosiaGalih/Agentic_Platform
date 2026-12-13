@@ -27,6 +27,8 @@ PUBLIC_ROUTES = frozenset(
         ("GET", "/readyz"),
         ("GET", "/api/v1/auth/login"),
         ("GET", "/api/v1/auth/callback"),
+        # A client redeems a delivery link with its secret: no session (app.domains.delivery.redeem).
+        ("POST", "/api/v1/deliveries/{link_id}/redeem"),
     }
 )
 

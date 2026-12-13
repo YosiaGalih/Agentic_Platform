@@ -108,6 +108,9 @@ def test_media_limits_may_not_be_raised_or_disabled(field: str, value: int) -> N
         ({"upload_intents_per_user_per_hour": 0}, "UPLOAD_INTENTS_PER_USER_PER_HOUR"),
         ({"upload_intents_per_user_per_hour": 1001}, "UPLOAD_INTENTS_PER_USER_PER_HOUR"),
         ({"delivery_redeem_rate_limit_per_ip": 0}, "DELIVERY_REDEEM_RATE_LIMIT_PER_IP"),
+        ({"delivery_redeem_rate_limit_per_ip": 301}, "DELIVERY_REDEEM_RATE_LIMIT_PER_IP"),
+        ({"delivery_redeem_rate_limit_per_link": 0}, "DELIVERY_REDEEM_RATE_LIMIT_PER_LINK"),
+        ({"delivery_redeem_rate_limit_per_link": 301}, "DELIVERY_REDEEM_RATE_LIMIT_PER_LINK"),
     ],
 )
 def test_unsafe_storage_and_url_settings_are_rejected(overrides: dict[str, Any], expected: str) -> None:

@@ -222,7 +222,8 @@ class Settings(BaseAppSettings):
     upload_intent_ttl_seconds: int = 86_400  # window to complete an upload (and incoming retention)
     media_url_rate_limit_per_hour: int = 60  # full-resolution URLs per user (fails closed without Redis)
     upload_intents_per_user_per_hour: int = 120  # signed upload URLs per user (fails closed without Redis)
-    delivery_redeem_rate_limit_per_ip: int = 30  # per 10 minutes
+    delivery_redeem_rate_limit_per_ip: int = 30  # redeem attempts per client IP and 10 minutes
+    delivery_redeem_rate_limit_per_link: int = 30  # redeem attempts per link and 10 minutes, from any IP
 
     @field_validator(
         "allowed_hosts",
@@ -313,6 +314,8 @@ class Settings(BaseAppSettings):
             problems.append("UPLOAD_INTENTS_PER_USER_PER_HOUR must be between 1 and 1000")
         if not 1 <= self.delivery_redeem_rate_limit_per_ip <= 300:
             problems.append("DELIVERY_REDEEM_RATE_LIMIT_PER_IP must be between 1 and 300")
+        if not 1 <= self.delivery_redeem_rate_limit_per_link <= 300:
+            problems.append("DELIVERY_REDEEM_RATE_LIMIT_PER_LINK must be between 1 and 300")
         if self.storage_endpoint_url is not None or self.storage_credentials is not None:
             problems.extend(self.storage_problems())
 

@@ -1,8 +1,13 @@
 """Delivery links of a creative project (docs/phase-2/DESIGN.md section 5.4).
 
 A link stays in the database once made; whether it can still be redeemed follows from its row and the time.
-``active_link`` is that rule, written once: Task 12 counts the links approving a version would revoke, and
-Tasks 14 and 15 revoke them, cap them at 10 per project and redeem them with the same predicate.
+``active_link`` is that rule, written once, and ``link_state`` names it for one link: Task 12 counts the
+links approving a version would revoke, and Tasks 14 and 15 revoke them, cap them at 10 per project, list
+them and redeem them with the same rule.
+
+A link is delivered only while every input of its version has rights ``CONFIRMED`` (``input_rights``): checked
+when the link is made and again at every redeem. An input whose asset cannot be read counts as unconfirmed,
+and so does a version without inputs (fail closed).
 
 Approving a version revokes the project's active links to every other version (``SUPERSEDED``), in the
 approval's transaction and after its lock of the project row (lock order: the project, then its links), one
@@ -12,6 +17,7 @@ approval's transaction and after its lock of the project row (lock order: the pr
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
@@ -22,12 +28,41 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.domains.audit.service import ActorType, AuditEvent, Outcome
 from app.domains.audit.unit_of_work import UnitOfWork
 from app.domains.identity.principal import Principal
-from app.infrastructure.models import DeliveryLink
+from app.infrastructure.models import Asset, DeliveryLink, VersionInput
+
+MAX_ACTIVE_LINKS = 10  # per project
+DEFAULT_EXPIRES_IN_HOURS = 72
+MAX_EXPIRES_IN_HOURS = 720  # 30 days; the table's CHECK holds the same bound
+DEFAULT_MAX_DOWNLOADS = 5
+MAX_DOWNLOADS = 20  # the table's CHECK holds the same bound
+LABEL_MAX_LENGTH = 80
+MAX_FAILED_ATTEMPTS = 10  # wrong secrets before a link locks for good
+CONFIRMED = "CONFIRMED"
 
 
 class RevokeReason(StrEnum):
     MANUAL = "MANUAL"  # someone holding deliveries.manage revoked it (Task 15)
     SUPERSEDED = "SUPERSEDED"  # another version of the project was approved
+
+
+class LinkState(StrEnum):
+    """Why a link can or cannot be redeemed, the first that applies in this order."""
+
+    REVOKED = "REVOKED"
+    LOCKED = "LOCKED"  # too many wrong secrets
+    USED_UP = "USED_UP"
+    EXPIRED = "EXPIRED"
+    ACTIVE = "ACTIVE"
+
+
+@dataclass(frozen=True, slots=True)
+class InputRights:
+    confirmed: int
+    total: int
+
+    @property
+    def all_confirmed(self) -> bool:
+        return self.total > 0 and self.confirmed == self.total
 
 
 def active_link(now: datetime) -> ColumnElement[bool]:
@@ -38,6 +73,36 @@ def active_link(now: datetime) -> ColumnElement[bool]:
         DeliveryLink.expires_at > now,
         DeliveryLink.download_count < DeliveryLink.max_downloads,
     )
+
+
+def link_state(link: DeliveryLink, now: datetime) -> LinkState:
+    """``active_link`` for one link, naming what stops it."""
+    if link.revoked_at is not None:
+        return LinkState.REVOKED
+    if link.locked_at is not None:
+        return LinkState.LOCKED
+    if link.download_count >= link.max_downloads:
+        return LinkState.USED_UP
+    if link.expires_at <= now:
+        return LinkState.EXPIRED
+    return LinkState.ACTIVE
+
+
+async def input_rights(session: AsyncSession, version_id: uuid.UUID) -> InputRights:
+    """How many of the version's inputs have rights ``CONFIRMED`` now, of how many. Every input recorded for
+    the version counts; one whose asset this session cannot read is not confirmed."""
+    total, confirmed = (
+        await session.execute(
+            select(
+                func.count(VersionInput.input_version_id),
+                func.count(Asset.id).filter(Asset.rights_status == CONFIRMED),
+            )
+            .select_from(VersionInput)
+            .outerjoin(Asset, Asset.id == VersionInput.input_asset_id)
+            .where(VersionInput.output_version_id == version_id)
+        )
+    ).one()
+    return InputRights(confirmed=int(confirmed), total=int(total))
 
 
 async def links_to_supersede(
@@ -118,4 +183,21 @@ def link_event(principal: Principal, link: DeliveryLink, action: str, metadata: 
     )
 
 
-__all__ = ["RevokeReason", "active_link", "link_event", "links_to_supersede", "revoke_superseded"]
+__all__ = [
+    "DEFAULT_EXPIRES_IN_HOURS",
+    "DEFAULT_MAX_DOWNLOADS",
+    "LABEL_MAX_LENGTH",
+    "MAX_ACTIVE_LINKS",
+    "MAX_DOWNLOADS",
+    "MAX_EXPIRES_IN_HOURS",
+    "MAX_FAILED_ATTEMPTS",
+    "InputRights",
+    "LinkState",
+    "RevokeReason",
+    "active_link",
+    "input_rights",
+    "link_event",
+    "link_state",
+    "links_to_supersede",
+    "revoke_superseded",
+]

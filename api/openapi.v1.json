@@ -2193,6 +2193,245 @@
         "title": "DecisionResultOut",
         "type": "object"
       },
+      "DeliveryCreatedOut": {
+        "properties": {
+          "link": {
+            "$ref": "#/components/schemas/DeliveryLinkOut"
+          },
+          "project": {
+            "$ref": "#/components/schemas/CreativeProjectOut"
+          },
+          "url": {
+            "description": "The link to give the client, shown this once. Its secret is in the fragment (after '#'), which browsers do not send to servers. Share it over a channel you trust: it cannot be shown again.",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "link",
+          "url",
+          "project"
+        ],
+        "title": "DeliveryCreatedOut",
+        "type": "object"
+      },
+      "DeliveryIn": {
+        "additionalProperties": false,
+        "description": "A link that delivers the project's approved version to a client. It needs ``deliveries.manage``, a\nfresh MFA step-up (401 ``STEP_UP_REQUIRED``), an approved or delivered project (409\n``PROJECT_NOT_APPROVED``), confirmed rights for every input of the version (409 ``RIGHTS_NOT_CONFIRMED``)\nand fewer than 10 active links (409 ``DELIVERY_LINK_LIMIT``). The first link moves the project to\n``DELIVERED``.",
+        "properties": {
+          "expires_in_hours": {
+            "default": 72,
+            "maximum": 720.0,
+            "minimum": 1.0,
+            "title": "Expires In Hours",
+            "type": "integer"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who the link is for, for the team's eyes only; blank is no label.",
+            "title": "Label"
+          },
+          "max_downloads": {
+            "default": 5,
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Max Downloads",
+            "type": "integer"
+          }
+        },
+        "title": "DeliveryIn",
+        "type": "object"
+      },
+      "DeliveryLinkOut": {
+        "description": "A delivery link, never with its secret: that is shown once, in the URL returned when the link is\nmade.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "download_count": {
+            "title": "Download Count",
+            "type": "integer"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "failed_attempts": {
+            "title": "Failed Attempts",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "last_redeemed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Redeemed At"
+          },
+          "locked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked At"
+          },
+          "max_downloads": {
+            "title": "Max Downloads",
+            "type": "integer"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "revoke_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "MANUAL",
+                  "SUPERSEDED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoke Reason"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "revoked_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "description": "The first that applies: REVOKED, LOCKED (too many wrong secrets), USED_UP, EXPIRED, else ACTIVE.",
+            "enum": [
+              "ACTIVE",
+              "EXPIRED",
+              "USED_UP",
+              "LOCKED",
+              "REVOKED"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "version_id",
+          "version_number",
+          "label",
+          "state",
+          "expires_at",
+          "max_downloads",
+          "download_count",
+          "failed_attempts",
+          "locked_at",
+          "revoked_at",
+          "revoke_reason",
+          "revoked_by",
+          "last_redeemed_at",
+          "created_by",
+          "created_at"
+        ],
+        "title": "DeliveryLinkOut",
+        "type": "object"
+      },
+      "DeliveryLinkPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryLinkOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "DeliveryLinkPageOut",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -3079,6 +3318,55 @@
           }
         },
         "title": "ReasonBody",
+        "type": "object"
+      },
+      "RedeemIn": {
+        "additionalProperties": false,
+        "description": "The secret from the fragment of a delivery link's URL (everything after '#').",
+        "properties": {
+          "secret": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Secret",
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret"
+        ],
+        "title": "RedeemIn",
+        "type": "object"
+      },
+      "RedeemOut": {
+        "description": "A signed URL that saves the delivered file, for one download: use it at once (5 minutes). Every redeem\ntakes one of the link's downloads.",
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "expires_in_seconds": {
+            "description": "The URL's lifetime from when it was signed.",
+            "title": "Expires In Seconds",
+            "type": "integer"
+          },
+          "filename": {
+            "description": "The name the file is saved as.",
+            "title": "Filename",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "filename",
+          "expires_at",
+          "expires_in_seconds"
+        ],
+        "title": "RedeemOut",
         "type": "object"
       },
       "RenderJobOut": {
@@ -7877,6 +8165,185 @@
         ]
       }
     },
+    "/api/v1/creative-projects/{project_id}/deliveries": {
+      "get": {
+        "description": "The project's delivery links, newest first, without their secrets (``creative.read``).",
+        "operationId": "list_deliveries_api_v1_creative_projects__project_id__deliveries_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryLinkPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Deliveries",
+        "tags": [
+          "deliveries"
+        ]
+      },
+      "post": {
+        "description": "Make a link to the approved version (``deliveries.manage`` and a fresh MFA step-up). The response holds\nthe link's URL with its secret, this once; only the secret's hash is kept.",
+        "operationId": "create_delivery_api_v1_creative_projects__project_id__deliveries_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryCreatedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Delivery",
+        "tags": [
+          "deliveries"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/deliveries/{link_id}": {
+      "delete": {
+        "description": "Revoke a link at once and for good (``deliveries.manage``; no step-up). Revoking it again changes\nnothing.",
+        "operationId": "revoke_delivery_api_v1_creative_projects__project_id__deliveries__link_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Link Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryLinkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Delivery",
+        "tags": [
+          "deliveries"
+        ]
+      }
+    },
     "/api/v1/creative-projects/{project_id}/renders": {
       "get": {
         "operationId": "list_renders_api_v1_creative_projects__project_id__renders_get",
@@ -8766,6 +9233,60 @@
         "summary": "Version Media Url",
         "tags": [
           "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/deliveries/{link_id}/redeem": {
+      "post": {
+        "description": "Public (no session): the page ``/d/<id>`` trades the link's secret for a signed URL that saves the\napproved version. The link, the version and the rights of its inputs are checked again now. Every\nrefusal is the same 404 ``DELIVERY_UNAVAILABLE``. Limits per address and per link answer 429, and 503\nwithout Redis.",
+        "operationId": "redeem_delivery_api_v1_deliveries__link_id__redeem_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Link Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RedeemIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RedeemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Redeem Delivery",
+        "tags": [
+          "deliveries"
         ]
       }
     },
