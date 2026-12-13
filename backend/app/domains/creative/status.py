@@ -42,6 +42,8 @@ TRANSITIONS: Mapping[ProjectStatus, frozenset[ProjectStatus]] = {
 # An approved or delivered project's content (selection, briefs, storyboards, renders) changes only after
 # it is reopened, so what was approved stays what the project shows.
 CONTENT_LOCKED = frozenset({_S.APPROVED, _S.DELIVERED})
+# Requesting changes and reopening each start the next revision round; the database bounds the count.
+MAX_REVISION_ROUND = 1000
 
 
 def parse_status(value: str) -> ProjectStatus | None:
@@ -58,3 +60,10 @@ def require_transition(current: str, target: ProjectStatus) -> None:
             f"A project cannot go from {current or 'an unknown status'} to {target.value}.",
             code="INVALID_PROJECT_TRANSITION",
         )
+
+
+def next_revision_round(current: int) -> int:
+    """The round after ``current``; past the last one a project is a 409 (make a new project instead)."""
+    if current >= MAX_REVISION_ROUND:
+        raise Conflict("The project has used all its revision rounds.", code="REVISION_LIMIT")
+    return current + 1

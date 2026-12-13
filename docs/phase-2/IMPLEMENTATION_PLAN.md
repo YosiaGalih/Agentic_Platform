@@ -1214,7 +1214,7 @@ meminta URL baru saat event `error`/kedaluwarsa dan melanjutkan di `currentTime`
   Focus 1); laporan QA dan judul lewat `safeText`.
 - [x] E2E: proyek → pilih 2 klip + musik → brief → approve (Owner) → storyboard → render → QA lulus → status
   REVIEW, video diputar.
-- [ ] `make check` + `make e2e` lulus; push; CI hijau; reviewer independen M2; perbaikan.
+- [x] `make check` + `make e2e` lulus; push; CI hijau; reviewer independen M2; perbaikan (CI hijau di `c8605fe`).
 - [x] Commit `feat(phase-2): creative studio UI from brief to rendered version` (dipecah, as-built 8).
 
 *As-built (Task 13):*
@@ -1338,12 +1338,54 @@ tests `integration/test_review.py`.
 - Route: `GET/POST /…/{id}/versions/{version_id}/comments`, `POST /…/{id}/versions/{version_id}/decisions`,
   `POST /…/{id}/reopen`.
 
-- [ ] Test izin: komentar Viewer → 403, Creative Op → 201; `at_seconds` > durasi → 400; approve tanpa MFA segar →
+- [x] Test izin: komentar Viewer → 403, Creative Op → 201; `at_seconds` > durasi → 400; approve tanpa MFA segar →
   401 `STEP_UP_REQUIRED`; Creative Op approve → 403; reopen dari REVIEW → 409.
-- [ ] Test balapan (Review Focus 4): approve + request-changes bersamaan → tepat satu sukses, lainnya 409; approve
+- [x] Test balapan (Review Focus 4): approve + request-changes bersamaan → tepat satu sukses, lainnya 409; approve
   versi lama setelah v2 ada → 409 `VERSION_NOT_LATEST`.
-- [ ] Test reopen → render baru → approve v2 → link aktif ke v1 dicabut `SUPERSEDED` + audit.
-- [ ] Commit `feat(phase-2): timestamped review, approval with step-up and project reopening`.
+- [x] Test reopen → render baru → approve v2 → link aktif ke v1 dicabut `SUPERSEDED` + audit.
+- [x] Commit `feat(phase-2): timestamped review, approval with step-up and project reopening`.
+
+*As-built (Task 14):*
+1. **Penyimpangan dari rencana:**
+   - Alasan pembukaan kembali disimpan di tabel baru `project_reopenings` (migrasi `0003`, DESIGN §9): metadata
+     audit tidak pernah memuat teks yang ditulis orang, jadi alasan itu perlu tempat sendiri. Tabel ini punya RLS
+     unit, FK komposit unit sama ke proyek dan versi yang disetujui, serta CHECK untuk status asal, ronde, dan
+     alasan. Role API hanya punya `SELECT, INSERT`; worker media dan agent tidak punya akses.
+   - `revoke_superseded(uow, principal, project_id, approved_version_id, now)` memakai unit of work dan principal
+     (rencana: `session`), supaya `revoked_by` terisi dan setiap link mendapat event audit dalam transaksi yang
+     sama.
+   - Proyek dikunci `FOR NO KEY UPDATE` lewat `changeable_project` (rencana: `FOR UPDATE`). Mode ini tetap
+     bertabrakan dengan dirinya sendiri, tetapi tidak menahan insert yang hanya mereferensikan proyek (FK).
+   - Route tambahan: `GET /…/{id}/decisions` dan `GET /…/{id}/reopenings` (`creative.read`, per halaman,
+     terbaru dulu), untuk riwayat di UI Task 16. Keputusan → 201 `{decision, project, superseded_links}`;
+     reopen → 200 `{project, reopening}`.
+2. **Keputusan pembangun (DESIGN §5.2–§5.4):**
+   - Komentar boleh untuk versi mana pun dari proyek, pada status apa pun. `at_seconds` opsional, dibulatkan ke
+     bawah ke 0,01 detik, dan tidak boleh melewati durasi versi.
+   - `REQUEST_CHANGES` tidak butuh step-up, dan catatannya opsional.
+   - Urutan jawaban: 404 proyek → 403 → 401 (`APPROVE`) → 404 versi → 409. Kode 409: `PROJECT_NOT_IN_REVIEW`,
+     `VERSION_NOT_LATEST`, `VERSION_ALREADY_DECIDED`, `PROJECT_NOT_FINALIZED`, `REVISION_LIMIT` (ronde ke-1000).
+   - Keputusan mencatat ronde tempat versi dibuat, sesi, dan `decision_mfa_at` (waktu MFA sesi; CHECK database
+     mewajibkannya untuk `APPROVE`).
+   - Proyek tetap menamai versi yang disetujui setelah dibuka kembali, sehingga link ke versi itu tetap berlaku
+     sampai versi lain disetujui.
+   - Urutan kunci: proyek, lalu link-nya. Redeem di Task 15 tidak boleh mengunci proyek setelah mengunci link.
+3. **Tes:**
+   - `tests/integration/test_review.py` (29): komentar (momen, halaman, izin, batas durasi, teks, versi proyek
+     lain, unit lain), keputusan (step-up, Administrator di unitnya, 403 diaudit, ronde revisi, versi terbaru,
+     balapan, catatan, batas ronde, keputusan ganda gagal tertutup), buka kembali (alasan tercatat, dari
+     `DELIVERED`, status salah, izin, alasan tidak valid), pencabutan `SUPERSEDED` beserta audit per link,
+     riwayat keputusan dan pembukaan per halaman, unit lain, dan CSRF.
+   - `test_media_db_roles.py`: `project_reopenings` terisolasi per unit (diizinkan dan ditolak), CHECK dan FK unit
+     sama, serta penolakan untuk role API (`UPDATE`/`DELETE`), media, dan agent.
+   - Langkah merah: tanpa migrasi dan model, 12 tes database gagal; tanpa route, tes pertama gagal 404.
+   - Mutasi dicek manual: tanpa kunci proyek (baca biasa + cek izin), tes balapan gagal; dengan perbandingan
+     kursor `reopenings` dibalik, tes halamannya gagal.
+   - OpenAPI hanya bertambah: 5 path dan 10 skema baru, tanpa yang berubah atau dihapus.
+   - *Hasil lokal:* backend 2413 lulus (cakupan 94,09%, dijalankan sendirian) sebelum tes halaman `reopenings`
+     ditambahkan; sesudahnya modul review (29) lulus. Juga lint, mypy/tsc, dev-idp (36), Vitest (304),
+     bandit, pip-audit, npm audit, bundle canary, gitleaks, dan unicode scan. Unicode scan menemukan karakter
+     bidi literal di tes baru; kini ditulis sebagai escape.
 
 ### Task 15: Link delivery + redeem publik
 

@@ -1706,6 +1706,117 @@
         "title": "BusinessUnitOut",
         "type": "object"
       },
+      "CommentIn": {
+        "additionalProperties": false,
+        "description": "A comment on a version, at a moment of it or, without ``at_seconds``, on the whole of it. The moment is\nkept in hundredths of a second, rounded down, and may not be later than the version's end.",
+        "properties": {
+          "at_seconds": {
+            "anyOf": [
+              {
+                "maximum": 600.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At Seconds"
+          },
+          "body": {
+            "maxLength": 8000,
+            "title": "Body",
+            "type": "string"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "title": "CommentIn",
+        "type": "object"
+      },
+      "CommentOut": {
+        "properties": {
+          "at_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The moment of the version the comment is about, in seconds; null: the whole version.",
+            "title": "At Seconds"
+          },
+          "author": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "version_id",
+          "at_seconds",
+          "body",
+          "author",
+          "created_at"
+        ],
+        "title": "CommentOut",
+        "type": "object"
+      },
+      "CommentPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CommentOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "CommentPageOut",
+        "type": "object"
+      },
       "CreativeProjectCreate": {
         "additionalProperties": false,
         "properties": {
@@ -1931,6 +2042,155 @@
           "expected_version"
         ],
         "title": "CreativeProjectUpdate",
+        "type": "object"
+      },
+      "DecisionIn": {
+        "additionalProperties": false,
+        "description": "Decide on the latest version of a project in review. APPROVE needs a fresh MFA step-up (401\n``STEP_UP_REQUIRED`` otherwise) and revokes the project's active delivery links to other versions;\nREQUEST_CHANGES sends the project back to editing for the next revision round.",
+        "properties": {
+          "decision": {
+            "enum": [
+              "APPROVE",
+              "REQUEST_CHANGES"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "title": "DecisionIn",
+        "type": "object"
+      },
+      "DecisionOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decided_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "decision": {
+            "enum": [
+              "APPROVE",
+              "REQUEST_CHANGES"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "revision_round": {
+            "description": "The revision round the version was made in.",
+            "title": "Revision Round",
+            "type": "integer"
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "version_id",
+          "version_number",
+          "decision",
+          "note",
+          "revision_round",
+          "decided_by",
+          "created_at"
+        ],
+        "title": "DecisionOut",
+        "type": "object"
+      },
+      "DecisionPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "DecisionPageOut",
+        "type": "object"
+      },
+      "DecisionResultOut": {
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/DecisionOut"
+          },
+          "project": {
+            "$ref": "#/components/schemas/CreativeProjectOut"
+          },
+          "superseded_links": {
+            "description": "Active delivery links to other versions the approval revoked.",
+            "title": "Superseded Links",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "decision",
+          "project",
+          "superseded_links"
+        ],
+        "title": "DecisionResultOut",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -3028,6 +3288,113 @@
           "project"
         ],
         "title": "RenderRequestedOut",
+        "type": "object"
+      },
+      "ReopenedOut": {
+        "properties": {
+          "project": {
+            "$ref": "#/components/schemas/CreativeProjectOut"
+          },
+          "reopening": {
+            "$ref": "#/components/schemas/ReopeningOut"
+          }
+        },
+        "required": [
+          "project",
+          "reopening"
+        ],
+        "title": "ReopenedOut",
+        "type": "object"
+      },
+      "ReopeningOut": {
+        "description": "An approved or delivered project reopened for another revision round, and why.",
+        "properties": {
+          "approved_version_id": {
+            "description": "The version approved when the project was reopened.",
+            "format": "uuid",
+            "title": "Approved Version Id",
+            "type": "string"
+          },
+          "approved_version_number": {
+            "title": "Approved Version Number",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "from_status": {
+            "enum": [
+              "APPROVED",
+              "DELIVERED"
+            ],
+            "title": "From Status",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "reopened_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "revision_round": {
+            "description": "The revision round the reopening started.",
+            "title": "Revision Round",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "from_status",
+          "approved_version_id",
+          "approved_version_number",
+          "revision_round",
+          "reason",
+          "reopened_by",
+          "created_at"
+        ],
+        "title": "ReopeningOut",
+        "type": "object"
+      },
+      "ReopeningPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReopeningOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "ReopeningPageOut",
         "type": "object"
       },
       "RequiredReasonBody": {
@@ -7437,6 +7804,79 @@
         ]
       }
     },
+    "/api/v1/creative-projects/{project_id}/decisions": {
+      "get": {
+        "description": "The project's review decisions, newest first.",
+        "operationId": "list_decisions_api_v1_creative_projects__project_id__decisions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Decisions",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
     "/api/v1/creative-projects/{project_id}/renders": {
       "get": {
         "operationId": "list_renders_api_v1_creative_projects__project_id__renders_get",
@@ -7620,6 +8060,133 @@
           }
         },
         "summary": "Get Render",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/reopen": {
+      "post": {
+        "description": "Reopen an approved or delivered project for the next revision round (``creative.approve`` and a\nreason; 409 ``PROJECT_NOT_FINALIZED`` otherwise). It still names the version approved before.",
+        "operationId": "reopen_project_api_v1_creative_projects__project_id__reopen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequiredReasonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReopenedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reopen Project",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/reopenings": {
+      "get": {
+        "description": "The project's reopenings with their reasons, newest first.",
+        "operationId": "list_reopenings_api_v1_creative_projects__project_id__reopenings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReopeningPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Reopenings",
         "tags": [
           "creative-projects"
         ]
@@ -7924,6 +8491,215 @@
           }
         },
         "summary": "Get Version",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/versions/{version_id}/comments": {
+      "get": {
+        "description": "The version's comments, oldest first.",
+        "operationId": "list_comments_api_v1_creative_projects__project_id__versions__version_id__comments_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Comments",
+        "tags": [
+          "creative-projects"
+        ]
+      },
+      "post": {
+        "description": "Comment on a version (``creative.edit``). A moment past its end is a 400 ``beyond_duration``.",
+        "operationId": "create_comment_api_v1_creative_projects__project_id__versions__version_id__comments_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Comment",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/versions/{version_id}/decisions": {
+      "post": {
+        "description": "Decide on the latest version of a project in review (``creative.approve``). 409\n``PROJECT_NOT_IN_REVIEW`` or ``VERSION_NOT_LATEST`` when there is nothing to decide on that version.",
+        "operationId": "decide_version_api_v1_creative_projects__project_id__versions__version_id__decisions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionResultOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide Version",
         "tags": [
           "creative-projects"
         ]

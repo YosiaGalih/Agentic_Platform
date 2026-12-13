@@ -22,6 +22,7 @@ from app.domains.audit.service import AuditWriter
 from app.domains.creative.briefs import BriefService
 from app.domains.creative.projects import ProjectService
 from app.domains.creative.renders import RenderService
+from app.domains.creative.review import ReviewService
 from app.domains.creative.storyboards import StoryboardService
 from app.domains.creative.versions import VersionService
 from app.domains.identity.admin import UserAdminService
@@ -65,6 +66,7 @@ class Services:
     creative_storyboards: StoryboardService
     creative_renders: RenderService
     creative_versions: VersionService
+    creative_review: ReviewService
 
     @classmethod
     def build(
@@ -156,6 +158,9 @@ class Services:
             ),
             creative_renders=RenderService(authorizer=authorizer, clock=clock, limits=settings.media_limits),
             creative_versions=VersionService(authorizer=authorizer, clock=clock, media_urls=media_urls),
+            creative_review=ReviewService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
         )
 
     async def aclose(self) -> None:

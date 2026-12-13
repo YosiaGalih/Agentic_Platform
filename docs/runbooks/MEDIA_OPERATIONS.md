@@ -293,3 +293,32 @@ cd backend && uv run --frozen pytest tests/integration/test_render_sandbox.py
 
 Tes yang sama menunjukkan cara mengambil satu frame dari render di dalam sandbox (`docker exec … ffmpeg … -f
 rawvideo`) ke `out/` job-nya. Jangan memutar render dari spool produksi di mesin kerja.
+
+## 11. Review, persetujuan, dan buka kembali
+
+Aturan lengkapnya ada di DESIGN §5.2–§5.4 (as-built Task 14).
+
+**Link klien berhenti bekerja setelah versi baru disetujui.** Itu disengaja: persetujuan mencabut link aktif
+ke versi lain dengan alasan `SUPERSEDED`, satu event audit `delivery.link.revoked` per link. Buat link baru ke
+versi yang disetujui. Untuk memastikan alasannya:
+
+```bash
+PGPASSWORD="$(cat .secrets/postgres_password)" docker compose exec -T -e PGPASSWORD postgres psql -U postgres -d kbt \
+  -c "SELECT resource_id, occurred_at, safe_metadata FROM app.audit_logs WHERE action = 'delivery.link.revoked' ORDER BY seq DESC LIMIT 20;"
+```
+
+Membuka kembali proyek tidak mencabut link: proyek tetap menamai versi yang disetujui sampai versi lain
+disetujui.
+
+**Alasan proyek dibuka kembali** ada di `app.project_reopenings` (bukan di audit, yang tidak pernah memuat teks
+yang ditulis orang). Riwayatnya juga tersedia di `GET /api/v1/creative-projects/{id}/reopenings`.
+
+**Kode 409 dari keputusan dan buka kembali:**
+
+| Kode | Arti | Tindakan |
+|---|---|---|
+| `PROJECT_NOT_IN_REVIEW` | Proyek tidak di `REVIEW`, misalnya keputusan lain lebih dulu masuk atau render baru sedang berjalan. | Muat ulang proyek. |
+| `VERSION_NOT_LATEST` | Ada versi yang lebih baru; hanya versi terbaru yang diputuskan. | Tinjau versi terbaru. |
+| `PROJECT_NOT_FINALIZED` | Hanya proyek `APPROVED`/`DELIVERED` yang dibuka kembali. | Tidak ada. |
+| `REVISION_LIMIT` | Proyek sudah memakai 1000 ronde revisi. | Mulai proyek baru. Jangan ubah `revision_round` dengan tangan. |
+| `VERSION_ALREADY_DECIDED` | Versi yang sedang ditinjau sudah punya keputusan. Mesin status tidak pernah menghasilkan keadaan ini. | Perlakukan sebagai insiden (`INCIDENT_RESPONSE.md`): cari siapa yang mengubah status proyek di luar API. |

@@ -1,9 +1,11 @@
 """Creative Studio: projects, the assets each one uses, versioned briefs and storyboards, renders and the
-versions they make (docs/phase-2/DESIGN.md sections 5.2, 5.3, 5.5, 5.6 and 12)."""
+versions they make, and their review: comments, decisions and reopening (docs/phase-2/DESIGN.md sections
+5.2 to 5.6 and 12)."""
 
 from __future__ import annotations
 
 import uuid
+from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Header, Query, Response
@@ -16,16 +18,27 @@ from app.api.v1.schemas import (
     BriefIn,
     BriefOut,
     BriefPageOut,
+    CommentIn,
+    CommentOut,
+    CommentPageOut,
     CreativeProjectCreate,
     CreativeProjectOut,
     CreativeProjectPageOut,
     CreativeProjectUpdate,
+    DecisionIn,
+    DecisionOut,
+    DecisionPageOut,
+    DecisionResultOut,
     ProjectStatusName,
     QaReportOut,
     RenderJobOut,
     RenderPageOut,
     RenderRequestedOut,
     RenderRequestIn,
+    ReopenedOut,
+    ReopeningOut,
+    ReopeningPageOut,
+    RequiredReasonBody,
     SelectedAssetListOut,
     SelectedAssetOut,
     SignedUrlOut,
@@ -41,8 +54,9 @@ from app.api.v1.schemas import (
 )
 from app.domains.assets.media_urls import UrlPurpose
 from app.domains.creative.briefs import BriefContent, BriefView
-from app.domains.creative.projects import NewProject, ProjectView, SelectedAsset
+from app.domains.creative.projects import NewProject, ProjectView, ReopeningView, SelectedAsset
 from app.domains.creative.renders import RenderView
+from app.domains.creative.review import CommentView, Decision, DecisionView
 from app.domains.creative.storyboard import StoryboardSpec
 from app.domains.creative.storyboards import StoryboardView
 from app.domains.creative.versions import VersionDetail, VersionView
@@ -187,6 +201,46 @@ def version_detail_out(detail: VersionDetail) -> VersionDetailOut:
             for item in detail.inputs
         ],
         active_links_to_supersede=detail.active_links_to_supersede,
+    )
+
+
+def comment_out(comment: CommentView) -> CommentOut:
+    return CommentOut(
+        id=comment.id,
+        project_id=comment.project_id,
+        version_id=comment.version_id,
+        at_seconds=None if comment.at_seconds is None else float(comment.at_seconds),
+        body=comment.body,
+        author=UserRef(id=comment.author_id, display_name=comment.author_name),
+        created_at=comment.created_at,
+    )
+
+
+def decision_out(decision: DecisionView) -> DecisionOut:
+    return DecisionOut(
+        id=decision.id,
+        project_id=decision.project_id,
+        version_id=decision.version_id,
+        version_number=decision.version_number,
+        decision=Decision(decision.decision).value,  # a CHECK constraint holds it to the two decisions
+        note=decision.note,
+        revision_round=decision.revision_round,
+        decided_by=UserRef(id=decision.decided_by_id, display_name=decision.decided_by_name),
+        created_at=decision.created_at,
+    )
+
+
+def reopening_out(reopening: ReopeningView) -> ReopeningOut:
+    return ReopeningOut(
+        id=reopening.id,
+        project_id=reopening.project_id,
+        from_status=reopening.from_status,  # a CHECK constraint holds it to APPROVED or DELIVERED
+        approved_version_id=reopening.approved_version_id,
+        approved_version_number=reopening.approved_version_number,
+        revision_round=reopening.revision_round,
+        reason=reopening.reason,
+        reopened_by=UserRef(id=reopening.reopened_by_id, display_name=reopening.reopened_by_name),
+        created_at=reopening.created_at,
     )
 
 
@@ -457,3 +511,114 @@ async def version_media_url(
     )
     await uow.commit()  # the audit event of the issued URL
     return signed_url_out(signed)
+
+
+# ---------------------------------------------------------------------- review
+@router.get("/{project_id}/versions/{version_id}/comments", response_model=CommentPageOut)
+async def list_comments(
+    project_id: uuid.UUID,
+    version_id: uuid.UUID,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    cursor: Annotated[str | None, Query(max_length=200)] = None,
+) -> CommentPageOut:
+    """The version's comments, oldest first."""
+    page = await services.creative_review.list_comments(
+        uow, principal, project_id, version_id, limit=limit, cursor=cursor
+    )
+    return CommentPageOut(items=[comment_out(c) for c in page.items], next_cursor=page.next_cursor)
+
+
+@router.post("/{project_id}/versions/{version_id}/comments", status_code=201, response_model=CommentOut)
+async def create_comment(
+    project_id: uuid.UUID,
+    version_id: uuid.UUID,
+    body: CommentIn,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+) -> CommentOut:
+    """Comment on a version (``creative.edit``). A moment past its end is a 400 ``beyond_duration``."""
+    comment = await services.creative_review.comment(
+        uow,
+        principal,
+        project_id,
+        version_id,
+        body=body.body,
+        at_seconds=None if body.at_seconds is None else Decimal(str(body.at_seconds)),
+    )
+    await uow.commit()
+    return comment_out(comment)
+
+
+@router.post(
+    "/{project_id}/versions/{version_id}/decisions", status_code=201, response_model=DecisionResultOut
+)
+async def decide_version(
+    project_id: uuid.UUID,
+    version_id: uuid.UUID,
+    body: DecisionIn,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+) -> DecisionResultOut:
+    """Decide on the latest version of a project in review (``creative.approve``). 409
+    ``PROJECT_NOT_IN_REVIEW`` or ``VERSION_NOT_LATEST`` when there is nothing to decide on that version."""
+    decided = await services.creative_review.decide(
+        uow, principal, project_id, version_id, decision=Decision(body.decision), note=body.note
+    )
+    await uow.commit()
+    return DecisionResultOut(
+        decision=decision_out(decided.decision),
+        project=project_out(decided.project),
+        superseded_links=decided.superseded_links,
+    )
+
+
+@router.get("/{project_id}/decisions", response_model=DecisionPageOut)
+async def list_decisions(
+    project_id: uuid.UUID,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    cursor: Annotated[str | None, Query(max_length=200)] = None,
+) -> DecisionPageOut:
+    """The project's review decisions, newest first."""
+    page = await services.creative_review.list_decisions(
+        uow, principal, project_id, limit=limit, cursor=cursor
+    )
+    return DecisionPageOut(items=[decision_out(d) for d in page.items], next_cursor=page.next_cursor)
+
+
+@router.post("/{project_id}/reopen", response_model=ReopenedOut)
+async def reopen_project(
+    project_id: uuid.UUID,
+    body: RequiredReasonBody,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+) -> ReopenedOut:
+    """Reopen an approved or delivered project for the next revision round (``creative.approve`` and a
+    reason; 409 ``PROJECT_NOT_FINALIZED`` otherwise). It still names the version approved before."""
+    reopened = await services.creative_projects.reopen(uow, principal, project_id, reason=body.reason)
+    await uow.commit()
+    return ReopenedOut(project=project_out(reopened.project), reopening=reopening_out(reopened.reopening))
+
+
+@router.get("/{project_id}/reopenings", response_model=ReopeningPageOut)
+async def list_reopenings(
+    project_id: uuid.UUID,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    cursor: Annotated[str | None, Query(max_length=200)] = None,
+) -> ReopeningPageOut:
+    """The project's reopenings with their reasons, newest first."""
+    page = await services.creative_projects.list_reopenings(
+        uow, principal, project_id, limit=limit, cursor=cursor
+    )
+    return ReopeningPageOut(items=[reopening_out(r) for r in page.items], next_cursor=page.next_cursor)

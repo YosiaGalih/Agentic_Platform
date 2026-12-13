@@ -217,6 +217,17 @@ sehingga riwayat versi tetap dalam satu proyek.
   ke `EDITING`, notifikasi ke peminta, audit. Render yang job-nya mati gagal `RENDER_UNAVAILABLE` atau
   `RENDER_ERROR`, jadi tidak ada proyek yang tertahan di `QA`.
 
+*As-built (Task 14), buka kembali:*
+- `POST …/reopen` {`reason`: satu baris, wajib, ≤ 500} butuh `creative.approve` di unit proyek (tanpa step-up,
+  sesuai rancangan). Proyek selain `APPROVED`/`DELIVERED` → 409 `PROJECT_NOT_FINALIZED`.
+- Proyek ke `EDITING`, ronde revisi +1, kontennya bisa diubah lagi. Proyek **tetap menamai versi yang disetujui
+  sebelumnya**, jadi link delivery ke versi itu tetap berlaku sampai versi lain disetujui (§5.4).
+- Alasan disimpan di tabel `project_reopenings` (satu baris per pembukaan; §9), karena metadata audit tidak
+  pernah memuat teks yang ditulis orang. `GET …/reopenings` (`creative.read`) mendaftar riwayatnya, terbaru
+  dulu.
+- Ronde revisi dibatasi 1000 (batas kolom di database). Meminta perubahan atau membuka kembali sesudahnya →
+  409 `REVISION_LIMIT`.
+
 ### 5.3 Review dan versi
 - Pemutar review memakai **file hasil render yang sebenarnya** (1080p), bukan preview 480p, lewat URL GET
   bertanda tangan (5 menit) yang diterbitkan API setelah otorisasi (§5.6). Preview 480p dan thumbnail hanya
@@ -235,6 +246,27 @@ sehingga riwayat versi tetap dalam satu proyek.
     - `active_links_to_supersede`: jumlah link aktif ke versi lain yang akan dicabut bila versi ini disetujui
       (§5.4).
   - File diputar atau diunduh lewat `media-url` {`PLAY`|`DOWNLOAD`}. Nama filenya `<judul proyek> v<n>.mp4`.
+- *As-built (Task 14), komentar:*
+  - `POST …/versions/{id}/comments` {`body` ≤ 2000, `at_seconds` opsional} butuh `creative.edit`; daftarnya
+    (`GET`, terlama dulu, per halaman) butuh `creative.read`.
+  - `at_seconds` disimpan dalam perseratus detik, dibulatkan ke bawah (tidak pernah melewati momen yang dipilih),
+    dan tidak boleh melewati durasi versi (400 `beyond_duration`). Tanpa `at_seconds`, komentar berlaku untuk
+    seluruh versi.
+  - Komentar boleh untuk versi mana pun dari proyek itu, pada status apa pun: komentar adalah diskusi, tidak
+    mengubah proyek, jadi versi yang sudah disetujui tetap bisa dibahas. Komentar tidak pernah diubah atau
+    dihapus.
+- *As-built (Task 14), keputusan:*
+  - `POST …/versions/{id}/decisions` {`decision`, `note` opsional ≤ 1000} butuh `creative.approve` di unit
+    proyek. `APPROVE` juga butuh step-up MFA ≤ 15 menit (401 `STEP_UP_REQUIRED`); `REQUEST_CHANGES` tidak.
+  - Urutan jawaban: 404 proyek → 403 izin → 401 step-up (hanya `APPROVE`) → 404 versi → 409. Kode 409:
+    `PROJECT_NOT_IN_REVIEW`, `VERSION_NOT_LATEST`, `VERSION_ALREADY_DECIDED` (keadaan yang tidak dibuat mesin
+    status; gagal-tertutup), `REVISION_LIMIT`.
+  - Keputusan mengunci baris proyek lebih dulu. Dua keputusan bersamaan menghasilkan satu keputusan; yang lain
+    mendapati proyek sudah tidak di `REVIEW`. Constraint `UNIQUE(version_id)` menjadi penjaga terakhir.
+  - `APPROVE` → `APPROVED` dan `approved_version_id` = versi itu, lalu link aktif ke versi lain dicabut
+    (§5.4). `REQUEST_CHANGES` → `EDITING`, ronde revisi +1.
+  - Keputusan mencatat ronde revisi tempat versi itu dibuat, sesi, dan waktu MFA terakhir sesi itu.
+    `GET …/decisions` (`creative.read`) mendaftar keputusan proyek, terbaru dulu.
 
 ### 5.4 Delivery
 1. `POST …/deliveries` (butuh `deliveries.manage` + step-up MFA; proyek `APPROVED` atau `DELIVERED`; hanya
@@ -256,6 +288,15 @@ sehingga riwayat versi tetap dalam satu proyek.
    bertanda tangan 5 menit dengan `response-content-disposition: attachment`, dan browser mengunduh. Bila
    gagal, jawabannya sama untuk semua sebab (tidak membocorkan apakah link ada).
 4. Pencabutan (`DELETE …/deliveries/{id}`) berlaku seketika. Proyek → `DELIVERED` saat link pertama dibuat.
+
+*As-built (Task 14), pencabutan `SUPERSEDED`:*
+- Persetujuan mencabut link proyek yang **aktif** (belum dicabut, tidak terkunci, belum kedaluwarsa, unduhan
+  masih tersisa) ke versi selain yang disetujui. Link yang sudah mati dibiarkan apa adanya.
+- Pencabutan terjadi dalam transaksi persetujuan, sesudah kunci baris proyek (urutan kunci: proyek, lalu
+  link-nya; redeem di Task 15 tidak boleh membalik urutan ini). Link dikunci `FOR UPDATE`, jadi redeem yang
+  sedang berjalan selesai dulu, lalu link dibaca ulang.
+- `revoked_by` = penyetuju. Setiap link mendapat satu event `delivery.link.revoked` dengan metadata alasan,
+  id proyek, versi link, dan versi yang disetujui. Jawaban persetujuan menyebut `superseded_links`.
 
 ### 5.5 Hak pakai (keputusan pemilik produk)
 - Setiap aset punya `rights_status`:
@@ -493,6 +534,9 @@ Semua tabel milik unit memakai `business_unit_id` + RLS + FK komposit "unit sama
     kolom hasil.
 - `review_comments` (versi, detik, teks, penulis) dan `review_decisions` (versi, keputusan, penulis,
   step-up).
+- *As-built (Task 14):* `project_reopenings` — proyek, status asal (`APPROVED`/`DELIVERED`), versi yang disetujui
+  saat itu (FK komposit unit sama), ronde revisi yang dimulai, alasan (1–500 karakter), pembuka, waktu. RLS unit
+  seperti tabel lain; role API hanya `SELECT, INSERT`; worker media dan agent tidak punya akses.
 - `delivery_links` — versi, `secret_hash`, kedaluwarsa, maks unduhan, hitungan, `failed_attempts`,
   `locked_at`, `revoked_at`, pembuat.
 - `delivery_downloads` — link, waktu, IP terpotong (/24 IPv4, /48 IPv6). Tidak ada data pribadi lain.
@@ -650,8 +694,19 @@ setiap pemegang `creative.edit` juga memegang `assets.read`.
     worker dengan aktor `SYSTEM`; metadata berisi id render, storyboard, dan versi, ukuran, durasi, jumlah
     input, kode kegagalan QA, dan status proyek sebelum/sesudah; tanpa teks overlay atau kunci storage),
     `review.comment`, `review.decided`;
+  - *as-built (Task 14):*
+    - `creative.review.comment`: id komentar, versi (id dan nomor), detik.
+    - `creative.review.decided`: keputusan dan id-nya, versi (id dan nomor), ronde revisi versi itu, status
+      sebelum/sesudah, `step_up`, jumlah link yang dicabut.
+    - `creative.project.reopened`: id pembukaan, status sebelum/sesudah, ronde revisi baru, versi yang disetujui.
+    - Teks komentar, catatan keputusan, dan alasan pembukaan tidak pernah masuk metadata audit; teks itu ada di
+      tabelnya masing-masing.
+    - Penolakan izin dicatat dengan aksi `creative.review.comment`, `creative.review.decide`, dan
+      `creative.project.reopen`. Step-up yang kurang tidak diaudit (sama seperti Phase 1), hanya di-log.
   - delivery: `link.created`, `link.revoked` (alasan manual/`SUPERSEDED`), `link.redeemed`,
     `link.redeem_denied` (via `record_independent`), `link.locked`;
+    - *as-built (Task 14):* `delivery.link.revoked` karena `SUPERSEDED` ditulis per link, dengan alasan, id
+      proyek, versi link, dan versi yang disetujui;
   - `media.purged`.
 - **Aturan:** semua event ditulis dalam transaksi yang sama dengan perubahannya. Rahasia link dan URL
   bertanda tangan tidak pernah masuk metadata audit.

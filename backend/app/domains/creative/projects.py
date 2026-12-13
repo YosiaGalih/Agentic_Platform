@@ -15,7 +15,12 @@ choose the assets each one may use.
   the creative events): every render records the asset versions it used.
 * An approved or delivered project's content (selection, briefs) is frozen until it is reopened; its title is
   not content.
-* Audit metadata names fields, statuses and identifiers, never text (titles and descriptions are user text).
+* Reopening (section 5.2) needs ``creative.approve`` and a reason, and only an approved or delivered project
+  is reopened: it goes back to ``EDITING`` for the next revision round, still naming the version approved
+  before, whose delivery links keep working until another version is approved (Task 14). Each reopening is
+  kept with its reason (``project_reopenings``); ``creative.read`` lists them, newest first.
+* Audit metadata names fields, statuses and identifiers, never text (titles, descriptions and reasons are
+  user text).
 """
 
 from __future__ import annotations
@@ -38,16 +43,30 @@ from app.domains.assets.library import AssetLibrary
 from app.domains.assets.views import AssetView, user_names
 from app.domains.audit.service import ActorType, AuditEvent, Outcome
 from app.domains.audit.unit_of_work import UnitOfWork
-from app.domains.creative.status import CONTENT_LOCKED, ProjectStatus, parse_status
+from app.domains.creative.status import (
+    CONTENT_LOCKED,
+    ProjectStatus,
+    next_revision_round,
+    parse_status,
+    require_transition,
+)
 from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
-from app.infrastructure.models import Asset, CreativeProject, ProjectAsset, Task
+from app.infrastructure.models import (
+    Asset,
+    AssetVersion,
+    CreativeProject,
+    ProjectAsset,
+    ProjectReopening,
+    Task,
+)
 
 MAX_PAGE_SIZE = 100
 MAX_SELECTED_ASSETS = 50
 TITLE_MAX_LENGTH = 200
 DESCRIPTION_MAX_LENGTH = 4000
+REOPEN_REASON_MAX_LENGTH = 500
 EDITABLE_FIELDS = frozenset({"title", "description"})
 
 
@@ -96,6 +115,32 @@ class SelectedAsset:
 class Selection:
     entry: SelectedAsset
     created: bool  # False: the asset was already selected and nothing changed
+
+
+@dataclass(frozen=True)
+class ReopeningView:
+    id: uuid.UUID
+    project_id: uuid.UUID
+    from_status: str
+    approved_version_id: uuid.UUID
+    approved_version_number: int
+    revision_round: int  # the round the reopening started
+    reason: str
+    reopened_by_id: uuid.UUID
+    reopened_by_name: str
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class ReopeningPage:
+    items: list[ReopeningView]
+    next_cursor: str | None
+
+
+@dataclass(frozen=True)
+class Reopened:
+    project: ProjectView
+    reopening: ReopeningView
 
 
 # ---------------------------------------------------------------------- shared with briefs (and storyboards)
@@ -229,6 +274,44 @@ def _clean_description(value: str | None) -> str | None:
         raise ValidationFailed(field_errors=[FieldError(field="description", code=exc.code)]) from exc
 
 
+def _clean_reason(value: str) -> str:
+    try:
+        return clean_single_line(value, max_length=REOPEN_REASON_MAX_LENGTH)
+    except TextRejected as exc:
+        raise ValidationFailed(field_errors=[FieldError(field="reason", code=exc.code)]) from exc
+
+
+async def _reopening_views(
+    session: AsyncSession, reopenings: Sequence[ProjectReopening]
+) -> list[ReopeningView]:
+    names = await user_names(session, {reopening.reopened_by for reopening in reopenings})
+    numbers: dict[uuid.UUID, int] = {}
+    if reopenings:
+        numbers = {
+            row.id: row.version_number
+            for row in await session.execute(
+                select(AssetVersion.id, AssetVersion.version_number).where(
+                    AssetVersion.id.in_({reopening.approved_version_id for reopening in reopenings})
+                )
+            )
+        }
+    return [
+        ReopeningView(
+            id=reopening.id,
+            project_id=reopening.project_id,
+            from_status=reopening.from_status,
+            approved_version_id=reopening.approved_version_id,
+            approved_version_number=numbers.get(reopening.approved_version_id, 0),
+            revision_round=reopening.revision_round,
+            reason=reopening.reason,
+            reopened_by_id=reopening.reopened_by,
+            reopened_by_name=names.get(reopening.reopened_by, ""),
+            created_at=reopening.created_at,
+        )
+        for reopening in reopenings
+    ]
+
+
 class ProjectService:
     def __init__(self, *, authorizer: Authorizer, clock: Clock, asset_library: AssetLibrary) -> None:
         self._authorizer = authorizer
@@ -358,6 +441,89 @@ class ProjectService:
                 )
             )
         return (await project_views(uow.session, [project]))[0]
+
+    # ------------------------------------------------------------------ reopening
+    async def reopen(
+        self, uow: UnitOfWork, principal: Principal, project_id: uuid.UUID, *, reason: str
+    ) -> Reopened:
+        """Reopen an approved or delivered project for the next revision round."""
+        reason = _clean_reason(reason)
+        project = await changeable_project(
+            uow.session,
+            principal,
+            project_id,
+            Permission.CREATIVE_APPROVE,
+            authorizer=self._authorizer,
+            action="creative.project.reopen",
+        )
+        status = parse_status(project.status)
+        if status not in CONTENT_LOCKED or project.approved_version_id is None:
+            raise Conflict(
+                "Only an approved or delivered project can be reopened.", code="PROJECT_NOT_FINALIZED"
+            )
+        require_transition(project.status, ProjectStatus.EDITING)
+        revision_round = next_revision_round(project.revision_round)
+        now = self._clock.now()
+        status_from = project.status
+        project.status = ProjectStatus.EDITING.value
+        project.revision_round = revision_round
+        project.version += 1
+        project.updated_at = now
+        reopening = ProjectReopening(
+            id=uuid.uuid4(),
+            business_unit_id=project.business_unit_id,
+            project_id=project.id,
+            from_status=status_from,
+            approved_version_id=project.approved_version_id,
+            revision_round=revision_round,
+            reason=reason,
+            reopened_by=principal.user_id,
+            created_at=now,
+        )
+        uow.session.add(reopening)
+        await uow.session.flush()
+        uow.record(
+            project_event(
+                principal,
+                project,
+                "creative.project.reopened",
+                {
+                    "reopening_id": str(reopening.id),
+                    "status_from": status_from,
+                    "status_to": project.status,
+                    "revision_round": revision_round,
+                    "approved_version_id": str(project.approved_version_id),
+                },
+            )
+        )
+        return Reopened(
+            project=(await project_views(uow.session, [project]))[0],
+            reopening=(await _reopening_views(uow.session, [reopening]))[0],
+        )
+
+    async def list_reopenings(
+        self, uow: UnitOfWork, principal: Principal, project_id: uuid.UUID, *, limit: int, cursor: str | None
+    ) -> ReopeningPage:
+        """The project's reopenings with their reasons, newest first, ``limit`` at a time."""
+        project = await visible_project(
+            uow.session,
+            principal,
+            project_id,
+            authorizer=self._authorizer,
+            action="creative.project.reopening.list",
+        )
+        limit = max(1, min(limit, MAX_PAGE_SIZE))
+        statement = select(ProjectReopening).where(ProjectReopening.project_id == project.id)
+        if cursor:
+            created_at, reopening_id = decode_cursor(cursor)
+            statement = statement.where(
+                tuple_(ProjectReopening.created_at, ProjectReopening.id) < tuple_(created_at, reopening_id)
+            )
+        statement = statement.order_by(ProjectReopening.created_at.desc(), ProjectReopening.id.desc())
+        reopenings = list((await uow.session.execute(statement.limit(limit + 1))).scalars())
+        page = reopenings[:limit]
+        next_cursor = encode_cursor(page[-1].created_at, page[-1].id) if len(reopenings) > limit else None
+        return ReopeningPage(items=await _reopening_views(uow.session, page), next_cursor=next_cursor)
 
     # ------------------------------------------------------------------ asset selection
     async def list_assets(

@@ -54,6 +54,7 @@ UNIT_TABLES = (
     "version_inputs",
     "review_comments",
     "review_decisions",
+    "project_reopenings",
     "delivery_links",
     "delivery_downloads",
 )
@@ -510,6 +511,30 @@ def upgrade() -> None:
     op.execute(
         "CREATE INDEX ix_review_decisions_project ON app.review_decisions (project_id, created_at DESC)"
     )
+    # Every reopening of an approved or delivered project, with its reason: audit metadata never holds what
+    # people write, and the reason of an earlier reopening is still history after the next one.
+    op.execute(
+        """
+        CREATE TABLE app.project_reopenings (
+            id uuid PRIMARY KEY,
+            business_unit_id uuid NOT NULL,
+            project_id uuid NOT NULL,
+            from_status varchar(20) NOT NULL CHECK (from_status IN ('APPROVED', 'DELIVERED')),
+            approved_version_id uuid NOT NULL,
+            revision_round smallint NOT NULL CHECK (revision_round BETWEEN 1 AND 1000),
+            reason varchar(500) NOT NULL CHECK (length(btrim(reason)) BETWEEN 1 AND 500),
+            reopened_by uuid NOT NULL REFERENCES app.users (id) ON DELETE RESTRICT,
+            created_at timestamptz NOT NULL,
+            CONSTRAINT fk_project_reopenings_project_same_unit FOREIGN KEY (project_id, business_unit_id)
+                REFERENCES app.creative_projects (id, business_unit_id) ON DELETE RESTRICT,
+            CONSTRAINT fk_project_reopenings_version_same_unit FOREIGN KEY (approved_version_id, business_unit_id)
+                REFERENCES app.asset_versions (id, business_unit_id) ON DELETE RESTRICT
+        )
+        """
+    )
+    op.execute(
+        "CREATE INDEX ix_project_reopenings_project ON app.project_reopenings (project_id, created_at DESC)"
+    )
 
     # Delivery links: only the SHA-256 of the secret is stored (docs/phase-2/DESIGN.md s5.4).
     op.execute(
@@ -777,7 +802,7 @@ def _runtime_grants(role: str) -> list[str]:
         f"GRANT SELECT, INSERT ON app.storyboards TO {r}",
         f"GRANT SELECT, INSERT ON app.render_jobs TO {r}",
         f"GRANT SELECT ON app.version_inputs TO {r}",
-        f"GRANT SELECT, INSERT ON app.review_comments, app.review_decisions TO {r}",
+        f"GRANT SELECT, INSERT ON app.review_comments, app.review_decisions, app.project_reopenings TO {r}",
         f"GRANT SELECT, INSERT ON app.delivery_links TO {r}",
         "GRANT UPDATE (download_count, failed_attempts, locked_at, revoked_at, revoked_by, revoke_reason, "
         f"last_redeemed_at, version) ON app.delivery_links TO {r}",
@@ -866,8 +891,8 @@ def _agent_worker_grants(role: str) -> list[str]:
 def downgrade() -> None:
     attributes = context.config.attributes
     op.execute(
-        "DROP TABLE IF EXISTS app.media_jobs, app.delivery_downloads, app.delivery_links, app.review_decisions, "
-        "app.review_comments, app.version_inputs, app.render_jobs, app.storyboards, app.creative_briefs, "
+        "DROP TABLE IF EXISTS app.media_jobs, app.delivery_downloads, app.delivery_links, app.project_reopenings, "
+        "app.review_decisions, app.review_comments, app.version_inputs, app.render_jobs, app.storyboards, app.creative_briefs, "
         "app.project_assets, app.asset_versions, app.upload_intents, app.assets, app.creative_projects CASCADE"
     )
     op.execute("DROP FUNCTION IF EXISTS app.delivery_link_unit(uuid)")

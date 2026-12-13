@@ -41,6 +41,7 @@ PHASE2_UNIT_TABLES = {
     "version_inputs",
     "review_comments",
     "review_decisions",
+    "project_reopenings",
     "delivery_links",
     "delivery_downloads",
 }
@@ -434,6 +435,60 @@ async def test_one_decision_per_version_and_one_active_render_per_project(
         )
 
 
+def _reopening(unit: dict[str, Any], user: uuid.UUID, **fields: Any) -> dict[str, Any]:
+    """The row ``ProjectService.reopen`` writes."""
+    return {
+        "id": uuid.uuid4(),
+        "business_unit_id": unit["unit"],
+        "project_id": unit["project"],
+        "from_status": "APPROVED",
+        "approved_version_id": unit["version"],
+        "revision_round": 1,
+        "reason": "Klien minta logo lebih besar",
+        "reopened_by": user,
+        "created_at": datetime.now(UTC),
+    } | fields
+
+
+async def test_a_reopening_stays_in_its_unit(app_db: asyncpg.Connection, studio: dict[str, Any]) -> None:
+    stock, client = studio["units"]["STOCK_VIDEO"], studio["units"]["CLIENT_SERVICES"]
+    async with app_db.transaction():
+        await _in_unit(app_db, stock["unit"])
+        assert await app_db.execute(*_insert("project_reopenings", _reopening(stock, studio["user"]))) == (
+            "INSERT 0 1"
+        )
+        # Another unit's reopening is refused by the policy's WITH CHECK, not silently ignored.
+        with pytest.raises(Denied, match="row-level security"):
+            await app_db.execute(*_insert("project_reopenings", _reopening(client, studio["user"])))
+    async with app_db.transaction():
+        await _in_unit(app_db, client["unit"])
+        assert await app_db.fetchval("SELECT count(*) FROM app.project_reopenings") == 0
+
+
+@pytest.mark.parametrize(
+    ("fields", "error"),
+    [
+        ({"from_status": "REVIEW"}, asyncpg.exceptions.CheckViolationError),
+        ({"reason": "   "}, asyncpg.exceptions.CheckViolationError),
+        ({"revision_round": 0}, asyncpg.exceptions.CheckViolationError),
+        ({"approved_version_id": "CLIENT_SERVICES"}, asyncpg.exceptions.ForeignKeyViolationError),
+    ],
+)
+async def test_a_reopening_names_a_finalized_project_and_its_own_version(
+    admin_db: asyncpg.Connection, studio: dict[str, Any], fields: dict[str, Any], error: type[Exception]
+) -> None:
+    """Even the superuser cannot record a reopening of an open project, without a reason or with another
+    unit's version."""
+    if fields.get("approved_version_id") == "CLIENT_SERVICES":
+        fields = {"approved_version_id": studio["units"]["CLIENT_SERVICES"]["version"]}
+    with pytest.raises(error):
+        await admin_db.execute(
+            *_insert(
+                "project_reopenings", _reopening(studio["units"]["STOCK_VIDEO"], studio["user"], **fields)
+            )
+        )
+
+
 # ---------------------------------------------------------------------- media worker role
 async def test_media_role_does_its_job(media_db: asyncpg.Connection, studio: dict[str, Any]) -> None:
     stock = studio["units"]["STOCK_VIDEO"]
@@ -508,6 +563,8 @@ async def test_media_role_does_its_job(media_db: asyncpg.Connection, studio: dic
         "SELECT * FROM app.delivery_links",
         "INSERT INTO app.delivery_links (id) VALUES (gen_random_uuid())",
         "INSERT INTO app.review_decisions (id) VALUES (gen_random_uuid())",
+        "SELECT * FROM app.project_reopenings",
+        "INSERT INTO app.project_reopenings (id) VALUES (gen_random_uuid())",
         "SELECT * FROM app.agent_runs",
         "DELETE FROM app.assets",
         "DELETE FROM app.asset_versions",
@@ -686,6 +743,8 @@ async def test_agent_worker_drafts_only_into_projects_open_to_drafts(
         "INSERT INTO app.media_jobs (id) VALUES (gen_random_uuid())",
         "SELECT * FROM app.delivery_links",
         "INSERT INTO app.review_decisions (id) VALUES (gen_random_uuid())",
+        "SELECT * FROM app.project_reopenings",
+        "INSERT INTO app.project_reopenings (id) VALUES (gen_random_uuid())",
         "SELECT app.delivery_link_unit(gen_random_uuid())",
     ],
 )
@@ -762,6 +821,10 @@ async def test_agent_worker_cannot_lock_projects_closed_to_drafts(
         "DELETE FROM app.delivery_links",
         "DELETE FROM app.review_decisions",
         "UPDATE app.review_decisions SET decision = 'APPROVE'",
+        "UPDATE app.review_comments SET body = 'x'",
+        "DELETE FROM app.review_comments",
+        "UPDATE app.project_reopenings SET reason = 'x'",
+        "DELETE FROM app.project_reopenings",
         "DELETE FROM app.assets",
         "SELECT * FROM app.media_jobs",
         "UPDATE app.media_jobs SET status = 'DONE'",

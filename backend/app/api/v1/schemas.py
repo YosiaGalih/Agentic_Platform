@@ -1023,6 +1023,91 @@ class VersionMediaUrlIn(RequestModel):
     purpose: Literal["PLAY", "DOWNLOAD"]  # PLAY opens inline in the browser; DOWNLOAD saves the file
 
 
+# ---------------------------------------------------------------------- review
+class CommentIn(RequestModel):
+    """A comment on a version, at a moment of it or, without ``at_seconds``, on the whole of it. The moment is
+    kept in hundredths of a second, rounded down, and may not be later than the version's end."""
+
+    body: Annotated[str, Field(max_length=8000), _required_multi_line(2000)]
+    at_seconds: Annotated[float, Field(ge=0, le=600, allow_inf_nan=False)] | None = None
+
+
+class CommentOut(BaseModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    version_id: uuid.UUID
+    at_seconds: float | None = Field(
+        description="The moment of the version the comment is about, in seconds; null: the whole version."
+    )
+    body: str
+    author: UserRef
+    created_at: datetime
+
+
+class CommentPageOut(BaseModel):
+    items: list[CommentOut]
+    next_cursor: str | None
+
+
+DecisionName = Literal["APPROVE", "REQUEST_CHANGES"]
+
+
+class DecisionIn(RequestModel):
+    """Decide on the latest version of a project in review. APPROVE needs a fresh MFA step-up (401
+    ``STEP_UP_REQUIRED`` otherwise) and revokes the project's active delivery links to other versions;
+    REQUEST_CHANGES sends the project back to editing for the next revision round."""
+
+    decision: DecisionName
+    note: Annotated[str, Field(max_length=4000), _multi_line(1000)] | None = None
+
+
+class DecisionOut(BaseModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    version_id: uuid.UUID
+    version_number: int
+    decision: DecisionName
+    note: str | None
+    revision_round: int = Field(description="The revision round the version was made in.")
+    decided_by: UserRef
+    created_at: datetime
+
+
+class DecisionPageOut(BaseModel):
+    items: list[DecisionOut]
+    next_cursor: str | None
+
+
+class DecisionResultOut(BaseModel):
+    decision: DecisionOut
+    project: CreativeProjectOut  # APPROVED, or EDITING in the next revision round
+    superseded_links: int = Field(description="Active delivery links to other versions the approval revoked.")
+
+
+class ReopeningOut(BaseModel):
+    """An approved or delivered project reopened for another revision round, and why."""
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    from_status: Literal["APPROVED", "DELIVERED"]
+    approved_version_id: uuid.UUID = Field(description="The version approved when the project was reopened.")
+    approved_version_number: int
+    revision_round: int = Field(description="The revision round the reopening started.")
+    reason: str
+    reopened_by: UserRef
+    created_at: datetime
+
+
+class ReopeningPageOut(BaseModel):
+    items: list[ReopeningOut]
+    next_cursor: str | None
+
+
+class ReopenedOut(BaseModel):
+    project: CreativeProjectOut  # EDITING, still naming the version approved before
+    reopening: ReopeningOut
+
+
 # ---------------------------------------------------------------------- health
 class HealthOut(BaseModel):
     status: Literal["ok"]

@@ -606,6 +606,20 @@ class ReviewDecision(Base):
     created_at: Mapped[datetime] = _ts()
 
 
+class ProjectReopening(Base):
+    __tablename__ = "project_reopenings"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    project_id: Mapped[uuid.UUID] = _uuid()
+    from_status: Mapped[str] = mapped_column(String(20))
+    approved_version_id: Mapped[uuid.UUID] = _uuid()
+    revision_round: Mapped[int] = mapped_column(SmallInteger)
+    reason: Mapped[str] = mapped_column(String(500))
+    reopened_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
+
+
 class DeliveryLink(Base):
     __tablename__ = "delivery_links"
 
