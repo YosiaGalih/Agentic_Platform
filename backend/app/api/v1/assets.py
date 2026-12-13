@@ -35,7 +35,9 @@ router = APIRouter(prefix="/assets", tags=["assets"])
 
 
 def signed_url_out(signed: SignedUrl) -> SignedUrlOut:
-    return SignedUrlOut(url=signed.url, expires_at=signed.expires_at)
+    return SignedUrlOut(
+        url=signed.url, expires_at=signed.expires_at, expires_in_seconds=signed.expires_in_seconds
+    )
 
 
 def asset_out(asset: AssetView) -> AssetOut:

@@ -3606,6 +3606,11 @@
             "title": "Expires At",
             "type": "string"
           },
+          "expires_in_seconds": {
+            "description": "The URL's lifetime from when it was signed. A client counts it from when it asked for the URL, by its own clock, so a clock that differs from the server's does not cut the URL short or outlive it.",
+            "title": "Expires In Seconds",
+            "type": "integer"
+          },
           "url": {
             "title": "Url",
             "type": "string"
@@ -3613,7 +3618,8 @@
         },
         "required": [
           "url",
-          "expires_at"
+          "expires_at",
+          "expires_in_seconds"
         ],
         "title": "SignedUrlOut",
         "type": "object"

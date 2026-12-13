@@ -9,12 +9,17 @@ import { buttonClass, ErrorBanner } from '../ui';
 
 /** A URL lives 5 minutes; a player that fails sooner than this after a refresh is really broken. */
 export const MIN_REFRESH_INTERVAL_MS = 60_000;
-/** A URL this close to its expiry is renewed before playback starts again. */
+/** A URL this close to the end of its life is renewed before the player reads from it again. */
 const EXPIRY_MARGIN_MS = 5_000;
 
 interface Source {
   url: string;
-  expiresAt: number;
+  /**
+   * When the URL stops working, by this browser's clock: its lifetime counted from when it was requested
+   * (a little early, never late), so a clock that disagrees with the server's changes nothing. 0: unknown,
+   * renewed only when playback fails.
+   */
+  deadline: number;
   /** Only the first URL starts on its own; a renewed one continues as `Resume` says. */
   autoplay: boolean;
 }
@@ -28,9 +33,11 @@ interface Resume {
 /**
  * Plays a video from short-lived signed URLs that `fetchUrl` requests from the API (each request is
  * authorized, counted and, for full-resolution files, audited), so nothing is requested until the user
- * presses play. A URL that expired while the video was paused, or that stops working mid-playback, is
- * replaced by a new one and playback continues at the same position (`currentTime`), still playing if it
- * was. A second failure within a minute is shown instead of retried.
+ * presses play. A URL about to expire is replaced before the player reads from it again (play after a
+ * pause, a seek, or waiting for more of the file), and one that stops working mid-playback is replaced
+ * too: playback continues at the same position (`currentTime`), still playing if it was. The replaced
+ * URL's own failures are expected and ignored. A second failure within a minute is shown instead of
+ * retried, so a broken file never turns into a stream of signed (and counted) URLs.
  */
 export function VideoPlayer({
   fetchUrl,
@@ -51,25 +58,36 @@ export function VideoPlayer({
   const [error, setError] = useState<unknown>(undefined);
   const [failed, setFailed] = useState(false);
   const lastRefresh = useRef(0);
+  // Failures while a new URL is being signed, or from an element still showing the URL it replaced, are
+  // expected: that element is about to be swapped out.
+  const renewing = useRef(false);
+  const currentUrl = useRef<string | null>(null);
 
   async function load(autoplay: boolean): Promise<void> {
     setBusy(true);
     setError(undefined);
     setFailed(false);
+    renewing.current = true;
     try {
-      lastRefresh.current = Date.now();
+      const requestedAt = Date.now();
+      lastRefresh.current = requestedAt;
       const signed = await fetchUrl();
       if (!isSameOrigin(signed.url)) {
+        currentUrl.current = null;
         setSource(null);
         setFailed(true);
         return;
       }
-      const expiresAt = Date.parse(signed.expires_at);
-      setSource({ url: signed.url, expiresAt: Number.isFinite(expiresAt) ? expiresAt : 0, autoplay });
+      const lifetime = signed.expires_in_seconds;
+      const deadline = Number.isFinite(lifetime) && lifetime > 0 ? requestedAt + lifetime * 1_000 : 0;
+      currentUrl.current = signed.url;
+      setSource({ url: signed.url, deadline, autoplay });
     } catch (caught) {
+      currentUrl.current = null;
       setSource(null);
       setError(caught);
     } finally {
+      renewing.current = false;
       setBusy(false);
     }
   }
@@ -78,9 +96,26 @@ export function VideoPlayer({
     return Date.now() - lastRefresh.current >= MIN_REFRESH_INTERVAL_MS;
   }
 
+  function expiring(): boolean {
+    return source !== null && source.deadline > 0 && Date.now() >= source.deadline - EXPIRY_MARGIN_MS;
+  }
+
+  /** Swaps in a new URL before the player reads from one at the end of its life. */
+  function renewBeforeReading(element: HTMLVideoElement, playing: boolean) {
+    if (renewing.current || !expiring() || !canRenew()) {
+      return;
+    }
+    element.pause();
+    setResume({ at: element.currentTime, playing });
+    void load(false);
+  }
+
   // The URL stopped working (expired mid-playback, storage hiccup): sign a new one, keep the position.
   function onError(event: SyntheticEvent<HTMLVideoElement>) {
     const element = event.currentTarget;
+    if (renewing.current || element.getAttribute('src') !== currentUrl.current) {
+      return;
+    }
     if (!canRenew()) {
       setResume(null);
       setSource(null);
@@ -93,14 +128,13 @@ export function VideoPlayer({
 
   // Playing again after a long pause: the URL may be dead already, so renew it first.
   function onPlay(event: SyntheticEvent<HTMLVideoElement>) {
+    renewBeforeReading(event.currentTarget, true);
+  }
+
+  // A seek, or playback waiting for more of the file: the player is about to read from the URL.
+  function onSeekingOrWaiting(event: SyntheticEvent<HTMLVideoElement>) {
     const element = event.currentTarget;
-    const expiring = source !== null && source.expiresAt > 0 && Date.now() >= source.expiresAt - EXPIRY_MARGIN_MS;
-    if (!expiring || !canRenew()) {
-      return;
-    }
-    element.pause();
-    setResume({ at: element.currentTime, playing: true });
-    void load(false);
+    renewBeforeReading(element, !element.paused);
   }
 
   function onLoadedMetadata(event: SyntheticEvent<HTMLVideoElement>) {
@@ -144,6 +178,8 @@ export function VideoPlayer({
           data-testid={testId}
           onError={onError}
           onPlay={onPlay}
+          onSeeking={onSeekingOrWaiting}
+          onWaiting={onSeekingOrWaiting}
           onLoadedMetadata={onLoadedMetadata}
         />
       )}

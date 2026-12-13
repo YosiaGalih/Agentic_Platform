@@ -193,4 +193,6 @@ class MediaUrlService:
             disposition=disposition,
             filename=filename,
         )
-        return SignedUrl(url=url, expires_at=self._clock.now() + timedelta(seconds=ttl))
+        return SignedUrl(
+            url=url, expires_at=self._clock.now() + timedelta(seconds=ttl), expires_in_seconds=ttl
+        )

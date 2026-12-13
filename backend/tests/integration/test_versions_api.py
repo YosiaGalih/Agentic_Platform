@@ -342,6 +342,7 @@ async def test_a_reader_plays_and_saves_a_version_through_an_audited_url(
         assert query["response-content-disposition"] == expected
         remaining = datetime.fromisoformat(response.json()["expires_at"]) - datetime.now(UTC)
         assert timedelta(minutes=4) < remaining <= timedelta(minutes=5)
+        assert response.json()["expires_in_seconds"] == 300
     assert await asset_events(admin_db, stored["asset_id"], ISSUED) == [
         (ISSUED, marketing.user.id, {"version_id": str(version), "purpose": purpose, "kind": "RENDER_OUTPUT"})
         for purpose in ("PLAY", "DOWNLOAD")

@@ -21,10 +21,12 @@ from app.media_sandbox.probe import WARNING_CODES
 @dataclass(frozen=True)
 class SignedUrl:
     """A signed GET URL: a bearer secret until ``expires_at``. Returned in response bodies only, never logged,
-    audited or stored."""
+    audited or stored. ``expires_in_seconds`` is the same lifetime counted from signing, for a client whose
+    clock need not agree with the server's."""
 
     url: str
     expires_at: datetime
+    expires_in_seconds: int
 
 
 @dataclass(frozen=True)

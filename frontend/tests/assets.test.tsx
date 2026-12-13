@@ -135,7 +135,7 @@ describe('Asset Library list', () => {
   });
 
   it('never loads a thumbnail from another origin', async () => {
-    renderAssets(producer, [assetFixture({ thumbnail: { url: 'https://evil.example/x.jpg', expires_at: '2026-01-01T00:05:00Z' } })]);
+    renderAssets(producer, [assetFixture({ thumbnail: { url: 'https://evil.example/x.jpg', expires_at: '2026-01-01T00:05:00Z', expires_in_seconds: 300 } })]);
 
     await screen.findAllByTestId('asset-card');
     expect(within(card(ASSET_ID)).queryByTestId('asset-thumbnail')).not.toBeInTheDocument();

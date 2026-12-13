@@ -61,7 +61,7 @@ async def _preview(
     return await client.get(f"{ASSETS}/{asset_id}/preview-url", params={"variant": variant})
 
 
-def _check_signed(signed: dict[str, str]) -> str:
+def _check_signed(signed: dict[str, Any]) -> str:
     """The URL of a signed-URL response, after checking it is short-lived and names the public origin."""
     url = signed["url"]
     parts = urlsplit(url)
@@ -69,6 +69,8 @@ def _check_signed(signed: dict[str, str]) -> str:
     assert signed_query(url)["X-Amz-Expires"] == "300"
     remaining = datetime.fromisoformat(signed["expires_at"]) - datetime.now(UTC)
     assert timedelta(minutes=4) < remaining <= timedelta(minutes=5)
+    # The lifetime itself, so a client measures it with its own clock rather than trusting it to agree.
+    assert signed["expires_in_seconds"] == 300
     return url
 
 

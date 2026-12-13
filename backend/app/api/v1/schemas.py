@@ -676,6 +676,11 @@ class SignedUrlOut(BaseModel):
 
     url: str
     expires_at: datetime
+    expires_in_seconds: int = Field(
+        description="The URL's lifetime from when it was signed. A client counts it from when it asked for "
+        "the URL, by its own clock, so a clock that differs from the server's does not cut the URL short or "
+        "outlive it."
+    )
 
 
 class AssetOut(BaseModel):

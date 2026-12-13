@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -6,9 +6,12 @@ import { MIN_REFRESH_INTERVAL_MS, VideoPlayer } from '@/components/studio/VideoP
 import type { SignedUrl } from '@/lib/types';
 
 import { signed } from './fixtures';
+import { schemaErrors } from './openapiSchema';
 
 /** When the first URL is signed; `signed()` URLs expire five minutes later. */
 const T0 = Date.parse('2026-01-01T00:00:00Z');
+const DAY_MS = 24 * 60 * 60_000;
+const FAILED = 'Video tidak dapat diputar. Coba lagi beberapa saat lagi.';
 
 function urls(): { fetchUrl: ReturnType<typeof vi.fn<() => Promise<SignedUrl>>>; count: () => number } {
   let count = 0;
@@ -159,9 +162,127 @@ describe('Video player with short-lived URLs', () => {
     expect(play).toHaveBeenCalledTimes(1);
   });
 
+  it('counts the life of a URL from when it was requested, by the clock of this browser', async () => {
+    const user = userEvent.setup();
+    const { fetchUrl } = urls();
+    // This browser's clock runs a day ahead of the server's: by `expires_at` the URL died long ago.
+    const now = vi.spyOn(Date, 'now').mockReturnValue(T0 + DAY_MS);
+    renderPlayer(fetchUrl);
+    await user.click(screen.getByRole('button', { name: 'Putar v1' }));
+    const first = (await screen.findByTestId('player')) as HTMLVideoElement;
+
+    now.mockReturnValue(T0 + DAY_MS + 2 * 60_000);
+    fireEvent.play(first);
+    expect(fetchUrl).toHaveBeenCalledTimes(1);
+    expect(pause).not.toHaveBeenCalled();
+
+    now.mockReturnValue(T0 + DAY_MS + 5 * 60_000 - 2_000);
+    fireEvent.play(first);
+    await waitFor(() => expect(screen.getByTestId('player')).toHaveAttribute('src', signed('render-2.mp4').url));
+  });
+
+  it('renews a URL near the end of its life even when the clock of this browser is behind', async () => {
+    const user = userEvent.setup();
+    const { fetchUrl } = urls();
+    // A day behind: by `expires_at` the URL would seem to live another day.
+    const now = vi.spyOn(Date, 'now').mockReturnValue(T0 - DAY_MS);
+    renderPlayer(fetchUrl);
+    await user.click(screen.getByRole('button', { name: 'Putar v1' }));
+    const first = (await screen.findByTestId('player')) as HTMLVideoElement;
+
+    now.mockReturnValue(T0 - DAY_MS + 5 * 60_000 - 2_000);
+    fireEvent.play(first);
+
+    await waitFor(() => expect(screen.getByTestId('player')).toHaveAttribute('src', signed('render-2.mp4').url));
+  });
+
+  it('renews a URL about to expire before seeking, and continues from the new position', async () => {
+    const user = userEvent.setup();
+    const { fetchUrl } = urls();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(T0);
+    renderPlayer(fetchUrl);
+    await user.click(screen.getByRole('button', { name: 'Putar v1' }));
+    const first = (await screen.findByTestId('player')) as HTMLVideoElement;
+    setPlaying(first, true);
+
+    // Seeking within the URL's life reads on from the same URL.
+    now.mockReturnValue(T0 + 2 * 60_000);
+    first.currentTime = 20;
+    fireEvent.seeking(first);
+    expect(fetchUrl).toHaveBeenCalledTimes(1);
+
+    now.mockReturnValue(T0 + 5 * 60_000 - 2_000);
+    first.currentTime = 95;
+    fireEvent.seeking(first);
+
+    expect(pause).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.getByTestId('player')).toHaveAttribute('src', signed('render-2.mp4').url));
+    const second = screen.getByTestId('player') as HTMLVideoElement;
+    fireEvent.loadedMetadata(second);
+    expect(second.currentTime).toBe(95);
+    expect(play).toHaveBeenCalledTimes(1);
+  });
+
+  it('renews a URL about to expire when playback waits for more of the file', async () => {
+    const user = userEvent.setup();
+    const { fetchUrl } = urls();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(T0);
+    renderPlayer(fetchUrl);
+    await user.click(screen.getByRole('button', { name: 'Putar v1' }));
+    const first = (await screen.findByTestId('player')) as HTMLVideoElement;
+    setPlaying(first, true);
+    first.currentTime = 250;
+
+    now.mockReturnValue(T0 + 2 * 60_000);
+    fireEvent.waiting(first);
+    expect(fetchUrl).toHaveBeenCalledTimes(1);
+
+    now.mockReturnValue(T0 + 5 * 60_000 - 2_000);
+    fireEvent.waiting(first);
+
+    await waitFor(() => expect(screen.getByTestId('player')).toHaveAttribute('src', signed('render-2.mp4').url));
+    const second = screen.getByTestId('player') as HTMLVideoElement;
+    fireEvent.loadedMetadata(second);
+    expect(second.currentTime).toBe(250);
+    expect(play).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores the failure of the URL it is replacing', async () => {
+    const user = userEvent.setup();
+    let release: (value: SignedUrl) => void = () => undefined;
+    const fetchUrl = vi
+      .fn<() => Promise<SignedUrl>>()
+      .mockResolvedValueOnce(signed('render-1.mp4'))
+      .mockImplementationOnce(() => new Promise<SignedUrl>((resolve) => (release = resolve)));
+    const now = vi.spyOn(Date, 'now').mockReturnValue(T0);
+    renderPlayer(fetchUrl);
+    await user.click(screen.getByRole('button', { name: 'Putar v1' }));
+    const first = (await screen.findByTestId('player')) as HTMLVideoElement;
+    setPlaying(first, true);
+
+    now.mockReturnValue(T0 + 5 * 60_000 - 2_000);
+    first.currentTime = 95;
+    fireEvent.seeking(first);
+    expect(fetchUrl).toHaveBeenCalledTimes(2);
+    // The old URL fails while the new one is being signed: expected, not a broken video.
+    fireEvent.error(first);
+    await act(async () => release(signed('render-2.mp4')));
+
+    const second = (await screen.findByTestId('player')) as HTMLVideoElement;
+    expect(second).toHaveAttribute('src', signed('render-2.mp4').url);
+    expect(screen.queryByText(FAILED)).not.toBeInTheDocument();
+    fireEvent.loadedMetadata(second);
+    expect(second.currentTime).toBe(95);
+    expect(fetchUrl).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads signed URLs as the API returns them', () => {
+    expect(schemaErrors('SignedUrlOut', signed('render-1.mp4'))).toEqual([]);
+  });
+
   it('never plays a URL from another origin', async () => {
     const user = userEvent.setup();
-    const fetchUrl = vi.fn(async () => ({ url: 'https://evil.example/render.mp4', expires_at: '2026-01-01T00:05:00Z' }));
+    const fetchUrl = vi.fn(async () => ({ ...signed('render.mp4'), url: 'https://evil.example/render.mp4' }));
     renderPlayer(fetchUrl);
 
     await user.click(screen.getByRole('button', { name: 'Putar v1' }));

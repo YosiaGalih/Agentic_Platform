@@ -124,7 +124,11 @@ export const ASSET_ID = '66666666-6666-4666-8666-666666666666';
 
 /** A signed same-origin storage URL as the API returns it. */
 export function signed(path: string): SignedUrl {
-  return { url: `http://localhost:3000/kbt-media/${path}?X-Amz-Expires=300&X-Amz-Signature=abc`, expires_at: '2026-01-01T00:05:00Z' };
+  return {
+    url: `http://localhost:3000/kbt-media/${path}?X-Amz-Expires=300&X-Amz-Signature=abc`,
+    expires_at: '2026-01-01T00:05:00Z',
+    expires_in_seconds: 300,
+  };
 }
 
 export function assetVersion(overrides: Partial<AssetVersion> = {}): AssetVersion {

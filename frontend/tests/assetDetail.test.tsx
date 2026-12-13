@@ -129,7 +129,7 @@ describe('Asset detail for a reader', () => {
     const user = userEvent.setup();
     renderDetail(viewer, assetFixture(), {
       [`GET ${ASSET_PATH}/preview-url`]: () =>
-        jsonResponse({ url: 'https://evil.example/preview.mp4', expires_at: '2026-01-01T00:05:00Z' }),
+        jsonResponse({ url: 'https://evil.example/preview.mp4', expires_at: '2026-01-01T00:05:00Z', expires_in_seconds: 300 }),
     });
 
     await user.click(await screen.findByRole('button', { name: 'Putar pratinjau' }));
@@ -295,7 +295,7 @@ describe('Asset detail for a producer', () => {
     setOpenerForTesting((url) => opened.push(url));
     renderDetail(producer, assetFixture(), {
       [`POST ${ASSET_PATH}/original-url`]: () =>
-        jsonResponse({ url: 'https://evil.example/original.mp4', expires_at: '2026-01-01T00:05:00Z' }),
+        jsonResponse({ url: 'https://evil.example/original.mp4', expires_at: '2026-01-01T00:05:00Z', expires_in_seconds: 300 }),
     });
 
     await user.click(await screen.findByRole('button', { name: 'Unduh file asli' }));

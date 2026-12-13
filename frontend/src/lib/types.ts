@@ -457,6 +457,8 @@ export type AssetWarning = 'HDR_SOURCE' | 'DATA_STREAMS_IGNORED';
 export interface SignedUrl {
   url: string;
   expires_at: string;
+  /** The same lifetime counted from signing: measure it with this browser's clock, from the request. */
+  expires_in_seconds: number;
 }
 
 export interface AssetVersion {

@@ -596,7 +596,7 @@ describe('Versions tab', () => {
       [`POST ${PROJECT_PATH}/versions/${V2_ID}/media-url`]: ({ init }) => {
         const purpose = (JSON.parse(String(init?.body)) as { purpose: string }).purpose;
         const url = urls[purpose] ?? signed(`v2-${purpose.toLowerCase()}.mp4`).url;
-        return jsonResponse({ url, expires_at: '2026-01-01T00:05:00Z' });
+        return jsonResponse({ url, expires_at: '2026-01-01T00:05:00Z', expires_in_seconds: 300 });
       },
     };
   }
