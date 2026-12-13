@@ -1510,14 +1510,56 @@ tests `integration/test_review.py`.
 **Interfaces — Produces:** `RedeemView` membaca `location.hash`, langsung `history.replaceState` tanpa hash,
 `POST` dengan `credentials: 'omit'`, lalu navigasi ke URL unduhan; rahasia tidak pernah di URL request.
 
-- [ ] Test Vitest: komentar menampilkan cap waktu dan seek pemutar; dialog approve menyebut jumlah link yang akan
+- [x] Test Vitest: komentar menampilkan cap waktu dan seek pemutar; dialog approve menyebut jumlah link yang akan
   dicabut; checklist "2 dari 3 input terkonfirmasi" + pengingat lisensi untuk `AI_GENERATED`/`LICENSED`;
   `RedeemView` tidak memanggil `fetch` dengan rahasia di URL dan menghapus hash.
-- [ ] E2E §17 penuh: upload 2 klip + musik → brief → approve → storyboard → render → QA lulus → approve (step-up)
+- [x] E2E §17 penuh: upload 2 klip + musik → brief → approve → storyboard → render → QA lulus → approve (step-up)
   → buat link ditolak (hak pakai) → konfirmasi hak pakai → buat link → unduh di konteks browser tanpa sesi →
   cabut → link ditolak.
 - [ ] `make check` + `make e2e` lulus; push; CI hijau; reviewer independen M3; perbaikan.
-- [ ] Commit `feat(phase-2): review, rights checklist and delivery UI with a public download page`.
+- [x] Commit `feat(phase-2): review, rights checklist and delivery UI with a public download page`.
+
+*As-built (Task 16):*
+- File tambahan dari rencana:
+  - `ReopenForm.tsx` (buka kembali dengan alasan);
+  - `frontend/src/lib/redeem.ts` (panggilan redeem dan pesannya, terpisah dari tampilan);
+  - `RedeemPage.tsx` (pembungkus `next/dynamic` tanpa SSR).
+- E2E M3 ada di `frontend/e2e/phase2-studio.spec.ts`, melanjutkan proyek M2, bukan di `phase2.spec.ts`.
+- Keputusan pembangun (dapat dikoreksi):
+  1. **Tanpa redeem otomatis.** Halaman publik menunggu klien menekan "Unduh video". Membuka link, pratinjau
+     link di aplikasi chat, atau memuat ulang halaman tidak memakai jatah unduhan.
+  2. **Rahasia hanya di memori.** Halaman membaca fragment satu kali saat dirender di browser, lalu menghapusnya
+     dari address bar. Komponennya tidak dirender di server, karena server memang tidak pernah melihat fragment.
+     Akibatnya memuat ulang halaman menghilangkan rahasia; pesan halaman meminta klien membuka lagi link dari
+     pesannya.
+  3. **`credentials: "omit"`.** Browser yang sedang masuk ke aplikasi tidak mengirim cookie sesi, sehingga
+     redeem tidak butuh token CSRF dan tidak terkait sesi siapa pun (diuji di E2E dengan Owner yang sedang
+     masuk).
+  4. **"Unduh lagi" memakai ulang URL unduhan** selama masih berlaku (dikurangi 15 detik, dihitung dengan jam
+     browser), jadi tidak memakai jatah kedua. URL dari server hanya diikuti bila origin-nya sama dengan
+     halaman.
+  5. **Tab diingat di `?tab=`**, supaya kembali dari step-up MFA mendarat di tab tempat tombol ditekan. Proyek
+     `APPROVED`/`DELIVERED` terbuka di tab Delivery.
+  6. **Aturan input yang diarsipkan.** Checklist hak pakai menghitung input yang diarsipkan tetapi `CONFIRMED`
+     sebagai terkonfirmasi, sama seperti API. Versi pertama komponen ini menghitungnya belum terkonfirmasi
+     sehingga tombol pembuatan link terblokir padahal API mengizinkan; tesnya kini menjaga aturan itu.
+  7. Teks render sukses kini mengarah ke tab "Versi & Review".
+- Tes:
+  - Vitest bertambah 45 (`studioReview.test.tsx` 27, `redeem.test.tsx` 18). Tes studio yang ada menyesuaikan nama
+    tab dan mock `useSearchParams`.
+  - Setiap tes kunci diperiksa gagal saat kodenya dirusak, lalu kodenya dipulihkan. Kerusakan yang diuji:
+    - aturan arsip di checklist;
+    - `credentials` redeem;
+    - penghapusan fragment;
+    - penyimpanan tab;
+    - tombol pembuatan link yang tidak dinonaktifkan;
+    - `pause()` saat seek;
+    - pemakaian ulang URL unduhan.
+  - E2E: 6 skenario baru (DESIGN §17 as-built Task 16).
+- *Hasil lokal:* `make check` lulus: lint, mypy/tsc, backend 2476 (cakupan 94%), dev-idp 36, Vitest 349, scan
+  dependensi, bundle canary, gitleaks, dan unicode scan. `make e2e` lulus 32 skenario terhadap stack yang
+  dibangun ulang (`make up`). Di container pengembangan, Playwright memakai Chromium yang sudah terpasang lewat
+  `PW_CHROMIUM_PATH`.
 
 ### Task 17: Dokumentasi, ADR, threat model, runbook, laporan validasi
 

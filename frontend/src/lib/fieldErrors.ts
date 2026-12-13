@@ -25,6 +25,10 @@ const FIELD_ERROR_TEXT: Record<string, string> = {
   kind_mismatch: 'Jenis file tidak cocok dengan ekstensinya.',
   invisible_characters: 'Mengandung karakter tak terlihat yang tidak diizinkan.',
   not_editable: 'Field ini tidak dapat diubah.',
+  // Phase 2: review and delivery.
+  out_of_range: 'Nilai di luar rentang yang diizinkan.',
+  beyond_duration: 'Momen ini melewati durasi video.',
+  int_type: 'Isi dengan bilangan bulat.',
 };
 
 export function fieldErrorText(code: string | undefined): string | undefined {

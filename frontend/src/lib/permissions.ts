@@ -31,6 +31,7 @@ export const PERMISSIONS = {
   creativeRead: 'creative.read',
   creativeEdit: 'creative.edit',
   creativeApprove: 'creative.approve',
+  deliveriesManage: 'deliveries.manage',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

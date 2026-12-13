@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useCallback, useState, type KeyboardEvent } from 'react';
 
 import { describeApiError } from '@/lib/api';
@@ -11,12 +12,14 @@ import { businessUnitName, PERMISSIONS } from '@/lib/permissions';
 import { isUuid, visibleText } from '@/lib/safeText';
 import { useMe, useSession } from '@/lib/session';
 import { FINALIZED_STATUSES, PROJECT_STATUS_LABELS, PROJECT_STATUS_TONES } from '@/lib/studioFormat';
-import type { CreativeProject } from '@/lib/types';
+import type { CreativeProject, ReopenResult } from '@/lib/types';
 
-import { buttonClass, Chip, cx, ErrorBanner, LoadingState, PageHeader, UntrustedText } from '../ui';
+import { buttonClass, Chip, cx, ErrorBanner, LoadingState, PageHeader, SuccessBanner, UntrustedText } from '../ui';
 import { AssetsTab } from './AssetsTab';
 import { BriefTab } from './BriefTab';
+import { DeliveryTab } from './DeliveryTab';
 import { RenderTab } from './RenderTab';
+import { ReopenForm } from './ReopenForm';
 import { StoryboardEditor } from './StoryboardEditor';
 import { VersionsTab } from './VersionsTab';
 
@@ -24,6 +27,8 @@ import { VersionsTab } from './VersionsTab';
 export interface ProjectAbilities {
   edit: boolean;
   approve: boolean;
+  /** Make and revoke delivery links (`deliveries.manage`). */
+  deliver: boolean;
   readAssets: boolean;
   upload: boolean;
   /** Approved or delivered: its content does not change until the project is reopened. */
@@ -45,9 +50,14 @@ const TABS = [
   { key: 'assets', label: 'Aset' },
   { key: 'storyboard', label: 'Storyboard' },
   { key: 'render', label: 'Render & QA' },
-  { key: 'versions', label: 'Versi' },
+  { key: 'versions', label: 'Versi & Review' },
+  { key: 'delivery', label: 'Delivery' },
 ] as const;
 type TabKey = (typeof TABS)[number]['key'];
+
+function isTabKey(value: string | null): value is TabKey {
+  return TABS.some((entry) => entry.key === value);
+}
 
 /** The tab a project opens on: where its work stands. */
 function defaultTab(status: string): TabKey {
@@ -58,9 +68,10 @@ function defaultTab(status: string): TabKey {
     case 'QA':
       return 'render';
     case 'REVIEW':
+      return 'versions';
     case 'APPROVED':
     case 'DELIVERED':
-      return 'versions';
+      return 'delivery';
     default:
       return 'brief';
   }
@@ -82,8 +93,24 @@ function newer(a: CreativeProject | undefined, b: CreativeProject | null): Creat
   return b.version >= a.version ? b : a;
 }
 
+/** Keeps the open tab in the address, so a reload or the return from an MFA step-up opens it again. */
+function rememberTab(tab: TabKey) {
+  const url = new URL(window.location.href);
+  url.searchParams.set('tab', tab);
+  window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+}
+
 function ProjectTabs({ project, ...rest }: Omit<ProjectTabProps, 'can'> & { can: ProjectAbilities }) {
-  const [tab, setTab] = useState<TabKey>(() => defaultTab(project.status));
+  const searchParams = useSearchParams();
+  const [tab, setTabState] = useState<TabKey>(() => {
+    const asked = searchParams.get('tab');
+    return isTabKey(asked) ? asked : defaultTab(project.status);
+  });
+
+  function setTab(next: TabKey) {
+    setTabState(next);
+    rememberTab(next);
+  }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const index = TABS.findIndex((entry) => entry.key === tab);
@@ -130,6 +157,7 @@ function ProjectTabs({ project, ...rest }: Omit<ProjectTabProps, 'can'> & { can:
         {tab === 'storyboard' ? <StoryboardEditor {...props} /> : null}
         {tab === 'render' ? <RenderTab {...props} /> : null}
         {tab === 'versions' ? <VersionsTab {...props} /> : null}
+        {tab === 'delivery' ? <DeliveryTab {...props} /> : null}
       </div>
     </div>
   );
@@ -143,9 +171,19 @@ export function ProjectView({ projectId }: { projectId: string }) {
     keepPreviousData: true,
   });
   const [override, setOverride] = useState<CreativeProject | null>(null);
+  // Shown while the project is as the reopening left it.
+  const [notice, setNotice] = useState<{ text: string; at: string } | null>(null);
   const project = newer(resource.data?.id === projectId ? resource.data : undefined, override);
   const { reload } = resource;
   const reloadProject = useCallback(() => reload(), [reload]);
+
+  function onReopened(result: ReopenResult) {
+    setOverride(result.project);
+    setNotice({
+      text: `Proyek dibuka kembali untuk revisi ke-${result.project.revision_round}. Brief, aset, storyboard dan render dapat diubah lagi.`,
+      at: result.project.updated_at,
+    });
+  }
 
   if (!valid) {
     return (
@@ -170,6 +208,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const can: ProjectAbilities = {
     edit: hasInBu(PERMISSIONS.creativeEdit, unit),
     approve: hasInBu(PERMISSIONS.creativeApprove, unit),
+    deliver: hasInBu(PERMISSIONS.deliveriesManage, unit),
     readAssets: hasInBu(PERMISSIONS.assetsRead, unit),
     upload: hasInBu(PERMISSIONS.assetsUpload, unit),
     finalized: FINALIZED_STATUSES.has(project.status),
@@ -198,10 +237,18 @@ export function ProjectView({ projectId }: { projectId: string }) {
         }
       />
       {project.description ? <UntrustedText text={project.description} testId="project-description" /> : null}
+      {notice && notice.at === project.updated_at ? <SuccessBanner message={notice.text} /> : null}
       {can.finalized ? (
-        <p role="status" className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-100">
-          Proyek sudah disetujui; brief, aset, storyboard dan render tidak dapat diubah sampai proyek dibuka kembali.
-        </p>
+        <div className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-4 py-3" data-testid="finalized-banner">
+          <p role="status" className="text-sm text-emerald-100">
+            Proyek sudah disetujui; brief, aset, storyboard dan render tidak dapat diubah sampai proyek dibuka kembali.
+          </p>
+          {can.approve ? (
+            <div className="mt-3">
+              <ReopenForm key={project.updated_at} project={project} onReopened={onReopened} />
+            </div>
+          ) : null}
+        </div>
       ) : null}
       <ProjectTabs key={project.id} project={project} can={can} onProjectChanged={setOverride} reloadProject={reloadProject} />
     </div>

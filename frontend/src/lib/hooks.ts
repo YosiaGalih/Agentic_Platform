@@ -114,6 +114,14 @@ export function usePaginatedList<T>(path: string | null, query: Record<string, Q
     );
   }, []);
 
+  /**
+   * Puts `item` last (a list in oldest-first order) once every page is loaded; until then the next pages
+   * bring it in.
+   */
+  const append = useCallback((item: T) => {
+    setState((previous) => (previous.nextCursor ? previous : { ...previous, items: [...previous.items, item] }));
+  }, []);
+
   /** Replaces loaded items in place (e.g. with a fresher copy); returning null removes the item. */
   const update = useCallback((mapper: (item: T) => T | null) => {
     setState((previous) => ({
@@ -133,6 +141,7 @@ export function usePaginatedList<T>(path: string | null, query: Record<string, Q
     loadMoreError,
     loadMore,
     prepend,
+    append,
     update,
     reload,
   };

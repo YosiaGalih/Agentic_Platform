@@ -54,7 +54,7 @@ function RenderCard({ render }: { render: RenderJob }) {
       ) : null}
       {render.status === 'SUCCEEDED' && render.output_version_number ? (
         <p className="text-sm text-emerald-200" data-testid="render-output">
-          Versi v{render.output_version_number} dibuat. Putar dan review di tab Versi.
+          Versi v{render.output_version_number} dibuat. Putar dan review di tab Versi &amp; Review.
         </p>
       ) : null}
       {render.status === 'FAILED' || render.status === 'QA_FAILED' ? (

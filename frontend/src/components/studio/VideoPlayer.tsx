@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type SyntheticEvent } from 'react';
+import { useImperativeHandle, useRef, useState, type Ref, type SyntheticEvent } from 'react';
 
 import type { SignedUrl } from '@/lib/types';
 import { isSameOrigin } from '@/lib/upload';
@@ -24,6 +24,14 @@ interface Source {
   autoplay: boolean;
 }
 
+/** What a review panel may do with the player: read the position, and show a moment of the video. */
+export interface PlayerHandle {
+  /** The position shown now, in seconds; null while no video is loaded. */
+  currentTime(): number | null;
+  /** Shows `at` (seconds), paused. A video not loaded yet is loaded first (one signed URL, as play does). */
+  seek(at: number): void;
+}
+
 /** Where playback continues on the next URL, and whether it was playing. */
 interface Resume {
   at: number;
@@ -45,12 +53,14 @@ export function VideoPlayer({
   poster,
   describeError,
   testId = 'video-player',
+  ref,
 }: {
   fetchUrl: () => Promise<SignedUrl>;
   playLabel: string;
   poster?: string;
   describeError: (error: unknown) => string;
   testId?: string;
+  ref?: Ref<PlayerHandle>;
 }) {
   const [source, setSource] = useState<Source | null>(null);
   const [resume, setResume] = useState<Resume | null>(null);
@@ -62,6 +72,7 @@ export function VideoPlayer({
   // expected: that element is about to be swapped out.
   const renewing = useRef(false);
   const currentUrl = useRef<string | null>(null);
+  const video = useRef<HTMLVideoElement | null>(null);
 
   async function load(autoplay: boolean): Promise<void> {
     setBusy(true);
@@ -91,6 +102,24 @@ export function VideoPlayer({
       setBusy(false);
     }
   }
+
+  useImperativeHandle(ref, () => ({
+    currentTime: () => video.current?.currentTime ?? null,
+    seek: (at: number) => {
+      const element = video.current;
+      if (element) {
+        // A URL at the end of its life is renewed by the seek itself (onSeeking), at this position.
+        element.pause();
+        element.currentTime = at;
+        return;
+      }
+      if (renewing.current) {
+        return;
+      }
+      setResume({ at, playing: false });
+      void load(false);
+    },
+  }));
 
   function canRenew(): boolean {
     return Date.now() - lastRefresh.current >= MIN_REFRESH_INTERVAL_MS;
@@ -168,6 +197,7 @@ export function VideoPlayer({
       ) : (
         <video
           key={source.url}
+          ref={video}
           src={source.url}
           poster={poster}
           controls

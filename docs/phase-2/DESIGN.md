@@ -730,6 +730,44 @@ setiap pemegang `creative.edit` juga memegang `assets.read`.
     server tidak membuatnya memperbarui URL terus-menerus atau terlambat. URL yang hampir habis juga diperbarui
     sebelum seek dan saat pemutar menunggu data, bukan hanya saat play. Kegagalan URL yang sedang diganti
     diabaikan.
+- *As-built (Task 16), review:*
+  - Tab kelima kini bernama "Versi & Review". Proyek `REVIEW` terbuka di tab ini; proyek `APPROVED` dan
+    `DELIVERED` terbuka di tab Delivery. Tab yang dipilih disimpan di `?tab=`, sehingga kembali dari step-up MFA
+    (`return_to` = path + query) mendarat di tab yang sama.
+  - Komentar tampil terlama dulu. Momen komentar adalah tombol ("Lihat momen 0:02,50") yang memuat versi bila
+    perlu, lalu menghentikan pemutar di momen itu. Formulir komentar ("Tandai momen pemutar") mengambil posisi
+    pemutar saat itu; tanpa momen, komentar berlaku untuk seluruh versi.
+  - Tombol keputusan hanya tampil untuk `creative.approve`, pada versi terbaru proyek `REVIEW` yang belum
+    diputuskan. Dialog persetujuan menyebut jumlah link aktif ke versi lain yang akan dicabut
+    (`active_links_to_supersede`) dan bahwa step-up MFA mungkin diminta. Riwayat keputusan dan riwayat buka
+    kembali tampil di bawah daftar versi.
+  - Checklist hak pakai ("2 dari 3 input terkonfirmasi hak pakainya") memakai aturan API: input yang sudah
+    diarsipkan tetapi `CONFIRMED` tetap dihitung terkonfirmasi. Input yang belum terkonfirmasi menautkan ke
+    halaman asetnya, tempat pemegang `creative.approve` memutuskan.
+  - "Buka kembali untuk revisi…" (proyek `APPROVED`/`DELIVERED`, `creative.approve`) meminta alasan dan
+    menjelaskan bahwa link ke versi yang disetujui tetap berlaku sampai versi lain disetujui.
+- *As-built (Task 16), delivery:*
+  - Tab Delivery menampilkan versi yang disetujui dan checklist hak pakainya. Tombol "Buat link delivery"
+    dinonaktifkan selama ada input yang belum `CONFIRMED`; API tetap memutuskan (409 `RIGHTS_NOT_CONFIRMED`).
+  - Formulir: label opsional, masa berlaku 24 jam, 3 hari (default), 7, 14, atau 30 hari, dan maksimal unduhan
+    1–20 (default 5).
+  - URL link tampil **sekali**, di kotak baca-saja dengan tombol "Salin". Setelah "Selesai", URL tidak ada lagi
+    di halaman, dan daftar link memang tidak pernah memuatnya.
+  - Daftar link menampilkan status, hitungan unduhan, percobaan gagal, pembuat, dan siapa yang mencabut beserta
+    alasannya. "Cabut…" (`deliveries.manage`, hanya link aktif) meminta konfirmasi di baris itu.
+- *As-built (Task 16), halaman publik `/d/[id]`:*
+  - Halaman hanya dirender di browser. Ia membaca rahasia dari fragment satu kali, menyimpannya di memori,
+    lalu langsung menghapus fragment dari address bar (`history.replaceState`).
+  - **Tidak ada redeem otomatis.** Klien menekan "Unduh video", sehingga membuka atau mempratinjau link tidak
+    memakai jatah unduhan.
+  - Redeem memakai `POST` dengan `credentials: "omit"` dan `cache: "no-store"`; rahasia hanya ada di body.
+    URL unduhan hanya diikuti bila origin-nya sama dengan halaman.
+  - "Unduh lagi" memakai ulang URL unduhan selama masih berlaku (masa berlaku dari server dikurangi 15 detik,
+    dihitung dengan jam browser), jadi tidak memakai jatah lagi. Sesudah itu, "Unduh lagi" me-redeem lagi.
+  - Pesan kegagalan: 404 → link tidak dapat dipakai (sama untuk semua sebab); 429 → coba lagi setelah
+    `Retry-After`; 403 → pemeriksaan keamanan (CSRF) menolak; 5xx dan jawaban yang bentuknya salah → layanan
+    tidak tersedia; kegagalan jaringan → periksa koneksi.
+  - Metadata halaman: `noindex`, `referrer: no-referrer`.
 
 ## 14. Audit
 - **Event baru:**
@@ -850,6 +888,18 @@ setiap pemegang `creative.edit` juga memegang `assets.read`.
   link delivery → unduh di konteks tanpa sesi → cabut → link ditolak.
   *As-built (Task 13):* bagian M2 (sampai QA lulus, REVIEW, dan video diputar) ada di
   `frontend/e2e/phase2-studio.spec.ts`. Bagian review dan delivery menyusul di M3.
+  *As-built (Task 16):* skenario M3 menyusul di spesifikasi yang sama.
+  - Operator berkomentar di satu momen dan untuk seluruh video. API menolak keputusan dan pembuatan link
+    darinya (403).
+  - Owner membuka momen itu (pemutar berhenti di sana), lalu menyetujui v1 dengan catatan.
+  - Tab Delivery memblokir pembuatan link (API: 409) sampai Owner mengonfirmasi hak pakai keempat input di
+    halaman asetnya. Owner lalu membuat link (3 unduhan); URL-nya hanya tampil sekali dan tidak ada di daftar
+    maupun di jawaban API daftar.
+  - Konteks browser tanpa sesi membuka link. Fragment hilang dari address bar sebelum klik, rahasia hanya ada
+    di body redeem, dan file yang terunduh adalah MP4 dengan nama dari API, tanpa pelanggaran CSP.
+  - Browser yang sedang masuk sebagai Owner juga bisa memakai link itu (cookie tidak ikut, jadi tanpa token
+    CSRF). Owner mencabut link di tab Delivery, dan konteks baru mendapat "Link ini tidak dapat dipakai" (404).
+  - Unit lain mendapat 404 untuk proyek, versi, link, dan keputusannya.
 
 ## 18. Milestone (satu PR draft, commit bertahap; setiap milestone lulus `make check` + E2E)
 1. **M1 Storage & Asset Library:** storage, bucket, edge, upload intent, media-worker + clamd + sandbox,

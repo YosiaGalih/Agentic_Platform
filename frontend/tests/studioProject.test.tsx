@@ -37,9 +37,11 @@ import {
   SONG,
 } from './studioFixtures';
 
+const search = vi.hoisted(() => ({ current: '' }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
   usePathname: () => `/studio/${PROJECT_ID}`,
+  useSearchParams: () => new URLSearchParams(search.current),
 }));
 
 const RLO = String.fromCharCode(0x202e);
@@ -88,6 +90,8 @@ afterEach(() => {
   setCsrfToken(null);
   vi.unstubAllGlobals();
   window.localStorage.clear();
+  search.current = '';
+  window.history.replaceState(null, '', '/');
 });
 
 describe('Creative project page', () => {
@@ -101,7 +105,7 @@ describe('Creative project page', () => {
     expect(heading.textContent).not.toContain(RLO);
     expect(screen.getByTestId('project-description').textContent).not.toContain(RLO);
     expect(screen.getByTestId('project-status')).toHaveTextContent('Review');
-    expect(screen.getByRole('tab', { name: 'Versi' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Versi & Review' })).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByText(/Belum ada versi/)).toBeInTheDocument();
   });
 
@@ -267,6 +271,7 @@ describe('Brief tab', () => {
   it('freezes the briefs of an approved project', async () => {
     renderProject(approver, projectFixture({ status: 'APPROVED', approved_brief_id: BRIEF_ID }), {
       [`GET ${PROJECT_PATH}/versions`]: () => page([]),
+      [`GET ${PROJECT_PATH}/deliveries`]: () => page([]),
       [`GET ${PROJECT_PATH}/briefs`]: () => page([briefFixture({ id: 'b3b3b3b3-b3b3-4b3b-8b3b-b3b3b3b3b3b3', version_number: 2 }), approvedBrief()]),
     });
 

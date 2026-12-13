@@ -6,11 +6,14 @@ import { apiCall, collectCspViolations, fetchAsset, SCAN_TIMEOUT, upload, upload
 import { appOrigin, signIn } from './support';
 
 /**
- * Phase 2 milestone 2 end-to-end scenario (docs/phase-2/DESIGN.md, IMPLEMENTATION_PLAN Task 13): a creative
- * operator starts a project, picks two clips and music from the Asset Library, adds the client's photo, and
- * writes the brief; the Owner approves it; the operator storyboards, the media worker renders it in the
- * network-less sandbox and QA passes, so the project waits for review and the version plays. Runs against
- * the whole stack, like phase2.spec.ts.
+ * Phase 2 milestones 2 and 3 end-to-end (docs/phase-2/DESIGN.md, IMPLEMENTATION_PLAN Tasks 13 and 16): a
+ * creative operator starts a project, picks two clips and music from the Asset Library, adds the client's
+ * photo, and writes the brief; the Owner approves it; the operator storyboards, the media worker renders it in
+ * the network-less sandbox and QA passes, so the project waits for review and the version plays. Then the
+ * review and delivery: the operator comments at a moment of the version; the Owner jumps to it and approves
+ * the version; delivery waits until the rights of every input are confirmed; the Owner makes an expiring link,
+ * the client downloads with it without an account, and revoking it stops it at once. Runs against the whole
+ * stack, like phase2.spec.ts.
  */
 
 test.describe.configure({ mode: 'serial' });
@@ -26,14 +29,36 @@ const RENDER_TIMEOUT = 240_000;
 
 let projectId: string | null = null;
 let briefId: string | null = null;
+/** The delivery link's address, shown once to the Owner who made it. */
+let deliveryUrl: string | null = null;
+
+const COMMENT_AT = 'Pindahkan logo ke kanan atas mulai detik ini.';
+const COMMENT_ALL = 'Musiknya bisa sedikit lebih pelan.';
+const APPROVAL_NOTE = 'Sesuai brief; siap dikirim ke klien.';
+const RIGHTS_NOTE = 'Diambil sendiri oleh tim; klien setuju dipakai untuk promosi.';
 
 function projectPath(): string {
   expect(projectId, 'the project must have been created by the first scenario').not.toBeNull();
   return `/studio/${projectId}`;
 }
 
+function link(): string {
+  expect(deliveryUrl, 'the delivery link must have been made by an earlier scenario').not.toBeNull();
+  return deliveryUrl as string;
+}
+
 function isMediaUrl(response: Response): boolean {
   return response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/media-url');
+}
+
+function isPost(response: Response, pattern: RegExp): boolean {
+  return response.request().method() === 'POST' && pattern.test(new URL(response.url()).pathname);
+}
+
+const REDEEM = /^\/api\/v1\/deliveries\/[0-9a-f-]{36}\/redeem$/;
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 async function openTab(page: Page, name: string) {
@@ -173,11 +198,11 @@ test('The operator storyboards two clips, the photo and music; the render passes
   const card = page.getByTestId('render-card').first();
   await expect(card.getByTestId('render-status')).toHaveText('Berhasil', { timeout: RENDER_TIMEOUT });
   await expect(card.getByTestId('qa-report')).toContainText('Lulus semua pemeriksaan QA.');
-  await expect(card.getByTestId('render-output')).toHaveText('Versi v1 dibuat. Putar dan review di tab Versi.');
+  await expect(card.getByTestId('render-output')).toHaveText('Versi v1 dibuat. Putar dan review di tab Versi & Review.');
   await expect(page.getByTestId('project-status')).toHaveText('Review');
 
   // The version: what went into it and whose rights still need confirming before delivery.
-  await openTab(page, 'Versi');
+  await openTab(page, 'Versi & Review');
   const detail = page.getByTestId('version-detail');
   await expect(detail.getByTestId('version-input')).toHaveCount(4);
   await expect(detail.getByTestId('rights-summary')).toContainText('0 dari 4 input');
@@ -223,7 +248,7 @@ test('A paused version asks for a new URL before a seek at the end of the URL li
   // The player measures a URL's life with the page's own clock (review M2), which this test moves ahead.
   await page.clock.install();
   await page.goto(projectPath());
-  await openTab(page, 'Versi');
+  await openTab(page, 'Versi & Review');
   const detail = page.getByTestId('version-detail');
 
   const signedPlay = page.waitForResponse(isMediaUrl);
@@ -259,6 +284,209 @@ test('A paused version asks for a new URL before a seek at the end of the URL li
   expect(violations).toEqual([]);
 });
 
+test('The operator comments at a moment of the version and on the whole of it, but cannot decide', async ({ page }) => {
+  await signIn(page, 'client@kbt.test', 'Client Creative Demo');
+  const violations = collectCspViolations(page);
+  await page.goto(projectPath());
+  // A project in review opens on its versions and their review.
+  await expect(page.getByRole('tab', { name: 'Versi & Review', exact: true })).toHaveAttribute('aria-selected', 'true');
+  const detail = page.getByTestId('version-detail');
+  await expect(detail.getByTestId('review-decision')).toContainText('Keputusan diambil oleh pemegang izin approval kreatif.');
+  await expect(detail.getByRole('button', { name: 'Setujui v1…' })).toHaveCount(0);
+
+  await detail.getByRole('button', { name: 'Putar v1 (resolusi penuh)' }).click();
+  const player = detail.getByTestId('version-player');
+  await expect
+    .poll(() => player.evaluate((video: HTMLVideoElement) => video.readyState), { timeout: 15_000 })
+    .toBeGreaterThanOrEqual(1);
+  await player.evaluate((video: HTMLVideoElement) => {
+    video.pause();
+    video.currentTime = 2.5;
+  });
+  await expect.poll(() => player.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeCloseTo(2.5, 2);
+
+  // The comment is tied to the moment the player shows.
+  await detail.getByRole('button', { name: 'Tandai momen pemutar' }).click();
+  await expect(detail.getByTestId('comment-form-moment')).toHaveText('0:02,50');
+  await detail.getByLabel('Komentar', { exact: true }).fill(COMMENT_AT);
+  const posted = page.waitForResponse((response) => isPost(response, /\/versions\/[0-9a-f-]{36}\/comments$/));
+  await detail.getByRole('button', { name: 'Kirim komentar' }).click();
+  const postedResponse = await posted;
+  expect(postedResponse.status()).toBe(201);
+  expect(postedResponse.request().postDataJSON()).toEqual({ body: COMMENT_AT, at_seconds: 2.5 });
+  const versionId = new URL(postedResponse.url()).pathname.split('/')[6];
+
+  await detail.getByLabel('Komentar', { exact: true }).fill(COMMENT_ALL);
+  await detail.getByRole('button', { name: 'Kirim komentar' }).click();
+  const comments = detail.getByTestId('review-comment');
+  await expect(comments).toHaveCount(2);
+  await expect(comments.nth(0).getByTestId('comment-moment')).toHaveText('0:02,50');
+  await expect(comments.nth(0).getByTestId('comment-body')).toHaveText(COMMENT_AT);
+  await expect(comments.nth(1)).toContainText('Seluruh video');
+
+  // The API decides, whatever the page shows: a creative operator cannot approve or deliver.
+  const versionPath = `/api/v1/creative-projects/${projectId}/versions/${versionId}`;
+  expect(await apiCall(page, 'POST', `${versionPath}/decisions`, { decision: 'APPROVE' })).toBe(403);
+  expect(await apiCall(page, 'POST', `/api/v1/creative-projects/${projectId}/deliveries`, {})).toBe(403);
+  expect(violations).toEqual([]);
+});
+
+test('The Owner jumps to the commented moment and approves the version', async ({ page }) => {
+  await signIn(page, 'owner@kbt.test', 'Owner Demo');
+  const violations = collectCspViolations(page);
+  await page.goto(projectPath());
+  const detail = page.getByTestId('version-detail');
+  await expect(detail.getByTestId('review-comment')).toHaveCount(2);
+
+  // The moment loads the version (one signed URL) and shows it there, paused.
+  const signedPlay = page.waitForResponse(isMediaUrl);
+  await detail.getByRole('button', { name: 'Lihat momen 0:02,50' }).click();
+  expect((await signedPlay).status()).toBe(200);
+  const player = detail.getByTestId('version-player');
+  await expect
+    .poll(() => player.evaluate((video: HTMLVideoElement) => video.currentTime), { timeout: 15_000 })
+    .toBeCloseTo(2.5, 1);
+  expect(await player.evaluate((video: HTMLVideoElement) => video.paused)).toBe(true);
+
+  // Approving needs creative.approve and a fresh MFA (just signed in), and says what it revokes.
+  await detail.getByRole('button', { name: 'Setujui v1…' }).click();
+  const dialog = page.getByTestId('decision-dialog');
+  await expect(dialog.getByTestId('supersede-notice')).toHaveText('Tidak ada link delivery aktif ke versi lain yang akan dicabut.');
+  await dialog.getByLabel('Catatan (opsional)').fill(APPROVAL_NOTE);
+  const decided = page.waitForResponse((response) => isPost(response, /\/versions\/[0-9a-f-]{36}\/decisions$/));
+  await dialog.getByRole('button', { name: 'Setujui v1' }).click();
+  const decidedResponse = await decided;
+  expect(decidedResponse.status()).toBe(201);
+  expect(decidedResponse.request().postDataJSON()).toEqual({ decision: 'APPROVE', note: APPROVAL_NOTE });
+
+  await expect(page.getByText(/^Versi v1 disetujui\./)).toBeVisible();
+  await expect(page.getByTestId('project-status')).toHaveText('Disetujui');
+  await expect(page.getByTestId('finalized-banner')).toBeVisible();
+  await expect(page.getByTestId('decision-entry')).toContainText(APPROVAL_NOTE);
+  expect(violations).toEqual([]);
+});
+
+test('Delivery waits for the rights of every input; the Owner confirms them and makes a link shown once', async ({ page }) => {
+  test.setTimeout(3 * 60_000);
+  await signIn(page, 'owner@kbt.test', 'Owner Demo');
+  const violations = collectCspViolations(page);
+  await page.goto(projectPath());
+  // An approved project opens on its delivery.
+  await expect(page.getByRole('tab', { name: 'Delivery', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('rights-summary')).toContainText('0 dari 4 input');
+  await expect(page.getByTestId('delivery-blocked')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Buat link delivery' })).toBeDisabled();
+  // The API refuses as well.
+  expect(await apiCall(page, 'POST', `/api/v1/creative-projects/${projectId}/deliveries`, {})).toBe(409);
+
+  // Each input without confirmed rights links to its asset, where the approver decides.
+  for (let confirmed = 1; confirmed <= 4; confirmed += 1) {
+    await page.getByRole('link', { name: 'Buka aset di Asset Library' }).first().click();
+    await page.waitForURL((url) => /^\/assets\/[0-9a-f-]{36}$/.test(url.pathname));
+    await expect(page.getByTestId('rights-status')).toHaveText('Belum dikonfirmasi');
+    const form = page.getByTestId('rights-form');
+    await form.locator('#rights-note').fill(RIGHTS_NOTE);
+    await form.getByRole('button', { name: 'Simpan keputusan' }).click();
+    await expect(page.getByTestId('rights-status')).toHaveText('Dikonfirmasi');
+    // Back on the project's delivery tab, which the address keeps.
+    await page.goto(`${projectPath()}?tab=delivery`);
+    await expect(page.getByTestId('rights-summary')).toContainText(`${confirmed} dari 4 input`);
+  }
+  await expect(page.getByTestId('delivery-blocked')).toHaveCount(0);
+
+  await page.getByLabel('Untuk siapa (opsional)').fill('Tim pemasaran klien');
+  await page.getByLabel('Maksimal unduhan').fill('3');
+  const created = page.waitForResponse((response) => isPost(response, /\/creative-projects\/[0-9a-f-]{36}\/deliveries$/));
+  await page.getByRole('button', { name: 'Buat link delivery' }).click();
+  const createdResponse = await created;
+  expect(createdResponse.status()).toBe(201);
+  expect(createdResponse.request().postDataJSON()).toEqual({ expires_in_hours: 72, max_downloads: 3, label: 'Tim pemasaran klien' });
+
+  const shown = page.getByTestId('delivery-url');
+  const url = await shown.inputValue();
+  expect(url).toMatch(new RegExp(`^${escapeRegExp(appOrigin)}/d/[0-9a-f-]{36}#[A-Za-z0-9_-]{43}$`));
+  deliveryUrl = url;
+  await expect(page.getByTestId('project-status')).toHaveText('Terkirim');
+  await expect(page.getByTestId('delivery-link')).toHaveAttribute('data-state', 'ACTIVE');
+  await expect(page.getByTestId('delivery-link')).toContainText('0 dari 3 unduhan');
+
+  // Shown once: neither the page nor the API has it after "Selesai".
+  await page.getByRole('button', { name: 'Selesai' }).click();
+  await expect(page.getByTestId('delivery-url')).toHaveCount(0);
+  const secret = new URL(url).hash.slice(1);
+  expect(await page.content()).not.toContain(secret);
+  const listed = await page.request.get(`/api/v1/creative-projects/${projectId}/deliveries`);
+  expect(listed.status()).toBe(200);
+  expect(await listed.text()).not.toContain(secret);
+  expect(violations).toEqual([]);
+});
+
+test('The client downloads the approved version with the link, without an account', async ({ browser }) => {
+  const address = link();
+  const context = await browser.newContext({ locale: 'id-ID', timezoneId: 'Asia/Jakarta' });
+  try {
+    const page = await context.newPage();
+    const violations = collectCspViolations(page);
+    await page.goto(address);
+    await expect(page.getByRole('heading', { name: 'Unduh video' })).toBeVisible();
+    // The secret leaves the address bar at once, and nothing is redeemed until the client asks.
+    await expect.poll(() => new URL(page.url()).hash).toBe('');
+    expect(new URL(page.url()).pathname).toBe(new URL(address).pathname);
+
+    const redeemed = page.waitForResponse((response) => isPost(response, REDEEM));
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Unduh video' }).click();
+    const response = await redeemed;
+    expect(response.status()).toBe(200);
+    // The secret travels in the body only.
+    expect(response.url()).not.toContain(new URL(address).hash.slice(1));
+    expect(response.request().postDataJSON()).toEqual({ secret: new URL(address).hash.slice(1) });
+    const body = (await response.json()) as { url: string; filename: string };
+    expect(new URL(body.url).origin).toBe(appOrigin);
+
+    const saved = await download;
+    expect(saved.suggestedFilename()).toBe(body.filename);
+    expect(body.filename).toMatch(/\.mp4$/);
+    expect((await readFile(await saved.path())).subarray(4, 8).toString('latin1')).toBe('ftyp');
+    await expect(page.getByTestId('redeem-done')).toContainText(body.filename);
+    expect(violations).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test('A signed-in colleague can use the link too; revoking it stops it at once', async ({ page, browser }) => {
+  const address = link();
+  await signIn(page, 'owner@kbt.test', 'Owner Demo');
+  // The page sends no cookie, so a session in the same browser changes nothing (no CSRF token is needed).
+  await page.goto(address);
+  const redeemed = page.waitForResponse((response) => isPost(response, REDEEM));
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Unduh video' }).click();
+  expect((await redeemed).status()).toBe(200);
+  await download;
+
+  await page.goto(`${projectPath()}?tab=delivery`);
+  const row = page.getByTestId('delivery-link');
+  await expect(row).toContainText('2 dari 3 unduhan');
+  await row.getByRole('button', { name: 'Cabut…' }).click();
+  await row.getByRole('button', { name: 'Cabut link' }).click();
+  await expect(row).toHaveAttribute('data-state', 'REVOKED');
+  await expect(row).toContainText('oleh Owner Demo (dicabut manual)');
+
+  const context = await browser.newContext({ locale: 'id-ID', timezoneId: 'Asia/Jakarta' });
+  try {
+    const client = await context.newPage();
+    await client.goto(address);
+    const refused = client.waitForResponse((response) => isPost(response, REDEEM));
+    await client.getByRole('button', { name: 'Unduh video' }).click();
+    expect((await refused).status()).toBe(404);
+    await expect(client.getByTestId('redeem-error')).toContainText('Link ini tidak dapat dipakai.');
+  } finally {
+    await context.close();
+  }
+});
+
 test('Another unit sees neither the project nor its version', async ({ page }) => {
   await signIn(page, 'kopi@kbt.test', 'Kopi Marketing Demo');
   await page.goto('/studio');
@@ -267,4 +495,6 @@ test('Another unit sees neither the project nor its version', async ({ page }) =
 
   expect(await apiCall(page, 'GET', `/api/v1/creative-projects/${projectId}`)).toBe(404);
   expect(await apiCall(page, 'GET', `/api/v1/creative-projects/${projectId}/versions`)).toBe(404);
+  expect(await apiCall(page, 'GET', `/api/v1/creative-projects/${projectId}/deliveries`)).toBe(404);
+  expect(await apiCall(page, 'GET', `/api/v1/creative-projects/${projectId}/decisions`)).toBe(404);
 });

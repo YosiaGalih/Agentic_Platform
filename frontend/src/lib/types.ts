@@ -750,3 +750,95 @@ export interface VersionDetail extends Version {
   /** Active delivery links to other versions that approving this one would revoke. */
   active_links_to_supersede: number;
 }
+
+/** A comment on a version: at a moment of it (seconds, to the hundredth), or on the whole of it. */
+export interface VersionComment {
+  id: string;
+  project_id: string;
+  version_id: string;
+  at_seconds: number | null;
+  body: string;
+  author: UserRef;
+  created_at: string;
+}
+
+export const REVIEW_DECISIONS = ['APPROVE', 'REQUEST_CHANGES'] as const;
+export type ReviewDecisionKind = (typeof REVIEW_DECISIONS)[number];
+
+/** A review decision on the latest version of a project in review. */
+export interface ReviewDecision {
+  id: string;
+  project_id: string;
+  version_id: string;
+  version_number: number;
+  decision: ReviewDecisionKind | string;
+  note: string | null;
+  /** The revision round the version was made in. */
+  revision_round: number;
+  decided_by: UserRef;
+  created_at: string;
+}
+
+export interface DecisionResult {
+  decision: ReviewDecision;
+  project: CreativeProject;
+  /** Active delivery links to other versions that the approval revoked. */
+  superseded_links: number;
+}
+
+/** An approved or delivered project opened again for another revision round. */
+export interface Reopening {
+  id: string;
+  project_id: string;
+  from_status: 'APPROVED' | 'DELIVERED' | string;
+  approved_version_id: string;
+  approved_version_number: number;
+  reason: string;
+  revision_round: number;
+  reopened_by: UserRef;
+  created_at: string;
+}
+
+export interface ReopenResult {
+  project: CreativeProject;
+  reopening: Reopening;
+}
+
+export const DELIVERY_LINK_STATES = ['ACTIVE', 'EXPIRED', 'USED_UP', 'LOCKED', 'REVOKED'] as const;
+export type DeliveryLinkState = (typeof DELIVERY_LINK_STATES)[number];
+
+/** A delivery link as staff see it: never its secret or URL, which are shown once when it is made. */
+export interface DeliveryLink {
+  id: string;
+  project_id: string;
+  version_id: string;
+  version_number: number;
+  label: string | null;
+  state: DeliveryLinkState | string;
+  expires_at: string;
+  max_downloads: number;
+  download_count: number;
+  failed_attempts: number;
+  locked_at: string | null;
+  revoked_at: string | null;
+  revoke_reason: 'MANUAL' | 'SUPERSEDED' | string | null;
+  revoked_by: UserRef | null;
+  last_redeemed_at: string | null;
+  created_by: UserRef;
+  created_at: string;
+}
+
+export interface DeliveryCreated {
+  link: DeliveryLink;
+  /** `<origin>/d/<link id>#<secret>`: shown once, the API keeps only a hash of the secret. */
+  url: string;
+  project: CreativeProject;
+}
+
+/** A redeemed link: a 5-minute signed `attachment` URL for the approved version. */
+export interface Redeemed {
+  url: string;
+  filename: string;
+  expires_at: string;
+  expires_in_seconds: number;
+}

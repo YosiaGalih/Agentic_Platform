@@ -1,74 +1,47 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { api } from '@/lib/api';
-import {
-  ASSET_KIND_LABELS,
-  ASSET_SOURCE_LABELS,
-  formatBytes,
-  formatDuration,
-  label,
-  RIGHTS_STATUS_LABELS,
-  RIGHTS_STATUS_TONES,
-  tone,
-} from '@/lib/assetFormat';
+import { formatBytes, formatDuration, label, tone } from '@/lib/assetFormat';
 import { formatDateTime } from '@/lib/format';
 import { openSignedUrl } from '@/lib/media';
 import { useApiResource, usePaginatedList } from '@/lib/hooks';
 import { visibleText } from '@/lib/safeText';
-import { describeStudioError, profileLabel } from '@/lib/studioFormat';
-import type { SignedUrl, Version, VersionDetail, VersionInput } from '@/lib/types';
+import {
+  DECISION_LABELS,
+  DECISION_TONES,
+  describeStudioError,
+  PROJECT_STATUS_LABELS,
+  profileLabel,
+} from '@/lib/studioFormat';
+import type { DecisionResult, Reopening, ReviewDecision, SignedUrl, Version, VersionDetail } from '@/lib/types';
 import { isSameOrigin } from '@/lib/upload';
 
-import { buttonClass, Chip, cx, EmptyState, ErrorBanner, LoadingState, Panel, UntrustedText } from '../ui';
-import type { ProjectTabProps } from './ProjectView';
+import { buttonClass, Chip, cx, EmptyState, ErrorBanner, LoadingState, Panel, SuccessBanner, UntrustedText } from '../ui';
+import type { ProjectAbilities, ProjectTabProps } from './ProjectView';
 import { QaReportView } from './QaReport';
-import { VideoPlayer } from './VideoPlayer';
+import { ReviewPanel } from './ReviewPanel';
+import { RightsChecklist } from './RightsChecklist';
+import { VideoPlayer, type PlayerHandle } from './VideoPlayer';
 
-/** Sources whose licence terms must be checked for commercial use (DESIGN §5.5); the system never decides. */
-const CHECK_LICENSE: ReadonlySet<string> = new Set(['AI_GENERATED', 'LICENSED']);
+const VERSION_QUERY = { limit: 20 } as const;
+const HISTORY_QUERY = { limit: 20 } as const;
 
-function RightsChecklist({ inputs }: { inputs: VersionInput[] }) {
-  const confirmed = inputs.filter((input) => input.rights_status === 'CONFIRMED' && !input.archived).length;
-  return (
-    <div className="space-y-3" data-testid="rights-checklist">
-      <p className={cx('text-sm font-medium', confirmed === inputs.length ? 'text-emerald-200' : 'text-amber-200')} data-testid="rights-summary">
-        {confirmed} dari {inputs.length} input terkonfirmasi hak pakainya
-        {confirmed === inputs.length ? '.' : ': delivery diblokir sampai semuanya dikonfirmasi.'}
-      </p>
-      <ul className="space-y-2">
-        {inputs.map((input) => (
-          <li key={input.version_id} className="rounded-lg border border-white/10 bg-slate-950/40 p-3" data-testid="version-input">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="min-w-0 truncate text-sm font-medium text-white">
-                {visibleText(input.asset_title)} <span className="text-slate-400">(versi {input.version_number})</span>
-              </p>
-              <div className="flex flex-wrap gap-1">
-                <Chip>{label(ASSET_KIND_LABELS, input.kind)}</Chip>
-                <Chip tone={input.source === 'CLIENT_PROVIDED' ? 'violet' : 'neutral'}>{label(ASSET_SOURCE_LABELS, input.source)}</Chip>
-                <Chip tone={tone(RIGHTS_STATUS_TONES, input.rights_status)}>Hak: {label(RIGHTS_STATUS_LABELS, input.rights_status)}</Chip>
-                {input.archived ? <Chip tone="warning">Diarsip</Chip> : null}
-              </div>
-            </div>
-            {input.license_note ? (
-              <div className="mt-2">
-                <p className="text-xs text-slate-400">Catatan lisensi saat render:</p>
-                <UntrustedText text={input.license_note} />
-              </div>
-            ) : null}
-            {CHECK_LICENSE.has(input.source) ? (
-              <p className="mt-2 text-xs text-amber-300">Periksa syarat lisensi penyedia untuk penggunaan komersial.</p>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function VersionDetailPanel({ projectId, version, readAssets }: { projectId: string; version: Version; readAssets: boolean }) {
-  const detail = useApiResource<VersionDetail>(readAssets ? `/api/v1/creative-projects/${projectId}/versions/${version.id}` : null);
+function VersionDetailPanel({
+  project,
+  version,
+  can,
+  onDecided,
+}: {
+  project: ProjectTabProps['project'];
+  version: Version;
+  can: ProjectAbilities;
+  onDecided: (result: DecisionResult) => void;
+}) {
+  const projectId = project.id;
+  const detail = useApiResource<VersionDetail>(can.readAssets ? `/api/v1/creative-projects/${projectId}/versions/${version.id}` : null);
+  const player = useRef<PlayerHandle | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<unknown>(undefined);
   const [blocked, setBlocked] = useState(false);
@@ -107,6 +80,7 @@ function VersionDetailPanel({ projectId, version, readAssets }: { projectId: str
       <div className="space-y-6" data-testid="version-detail">
         <VideoPlayer
           key={version.id}
+          ref={player}
           fetchUrl={() => mediaUrl('PLAY')}
           playLabel={`Putar v${version.version_number} (resolusi penuh)`}
           poster={poster}
@@ -122,7 +96,19 @@ function VersionDetailPanel({ projectId, version, readAssets }: { projectId: str
         {downloadError ? <ErrorBanner message={describeStudioError(downloadError)} /> : null}
         {blocked ? <ErrorBanner message="Alamat unduhan tidak valid. Hubungi administrator." /> : null}
 
-        {!readAssets ? (
+        <section>
+          <h3 className="mb-2 text-sm font-semibold text-white">Review</h3>
+          <ReviewPanel
+            project={project}
+            version={version}
+            can={can}
+            player={player}
+            linksToSupersede={detail.data?.active_links_to_supersede}
+            onDecided={onDecided}
+          />
+        </section>
+
+        {!can.readAssets ? (
           <p className="text-sm text-slate-400">Daftar input dan laporan QA membutuhkan izin membaca aset di unit bisnis ini.</p>
         ) : detail.loading ? (
           <LoadingState label="Memuat detail versi…" />
@@ -157,13 +143,106 @@ function VersionDetailPanel({ projectId, version, readAssets }: { projectId: str
   );
 }
 
-export function VersionsTab({ project, can }: ProjectTabProps) {
-  const versions = usePaginatedList<Version>(`/api/v1/creative-projects/${project.id}/versions`, { limit: 20 });
+/** The project's review history: decisions on its versions and reopenings, newest first. */
+function ReviewHistory({ projectId }: { projectId: string }) {
+  const decisions = usePaginatedList<ReviewDecision>(`/api/v1/creative-projects/${projectId}/decisions`, HISTORY_QUERY);
+  const reopenings = usePaginatedList<Reopening>(`/api/v1/creative-projects/${projectId}/reopenings`, HISTORY_QUERY);
+
+  return (
+    <Panel title="Riwayat review" titleId="review-history-heading">
+      <div className="grid gap-6 md:grid-cols-2">
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold text-white">Keputusan</h3>
+          {decisions.loading ? (
+            <LoadingState label="Memuat keputusan…" />
+          ) : decisions.error ? (
+            <ErrorBanner message={describeStudioError(decisions.error)} />
+          ) : decisions.items.length === 0 ? (
+            <p className="text-sm text-slate-400">Belum ada keputusan review.</p>
+          ) : (
+            <ul className="space-y-2" data-testid="decision-history">
+              {decisions.items.map((decision) => (
+                <li key={decision.id} className="rounded-lg border border-white/10 bg-slate-950/40 p-3 text-sm" data-testid="decision-entry">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium text-white">v{decision.version_number}</span>
+                    <Chip tone={tone(DECISION_TONES, decision.decision)}>{label(DECISION_LABELS, decision.decision)}</Chip>
+                    <span className="text-xs text-slate-400">
+                      {visibleText(decision.decided_by.display_name)} · {formatDateTime(decision.created_at)}
+                    </span>
+                  </div>
+                  <UntrustedText text={decision.note} />
+                </li>
+              ))}
+            </ul>
+          )}
+          {decisions.nextCursor ? (
+            <button type="button" className={buttonClass.secondary} onClick={() => void decisions.loadMore()} disabled={decisions.loadingMore}>
+              {decisions.loadingMore ? 'Memuat…' : 'Muat lagi'}
+            </button>
+          ) : null}
+        </section>
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold text-white">Dibuka kembali</h3>
+          {reopenings.loading ? (
+            <LoadingState label="Memuat riwayat…" />
+          ) : reopenings.error ? (
+            <ErrorBanner message={describeStudioError(reopenings.error)} />
+          ) : reopenings.items.length === 0 ? (
+            <p className="text-sm text-slate-400">Proyek belum pernah dibuka kembali.</p>
+          ) : (
+            <ul className="space-y-2" data-testid="reopening-history">
+              {reopenings.items.map((reopening) => (
+                <li key={reopening.id} className="rounded-lg border border-white/10 bg-slate-950/40 p-3 text-sm" data-testid="reopening-entry">
+                  <p className="text-xs text-slate-400">
+                    Dari {label(PROJECT_STATUS_LABELS, reopening.from_status)} (v{reopening.approved_version_number} disetujui) ke revisi
+                    ke-{reopening.revision_round} · {visibleText(reopening.reopened_by.display_name)} · {formatDateTime(reopening.created_at)}
+                  </p>
+                  <UntrustedText text={reopening.reason} />
+                </li>
+              ))}
+            </ul>
+          )}
+          {reopenings.nextCursor ? (
+            <button type="button" className={buttonClass.secondary} onClick={() => void reopenings.loadMore()} disabled={reopenings.loadingMore}>
+              {reopenings.loadingMore ? 'Memuat…' : 'Muat lagi'}
+            </button>
+          ) : null}
+        </section>
+      </div>
+    </Panel>
+  );
+}
+
+/** What a decision did, in a sentence. */
+function decisionNotice(result: DecisionResult): string {
+  const number = result.decision.version_number;
+  if (result.decision.decision === 'APPROVE') {
+    const revoked = result.superseded_links > 0 ? ` ${result.superseded_links} link delivery ke versi lain dicabut.` : '';
+    return `Versi v${number} disetujui.${revoked} Kirim ke klien dari tab Delivery.`;
+  }
+  return `Perubahan diminta untuk v${number}. Proyek kembali ke penyuntingan (revisi ke-${result.project.revision_round}).`;
+}
+
+export function VersionsTab({ project, can, onProjectChanged }: ProjectTabProps) {
+  const versions = usePaginatedList<Version>(`/api/v1/creative-projects/${project.id}/versions`, VERSION_QUERY);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const selected = versions.items.find((item) => item.id === selectedId) ?? versions.items[0];
 
+  function onDecided(result: DecisionResult) {
+    onProjectChanged(result.project);
+    setNotice(decisionNotice(result));
+    versions.reload();
+  }
+
+  const banner = notice ? <SuccessBanner message={notice} /> : null;
   if (versions.loading) {
-    return <LoadingState label="Memuat versi…" />;
+    return (
+      <div className="space-y-4">
+        {banner}
+        <LoadingState label="Memuat versi…" />
+      </div>
+    );
   }
   if (versions.error) {
     return <ErrorBanner message={describeStudioError(versions.error)} />;
@@ -173,41 +252,45 @@ export function VersionsTab({ project, can }: ProjectTabProps) {
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[16rem_1fr]">
-      <Panel title="Versi" titleId="version-list-heading">
-        <ul className="space-y-1" data-testid="version-list">
-          {versions.items.map((version) => (
-            <li key={version.id}>
-              <button
-                type="button"
-                onClick={() => setSelectedId(version.id)}
-                aria-current={version.id === selected.id ? 'true' : undefined}
-                className={cx(
-                  'flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm',
-                  version.id === selected.id ? 'bg-violet-500/20 text-white' : 'text-slate-300 hover:bg-white/5',
-                )}
-              >
-                <span>
-                  v{version.version_number}
-                  <span className="block text-xs text-slate-400">{formatDateTime(version.created_at)}</span>
-                </span>
-                <span className="flex flex-col items-end gap-1">
-                  {version.latest ? <Chip tone="info">Terbaru</Chip> : null}
-                  {version.approved ? <Chip tone="success">Disetujui</Chip> : null}
-                </span>
+    <div className="space-y-6">
+      {banner}
+      <div className="grid gap-6 lg:grid-cols-[16rem_1fr]">
+        <Panel title="Versi" titleId="version-list-heading">
+          <ul className="space-y-1" data-testid="version-list">
+            {versions.items.map((version) => (
+              <li key={version.id}>
+                <button
+                  type="button"
+                  onClick={() => setSelectedId(version.id)}
+                  aria-current={version.id === selected.id ? 'true' : undefined}
+                  className={cx(
+                    'flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm',
+                    version.id === selected.id ? 'bg-violet-500/20 text-white' : 'text-slate-300 hover:bg-white/5',
+                  )}
+                >
+                  <span>
+                    v{version.version_number}
+                    <span className="block text-xs text-slate-400">{formatDateTime(version.created_at)}</span>
+                  </span>
+                  <span className="flex flex-col items-end gap-1">
+                    {version.latest ? <Chip tone="info">Terbaru</Chip> : null}
+                    {version.approved ? <Chip tone="success">Disetujui</Chip> : null}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {versions.nextCursor ? (
+            <div className="mt-3 flex justify-center">
+              <button type="button" className={buttonClass.secondary} onClick={() => void versions.loadMore()} disabled={versions.loadingMore}>
+                {versions.loadingMore ? 'Memuat…' : 'Muat lagi'}
               </button>
-            </li>
-          ))}
-        </ul>
-        {versions.nextCursor ? (
-          <div className="mt-3 flex justify-center">
-            <button type="button" className={buttonClass.secondary} onClick={() => void versions.loadMore()} disabled={versions.loadingMore}>
-              {versions.loadingMore ? 'Memuat…' : 'Muat lagi'}
-            </button>
-          </div>
-        ) : null}
-      </Panel>
-      <VersionDetailPanel key={selected.id} projectId={project.id} version={selected} readAssets={can.readAssets} />
+            </div>
+          ) : null}
+        </Panel>
+        <VersionDetailPanel key={selected.id} project={project} version={selected} can={can} onDecided={onDecided} />
+      </div>
+      <ReviewHistory key={`${project.id}:${project.updated_at}`} projectId={project.id} />
     </div>
   );
 }

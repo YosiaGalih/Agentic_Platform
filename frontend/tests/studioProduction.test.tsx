@@ -48,9 +48,11 @@ import {
   VERSION_ID,
 } from './studioFixtures';
 
+const search = vi.hoisted(() => ({ current: '' }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
   usePathname: () => `/studio/${PROJECT_ID}`,
+  useSearchParams: () => new URLSearchParams(search.current),
 }));
 
 const RLO = String.fromCharCode(0x202e);
@@ -120,6 +122,8 @@ afterEach(() => {
   setOpenerForTesting(null);
   vi.unstubAllGlobals();
   window.localStorage.clear();
+  search.current = '';
+  window.history.replaceState(null, '', '/');
 });
 
 describe('Storyboard tab', () => {
@@ -593,6 +597,10 @@ describe('Versions tab', () => {
           }),
         ),
       [`GET ${PROJECT_PATH}/versions/${VERSION_ID}`]: () => jsonResponse(versionDetail()),
+      [`GET ${PROJECT_PATH}/versions/${V2_ID}/comments`]: () => page([]),
+      [`GET ${PROJECT_PATH}/versions/${VERSION_ID}/comments`]: () => page([]),
+      [`GET ${PROJECT_PATH}/decisions`]: () => page([]),
+      [`GET ${PROJECT_PATH}/reopenings`]: () => page([]),
       [`POST ${PROJECT_PATH}/versions/${V2_ID}/media-url`]: ({ init }) => {
         const purpose = (JSON.parse(String(init?.body)) as { purpose: string }).purpose;
         const url = urls[purpose] ?? signed(`v2-${purpose.toLowerCase()}.mp4`).url;
@@ -660,6 +668,9 @@ describe('Versions tab', () => {
     await user.click(screen.getByRole('button', { name: 'Putar v2 (resolusi penuh)' }));
 
     expect(await screen.findByTestId('version-player')).toBeInTheDocument();
-    expect(calls.some((call) => call.method === 'GET' && call.url.pathname.startsWith(`${PROJECT_PATH}/versions/`))).toBe(false);
+    // The details (inputs, QA) need assets.read; the comments only creative.read.
+    const details = new Set([`${PROJECT_PATH}/versions/${V2_ID}`, `${PROJECT_PATH}/versions/${VERSION_ID}`]);
+    expect(calls.some((call) => call.method === 'GET' && details.has(call.url.pathname))).toBe(false);
+    expect(calls.some((call) => call.method === 'GET' && call.url.pathname === `${PROJECT_PATH}/versions/${V2_ID}/comments`)).toBe(true);
   });
 });

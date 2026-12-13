@@ -1,7 +1,7 @@
 import { ApiError, describeApiError } from './api';
 import type { Tone } from './format';
 import { visibleText } from './safeText';
-import type { ProjectStatus, RenderProfile, RenderStatus } from './types';
+import type { DeliveryLinkState, ProjectStatus, RenderProfile, RenderStatus, ReviewDecisionKind } from './types';
 
 /** `map[key]` for the map's own keys only: a code such as "constructor" is not a message. */
 export function own(map: Record<string, string>, key: string): string | undefined {
@@ -79,6 +79,58 @@ export const RENDER_STATUS_TONES: Record<RenderStatus, Tone> = {
   QA_FAILED: 'danger',
   FAILED: 'danger',
 };
+
+/** A moment of a video as m:ss,cc (Indonesian decimal comma), rounded down: 3.2 → "0:03,20". */
+export function formatMoment(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0) {
+    return '—';
+  }
+  // Binary fractions: 0.29 * 100 is 28.999…, which must still read as 0:00,29.
+  const hundredths = Math.floor(seconds * 100 + 1e-6);
+  const minutes = Math.floor(hundredths / 6000);
+  const rest = hundredths % 6000;
+  return `${minutes}:${String(Math.floor(rest / 100)).padStart(2, '0')},${String(rest % 100).padStart(2, '0')}`;
+}
+
+/** A player position as the API keeps a comment's moment: seconds, rounded down to the hundredth. */
+export function momentOf(currentTime: number): number {
+  return Math.floor(currentTime * 100 + 1e-6) / 100;
+}
+
+export const DECISION_LABELS: Record<ReviewDecisionKind, string> = {
+  APPROVE: 'Disetujui',
+  REQUEST_CHANGES: 'Minta perubahan',
+};
+
+export const DECISION_TONES: Record<ReviewDecisionKind, Tone> = {
+  APPROVE: 'success',
+  REQUEST_CHANGES: 'warning',
+};
+
+export const DELIVERY_STATE_LABELS: Record<DeliveryLinkState, string> = {
+  ACTIVE: 'Aktif',
+  EXPIRED: 'Kedaluwarsa',
+  USED_UP: 'Kuota unduhan habis',
+  LOCKED: 'Terkunci',
+  REVOKED: 'Dicabut',
+};
+
+export const DELIVERY_STATE_TONES: Record<DeliveryLinkState, Tone> = {
+  ACTIVE: 'success',
+  EXPIRED: 'neutral',
+  USED_UP: 'neutral',
+  LOCKED: 'danger',
+  REVOKED: 'warning',
+};
+
+/** Why a link was revoked: by hand, or because another version was approved. */
+export const REVOKE_REASON_LABELS: Record<string, string> = {
+  MANUAL: 'dicabut manual',
+  SUPERSEDED: 'digantikan oleh versi yang baru disetujui',
+};
+
+/** Where a delivery link may be made (the approved version; the API checks again). */
+export const DELIVERABLE_STATUSES: ReadonlySet<string> = new Set(['APPROVED', 'DELIVERED']);
 
 /** A render the media worker has not finished yet. */
 export const ACTIVE_RENDER_STATUSES: ReadonlySet<string> = new Set(['QUEUED', 'RENDERING', 'QA']);
@@ -193,6 +245,16 @@ const STUDIO_ERRORS: Record<string, string> = {
   ASSET_BOUND_TO_OTHER_PROJECT: 'Materi klien ini milik proyek lain.',
   RENDER_OUTPUT_NOT_SELECTABLE: 'Hasil render tidak dapat dipilih sebagai aset proyek.',
   TASK_ALREADY_HAS_PROJECT: 'Task ini sudah memiliki proyek kreatif.',
+  // Review (Task 14) and delivery (Task 15).
+  PROJECT_NOT_IN_REVIEW: 'Proyek tidak lagi menunggu review. Muat ulang halaman untuk melihat statusnya.',
+  VERSION_NOT_LATEST: 'Sudah ada versi yang lebih baru. Review versi terbaru.',
+  VERSION_ALREADY_DECIDED: 'Versi ini sudah diputuskan. Muat ulang halaman.',
+  PROJECT_NOT_FINALIZED: 'Hanya proyek yang sudah disetujui atau dikirim yang dapat dibuka kembali.',
+  REVISION_LIMIT: 'Proyek ini sudah mencapai batas ronde revisi.',
+  PROJECT_NOT_APPROVED: 'Link delivery hanya dapat dibuat saat proyek berstatus disetujui atau terkirim.',
+  RIGHTS_NOT_CONFIRMED:
+    'Hak pakai setiap input versi yang disetujui harus dikonfirmasi lebih dulu. Konfirmasi di Asset Library, lalu buat link lagi.',
+  DELIVERY_LINK_LIMIT: 'Proyek ini sudah punya 10 link aktif. Cabut salah satu sebelum membuat yang baru.',
 };
 
 export function describeStudioError(error: unknown): string {

@@ -329,6 +329,22 @@ Aturan lengkapnya ada di DESIGN §5.4 (as-built Task 15). Rahasia link hanya dit
 dibuat. Database hanya menyimpan hash SHA-256-nya, jadi **link yang hilang tidak bisa dipulihkan**: cabut lalu
 buat link baru.
 
+Link dibuat dan dicabut di tab Delivery proyek (DESIGN §13, as-built Task 16). Tombol "Buat link delivery"
+nonaktif selama checklist hak pakai versi yang disetujui belum lengkap; setiap input yang belum terkonfirmasi
+menautkan ke halaman asetnya. Klien membuka link di halaman `/d/<link_id>` dan harus menekan "Unduh video".
+Membuka atau mempratinjau link tidak memakai jatah unduhan. "Unduh lagi" dalam ±5 menit memakai URL unduhan
+yang sama tanpa memakai jatah; sesudahnya setiap unduhan memakai satu jatah.
+
+Pesan yang dilihat klien di halaman itu:
+
+| Pesan | Jawaban API | Tindakan |
+|---|---|---|
+| "Link ini tidak dapat dipakai…" | 404 `DELIVERY_UNAVAILABLE` | Cari sebabnya di audit (di bawah). |
+| "Terlalu banyak percobaan…" | 429 | Lihat **429 saat redeem**. |
+| "Permintaan ditolak oleh pemeriksaan keamanan…" | 403 CSRF | Halaman dibuka dari host selain `APP_BASE_URL` (mis. alamat IP atau domain lain), atau proxy/ekstensi browser membuang header `Origin`. Minta klien membuka URL persis seperti yang dikirim. |
+| "Layanan unduhan sedang tidak tersedia…" | 5xx | Lihat **503 saat redeem** dan log API. |
+| "Alamat link tidak lengkap atau tidak valid…" | (tidak ada request) | Bagian setelah `#` hilang atau terpotong saat disalin, atau klien memuat ulang halaman (halaman menghapus rahasia dari address bar begitu dibuka). Minta klien membuka lagi URL dari pesannya, atau buat link baru bila URL-nya sudah tidak ada. |
+
 **Klien melapor link tidak bisa dipakai.** Klien selalu melihat jawaban yang sama
 (`DELIVERY_UNAVAILABLE`). Sebab sebenarnya ada di audit:
 
