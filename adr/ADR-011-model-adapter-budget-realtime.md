@@ -37,3 +37,16 @@ server, dan perilaku Claude Opus 5.5 berbeda dari model lama: thinking tidak bis
 - (+) Test tidak membutuhkan jaringan atau kunci; perilaku adapter diuji dengan transport HTTP tiruan.
 - (−) Estimasi token konservatif membuat budget efektif sedikit lebih kecil dari angka nominal.
 - (−) Polling menambah request; dibatasi rate limit per IP yang sudah ada.
+
+## Addendum — reservasi run kreatif dan budget run (2026-12-13)
+- Status: Accepted (Phase 2). Terkait: `docs/phase-2/DESIGN.md` §11 as-built, §19 #18; runbook
+  AGENT_OPERATIONS §5, §10.
+
+- Prompt run kreatif membawa brief dan katalog aset (≤ 50 aset), jadi reservasi terburuknya ±US$0,56–0,91 per
+  panggilan, dan ±US$1,72 bila semua teks maksimum dengan karakter 4-byte. Reservasi run biasa ±US$0,49.
+- **Budget run bawaan tidak diubah** (`AGENT_RUN_BUDGET_USD=1.00`). Akibatnya run kreatif hanya mendapat satu
+  panggilan model: satu timeout (ditagih pada nilai reservasi) membuat retry-nya ditolak `BUDGET_EXCEEDED`.
+  Run dengan semua teks maksimum berkarakter 4-byte ditolak sebelum model dipanggil.
+- Menaikkan budget run adalah keputusan Owner. Rekomendasinya `AGENT_RUN_BUDGET_USD=2.00` bila run kreatif
+  dipakai rutin. Budget harian workspace (`AGENT_DAILY_BUDGET_USD=5.00`) tetap menjadi batas atas.
+- Reservasi tetap dihitung di bawah advisory lock sebelum setiap panggilan, sama seperti keputusan 4.

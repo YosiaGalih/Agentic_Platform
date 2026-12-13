@@ -13,7 +13,7 @@ TEST_PG_CONTAINER := kbt-test-pg
 TEST_REDIS_CONTAINER := kbt-test-redis
 
 .PHONY: help secrets anthropic-key build up up-anthropic down ps logs worker-logs reset audit-verify \
-        backup restore-drill \
+        backup restore-drill backup-storage storage-restore-drill \
         test-services test-services-down test test-backend test-idp test-frontend e2e \
         lint typecheck scan bundle-check secret-scan unicode-scan check
 
@@ -55,7 +55,7 @@ logs: ## follow the logs of all services
 worker-logs: ## follow the agent worker's logs
 	$(COMPOSE) logs -f --tail=100 worker
 
-reset: ## DESTRUCTIVE (local only): stop the stack and delete the local database volume
+reset: ## DESTRUCTIVE (local only): stop the stack and delete every local volume (database, object storage)
 	$(COMPOSE) down --volumes --remove-orphans
 
 audit-verify: ## verify the audit hash chain of the local database
@@ -66,6 +66,12 @@ backup: ## pg_dump of the local database into ./backups (personal data: never co
 
 restore-drill: ## restore the newest backup into a scratch database, verify it, drop it
 	@scripts/restore-drill.sh
+
+backup-storage: ## archive the local object storage into ./backups (client media: never commit or share)
+	@scripts/backup-storage.sh
+
+storage-restore-drill: ## restore the newest storage archive into a throw-away volume and compare it with live
+	@scripts/backup-storage.sh --drill
 
 # ---------------------------------------------------------------- tests
 test-services: ## start the throw-away PostgreSQL, Redis, object storage and clamd used by the backend tests

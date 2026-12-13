@@ -1,9 +1,10 @@
 # Runbook — Backup, restore, dan rollback migrasi
 
-- **Terkait:** `scripts/backup.sh`, `scripts/restore-drill.sh`, migrasi `0001_foundation`, `SECRET_MANAGEMENT.md`,
-  `INCIDENT_RESPONSE.md`.
-- **Status validasi:** §2–§4 dijalankan di stack lokal pada 2026-12-11. §6 (produksi) adalah rancangan dan belum
-  diuji.
+- **Terkait:** `scripts/backup.sh`, `scripts/restore-drill.sh`, `scripts/backup-storage.sh`, migrasi
+  `0001_foundation`…`0003_creative_studio`, ADR-012, `SECRET_MANAGEMENT.md`, `INCIDENT_RESPONSE.md`,
+  `MEDIA_OPERATIONS.md`.
+- **Status validasi:** §2–§4 dijalankan di stack lokal pada 2026-12-11. §7 (object storage) dijalankan di stack
+  lokal pada 2026-12-13, termasuk restore in-place. §6 (produksi) adalah rancangan dan belum diuji.
 
 ## 1. Apa yang dicadangkan dan apa yang tidak
 
@@ -11,8 +12,12 @@
 |---|---|---|
 | Database `kbt` (schema `app`, data, privilege objek, RLS, trigger) | ya, `pg_dump` format custom | berisi data pribadi dan audit log |
 | Entri `DATABASE kbt` + ACL-nya (`REVOKE … FROM PUBLIC`, `GRANT CONNECT`) | ya, di arsip | **hanya diterapkan oleh `pg_restore --create`** |
-| Role cluster (`kbt_migrator`, `kbt_app`, password) | tidak | dibuat oleh initdb dari secret; harus ada sebelum restore |
-| Redis | tidak, disengaja | hanya transaksi OIDC (TTL 10 menit) dan penghitung rate limit |
+| Role cluster (`kbt_migrator`, `kbt_app`, `kbt_agent_worker`, `kbt_media`, password) | tidak | dibuat dari secret oleh `infra/postgres/roles.sh` (service `db-roles`); harus ada sebelum restore |
+| Object storage: isi bucket `kbt-incoming`, `kbt-media`, `kbt-quarantine` beserta atribut `user.*` (ETag, checksum, content type, policy bucket) | ya, `make backup-storage` (§7) | berisi media klien dan data pribadi; arsip tidak dienkripsi |
+| Akun storage (`iam/` di volume storage) | tidak, disengaja | dibuat ulang oleh `storage-init` dari `.secrets/storage_*_credentials` setiap start |
+| File lock gateway (`.vgwlocks`) dan upload yang belum selesai (`.sgwtmp`) | tidak, disengaja | sementara; klien mengulang upload |
+| Spool media dan volume `clamavtmp` | tidak, disengaja | hanya berkas kerja per job |
+| Redis | tidak, disengaja | hanya transaksi OIDC (TTL 10 menit) dan penghitung rate limit, termasuk batas redeem link delivery. Lockout link (`failed_attempts`, `locked_at`) ada di database, jadi ikut dump |
 | Secret (`.secrets/`), terutama `audit_hmac_keys` | **tidak** | tanpa keyring yang sama, rantai audit hasil restore **tidak bisa diverifikasi**. Simpan cadangan keyring terpisah dari dump. |
 
 ## 2. Backup lokal
@@ -90,7 +95,12 @@ bandingkan `max(seq)`/`entry_hash` hasil restore dengan jangkar terakhir yang di
 ## 5. Rencana rollback migrasi
 
 - `0001_foundation.downgrade` menghapus semua objek Phase 0, termasuk audit trail. Hanya untuk database
-  lokal/test. Round-trip `upgrade → downgrade → upgrade` diuji di `tests/integration/test_migrations.py`.
+  lokal/test. Round-trip `upgrade → downgrade → upgrade` diuji di `tests/integration/test_migrations.py`
+  (`test_migrations_round_trip`, sampai `base` lewat `0003` dan `0002`).
+- `0003_creative_studio.downgrade` menghapus semua tabel dan fungsi Phase 2 serta mencabut semua privilege role
+  `kbt_media` dan `kbt_agent_worker` (role-nya tetap ada karena dibuat oleh `roles.sh`). Downgrade **tidak
+  menyentuh object storage**: objek di ketiga bucket tertinggal tanpa baris yang menunjuknya. Rencana rollback
+  tertulis di docstring migrasi itu.
 - **Staging/produksi: jangan pernah downgrade revisi ini.** Rollback = restore dari backup (§4 / §6) ke titik
   sebelum migrasi, lalu deploy ulang versi aplikasi sebelumnya.
 - Migrasi berikutnya wajib punya `downgrade` yang aman atau rencana rollback tertulis di docstring-nya
@@ -103,3 +113,101 @@ bandingkan `max(seq)`/`entry_hash` hasil restore dengan jangkar terakhir yang di
 - Restore drill terjadwal (misalnya per kuartal) ke instance terpisah dengan pemeriksaan yang sama seperti §3,
   termasuk `audit-verify` dengan keyring dari secret manager. Bukti disimpan sebagai artefak rilis.
 - Akses ke backup dibatasi dan dicatat; backup berisi data pribadi (UU PDP).
+- Object storage produksi memakai layanan S3 terkelola dengan versioning dan replikasi lintas zona, bukan arsip
+  tar (§7 hanya untuk stack lokal). Lifecycle rule `kbt-incoming` (ADR-012) dan retensi versi lama harus
+  diselaraskan dengan retensi data. Titik pulih database dan storage dipilih berpasangan: storage tidak boleh
+  lebih tua dari database.
+
+## 7. Object storage lokal (Phase 2) — tervalidasi
+
+Volume `kbt-office_storagedata` berisi `buckets/` (objek) dan `iam/` (akun storage). VersityGW menyimpan ETag,
+checksum, dan content type tiap objek, serta policy tiap bucket, sebagai extended attribute `user.*`. Salinan
+tanpa atribut itu menghasilkan objek tanpa metadata. Karena itu semua langkah di bawah memakai GNU tar
+`--xattrs` di container sekali pakai dari image `kbt-api:dev` (dibuat oleh `make build`): tanpa jaringan, root
+filesystem read-only, dan hanya capability yang diperlukan. File gateway bermode 0600/0700 milik user gateway,
+jadi membacanya pun butuh `CAP_DAC_READ_SEARCH`.
+
+### 7.1 Urutan: database dulu, lalu storage
+
+```bash
+make backup            # 1. dump database
+make backup-storage    # 2. -> backups/kbt-storage-<UTC>.tar, mode 0600, milik user yang menjalankan
+```
+
+Worker media selalu menyimpan objek sebelum meng-commit baris yang menyatakan objek itu ada (ingest dan render:
+`_process` lalu `_record`). Arsip yang diambil **setelah** dump karena itu memuat semua objek yang dirujuk dump,
+kecuali objek yang dihapus retensi di antara keduanya (§7.4). Urutan sebaliknya bisa meninggalkan baris yang
+menunjuk objek yang tidak ada di arsip.
+
+Yang diarsipkan hanya `buckets/`, tanpa file lock gateway (`.vgwlocks`) dan upload yang belum selesai
+(`.sgwtmp`). `iam/` tidak diarsipkan karena `storage-init` membuat ulang akun dari `.secrets/` setiap start.
+Bila GNU tar melapor ada objek yang berubah atau terhapus saat dibaca (exit 1, misalnya retensi sedang berjalan),
+arsip tetap disimpan dengan peringatan. Kegagalan lain membatalkan backup tanpa meninggalkan file.
+
+Arsip berisi media klien dan data pribadi dan **tidak dienkripsi**. Perlakukan sama seperti dump (§2).
+
+### 7.2 Drill restore (tanpa menyentuh volume live)
+
+```bash
+make storage-restore-drill                                       # arsip terbaru
+scripts/backup-storage.sh --drill backups/kbt-storage-<UTC>.tar  # arsip tertentu
+```
+
+Drill me-restore arsip ke volume Docker baru `kbt-storage-drill-<UTC>`, membandingkannya dengan data live, lalu
+menghapus volume itu. Drill **gagal** bila:
+
+- ada objek hasil restore tanpa atribut ETag;
+- ada bucket hasil restore tanpa policy, atau pemilik/mode-nya berbeda dari bucket live;
+- objek dengan ETag yang sama seperti objek live berbeda isi (sha256), atribut, pemilik, atau mode;
+- arsip tidak berisi objek sama sekali.
+
+Objek yang berubah, dihapus, atau baru disimpan setelah backup hanya dihitung.
+
+Hasil 2026-12-13:
+
+- Backup: arsip 9.809.920 byte, 121 entri, mode 0600, tanpa `.vgwlocks`/`.sgwtmp`, sekitar 0,6 detik.
+- Drill: 3 bucket, 63 objek, 63 identik dengan live, 0 berubah, 0 baru. Volume drill terhapus.
+- Uji negatif 1: arsip yang dibuat **tanpa** `--xattrs` membuat drill gagal (exit 1) dengan 83 masalah, yaitu
+  80 objek tanpa ETag dan 3 bucket tanpa policy (data live saat itu 80 objek).
+- Uji negatif 2: satu byte ditambahkan ke satu objek di dalam arsip (ETag tetap). Drill gagal (exit 1) dengan
+  "differs from the live object with the same ETag" untuk objek itu; 62 objek lain identik.
+
+### 7.3 Restore in-place (lokal) — tervalidasi
+
+Dipakai bila isi bucket lokal rusak atau hilang. **Destruktif** bagi objek yang disimpan setelah arsip dibuat.
+Bila database juga di-restore, jalankan §4 dulu, dengan `worker` dan `media-worker` ikut dihentikan, lalu
+langkah ini. Dump dan arsip harus berasal dari pasangan backup yang sama (§7.1).
+
+```bash
+make backup-storage   # jaring pengaman: kondisi sekarang (gagal bila buckets/ sudah tidak ada)
+docker compose stop edge web api worker media-worker storage
+docker run --rm --network none --read-only --user 0 --cap-drop ALL \
+  --cap-add DAC_OVERRIDE --cap-add CHOWN --cap-add FOWNER --security-opt no-new-privileges \
+  --mount type=volume,source=kbt-office_storagedata,target=/data \
+  --mount type=bind,source="$PWD/backups/kbt-storage-<UTC>.tar",target=/backup.tar,readonly \
+  --entrypoint sh kbt-api:dev -ec 'rm -rf /data/buckets; tar --extract --file=/backup.tar --xattrs --xattrs-include="user.*" --numeric-owner --preserve-permissions --directory=/data'
+docker compose up -d --no-build --wait --wait-timeout 240   # storage-init memasang ulang akun dan policy bucket
+scripts/backup-storage.sh --drill backups/kbt-storage-<UTC>.tar   # arsip yang SAMA: hasilnya harus identik semua
+```
+
+Drill terakhir harus memakai arsip yang di-restore, bukan `make storage-restore-drill`. Target itu memilih arsip
+terbaru, yaitu jaring pengaman dari langkah pertama.
+
+Hasil validasi 2026-12-13: dengan stack dihentikan, `buckets/` dihapus, lalu `head` objek preview lewat gateway
+(klien storage worker media) mengembalikan "tidak ada". Setelah langkah di atas: `storage-init` dan `migrate`
+keluar 0; drill dengan arsip yang sama menghasilkan 63 dari 63 objek identik, 0 berubah, 0 baru; `head` objek yang
+sama mengembalikan 61.366 byte, `video/mp4`; seluruh suite E2E lulus (32 passed, 1,4 menit).
+
+### 7.4 Batasan yang diketahui
+
+- **Objek yatim.** Objek yang disimpan setelah dump tetapi sebelum arsip tidak dirujuk baris mana pun setelah
+  restore. API tidak bisa menandatangani URL untuknya, karena URL hanya dibuat dari kunci yang tercatat di
+  database. Retensi juga tidak akan menghapusnya, karena retensi berjalan dari baris database. Belum ada alat
+  rekonsiliasi. Objek seperti ini tetap data pribadi di luar retensi, jadi hapus manual. Item terbuka.
+- **Objek yang sudah dihapus retensi** (incoming 24 jam, karantina 30 hari, sisa versi yang ditolak) di antara
+  dump dan arsip tidak ada di arsip, sementara barisnya di dump belum mencatat penghapusan itu. Perilaku worker
+  terhadap baris seperti itu setelah restore **belum diuji**.
+- **Secret storage.** Restore dengan `.secrets/storage_*_credentials` yang berbeda dari saat backup membuat
+  `storage-init` membuat akun baru dan memasang ulang policy. Kombinasi ini **belum diuji**. Simpan `.secrets/`
+  bersama pasangan backup, terpisah dari arsip (§1).
+- Arsip tar hanya untuk stack lokal. Produksi: §6.
