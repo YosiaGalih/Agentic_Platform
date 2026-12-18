@@ -5,7 +5,7 @@ description = "Development OpenID Provider for local runs and E2E tests - never 
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "fastapi>=0.167.0,<0.168",
-    "uvicorn>=0.56.0,<0.57",
+    "uvicorn>=0.56.0,<0.58",
     "pyjwt[crypto]>=2.15.1,<2.16",
     "cryptography>=51.0.1,<52",
 ]
