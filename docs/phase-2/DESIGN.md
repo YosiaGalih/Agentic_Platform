@@ -216,6 +216,13 @@ sehingga riwayat versi tetap dalam satu proyek.
 - Render yang gagal di titik mana pun berakhir `FAILED` atau `QA_FAILED` (dengan laporan): tanpa versi, proyek
   ke `EDITING`, notifikasi ke peminta, audit. Render yang job-nya mati gagal `RENDER_UNAVAILABLE` atau
   `RENDER_ERROR`, jadi tidak ada proyek yang tertahan di `QA`.
+- *As-built (review seluruh branch, migration `0004`):* render yang diminta saat proyek `REVIEW` lalu gagal
+  mengembalikan proyek ke **`REVIEW`**, bukan `EDITING`, selama versi terbaru belum diputuskan. Sebelumnya
+  proyek tertinggal di `EDITING` dengan versi terbaru yang belum diputuskan tetapi tidak bisa diputuskan
+  (keputusan butuh `REVIEW`). Berlaku untuk gagal saat QA (`QA → REVIEW`) maupun sebelum QA (`EDITING →
+  REVIEW`, transisi baru). Bila versi terbaru sudah diputuskan (minta perubahan, atau disetujui lalu dibuka
+  kembali) atau belum ada versi, perilakunya tetap: dari `QA` ke `EDITING`, dari `EDITING` tetap `EDITING`.
+  Audit `creative.render.failed` mencatat `status_from`/`status_to`.
 
 *As-built (Task 14), buka kembali:*
 - `POST …/reopen` {`reason`: satu baris, wajib, ≤ 500} butuh `creative.approve` di unit proyek (tanpa step-up,
@@ -312,7 +319,12 @@ sehingga riwayat versi tetap dalam satu proyek.
 - `GET …/deliveries` (`creative.read`, terbaru dulu, cursor) menampilkan:
   - `state`, yang pertama berlaku dari `REVOKED`, `LOCKED`, `USED_UP`, `EXPIRED`, lalu `ACTIVE`;
   - hitungan unduhan dan percobaan gagal;
-  - siapa yang membuat dan mencabut.
+  - siapa yang membuat dan mencabut;
+  - *as-built (review seluruh branch):* `blocked_reason` untuk link `ACTIVE` yang tetap akan ditolak redeem
+    karena pemeriksaan di luar link itu, dalam urutan redeem: `VERSION_NOT_APPROVED`, `FILE_NOT_READY`,
+    `RIGHTS_NOT_CONFIRMED` (`links.blocked_links`, tiga query untuk satu halaman). Sebelumnya daftar menampilkan
+    "Aktif" padahal setiap unduhan klien ditolak, misalnya karena hak pakai input dicabut setelah link dibuat.
+    Tab Delivery menampilkan label "Tertahan" beserta alasannya.
 
   Daftar ini tidak pernah memuat rahasia, hash, atau URL.
 - `DELETE …/deliveries/{link_id}` butuh `deliveries.manage`, **tanpa step-up**, karena hanya mencabut akses.
@@ -625,6 +637,11 @@ antara status-status itu, dan grant INSERT tidak membatasi nilai yang ditulis. K
   (`UPDATE (status, output_asset_id, updated_at, version)`) hanya boleh `EDITING → QA`, `QA → REVIEW`, dan
   `QA → EDITING`. Perpindahan lain ditolak dengan `insufficient_privilege`; role API tidak dibatasi trigger
   ini (aturannya ada di service, §5.2).
+- *Migration `0004`:* worker media kini boleh masuk `REVIEW` dari `QA` **atau** `EDITING`, tetapi hanya bila
+  versi terkini aset output proyek ada dan belum diputuskan. Jadi worker tidak pernah bisa menyodorkan lagi
+  versi yang sudah diputuskan ke reviewer. Untuk membacanya, role media mendapat `SELECT (id,
+  business_unit_id, version_id)` pada `review_decisions` (RLS tetap berlaku). Role ini tidak bisa membaca isi
+  keputusan, alasannya, atau siapa yang memutuskan.
 - Trigger yang sama membuat proyek menamai `output_asset_id` sekali saja, dan hanya ke aset `RENDER_OUTPUT`.
 - Policy INSERT *restrictive*: role API hanya menyisipkan brief dan storyboard orang (tanpa
   `created_by_run_id`; brief berstatus `DRAFT`, belum disetujui). Worker agent hanya menyisipkan draf sebuah run
@@ -801,8 +818,13 @@ setiap pemegang `creative.edit` juga memegang `assets.read`.
       - `delivery.link.revoked` (`MANUAL`): alasan, id proyek, versi link.
       - `delivery.link.redeemed` (aktor `ANONYMOUS`): id proyek, versi, `download_count`, `max_downloads`.
       - `delivery.link.redeem_denied` (`ANONYMOUS`, `DENIED`, lewat `record_independent`). `reason_code` salah
-        satu dari `unknown_link`, `locked`, `wrong_secret`, `revoked`, `used_up`, `expired`, `superseded`,
-        `not_ready`, `rights_not_confirmed`. Unit diisi bila link dikenal.
+        satu dari `locked`, `wrong_secret`, `revoked`, `used_up`, `expired`, `superseded`, `not_ready`,
+        `rights_not_confirmed`, dengan unit link itu.
+      - *As-built (perbaikan review M3):* redeem untuk id yang tidak dikenal **hanya di-log**
+        (`delivery_redeem_refused`, `reason=unknown_link`), tidak diaudit, sama seperti callback login palsu di
+        Phase 0. Siapa pun bisa mengirim id acak, dan satu entri audit per percobaan akan membanjiri rantai audit
+        yang ditulis berurutan. Penolakan untuk link yang ada tetap diaudit; jumlahnya dibatasi rate limit dan
+        penguncian link.
       - `delivery.link.locked` (`ANONYMOUS`): id proyek, `failed_attempts`.
       - Penolakan izin dicatat dengan aksi `delivery.link.create` dan `delivery.link.revoke`.
       - Privasi: seperti semua event audit, event redeem menyimpan IP klien lengkap (`client_ip`), sedangkan
@@ -1005,3 +1027,59 @@ produk menjawab "ikut rekomendasi" untuk keduanya. Jawabannya sudah dimasukkan k
    ke proyeknya; storyboard tidak diblokir (§5.5, §9, §10).
 2. **Unduhan resolusi penuh:** hasil render untuk semua pemegang `creative.read`; file asli lewat
    `assets.download_original`; diaudit, dengan rate limit, tanpa unduhan massal (§5.6, §10).
+
+## 21. Perbedaan as-built (ringkasan)
+Rincian ada di catatan *as-built* di setiap bagian dan di IMPLEMENTATION_PLAN. Yang mengubah rancangan yang
+disetujui, bukan hanya mengisi detailnya:
+
+1. **Render bersegmen** (§19 #19, ADR-014): satu proses FFmpeg per segmen, disambung sendiri oleh sandbox, bukan
+   satu proses untuk seluruh timeline. Alasannya terukur (batas proses dan memori sandbox).
+2. **QA adalah job sandbox tersendiri** (§19 #20, §8): `probe` → `decode` → `qa` atas file hasil render, dan
+   worker menghitung ulang verdict dari ukuran-ukurannya sendiri.
+3. **Izin storage bertambah** (§4): akun `media` boleh `DeleteObject` di `kbt-quarantine` (retensi) dan di
+   `kbt-media` (sisa percobaan yang hasilnya tidak tercatat). Edge tidak menulis error log untuk route media dan
+   callback OIDC, karena error log nginx memuat query string.
+4. **Pemulihan ingest** (§5.1): job INGEST yang mati langsung menolak versinya, dan reclaim berkala menolak versi
+   yang tertahan di `SCANNING`. Tidak ada upload yang tertahan selamanya.
+5. **Penjaga di database, bukan hanya di service** (§9): policy RLS *restrictive* untuk INSERT (review M1) dan
+   trigger `trg_creative_projects_guard` yang membatasi perpindahan status per role worker (review M2).
+6. **Agent tetap satu panggilan model per run** (addendum ADR-008), dengan daftar tool yang ditawarkan per run.
+   Reservasi run kreatif lebih besar (±US$0,56–0,91 per panggilan) karena prompt-nya membawa brief dan katalog
+   aset. Budget run bawaan tetap US$1,00, sehingga run kreatif hanya mendapat satu panggilan model tanpa ruang
+   retry (addendum ADR-011).
+7. **Review** (§5.2–5.3): alasan buka kembali disimpan di tabel `project_reopenings`, karena audit tidak memuat
+   teks bebas. Ada route GET tambahan untuk riwayat keputusan dan pembukaan.
+8. **Delivery** (§5.4, ADR-015):
+   - rate limit per link (setting baru) di samping rate limit per IP;
+   - redeem untuk id yang tidak dikenal hanya di-log, tidak diaudit (perbaikan review M3);
+   - pembuatan link tanpa `Idempotency-Key`, karena rahasia hanya ditampilkan sekali;
+   - domain delivery dipecah menjadi `tokens`, `service`, `links`, dan `redeem`.
+9. **Halaman publik** (§13 as-built Task 16): tanpa redeem otomatis, rahasia hanya di memori, unduhan lewat klik
+   `<a download>` sehingga error storage tidak memindahkan halaman, dan fokus dikelola untuk pembaca layar.
+10. **Signature ClamAV hanya dari image** (§6.4). Lokal memberi peringatan bila basi; staging/produksi menolak
+    ingest sampai image dinaikkan atau freshclam lewat egress proxy diaktifkan.
+11. **Batas mutu yang diketahui** (ADR-014): font overlay tidak memuat huruf CJK, Arab, dan emoji, dan
+    `freezedetect` bisa menggagalkan klip yang memang diam.
+12. **Keputusan produk yang masih terbuka dari implementasi:**
+    - membatalkan "buka kembali" yang keliru (tidak ada `EDITING → APPROVED`; kembali berarti render ulang dan
+      menyetujui versi baru, yang mencabut link yang sudah dikirim);
+    - kuota render per pengguna atau unit (ditunda dari review M2);
+    - menolak teks overlay dengan aksara yang tidak didukung font, atau menambah font;
+    - menaikkan `AGENT_RUN_BUDGET_USD` ke 2,00 bila run kreatif dipakai rutin (addendum ADR-011).
+13. **Perbaikan dari review seluruh branch** (2026-12-19):
+    - render yang diminta saat `REVIEW` lalu gagal mengembalikan proyek ke `REVIEW` selama versi terbarunya
+      belum diputuskan. Ada transisi baru `EDITING → REVIEW` (hanya worker media, dijaga trigger) lewat migration
+      `0004_review_after_failed_render` (§5.2, §9);
+    - daftar link delivery memberi `blocked_reason` untuk link `ACTIVE` yang tetap ditolak redeem (§5.4).
+14. **Ditunda dengan sadar dari review seluruh branch** (tanpa celah eskalasi hari ini; dicatat untuk Phase 3+):
+    - hasil render (`RENDER_OUTPUT`) tampil di Asset Library bagi pemegang `assets.read`, dan judul, metadata,
+      serta arsipnya bisa diubah dari sana oleh pemegang izin aset. Reviewer tidak menemukan eskalasi hak dari
+      sini;
+    - redeem membaca hak pakai input tanpa mengunci baris aset. Menurut reviewer hasilnya setara dengan
+      transaksi berurutan: pencabutan hak pakai yang commit lebih dulu menolak redeem, sedangkan yang commit
+      belakangan tidak menarik URL unduhan yang sudah diberikan;
+    - beberapa invarian lintas baris hanya dijaga di service, tidak di database. Contohnya: versi yang disetujui
+      adalah versi output proyek itu sendiri, dan input sebuah versi berasal dari seleksi proyek saat render;
+    - aset yang diarsipkan tetap dihitung `CONFIRMED` untuk delivery bila hak pakainya sudah dikonfirmasi;
+    - upload `CLIENT_PROVIDED` boleh ke proyek yang sudah disetujui;
+    - belum ada upload versi baru untuk aset yang sudah ada; file pengganti menjadi aset baru.

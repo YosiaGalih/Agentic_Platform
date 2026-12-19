@@ -130,7 +130,7 @@ Jalankan `make reset` lalu `make up` (semua data lokal hilang).
 | `make test-backend` | menyalakan container tes sekali pakai (`make test-services`): PostgreSQL `127.0.0.1:55432`, Redis `127.0.0.1:56379`, VersityGW `127.0.0.1:57070` (S3) dan `127.0.0.1:57071` (admin), clamd `127.0.0.1:53310`. Lalu pytest unit + integrasi dengan coverage cabang. Start pertama clamd bisa memakan waktu sampai 3 menit (memuat signature) |
 | `make test-idp` | tes dev IdP |
 | `make test-frontend` | Vitest |
-| `make e2e` | Playwright terhadap stack yang sedang jalan (`make up` dulu); `E2E_BASE_URL` default `http://localhost:3000` |
+| `make e2e` | Playwright terhadap stack yang sedang jalan (`make up` dulu); `E2E_BASE_URL` default `http://localhost:3000`. Bila browser Playwright tidak bisa diunduh tetapi Chromium sudah terpasang: `PW_CHROMIUM_PATH=/path/chromium make e2e` |
 | `make lint` / `make typecheck` | ruff + eslint / mypy strict + tsc |
 | `make scan` | bandit, pip-audit `--strict`, `npm audit --omit=dev` |
 | `make bundle-check` | build frontend dengan nilai *canary* di posisi secret server, lalu buktikan tidak ada canary di output build |
@@ -153,6 +153,6 @@ di tmpfs. Fixture sesi pytest menjalankan provisioning yang sama dengan `storage
 | `api` tidak start, `storage-init` exit ≠ 0 | kredensial storage tidak valid, root key berbeda dari yang dipakai `storage`, atau storage tidak healthy | `docker compose logs storage-init` (hanya mencetak nama field atau status HTTP, tanpa secret); untuk rotasi ikuti `SECRET_MANAGEMENT.md` §3.7 |
 | `make up` lama menunggu `clamav` | clamd sedang memuat signature (`start_period` 180 detik) | tunggu; `docker compose logs clamav` |
 | Upload/unduhan lewat edge `403` | URL bertanda tangan kedaluwarsa, diubah, atau dibuat dengan secret lama setelah rotasi | minta URL baru dari API |
-| Build image gagal karena TLS (proxy perusahaan) | CA proxy tidak dipercaya | `make build EXTRA_CA_FILE=/path/ca.crt` (dipasang via BuildKit secret, tidak masuk layer image) |
+| Build image gagal karena TLS (proxy perusahaan), termasuk `make test-services` atau `make check` yang gagal di `pip install` saat membangun image sandbox | CA proxy tidak dipercaya | tambahkan `EXTRA_CA_FILE=/path/ca.crt` ke `make build`, `make up`, `make test-services`, atau `make check` (dipasang via BuildKit secret, tidak masuk layer image) |
 | Pull image dari Docker Hub diblokir | kebijakan jaringan | tarik tag yang sama dari mirror resmi yang diizinkan, bandingkan digest-nya dengan Docker Hub, lalu `docker tag` ke nama aslinya |
 | Login berhasil tetapi langsung keluar lagi | browser tidak menyimpan cookie `Secure`/`__Host-` di `http://localhost` | hanya Chromium (Playwright) yang sudah diuji; pakai Chromium/Chrome |

@@ -1,7 +1,7 @@
 # Runbook — Backup, restore, dan rollback migrasi
 
 - **Terkait:** `scripts/backup.sh`, `scripts/restore-drill.sh`, `scripts/backup-storage.sh`, migrasi
-  `0001_foundation`…`0003_creative_studio`, ADR-012, `SECRET_MANAGEMENT.md`, `INCIDENT_RESPONSE.md`,
+  `0001_foundation`…`0004_review_after_failed_render`, ADR-012, `SECRET_MANAGEMENT.md`, `INCIDENT_RESPONSE.md`,
   `MEDIA_OPERATIONS.md`.
 - **Status validasi:** §2–§4 dijalankan di stack lokal pada 2026-12-11. §7 (object storage) dijalankan di stack
   lokal pada 2026-12-13, termasuk restore in-place. §6 (produksi) adalah rancangan dan belum diuji.
@@ -96,12 +96,17 @@ bandingkan `max(seq)`/`entry_hash` hasil restore dengan jangkar terakhir yang di
 
 - `0001_foundation.downgrade` menghapus semua objek Phase 0, termasuk audit trail. Hanya untuk database
   lokal/test. Round-trip `upgrade → downgrade → upgrade` diuji di `tests/integration/test_migrations.py`
-  (`test_migrations_round_trip`, sampai `base` lewat `0003` dan `0002`).
+  (`test_migrations_round_trip`, sampai `base` lewat `0004`, `0003`, dan `0002`).
 - `0003_creative_studio.downgrade` menghapus semua tabel dan fungsi Phase 2 serta mencabut semua privilege role
   `kbt_media` dan `kbt_agent_worker` (role-nya tetap ada karena dibuat oleh `roles.sh`). Downgrade **tidak
   menyentuh object storage**: objek di ketiga bucket tertinggal tanpa baris yang menunjuknya. Rencana rollback
   tertulis di docstring migrasi itu.
-- **Staging/produksi: jangan pernah downgrade revisi ini.** Rollback = restore dari backup (§4 / §6) ke titik
+- `0004_review_after_failed_render.downgrade` mengembalikan fungsi `app.guard_project_update()` persis seperti
+  0003 (diuji `test_0004_rolls_back_to_the_0003_project_guard`) dan mencabut `SELECT` kolom `review_decisions`
+  dari role media. Tidak ada data yang berubah. Hentikan media worker dulu: worker versi baru di atas guard lama
+  gagal mencatat render gagal yang diminta saat `REVIEW` (job diulang lalu `RENDER_ERROR`). Proyek yang sudah
+  kembali ke `REVIEW` tetap di sana; kode lama juga mengizinkan status itu.
+- **Staging/produksi: jangan pernah downgrade revisi `0003`.** Rollback = restore dari backup (§4 / §6) ke titik
   sebelum migrasi, lalu deploy ulang versi aplikasi sebelumnya.
 - Migrasi berikutnya wajib punya `downgrade` yang aman atau rencana rollback tertulis di docstring-nya
   (aturan CLAUDE.md).

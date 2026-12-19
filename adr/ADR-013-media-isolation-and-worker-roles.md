@@ -51,8 +51,10 @@ role DB milik API (THREAT_MODEL_PHASE1 §6).
    - policy RLS *restrictive* pada INSERT (role API hanya baris awal upload; role agent hanya draf sebuah run ke
      proyek yang terbuka);
    - trigger `trg_creative_projects_guard` membatasi perpindahan status per role: agent hanya
-     `BRIEF_APPROVED → PLANNED`; media hanya `EDITING → QA`, `QA → REVIEW`, `QA → EDITING`; dan
-     `output_asset_id` hanya sekali, ke aset `RENDER_OUTPUT`.
+     `BRIEF_APPROVED → PLANNED`; media hanya `EDITING → QA`, `QA → EDITING`, dan masuk `REVIEW` (dari `QA`,
+     atau dari `EDITING` bila render gagal sebelum QA) hanya selama versi terkini output belum diputuskan
+     (migration `0004`; role media hanya membaca `id, business_unit_id, version_id` dari `review_decisions`);
+     dan `output_asset_id` hanya sekali, ke aset `RENDER_OUTPUT`.
 9. **Sifat isolasi adalah kontrak untuk produksi**, bukan detail Compose: tanpa jaringan, tanpa secret, rootfs
    read-only, batas sumber daya, dan file hanya lewat dispatcher. Pemetaannya mengikuti keputusan hosting,
    misalnya pod terpisah dengan NetworkPolicy deny-all dan volume RWX, atau runtime gVisor. Uji isolasi

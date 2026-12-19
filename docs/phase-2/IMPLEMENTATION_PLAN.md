@@ -4,6 +4,9 @@
 > superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax.
 > Eksekusi yang dipakai: **native** (satu sesi), satu reviewer independen di akhir setiap milestone (setelah
 > Task 7, 13, 16) dan satu untuk seluruh branch sebelum PR keluar dari draft.
+> Catatan status: checkbox Task 1–7 tidak dicentang saat dikerjakan. Status sebenarnya ada di commit
+> masing-masing (pesan commit = baris "Commit" tiap task), catatan *as-built*, dan "Review independen M1" di
+> Task 7. Checkbox itu tidak dicentang belakangan karena tiap tes tidak diperiksa ulang satu per satu.
 
 **Goal:** Tim meng-upload media, menyusun brief dan storyboard (sendiri atau lewat agent), sistem merakit
 draft video di sandbox terisolasi, memeriksanya, menyimpannya sebagai versi, Owner mereview dan menyetujui,
@@ -1456,9 +1459,9 @@ tests `integration/test_review.py`.
      (dicabut > terkunci > habis > kedaluwarsa) → tergantikan → file belum siap → hak pakai → hitung.
      Proyek dibaca tanpa kunci, sesuai urutan kunci Task 14.
    - Semua penolakan menjawab 404 `DELIVERY_UNAVAILABLE` yang identik. Sebabnya hanya tercatat di audit
-     `delivery.link.redeem_denied` (`reason_code`: `unknown_link`, `locked`, `wrong_secret`, `revoked`,
-     `used_up`, `expired`, `superseded`, `not_ready`, `rights_not_confirmed`). ID yang tidak dikenal dicatat
-     tanpa unit.
+     `delivery.link.redeem_denied` (`reason_code`: `locked`, `wrong_secret`, `revoked`, `used_up`, `expired`,
+     `superseded`, `not_ready`, `rights_not_confirmed`). *Perbaikan review M3:* ID yang tidak dikenal hanya
+     di-log (`unknown_link`), tidak diaudit, supaya id acak tidak membanjiri rantai audit.
    - Rate limit redeem gagal tertutup (503) bila Redis tidak tersedia. Permintaan yang kena 429 hanya dicatat
      di log, tidak di audit, supaya audit tidak bisa dibanjiri.
    - Audit redeem memuat `client_ip` penuh dari konteks permintaan, seperti semua permintaan lain (keputusan
@@ -1516,7 +1519,7 @@ tests `integration/test_review.py`.
 - [x] E2E §17 penuh: upload 2 klip + musik → brief → approve → storyboard → render → QA lulus → approve (step-up)
   → buat link ditolak (hak pakai) → konfirmasi hak pakai → buat link → unduh di konteks browser tanpa sesi →
   cabut → link ditolak.
-- [ ] `make check` + `make e2e` lulus; push; CI hijau; reviewer independen M3; perbaikan.
+- [x] `make check` + `make e2e` lulus; push; CI hijau; reviewer independen M3; perbaikan.
 - [x] Commit `feat(phase-2): review, rights checklist and delivery UI with a public download page`.
 
 *As-built (Task 16):*
@@ -1561,6 +1564,62 @@ tests `integration/test_review.py`.
   dibangun ulang (`make up`). Di container pengembangan, Playwright memakai Chromium yang sudah terpasang lewat
   `PW_CHROMIUM_PATH`.
 
+*Review independen M3 (2026-12-13, `c8605fe..1726444`) dan tindak lanjutnya.* Tanpa Critical dan Important;
+7 Minor dan 3 catatan rencana. Semua diperbaiki di `0c86c84` kecuali yang disebut lain:
+1. *Redeem dengan id acak menulis audit.* **Diperbaiki:** id yang tidak dikenal hanya di-log, seperti callback
+   login palsu di Phase 0 (`test_a_redeem_naming_no_link_is_refused_and_only_logged`). Kunci rate limit per /64
+   untuk IPv6 dicatat sebagai tindak lanjut (THREAT_MODEL_PHASE2 §6); celah ini juga ada di login dan middleware.
+2. *Fokus hilang di dialog dan konfirmasi.* **Diperbaiki:** `useFocusTrap` (`frontend/src/lib/focus.ts`) untuk
+   dialog keputusan (Tab berputar, fokus ditarik kembali, kembali ke pembuka). Konfirmasi cabut, buka kembali,
+   pemberitahuan persetujuan, dan hasil redeem memindahkan fokus dengan sengaja. `<dialog>` bawaan tidak dipakai
+   karena jsdom tidak punya `showModal` (ADR-015).
+3. *Error storage setelah redeem membuat halaman pindah.* **Diperbaiki:** unduhan lewat klik `<a download>`;
+   halaman tetap dan menawarkan "Unduh lagi". E2E baru memalsukan URL ber-signature salah dan memastikan
+   halaman tidak pindah (Chromium). Runbook MEDIA_OPERATIONS §12 menjelaskan kasus ini.
+4. *Dua komentar kode tidak akurat* (`Referrer-Policy`, `replaceState`). **Diperbaiki**, juga T-DL-02.
+5. *Komentar yang dikirim bisa tidak tampil.* **Diperbaiki:** status "Komentar terkirim." diumumkan, dengan
+   petunjuk bila komentar itu baru tampil setelah komentar lain dimuat.
+6. *Jalur konkurensi belum diuji.* **Ditambah:** dua pembuatan link bersamaan tetap dalam batas 10, dan
+   persetujuan yang bersamaan dengan redeem selesai dalam urutan mana pun (dua urutan diuji). Redirect step-up
+   tetap hanya diuji di Vitest dan backend.
+7. *Checkbox Task 16.* Dicentang setelah `make check`, `make e2e`, dan CI lulus.
+- Catatan rencana: daftar audit diselaraskan (butir 1); penyimpangan yang dicatat reviewer dinilai wajar.
+- **Keputusan produk terbuka — membatalkan "buka kembali" yang keliru.** Tidak ada transisi `EDITING → APPROVED`.
+  Kembali ke kondisi semula berarti render ulang dan menyetujui versi baru, yang mencabut (`SUPERSEDED`) semua
+  link yang sudah dikirim ke klien. Ini dicatat untuk pemilik produk (VALIDATION_REPORT §7), bukan diputuskan
+  sendiri oleh pembangun.
+
+*Review independen seluruh branch (2026-12-19, `179196b..0c86c84`, 41 commit, 274 file) dan tindak
+lanjutnya.* Satu reviewer, read-only, fokus pada sambungan antar-milestone. Vonis "With fixes": tanpa Critical,
+satu Important, lima Minor, lima catatan rencana.
+- *Important — dokumen yang di-commit menunjuk ADR-015 dan `VALIDATION_REPORT.md` yang belum ada, dan
+  MEDIA_OPERATIONS masih menjanjikan storage "di Task 17".* **Diperbaiki** dengan commit dokumen Task 17;
+  backup storage ada di BACKUP_RESTORE §7.
+- *Minor 1 — render ulang yang diminta saat `REVIEW` lalu gagal membuat proyek tertahan di `EDITING`, dengan
+  versi terbaru yang belum diputuskan tetapi tidak bisa diputuskan.* **Diperbaiki:** migration
+  `0004_review_after_failed_render` mengizinkan worker media masuk `REVIEW` (dari `QA` atau `EDITING`) hanya
+  selama versi terkini output belum diputuskan. Role media hanya membaca `id, business_unit_id, version_id` dari
+  `review_decisions`. `RenderProcessor._apply_failure` memakai aturan yang sama (`_status_after_failure`), dan
+  `status.py` menambah `EDITING → REVIEW`. Tes yang gagal pada kode lama:
+  `test_a_render_requested_in_review_that_fails_qa_puts_the_project_back_in_review` (sandbox nyata) dan
+  `test_a_render_requested_in_review_that_fails_before_qa_puts_the_project_back_in_review`. Tes penjaga:
+  `test_a_failed_render_after_a_decision_leaves_the_project_in_editing` (minta perubahan; setujui lalu buka
+  kembali), `test_media_worker_puts_a_project_in_review_only_with_a_version_to_review`,
+  `test_media_role_reads_only_which_versions_were_decided`, dan
+  `test_0004_rolls_back_to_the_0003_project_guard` (downgrade mengembalikan fungsi 0003 byte demi byte).
+- *Minor 2 — daftar link menampilkan ACTIVE padahal hak pakai input memblokir setiap redeem.* **Diperbaiki:**
+  `blocked_reason` (`VERSION_NOT_APPROVED`, `FILE_NOT_READY`, `RIGHTS_NOT_CONFIRMED`, dalam urutan redeem) di
+  `DeliveryLinkOut`, dihitung `links.blocked_links` dalam tiga query per halaman. Tab Delivery menampilkan
+  "Tertahan" dan alasannya. Tes: `test_the_list_says_what_stops_an_active_link` (3 kasus),
+  `test_the_first_block_the_redeem_meets_is_the_one_listed`, dan Vitest
+  `says when an active link cannot be used yet, and why`.
+- *Minor 3–5 dan catatan rencana* (output render di Asset Library, redeem membaca hak pakai tanpa lock,
+  invarian lintas baris di service, input yang diarsipkan dihitung `CONFIRMED`, upload `CLIENT_PROVIDED` ke
+  proyek yang disetujui, tidak ada upload versi baru untuk aset yang ada): **ditunda dengan sadar**, tanpa
+  celah eskalasi hari ini. Dicatat di DESIGN §21 butir 14.
+- Kekuatan yang dicatat reviewer: purge tidak pernah menyentuh konten yang sudah dikirim, urutan lock konsisten,
+  tidak ada status tertahan lain, role worker terkurung, dan ke-140 nama tes yang dikutip threat model ada.
+
 ### Task 17: Dokumentasi, ADR, threat model, runbook, laporan validasi
 
 **Files:** `adr/ADR-012-object-storage-and-upload-intents.md`, `adr/ADR-013-media-isolation-and-worker-roles.md`,
@@ -1570,10 +1629,10 @@ signature ClamAV, review karantina, purge, restart sandbox, backup storage), `do
 `CLAUDE.md` (peta repo Phase 2), `docs/phase-2/VALIDATION_REPORT.md`, `docs/phase-2/DESIGN.md` (status + §21
 perbedaan as-built).
 
-- [ ] Threat model mencatat risiko sisa, termasuk: sandbox yang berhasil dieksploit bertahan sampai container
+- [x] Threat model mencatat risiko sisa, termasuk: sandbox yang berhasil dieksploit bertahan sampai container
   di-restart dan melihat input job berikutnya (mitigasi produksi: satu sandbox per job), dan role worker masih
   bisa membaca `audit_logs` untuk kepala rantai.
-- [ ] Addendum ADR-008/ADR-011: tool yang ditawarkan per run (`offered_tools`, Task 10 #5) mempersempit yang
+- [x] Addendum ADR-008/ADR-011: tool yang ditawarkan per run (`offered_tools`, Task 10 #5) mempersempit yang
   dilihat model tanpa mengubah otorisasi; reservasi run kreatif dan keputusan budget Owner (Task 10 #11).
 - [ ] Laporan validasi memuat perintah yang benar-benar dijalankan dan hasilnya (tidak ada klaim tanpa bukti).
 - [ ] Reviewer independen seluruh branch; perbaikan; `make check`, `make e2e`, CI hijau; PR keluar dari draft.

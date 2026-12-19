@@ -3,7 +3,7 @@
 - **Lingkup:** media worker (`python -m app.media_worker`), sandbox FFmpeg (`media-sandbox`), clamd (`clamav`),
   volume spool (`mediaspool`), dan purge retensi. Berlaku untuk lokal (Docker Compose). Bagian produksi ditandai
   **[PRODUKSI]** dan belum tervalidasi karena belum ada lingkungan produksi. Review dan link delivery ada di
-  §11–§12; Task 17 melengkapi runbook ini dengan storage.
+  §11–§12. Backup dan restore object storage ada di `BACKUP_RESTORE.md` §7.
 - **Terkait:** `docs/phase-2/DESIGN.md` §4–§8 dan §15, as-built Task 4–5, 11, 12, 14, dan 15 di
   `docs/phase-2/IMPLEMENTATION_PLAN.md`, `INCIDENT_RESPONSE.md`, `SECRET_MANAGEMENT.md`.
 
@@ -228,6 +228,9 @@ masing-masing 600, ditambah 60). Jangan turunkan `MEDIA_SANDBOX_TIMEOUT_SECONDS`
 yang panjang bisa dihentikan sebelum batas langkahnya sendiri, lalu dicoba ulang sampai `RENDER_UNAVAILABLE`.
 
 **Render gagal** (kode di `render_jobs.failure_code`, notifikasi ke peminta, audit `creative.render.failed`):
+proyek kembali ke `EDITING`. Pengecualiannya: bila render diminta saat proyek `REVIEW` dan versi terbarunya
+belum diputuskan, proyek kembali ke `REVIEW`, dan reviewer tetap bisa memutuskan versi itu. `status_from` dan
+`status_to` di metadata audit menunjukkan perpindahannya.
 
 | Kode | Arti | Tindakan |
 |---|---|---|
@@ -346,7 +349,9 @@ Pesan yang dilihat klien di halaman itu:
 | "Alamat link tidak lengkap atau tidak valid…" | (tidak ada request) | Bagian setelah `#` hilang atau terpotong saat disalin, atau klien memuat ulang halaman (halaman menghapus rahasia dari address bar begitu dibuka). Minta klien membuka lagi URL dari pesannya, atau buat link baru bila URL-nya sudah tidak ada. |
 
 **Klien melapor link tidak bisa dipakai.** Klien selalu melihat jawaban yang sama
-(`DELIVERY_UNAVAILABLE`). Sebab sebenarnya ada di audit:
+(`DELIVERY_UNAVAILABLE`). Periksa dulu tab Delivery: link aktif yang tetap ditolak diberi label "Tertahan"
+beserta alasannya (`blocked_reason`: versi tidak lagi disetujui, file tidak tersedia, atau hak pakai input
+belum dikonfirmasi). Sebab penolakan yang sebenarnya ada di audit:
 
 ```bash
 PGPASSWORD="$(cat .secrets/postgres_password)" docker compose exec -T -e PGPASSWORD postgres psql -U postgres -d kbt \
@@ -362,7 +367,15 @@ PGPASSWORD="$(cat .secrets/postgres_password)" docker compose exec -T -e PGPASSW
 | `superseded` | Versi link bukan lagi versi yang disetujui, tetapi link belum tercabut. Persetujuan selalu mencabutnya, jadi ini tidak terjadi lewat API. | Perlakukan sebagai insiden: cari siapa yang mengubah `approved_version_id` di luar API. |
 | `rights_not_confirmed` | Hak pakai salah satu input dicabut atau di-reset setelah link dibuat. | Pemegang `creative.approve` meninjau hak pakai input versi itu. Link langsung bekerja lagi begitu semua input `CONFIRMED`. |
 | `not_ready` | File versi tidak lagi `CLEAN`. | Periksa versi itu seperti upload yang dikarantina (§7). |
-| `unknown_link` | Tidak ada link dengan id itu. | Periksa apakah URL-nya utuh. |
+
+Redeem untuk id link yang tidak ada **tidak** masuk audit (siapa pun bisa mengirim id acak). Cari di log API:
+`docker compose logs api | grep delivery_redeem_refused | grep unknown_link`. Bila klien melaporkan link yang
+tidak bekerja dan audit di atas kosong, kemungkinan besar id di URL-nya terpotong atau salah ketik.
+
+**Unduhan gagal setelah redeem berhasil.** Halaman tetap di tempat dan browser menampilkan unduhan yang gagal
+(mis. storage menolak URL-nya). Klien menekan "Unduh lagi": selama URL unduhan masih berlaku, halaman memakainya
+lagi tanpa memakai jatah; sesudahnya halaman me-redeem ulang dan memakai satu jatah. Periksa log `storage` dan
+`edge` (§2) bila ini terjadi berulang.
 
 **429 saat redeem.** Batasnya 30 percobaan per IP dan 30 per link, masing-masing per 10 menit
 (`DELIVERY_REDEEM_RATE_LIMIT_PER_IP`, `DELIVERY_REDEEM_RATE_LIMIT_PER_LINK`, 1–300). Batas ini dicatat di log
