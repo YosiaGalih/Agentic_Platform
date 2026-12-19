@@ -1634,6 +1634,8 @@ perbedaan as-built).
   bisa membaca `audit_logs` untuk kepala rantai.
 - [x] Addendum ADR-008/ADR-011: tool yang ditawarkan per run (`offered_tools`, Task 10 #5) mempersempit yang
   dilihat model tanpa mengubah otorisasi; reservasi run kreatif dan keputusan budget Owner (Task 10 #11).
-- [ ] Laporan validasi memuat perintah yang benar-benar dijalankan dan hasilnya (tidak ada klaim tanpa bukti).
-- [ ] Reviewer independen seluruh branch; perbaikan; `make check`, `make e2e`, CI hijau; PR keluar dari draft.
-- [ ] Commit `docs(phase-2): ADR-012..015, threat model, media runbook and validation report`.
+- [x] Laporan validasi memuat perintah yang benar-benar dijalankan dan hasilnya (tidak ada klaim tanpa bukti).
+- [x] Reviewer independen seluruh branch; perbaikan; `make check`, `make e2e`, CI hijau; PR keluar dari draft
+  (2026-12-19: `make check` exit 0, E2E 33/33, CI hijau pada `77d6805`).
+- [x] Commit `docs(phase-2): ADR-012..015, threat model, media runbook and validation report` (dibagi menjadi
+  `48079c0`, `77d6805`, dan commit laporan validasi).
