@@ -455,6 +455,41 @@ test('The client downloads the approved version with the link, without an accoun
   }
 });
 
+test('When storage refuses the download, the page stays as it was and offers to try again', async ({ browser }) => {
+  const address = link();
+  const context = await browser.newContext({ locale: 'id-ID', timezoneId: 'Asia/Jakarta' });
+  try {
+    const page = await context.newPage();
+    const violations = collectCspViolations(page);
+    // The redeem answers with a same-origin signed URL that storage refuses, as it does once the signature has
+    // expired. The answer is made here, so this uses none of the link's downloads.
+    await page.route(
+      (url) => REDEEM.test(url.pathname),
+      (route) =>
+        route.fulfill({
+          json: {
+            url: `${appOrigin}/kbt-media/e2e-refused.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=300&X-Amz-Signature=${'0'.repeat(64)}`,
+            filename: 'e2e-refused.mp4',
+            expires_at: new Date(Date.now() + 300_000).toISOString(),
+            expires_in_seconds: 300,
+          },
+        }),
+    );
+    await page.goto(address);
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Unduh video' }).click();
+    expect(await (await download).failure()).not.toBeNull();
+
+    // No navigation to storage's error: the same page, its result and "Unduh lagi" are still there.
+    expect(new URL(page.url()).pathname).toBe(new URL(address).pathname);
+    await expect(page.getByTestId('redeem-done')).toContainText('e2e-refused.mp4');
+    await expect(page.getByRole('button', { name: 'Unduh lagi' })).toBeVisible();
+    expect(violations).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
 test('A signed-in colleague can use the link too; revoking it stops it at once', async ({ page, browser }) => {
   const address = link();
   await signIn(page, 'owner@kbt.test', 'Owner Demo');

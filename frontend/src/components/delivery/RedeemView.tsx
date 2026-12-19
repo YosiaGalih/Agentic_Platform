@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { openSignedUrl } from '@/lib/media';
 import { isLinkSecret, redeemFailureMessage, redeemLink } from '@/lib/redeem';
@@ -35,13 +35,29 @@ export function RedeemView({ linkId }: { linkId: string }) {
   const [phase, setPhase] = useState<Phase>(secret ? 'ready' : 'invalid');
   const [error, setError] = useState<string | null>(null);
   const [download, setDownload] = useState<Download | null>(null);
+  const mainButton = useRef<HTMLButtonElement>(null);
+  const doneStatus = useRef<HTMLParagraphElement>(null);
+  /** Set when "Unduh lagi" has to redeem again: that button goes away, and focus moves to the main one. */
+  const focusMainButton = useRef(false);
 
   useEffect(() => {
-    // Out of the address bar, and so out of the history and of any copy of the address.
+    // Out of the address bar and of the current history entry, so the secret is not copied, bookmarked or
+    // shared from this page later. The browser may already have recorded the address as it was opened
+    // (global history, sync): the link's expiry, download limit and revocation bound that copy, not this.
     if (window.location.hash) {
       window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
     }
   }, []);
+
+  // The part of the page that had focus may be gone after a step: focus goes to what replaced it.
+  useEffect(() => {
+    if (phase === 'done') {
+      doneStatus.current?.focus();
+    } else if (phase === 'redeeming' && focusMainButton.current) {
+      focusMainButton.current = false;
+      mainButton.current?.focus();
+    }
+  }, [phase]);
 
   async function redeem() {
     if (!secret) {
@@ -74,6 +90,7 @@ export function RedeemView({ linkId }: { linkId: string }) {
     if (download && Date.now() < download.reusableUntil && openSignedUrl(download.url)) {
       return;
     }
+    focusMainButton.current = true;
     setDownload(null);
     void redeem();
   }
@@ -104,11 +121,17 @@ export function RedeemView({ linkId }: { linkId: string }) {
                 {error}
               </p>
             ) : null}
+            {/* aria-disabled rather than disabled while it works, so the button keeps keyboard focus. */}
             <button
+              ref={mainButton}
               type="button"
-              onClick={() => void redeem()}
-              disabled={phase === 'redeeming'}
-              className="flex w-full items-center justify-center rounded-lg bg-violet-600 px-4 py-3 text-sm font-semibold text-white hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-50 motion-safe:transition-colors"
+              onClick={() => {
+                if (phase !== 'redeeming') {
+                  void redeem();
+                }
+              }}
+              aria-disabled={phase === 'redeeming' ? true : undefined}
+              className="flex w-full items-center justify-center rounded-lg bg-violet-600 px-4 py-3 text-sm font-semibold text-white hover:bg-violet-500 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 motion-safe:transition-colors"
             >
               {phase === 'redeeming' ? 'Menyiapkan unduhan…' : 'Unduh video'}
             </button>
@@ -117,12 +140,18 @@ export function RedeemView({ linkId }: { linkId: string }) {
 
         {phase === 'done' && download ? (
           <div className="space-y-4">
-            <p role="status" className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-100" data-testid="redeem-done">
+            <p
+              ref={doneStatus}
+              role="status"
+              tabIndex={-1}
+              className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-100"
+              data-testid="redeem-done"
+            >
               Unduhan dimulai: <span className="break-all font-medium">{visibleText(download.filename)}</span>
             </p>
             <p className="text-xs text-slate-400">
-              Bila unduhan tidak mulai dalam beberapa detik, klik &ldquo;Unduh lagi&rdquo;. Dalam beberapa menit ke depan
-              ini tidak memakai unduhan baru; setelahnya memakai satu unduhan lagi.
+              Bila unduhan tidak mulai atau gagal, klik &ldquo;Unduh lagi&rdquo;. Dalam beberapa menit ke depan ini tidak
+              memakai unduhan baru; setelahnya memakai satu unduhan lagi.
             </p>
             <button
               type="button"

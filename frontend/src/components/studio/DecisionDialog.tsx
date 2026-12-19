@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 
 import { api, fieldErrorsByName } from '@/lib/api';
 import { fieldErrorText } from '@/lib/fieldErrors';
+import { useFocusTrap } from '@/lib/focus';
 import { describeStudioError } from '@/lib/studioFormat';
 import type { DecisionResult, ReviewDecisionKind, Version } from '@/lib/types';
 
@@ -25,6 +26,9 @@ function supersedeText(count: number | undefined): string {
  * delivery links to other versions the approval revokes (`active_links_to_supersede`, DESIGN §5.4) and needs
  * an MFA step-up of at most 15 minutes: when the API answers `STEP_UP_REQUIRED`, the API client sends the
  * user to sign in again and back to this page. The API checks permission, status and version again.
+ *
+ * It is modal: focus starts in the note, stays inside the dialog and goes back to the button that opened it
+ * when it is cancelled.
  */
 export function DecisionDialog({
   kind,
@@ -50,11 +54,9 @@ export function DecisionDialog({
   const titleId = useId();
   const noteId = useId();
   const noteField = useRef<HTMLTextAreaElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const approve = kind === 'APPROVE';
-
-  useEffect(() => {
-    noteField.current?.focus();
-  }, []);
+  useFocusTrap(panel, noteField);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === 'Escape' && !busy) {
@@ -84,9 +86,11 @@ export function DecisionDialog({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onKeyDown={onKeyDown}>
       <div
+        ref={panel}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        tabIndex={-1}
         className="w-full max-w-lg space-y-4 rounded-xl border border-white/10 bg-slate-900 p-6 shadow-2xl"
         data-testid="decision-dialog"
       >

@@ -31,18 +31,29 @@ export function ReopenForm({
   const [error, setError] = useState<unknown>(undefined);
   const reasonId = useId();
   const field = useRef<HTMLInputElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
 
+  // Focus follows the form: into the reason when it opens, back to the button when it is cancelled.
   useEffect(() => {
     if (open) {
       field.current?.focus();
+    } else if (returnFocus.current) {
+      returnFocus.current = false;
+      opener.current?.focus();
     }
   }, [open]);
 
-  function cancel() {
+  function close() {
     setOpen(false);
     setReason('');
     setMissing(false);
     setError(undefined);
+  }
+
+  function cancel() {
+    returnFocus.current = true;
+    close();
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -57,7 +68,7 @@ export function ReopenForm({
     setError(undefined);
     try {
       const result = await api.post<ReopenResult>(`/api/v1/creative-projects/${project.id}/reopen`, { reason: trimmed });
-      cancel();
+      close();
       onReopened(result);
     } catch (caught) {
       setError(caught);
@@ -68,7 +79,7 @@ export function ReopenForm({
 
   if (!open) {
     return (
-      <button type="button" className={buttonClass.secondary} onClick={() => setOpen(true)}>
+      <button ref={opener} type="button" className={buttonClass.secondary} onClick={() => setOpen(true)}>
         Buka kembali untuk revisi…
       </button>
     );

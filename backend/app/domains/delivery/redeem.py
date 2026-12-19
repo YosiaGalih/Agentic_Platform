@@ -18,8 +18,10 @@ is only read, never locked, which keeps the lock order "project, then its links"
    audited as ``delivery.link.redeemed``. A 5-minute signed URL then saves the file as
    "<project title> v<n>.mp4".
 
-Every refusal is the same 404 ``DELIVERY_UNAVAILABLE``, audited in its own transaction as
-``delivery.link.redeem_denied`` with its reason. A redeem's audit events name no person (``ANONYMOUS``);
+Every refusal is the same 404 ``DELIVERY_UNAVAILABLE``. A refusal of an existing link is audited in its own
+transaction as ``delivery.link.redeem_denied`` with its reason; one that names no link is only logged, so
+anonymous parties cannot flood the audit chain (the Phase 0 rule for forged login callbacks). A redeem's audit
+events name no person (``ANONYMOUS``);
 like every audit event they keep the request's client address (ADR-005). Neither the secret nor the URL is
 logged or audited.
 """
@@ -117,7 +119,12 @@ class RedeemService:
                 raise _Refused(DenyReason.UNKNOWN_LINK)
             return await self._redeem(link_id, unit, secret, client_ip)
         except _Refused as refused:
-            log.info("delivery_redeem_refused", reason=refused.reason.value)
+            log.info("delivery_redeem_refused", reason=refused.reason.value, link_id=str(link_id))
+            if unit is None:
+                # Not audited: a redeem that names no link is anonymous noise and is only logged, like a
+                # forged login callback (an audit entry each would let anyone flood the serialized audit
+                # chain). Refusals of an existing link are audited; its limit and lockout bound them.
+                raise DeliveryUnavailable() from None
             await self._audit.record_independent(
                 AuditEvent(
                     action="delivery.link.redeem_denied",

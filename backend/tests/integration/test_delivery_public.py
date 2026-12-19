@@ -2,11 +2,14 @@
 Task 15): the public route the page ``/d/<id>`` calls, with the secret from the link's fragment in the body.
 The link, the version the project has approved and the rights of every input are checked again at that
 moment; each redeem takes one download and returns a 5-minute signed URL that saves the file. Every refusal is
-the same 404 and is audited with its reason. Limits per address and per link fail closed without Redis, and
-ten wrong secrets lock a link for good."""
+the same 404. Refusals of an existing link are audited with their reason; one that names no link is only
+logged, so anonymous parties cannot flood the audit chain. Limits per address and per link fail closed without
+Redis, and ten wrong secrets lock a link for good."""
 
 from __future__ import annotations
 
+import json
+import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -153,7 +156,6 @@ async def _expire(admin_db: asyncpg.Connection, link_id: str) -> None:
 @pytest.mark.parametrize(
     "cause",
     [
-        "unknown_link",
         "wrong_secret",
         "expired",
         "used_up",
@@ -174,9 +176,7 @@ async def test_every_refusal_is_the_same_answer(
     project, _, version, clip = await approved_project(make_context, creative, owner, admin_db)
     link, secret = await new_link(owner.client, project["id"])
     link_id: str = link["id"]
-    if cause == "unknown_link":
-        link_id = str(uuid.uuid4())
-    elif cause == "wrong_secret":
+    if cause == "wrong_secret":
         secret = _wrong(secret)
     elif cause == "expired":
         await _expire(admin_db, link_id)
@@ -213,7 +213,7 @@ async def test_every_refusal_is_the_same_answer(
     unit = await admin_db.fetchval(
         "SELECT business_unit_id FROM app.audit_logs WHERE action = $1 AND resource_id = $2", DENIED, link_id
     )
-    assert unit == (None if cause == "unknown_link" else creative.unit)
+    assert unit == creative.unit
     after = await link_row(admin_db, link["id"])
     expected_failures = before["failed_attempts"] + (1 if cause == "wrong_secret" else 0)
     assert (after["download_count"], after["failed_attempts"]) == (
@@ -222,6 +222,30 @@ async def test_every_refusal_is_the_same_answer(
     )
     assert await _downloads(admin_db) == []
     assert await link_events(admin_db, link["id"], REDEEMED) == []
+
+
+async def test_a_redeem_naming_no_link_is_refused_and_only_logged(
+    harness: Harness, admin_db: asyncpg.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Anonymous noise that names no link is only logged, like a forged login callback
+    (docs/phase-0/DESIGN.md section 8): an audit entry each would let anyone flood the audit chain, whose
+    writes are serialized. The answer is the same 404 as every other refusal."""
+    configure_logging("INFO", json=True)
+    link_id = uuid.uuid4()
+
+    _unavailable(await redeem(harness.client(client_ip="198.51.100.9"), link_id, secrets.token_urlsafe(32)))
+
+    assert (
+        await admin_db.fetchval("SELECT count(*) FROM app.audit_logs WHERE resource_id = $1", str(link_id))
+        == 0
+    )
+    captured = capsys.readouterr()
+    logged = [
+        json.loads(line)
+        for line in (captured.out + captured.err).splitlines()
+        if line.startswith("{") and "delivery_redeem_refused" in line
+    ]
+    assert [(entry["reason"], entry["link_id"]) for entry in logged] == [("unknown_link", str(link_id))]
 
 
 async def test_a_link_delivers_the_approved_version_until_another_is_approved(
@@ -306,6 +330,58 @@ async def test_the_last_download_is_handed_out_once(
     assert (await link_row(admin_db, link["id"]))["download_count"] == 1
     assert len(await _downloads(admin_db)) == 1
     assert await _denials(admin_db, link["id"]) == ["used_up"]
+
+
+@pytest.mark.parametrize("approval_first", [False, True])
+async def test_an_approval_and_a_redeem_at_once_settle_in_either_order(
+    harness: Harness,
+    test_database: TestDatabase,
+    creative: Member,
+    owner: Member,
+    admin_db: asyncpg.Connection,
+    make_context: Factory,
+    approval_first: bool,
+) -> None:
+    """Approving a newer version revokes the links to the older one while a client redeems one of them. The
+    approval locks the project and then the links; a redeem locks only its link and reads the project, so
+    neither waits for the other in a cycle. Whichever reaches the link first decides: the redeem hands out
+    the older file and the approval then revokes the link, or the approval revokes it and the redeem is
+    refused. Never a deadlock, never a download after the revocation."""
+    project, storyboard, _, _ = await approved_project(make_context, creative, owner, admin_db)
+    link, secret = await new_link(owner.client, project["id"])
+    reopened = await owner.client.post(
+        f"{PROJECTS}/{project['id']}/reopen", json={"reason": "Klien minta revisi"}
+    )
+    assert reopened.status_code == 200, reopened.text
+    second = await render_version(make_context, creative, project["id"], storyboard["id"])
+    approval = owner.client.post(
+        f"{PROJECTS}/{project['id']}/versions/{second}/decisions", json={"decision": "APPROVE"}
+    )
+    redeeming = redeem(harness.client(client_ip="198.51.100.72"), link["id"], secret)
+
+    responses = await released_together(
+        test_database.admin_url,
+        admin_db,
+        "SELECT 1 FROM app.delivery_links WHERE id = $1 FOR UPDATE",
+        [uuid.UUID(link["id"])],
+        [approval, redeeming] if approval_first else [redeeming, approval],
+    )
+
+    approved, redeemed = responses if approval_first else responses[::-1]
+    assert approved.status_code == 201, approved.text
+    assert approved.json()["superseded_links"] == 1
+    row = await link_row(admin_db, link["id"])
+    assert row["revoke_reason"] == "SUPERSEDED"
+    if approval_first:
+        _unavailable(redeemed)
+        assert row["download_count"] == 0
+        assert await _downloads(admin_db) == []
+        assert await _denials(admin_db, link["id"]) == ["revoked"]
+    else:
+        assert redeemed.status_code == 200, redeemed.text
+        assert row["download_count"] == 1
+        assert len(await _downloads(admin_db)) == 1
+        assert await _denials(admin_db, link["id"]) == []
 
 
 # ---------------------------------------------------------------------- limits

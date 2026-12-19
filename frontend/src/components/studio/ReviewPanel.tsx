@@ -21,13 +21,17 @@ const COMMENT_MAX_LENGTH = 2000;
 function CommentForm({
   path,
   player,
+  complete,
   onCreated,
 }: {
   path: string;
   player: RefObject<PlayerHandle | null>;
+  /** False while the list has more pages: a new comment then shows only once they are loaded. */
+  complete: boolean;
   onCreated: (comment: VersionComment) => void;
 }) {
   const [body, setBody] = useState('');
+  const [sent, setSent] = useState(false);
   const [moment, setMoment] = useState<number | null>(null);
   const [needsPlayer, setNeedsPlayer] = useState(false);
   const [missingBody, setMissingBody] = useState(false);
@@ -57,11 +61,13 @@ function CommentForm({
     setMissingBody(false);
     setBusy(true);
     setError(undefined);
+    setSent(false);
     try {
       const created = await api.post<VersionComment>(path, moment === null ? { body } : { body, at_seconds: moment });
       onCreated(created);
       setBody('');
       setMoment(null);
+      setSent(true);
     } catch (caught) {
       setError(caught);
     } finally {
@@ -84,7 +90,10 @@ function CommentForm({
           rows={3}
           maxLength={COMMENT_MAX_LENGTH}
           value={body}
-          onChange={(event) => setBody(event.target.value)}
+          onChange={(event) => {
+            setBody(event.target.value);
+            setSent(false);
+          }}
           aria-invalid={bodyError ? true : undefined}
           aria-describedby={bodyError ? `${bodyId}-error` : undefined}
         />
@@ -115,6 +124,15 @@ function CommentForm({
       <button type="submit" className={buttonClass.primary} disabled={busy}>
         {busy ? 'Mengirim…' : 'Kirim komentar'}
       </button>
+      {/* A live region that is already on the page, so the confirmation is announced when it appears. */}
+      <div role="status">
+        {sent ? (
+          <p className="text-xs text-emerald-200" data-testid="comment-sent">
+            Komentar terkirim.
+            {complete ? '' : ' Komentar ini tampil di akhir daftar setelah komentar berikutnya dimuat.'}
+          </p>
+        ) : null}
+      </div>
     </form>
   );
 }
@@ -212,7 +230,9 @@ export function ReviewPanel({
           </button>
         ) : null}
         {comments.loadMoreError ? <ErrorBanner message={describeStudioError(comments.loadMoreError)} /> : null}
-        {can.edit ? <CommentForm path={path} player={player} onCreated={comments.append} /> : null}
+        {can.edit ? (
+          <CommentForm path={path} player={player} complete={!comments.nextCursor} onCreated={comments.append} />
+        ) : null}
       </section>
 
       {dialog ? (

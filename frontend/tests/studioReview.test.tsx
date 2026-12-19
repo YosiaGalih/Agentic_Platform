@@ -287,6 +287,31 @@ describe('Review comments', () => {
     expect(schemaErrors('CommentIn', bodies[0])).toEqual([]);
     expect(screen.getByLabelText('Komentar')).toHaveValue('');
     expect(screen.queryByTestId('comment-form-moment')).not.toBeInTheDocument();
+    expect(screen.getByTestId('comment-sent')).toHaveTextContent('Komentar terkirim.');
+    // Writing the next comment clears the confirmation.
+    await user.type(screen.getByLabelText('Komentar'), 'L');
+    expect(screen.queryByTestId('comment-sent')).not.toBeInTheDocument();
+  });
+
+  it('confirms a comment that the list does not show until its next page is loaded', async () => {
+    const user = userEvent.setup();
+    const created = comment({ id: 'c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c3c3', at_seconds: null, body: 'Musik terlalu keras', author: CREATIVE_REF });
+    renderProject(
+      producer,
+      reviewProject,
+      reviewRoutes({
+        [`GET ${PROJECT_PATH}/versions/${V2_ID}/comments`]: () => jsonResponse({ items: [comment()], next_cursor: 'next' }),
+        [`POST ${PROJECT_PATH}/versions/${V2_ID}/comments`]: () => jsonResponse(created, { status: 201 }),
+      }),
+    );
+
+    await user.type(await screen.findByLabelText('Komentar'), 'Musik terlalu keras');
+    await user.click(screen.getByRole('button', { name: 'Kirim komentar' }));
+
+    expect(await screen.findByTestId('comment-sent')).toHaveTextContent(
+      'Komentar terkirim. Komentar ini tampil di akhir daftar setelah komentar berikutnya dimuat.',
+    );
+    expect(screen.getAllByTestId('review-comment')).toHaveLength(1);
   });
 
   it('sends a comment on the whole version without a moment, and shows the API’s verdict on a field', async () => {
@@ -354,6 +379,8 @@ describe('Review decisions', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Setujui v2' }));
 
     expect(await screen.findByText(/Versi v2 disetujui\. 2 link delivery ke versi lain dicabut\./)).toBeInTheDocument();
+    // Focus does not fall to the page: it moves to the outcome, which stays put while the versions reload.
+    await waitFor(() => expect(document.activeElement).toHaveTextContent(/^Versi v2 disetujui\./));
     const bodies = sent(calls, 'POST', `${PROJECT_PATH}/versions/${V2_ID}/decisions`);
     expect(bodies).toEqual([{ decision: 'APPROVE', note: 'Siap kirim' }]);
     expect(schemaErrors('DecisionIn', bodies[0])).toEqual([]);
@@ -364,6 +391,7 @@ describe('Review decisions', () => {
     // The history and the version list are read again.
     expect(await screen.findByTestId('decision-entry')).toHaveTextContent('Siap kirim');
     await waitFor(() => expect(within(screen.getByTestId('version-list')).getAllByText('Disetujui')).toHaveLength(1));
+    expect(document.activeElement).toHaveTextContent(/^Versi v2 disetujui\./);
   });
 
   it('asks for changes, which sends the project back to editing for the next round', async () => {
@@ -386,6 +414,38 @@ describe('Review decisions', () => {
     expect(await screen.findByText('Perubahan diminta untuk v2. Proyek kembali ke penyuntingan (revisi ke-1).')).toBeInTheDocument();
     expect(sent(calls, 'POST', `${PROJECT_PATH}/versions/${V2_ID}/decisions`)).toEqual([{ decision: 'REQUEST_CHANGES', note: null }]);
     expect(screen.getByTestId('project-status')).toHaveTextContent('Penyuntingan');
+  });
+
+  it('keeps focus inside the decision dialog and gives it back to the button that opened it', async () => {
+    const user = userEvent.setup();
+    renderProject(owner, reviewProject, reviewRoutes());
+
+    const opener = await screen.findByRole('button', { name: 'Setujui v2…' });
+    await user.click(opener);
+    const dialog = screen.getByTestId('decision-dialog');
+    const note = within(dialog).getByLabelText('Catatan (opsional)');
+    const cancel = within(dialog).getByRole('button', { name: 'Batal' });
+    const submit = within(dialog).getByRole('button', { name: 'Setujui v2' });
+    expect(note).toHaveFocus();
+    await user.tab();
+    expect(cancel).toHaveFocus();
+    await user.tab();
+    expect(submit).toHaveFocus();
+    await user.tab(); // wraps around instead of leaving for the page behind
+    expect(note).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(submit).toHaveFocus();
+    // Focus that ends up outside (e.g. on the page body) comes back on the next Tab.
+    (document.activeElement as HTMLElement).blur();
+    await user.tab();
+    expect(note).toHaveFocus();
+
+    await user.click(cancel);
+    expect(screen.queryByTestId('decision-dialog')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+    await user.click(opener);
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('button', { name: 'Setujui v2…' })).toHaveFocus();
   });
 
   it('cancels a decision with Escape, sending nothing', async () => {
@@ -540,6 +600,19 @@ describe('Reopening', () => {
     expect(screen.getByTestId('delivery-reopened')).toHaveTextContent('Proyek sedang direvisi (revisi ke-1)');
     expect(screen.queryByTestId('delivery-form')).not.toBeInTheDocument();
     expect(screen.getByTestId('delivery-link')).toHaveAttribute('data-state', 'ACTIVE');
+  });
+
+  it('gives focus to the reason, and back to the button when the reopening is cancelled', async () => {
+    const user = userEvent.setup();
+    renderProject(owner, approvedProject, deliveryRoutes([]));
+
+    const banner = await screen.findByTestId('finalized-banner');
+    await user.click(within(banner).getByRole('button', { name: 'Buka kembali untuk revisi…' }));
+    expect(within(banner).getByLabelText('Alasan dibuka kembali')).toHaveFocus();
+    await user.click(within(banner).getByRole('button', { name: 'Batal' }));
+
+    expect(within(banner).queryByTestId('reopen-form')).not.toBeInTheDocument();
+    expect(within(banner).getByRole('button', { name: 'Buka kembali untuk revisi…' })).toHaveFocus();
   });
 
   it('shows the API’s verdict on the reason next to it', async () => {
@@ -701,12 +774,17 @@ describe('Delivery tab', () => {
 
     const row = await screen.findByTestId('delivery-link');
     await user.click(within(row).getByRole('button', { name: 'Cabut…' }));
+    // The question takes the place of the button: focus goes to its safe answer, inside a labelled group.
+    expect(within(row).getByRole('group', { name: /Cabut link ini\?/ })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Batal' })).toHaveFocus();
     await user.click(within(row).getByRole('button', { name: 'Batal' }));
     expect(within(row).queryByTestId('revoke-confirm')).not.toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Cabut…' })).toHaveFocus();
     await user.click(within(row).getByRole('button', { name: 'Cabut…' }));
     await user.click(within(row).getByRole('button', { name: 'Cabut link' }));
 
     await waitFor(() => expect(screen.getByTestId('delivery-link')).toHaveAttribute('data-state', 'REVOKED'));
+    expect(screen.getByTestId('delivery-link')).toHaveFocus(); // the row now says it is revoked
     expect(screen.getByTestId('delivery-link')).toHaveTextContent('oleh Owner Demo (dicabut manual)');
     expect(within(screen.getByTestId('delivery-link')).queryByRole('button', { name: 'Cabut…' })).not.toBeInTheDocument();
     expect(calls.filter((call) => call.method === 'DELETE')).toHaveLength(1);

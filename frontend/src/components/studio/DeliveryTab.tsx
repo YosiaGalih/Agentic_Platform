@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 
 import { api, fieldErrorsByName } from '@/lib/api';
 import { label as labelOf, tone } from '@/lib/assetFormat';
@@ -257,12 +257,37 @@ function LinkRow({
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
+  const questionId = useId();
+  const row = useRef<HTMLLIElement>(null);
+  const revokeButton = useRef<HTMLButtonElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  /** Where focus goes once the question closes: back to "Cabut…", or to the row that now says "Dicabut". */
+  const focusAfterQuestion = useRef<'revoke-button' | 'row' | null>(null);
+
+  // The question takes the place of the button that asked it, so focus moves with it: to its safe answer
+  // when it opens, and back when it closes.
+  useEffect(() => {
+    if (confirming) {
+      cancelButton.current?.focus();
+      return;
+    }
+    const target = focusAfterQuestion.current === 'row' ? row.current : focusAfterQuestion.current === 'revoke-button' ? revokeButton.current : null;
+    focusAfterQuestion.current = null;
+    target?.focus();
+  }, [confirming]);
+
+  function cancel() {
+    focusAfterQuestion.current = 'revoke-button';
+    setConfirming(false);
+    setError(undefined);
+  }
 
   async function revoke() {
     setBusy(true);
     setError(undefined);
     try {
       const revoked = await api.delete<DeliveryLink>(`/api/v1/creative-projects/${projectId}/deliveries/${link.id}`);
+      focusAfterQuestion.current = 'row';
       setConfirming(false);
       onRevoked(revoked);
     } catch (caught) {
@@ -273,7 +298,13 @@ function LinkRow({
   }
 
   return (
-    <li className="rounded-lg border border-white/10 bg-slate-950/40 p-3 text-sm" data-testid="delivery-link" data-state={link.state}>
+    <li
+      ref={row}
+      tabIndex={-1}
+      className="rounded-lg border border-white/10 bg-slate-950/40 p-3 text-sm"
+      data-testid="delivery-link"
+      data-state={link.state}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="truncate font-medium text-white">{link.label ? visibleText(link.label) : 'Tanpa label'}</span>
@@ -281,7 +312,7 @@ function LinkRow({
           <Chip tone={tone(DELIVERY_STATE_TONES, link.state)}>{labelOf(DELIVERY_STATE_LABELS, link.state)}</Chip>
         </div>
         {canRevoke && link.state === 'ACTIVE' && !confirming ? (
-          <button type="button" className={buttonClass.secondary} onClick={() => setConfirming(true)}>
+          <button ref={revokeButton} type="button" className={buttonClass.secondary} onClick={() => setConfirming(true)}>
             Cabut…
           </button>
         ) : null}
@@ -295,14 +326,21 @@ function LinkRow({
         Dibuat oleh {visibleText(link.created_by.display_name)}, {formatDateTime(link.created_at)}
       </p>
       {confirming ? (
-        <div className="mt-3 space-y-2 rounded-lg border border-rose-400/30 bg-rose-500/10 p-3" data-testid="revoke-confirm">
-          <p className="text-sm text-rose-100">Cabut link ini? Klien tidak dapat mengunduh lewat link ini lagi.</p>
+        <div
+          role="group"
+          aria-labelledby={questionId}
+          className="mt-3 space-y-2 rounded-lg border border-rose-400/30 bg-rose-500/10 p-3"
+          data-testid="revoke-confirm"
+        >
+          <p id={questionId} className="text-sm text-rose-100">
+            Cabut link ini? Klien tidak dapat mengunduh lewat link ini lagi.
+          </p>
           {error ? <ErrorBanner message={describeStudioError(error)} /> : null}
           <div className="flex flex-wrap gap-2">
             <button type="button" className={buttonClass.danger} onClick={() => void revoke()} disabled={busy}>
               {busy ? 'Mencabut…' : 'Cabut link'}
             </button>
-            <button type="button" className={buttonClass.secondary} onClick={() => setConfirming(false)} disabled={busy}>
+            <button ref={cancelButton} type="button" className={buttonClass.secondary} onClick={cancel} disabled={busy}>
               Batal
             </button>
           </div>

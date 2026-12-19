@@ -5,7 +5,8 @@ import { RedeemPage } from '@/components/delivery/RedeemPage';
 export const metadata: Metadata = {
   title: 'Unduh video — KOPI BUKA TUTUP',
   robots: { index: false, follow: false },
-  // The edge sends Referrer-Policy: no-referrer as well; this keeps it when the page is served without it.
+  // Every page is sent with Referrer-Policy: no-referrer (next.config.ts); this keeps the policy for this page
+  // should it ever be served without that header.
   referrer: 'no-referrer',
 };
 

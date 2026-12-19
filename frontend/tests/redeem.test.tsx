@@ -79,6 +79,25 @@ describe('Public delivery page', () => {
     expect(schemaErrors('RedeemIn', body)).toEqual([]);
   });
 
+  it('keeps focus on the button while it redeems, then moves it to the result', async () => {
+    const user = userEvent.setup();
+    setOpenerForTesting(() => undefined);
+    let answer: (response: Response) => void = () => undefined;
+    const { calls } = stubApi({ [`POST ${REDEEM_PATH}`]: () => new Promise<Response>((resolve) => (answer = resolve)) });
+    openAt(`/d/${LINK_ID}#${SECRET}`);
+    renderView();
+
+    const button = screen.getByRole('button', { name: 'Unduh video' });
+    await user.click(button);
+    expect(screen.getByRole('button', { name: 'Menyiapkan unduhan…' })).toHaveFocus();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    await user.click(button); // a second click while busy sends nothing more
+    expect(calls).toHaveLength(1);
+    answer(jsonResponse(redeemed()));
+
+    await waitFor(() => expect(screen.getByTestId('redeem-done')).toHaveFocus());
+  });
+
   it('downloads again from the same signed URL while it lives, and redeems again after', async () => {
     const user = userEvent.setup();
     const opened: string[] = [];
@@ -104,8 +123,33 @@ describe('Public delivery page', () => {
     now.mockReturnValue(T0 + 290_000);
     await user.click(screen.getByRole('button', { name: 'Unduh lagi' }));
     await waitFor(() => expect(calls).toHaveLength(2));
-    await screen.findByTestId('redeem-done');
+    await waitFor(() => expect(screen.getByTestId('redeem-done')).toHaveFocus());
     expect(opened).toEqual([redeemed('delivery-1.mp4').url, redeemed('delivery-1.mp4').url, redeemed('delivery-2.mp4').url]);
+  });
+
+  it('gives focus to the main button when downloading again has to redeem again, and keeps it there when that fails', async () => {
+    const user = userEvent.setup();
+    setOpenerForTesting(() => undefined);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(T0);
+    let count = 0;
+    stubApi({
+      [`POST ${REDEEM_PATH}`]: () => {
+        count += 1;
+        return count === 1
+          ? jsonResponse(redeemed())
+          : jsonResponse({ code: 'DELIVERY_UNAVAILABLE', message: 'x', request_id: 'r' }, { status: 404 });
+      },
+    });
+    openAt(`/d/${LINK_ID}#${SECRET}`);
+    renderView();
+
+    await user.click(screen.getByRole('button', { name: 'Unduh video' }));
+    await screen.findByTestId('redeem-done');
+    now.mockReturnValue(T0 + 290_000);
+    await user.click(screen.getByRole('button', { name: 'Unduh lagi' }));
+
+    expect(await screen.findByTestId('redeem-error')).toHaveTextContent(UNAVAILABLE);
+    expect(screen.getByRole('button', { name: 'Unduh video' })).toHaveFocus();
   });
 
   it.each([

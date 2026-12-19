@@ -14,9 +14,9 @@ import asyncpg
 import pytest
 from app.core.logging import configure_logging
 
-from tests.conftest import Harness, SeedUser
+from tests.conftest import Harness, SeedUser, TestDatabase
 from tests.support.assets import all_audit_text, error_of, field_errors, last_denial
-from tests.support.creative import Member, member, project_events
+from tests.support.creative import Member, member, project_events, released_together
 from tests.support.delivery import (
     approved_project,
     create_link,
@@ -298,6 +298,33 @@ async def test_a_project_has_at_most_ten_active_links(
         assert (await create_link(owner.client, project["id"])).status_code == 201
     assert error_of(await create_link(owner.client, project["id"])) == (409, "DELIVERY_LINK_LIMIT")
     assert await _links(admin_db) == 14
+
+
+async def test_two_links_at_once_stay_within_the_limit(
+    creative: Member,
+    owner: Member,
+    admin: Member,
+    admin_db: asyncpg.Connection,
+    make_context: Factory,
+    test_database: TestDatabase,
+) -> None:
+    """The count of active links and the new link are one decision under the project's lock: two managers
+    asking for the tenth link at the same moment get one link and one refusal, never eleven links."""
+    project, _, _, _ = await approved_project(make_context, creative, owner, admin_db)
+    for _ in range(9):
+        await new_link(owner.client, project["id"])
+
+    responses = await released_together(
+        test_database.admin_url,
+        admin_db,
+        "SELECT 1 FROM app.creative_projects WHERE id = $1 FOR UPDATE",
+        [uuid.UUID(project["id"])],
+        [create_link(owner.client, project["id"]), create_link(admin.client, project["id"])],
+    )
+
+    assert sorted(response.status_code for response in responses) == [201, 409], [r.text for r in responses]
+    assert [error_of(r) for r in responses if r.status_code == 409] == [(409, "DELIVERY_LINK_LIMIT")]
+    assert await _links(admin_db) == 10
 
 
 # ---------------------------------------------------------------------- listing

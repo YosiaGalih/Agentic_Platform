@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { api } from '@/lib/api';
 import { formatBytes, formatDuration, label, tone } from '@/lib/assetFormat';
@@ -227,7 +227,15 @@ export function VersionsTab({ project, can, onProjectChanged }: ProjectTabProps)
   const versions = usePaginatedList<Version>(`/api/v1/creative-projects/${project.id}/versions`, VERSION_QUERY);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const noticeBanner = useRef<HTMLDivElement>(null);
   const selected = versions.items.find((item) => item.id === selectedId) ?? versions.items[0];
+
+  // The decision's dialog and the buttons that opened it are gone: focus goes to what the decision did.
+  useEffect(() => {
+    if (notice) {
+      noticeBanner.current?.focus();
+    }
+  }, [notice]);
 
   function onDecided(result: DecisionResult) {
     onProjectChanged(result.project);
@@ -235,62 +243,62 @@ export function VersionsTab({ project, can, onProjectChanged }: ProjectTabProps)
     versions.reload();
   }
 
-  const banner = notice ? <SuccessBanner message={notice} /> : null;
+  let body: ReactNode;
   if (versions.loading) {
-    return (
-      <div className="space-y-4">
-        {banner}
-        <LoadingState label="Memuat versi…" />
-      </div>
+    body = <LoadingState label="Memuat versi…" />;
+  } else if (versions.error) {
+    body = <ErrorBanner message={describeStudioError(versions.error)} />;
+  } else if (!selected) {
+    body = <EmptyState>Belum ada versi. Setiap render yang lulus QA menjadi versi baru di sini.</EmptyState>;
+  } else {
+    body = (
+      <>
+        <div className="grid gap-6 lg:grid-cols-[16rem_1fr]">
+          <Panel title="Versi" titleId="version-list-heading">
+            <ul className="space-y-1" data-testid="version-list">
+              {versions.items.map((version) => (
+                <li key={version.id}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(version.id)}
+                    aria-current={version.id === selected.id ? 'true' : undefined}
+                    className={cx(
+                      'flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm',
+                      version.id === selected.id ? 'bg-violet-500/20 text-white' : 'text-slate-300 hover:bg-white/5',
+                    )}
+                  >
+                    <span>
+                      v{version.version_number}
+                      <span className="block text-xs text-slate-400">{formatDateTime(version.created_at)}</span>
+                    </span>
+                    <span className="flex flex-col items-end gap-1">
+                      {version.latest ? <Chip tone="info">Terbaru</Chip> : null}
+                      {version.approved ? <Chip tone="success">Disetujui</Chip> : null}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {versions.nextCursor ? (
+              <div className="mt-3 flex justify-center">
+                <button type="button" className={buttonClass.secondary} onClick={() => void versions.loadMore()} disabled={versions.loadingMore}>
+                  {versions.loadingMore ? 'Memuat…' : 'Muat lagi'}
+                </button>
+              </div>
+            ) : null}
+          </Panel>
+          <VersionDetailPanel key={selected.id} project={project} version={selected} can={can} onDecided={onDecided} />
+        </div>
+        <ReviewHistory key={`${project.id}:${project.updated_at}`} projectId={project.id} />
+      </>
     );
   }
-  if (versions.error) {
-    return <ErrorBanner message={describeStudioError(versions.error)} />;
-  }
-  if (!selected) {
-    return <EmptyState>Belum ada versi. Setiap render yang lulus QA menjadi versi baru di sini.</EmptyState>;
-  }
 
+  // The outcome stays in one place, and so keeps focus, while the versions reload below it.
   return (
     <div className="space-y-6">
-      {banner}
-      <div className="grid gap-6 lg:grid-cols-[16rem_1fr]">
-        <Panel title="Versi" titleId="version-list-heading">
-          <ul className="space-y-1" data-testid="version-list">
-            {versions.items.map((version) => (
-              <li key={version.id}>
-                <button
-                  type="button"
-                  onClick={() => setSelectedId(version.id)}
-                  aria-current={version.id === selected.id ? 'true' : undefined}
-                  className={cx(
-                    'flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm',
-                    version.id === selected.id ? 'bg-violet-500/20 text-white' : 'text-slate-300 hover:bg-white/5',
-                  )}
-                >
-                  <span>
-                    v{version.version_number}
-                    <span className="block text-xs text-slate-400">{formatDateTime(version.created_at)}</span>
-                  </span>
-                  <span className="flex flex-col items-end gap-1">
-                    {version.latest ? <Chip tone="info">Terbaru</Chip> : null}
-                    {version.approved ? <Chip tone="success">Disetujui</Chip> : null}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {versions.nextCursor ? (
-            <div className="mt-3 flex justify-center">
-              <button type="button" className={buttonClass.secondary} onClick={() => void versions.loadMore()} disabled={versions.loadingMore}>
-                {versions.loadingMore ? 'Memuat…' : 'Muat lagi'}
-              </button>
-            </div>
-          ) : null}
-        </Panel>
-        <VersionDetailPanel key={selected.id} project={project} version={selected} can={can} onDecided={onDecided} />
-      </div>
-      <ReviewHistory key={`${project.id}:${project.updated_at}`} projectId={project.id} />
+      {notice ? <SuccessBanner ref={noticeBanner} message={notice} /> : null}
+      {body}
     </div>
   );
 }
