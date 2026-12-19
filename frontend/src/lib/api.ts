@@ -235,6 +235,13 @@ const ERROR_MESSAGES: Record<string, string> = {
   PAYLOAD_MISMATCH: 'Isi tindakan berbeda dari yang Anda lihat. Muat ulang halaman lalu periksa kembali.',
   VERSION_CONFLICT: 'Task telah diubah oleh orang lain. Muat ulang untuk melihat versi terbaru.',
   INVALID_STATUS_TRANSITION: 'Perubahan status tersebut tidak diizinkan.',
+  // Phase 2: Asset Library.
+  UPLOAD_INTENT_EXPIRED: 'Waktu untuk menyelesaikan upload ini sudah habis. Mulai upload lagi.',
+  UPLOAD_ALREADY_COMPLETED: 'Upload ini sudah selesai sebelumnya.',
+  ASSET_NOT_READY: 'File belum siap: masih diproses, atau ditolak/dikarantina.',
+  VARIANT_NOT_AVAILABLE: 'Pratinjau tidak tersedia untuk jenis file ini.',
+  NOT_AN_UPLOAD: 'Hasil render diputar dari proyek kreatifnya, bukan dari Asset Library.',
+  RIGHTS_NOT_APPLICABLE: 'Hak pakai hasil render mengikuti aset sumbernya.',
 };
 
 /** Fixed Indonesian message for an error; never echoes server-provided text. */
@@ -260,4 +267,12 @@ export function fieldErrorsByName(error: unknown): Record<string, string> {
     result[name] = item.code;
   }
   return result;
+}
+
+/** The code of the first field error on `name` or on one of its items ("tags", "tags.0"). */
+export function fieldErrorFor(error: unknown, name: string): string | undefined {
+  if (!(error instanceof ApiError)) {
+    return undefined;
+  }
+  return error.fieldErrors.find((item) => item.field === name || item.field.startsWith(`${name}.`))?.code;
 }

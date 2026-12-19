@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -179,6 +179,9 @@ describe('Approval detail', () => {
     );
 
     expect(await screen.findByText('Data tidak ditemukan.')).toBeInTheDocument();
-    expect(calls.map((call) => call.url.pathname)).toEqual(['/api/v1/me', '/api/v1/notifications/summary']);
+    // The bell's request can start a tick after the page renders, so wait for it.
+    await waitFor(() =>
+      expect(calls.map((call) => call.url.pathname)).toEqual(['/api/v1/me', '/api/v1/notifications/summary']),
+    );
   });
 });

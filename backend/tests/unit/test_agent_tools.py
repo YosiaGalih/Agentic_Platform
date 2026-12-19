@@ -12,6 +12,36 @@ from app.domains.agents.tools import PROHIBITED_TOOL_NAMES, TOOLS, RiskLevel, To
 from app.domains.identity.policy import PERMISSIONS, Permission, PermissionScope
 
 NOW = datetime(2026, 12, 11, 3, 0, tzinfo=UTC)
+CLIP = "6b0e8c2e-4f5a-4c1e-9d0a-2f3b1c4d5e61"
+PHOTO = "7c1f9d3f-5a6b-4d2f-8e1b-3a4c2d5e6f72"
+SONG = "8d2a0e4a-6b7c-4e3a-9f2c-4b5d3e6f7a83"
+VIDEO_SCENE: dict[str, Any] = {
+    "asset_version_id": CLIP,
+    "kind": "VIDEO",
+    "in_s": 1,
+    "out_s": 4.5,
+    "duration_s": None,
+    "fit": "FILL",
+    "keep_audio": False,
+    "audio_volume": 1,
+    "transition": "CUT",
+    "transition_s": 0.5,
+    "text": None,
+}
+IMAGE_SCENE: dict[str, Any] = {
+    "asset_version_id": PHOTO,
+    "kind": "IMAGE",
+    "in_s": None,
+    "out_s": None,
+    "duration_s": 3,
+    "fit": "FIT",
+    "keep_audio": False,
+    "audio_volume": 0,
+    "transition": "CROSSFADE",
+    "transition_s": 0.5,
+    "text": {"content": "Kopi Buka Tutup", "position": "BOTTOM", "size": "M"},
+}
+MUSIC: dict[str, Any] = {"asset_version_id": SONG, "volume": 0.8, "fade_in_s": 0, "fade_out_s": 1.5}
 
 VALID: dict[str, dict[str, Any]] = {
     "create_subtask_draft": {"title": "Riset referensi", "description": "Detail", "priority": 2},
@@ -33,6 +63,19 @@ VALID: dict[str, dict[str, Any]] = {
         "caption": "Kopi baru!",
         "hashtags": ["#KopiBukaTutup", "#kopi_lokal"],
         "scheduled_for": (NOW + timedelta(days=1)).isoformat(),
+    },
+    "draft_creative_brief": {
+        "objective": "Mengenalkan kopi susu gula aren ke mahasiswa.",
+        "audience": "Mahasiswa",
+        "key_messages": ["Segar", "Lokal"],
+        "target_duration_seconds": 30,
+        "profile": "vertical_1080p",
+        "style_notes": None,
+    },
+    "draft_storyboard": {
+        "profile": "landscape_1080p",
+        "scenes": [VIDEO_SCENE, IMAGE_SCENE],
+        "music": MUSIC,
     },
 }
 
@@ -59,12 +102,18 @@ def test_risk_decides_approval_and_every_tool_needs_a_unit_permission() -> None:
         "draft_content_brief": RiskLevel.LOW,
         "send_client_message": RiskLevel.MEDIUM,
         "publish_social_post": RiskLevel.HIGH,
+        "draft_creative_brief": RiskLevel.LOW,
+        "draft_storyboard": RiskLevel.LOW,
     }
     for tool in TOOLS.values():
         assert tool.requires_approval is (tool.risk is not RiskLevel.LOW)
-        assert PERMISSIONS[tool.permission].scope is PermissionScope.BUSINESS_UNIT
+        assert tool.permissions[0] is tool.permission
+        assert all(PERMISSIONS[p].scope is PermissionScope.BUSINESS_UNIT for p in tool.permissions)
     assert TOOLS["send_client_message"].permission is Permission.CLIENT_MESSAGES_SEND
     assert TOOLS["publish_social_post"].permission is Permission.SOCIAL_POSTS_PUBLISH
+    assert TOOLS["draft_creative_brief"].permissions == (Permission.CREATIVE_EDIT,)
+    # A storyboard names assets, so its requester must also be allowed to read them.
+    assert TOOLS["draft_storyboard"].permissions == (Permission.CREATIVE_EDIT, Permission.ASSETS_READ)
 
 
 def test_model_alias_resolves_from_settings_only() -> None:
@@ -84,18 +133,113 @@ def test_schemas_shown_to_the_model_are_strict_and_match_the_validator(name: str
     schema = definition["input_schema"]
     assert schema["additionalProperties"] is False
     assert sorted(schema["required"]) == sorted(schema["properties"]) == sorted(tool.args_model.model_fields)
-    # The model never chooses the business unit, the requester or a raw URL: scope comes from the run.
-    assert not {"business_unit_id", "user_id", "requested_by", "url"} & set(schema["properties"])
+    # The model never chooses the business unit, the project, the requester or a raw URL: scope comes from
+    # the run.
+    assert not {"business_unit_id", "project_id", "user_id", "requested_by", "url"} & set(
+        schema["properties"]
+    )
     assert 20 <= len(definition["description"]) <= 1024
 
 
+# Keywords strict tool use does not enforce: limits live in the validator, never only in the schema.
+UNENFORCED_KEYWORDS = {
+    "minLength",
+    "maxLength",
+    "pattern",
+    "minimum",
+    "maximum",
+    "exclusiveMinimum",
+    "exclusiveMaximum",
+    "multipleOf",
+    "minItems",
+    "maxItems",
+    "uniqueItems",
+    "minProperties",
+    "maxProperties",
+}
+
+
+def _schema_nodes(node: Any, path: str = "$") -> list[tuple[str, dict[str, Any]]]:
+    if not isinstance(node, dict):
+        return []
+    found = [(path, node)]
+    for key, child in (node.get("properties") or {}).items():
+        found += _schema_nodes(child, f"{path}.{key}")
+    if "items" in node:
+        found += _schema_nodes(node["items"], f"{path}[]")
+    for index, option in enumerate(node.get("anyOf") or []):
+        found += _schema_nodes(option, f"{path}|{index}")
+    return found
+
+
+@pytest.mark.parametrize("name", sorted(TOOLS))
+def test_every_object_in_a_tool_schema_is_closed_and_fully_required(name: str) -> None:
+    nodes = _schema_nodes(TOOLS[name].api_definition()["input_schema"])
+    for path, node in nodes:
+        assert not UNENFORCED_KEYWORDS & set(node), path
+        assert not {"$ref", "$defs"} & set(node), path
+        types = node.get("type")
+        if types == "object" or (isinstance(types, list) and "object" in types):
+            assert node["additionalProperties"] is False, path
+            assert sorted(node["required"]) == sorted(node["properties"]), path
+    if name == "draft_storyboard":  # the nested scene, overlay and music objects were all visited
+        assert {"$.scenes[]", "$.music|0"} <= {path for path, _ in nodes}
+
+
 # ---------------------------------------------------------------------- argument validation
+def test_every_tool_has_valid_example_arguments() -> None:
+    assert set(VALID) == set(TOOLS)
+
+
 @pytest.mark.parametrize("name", sorted(VALID))
 def test_valid_arguments_pass(name: str) -> None:
     args = TOOLS[name].validate_args(VALID[name], NOW)
     summary = TOOLS[name].summarize(args)
     assert 0 < len(summary) <= 300
     assert payload_hash(args.model_dump(mode="json")) == payload_hash(args.model_dump(mode="json"))
+
+
+@pytest.mark.parametrize("name", sorted(VALID))
+def test_stored_arguments_validate_again_unchanged(name: str) -> None:
+    # A step stores the dumped arguments and the executor validates them again before running the tool:
+    # the second validation must give the same arguments and the same hash.
+    args = TOOLS[name].validate_args(VALID[name], NOW)
+    stored = args.model_dump(mode="json")
+    again = TOOLS[name].validate_args(stored, NOW)
+    assert again == args
+    assert payload_hash(again.model_dump(mode="json")) == payload_hash(stored)
+
+
+def test_creative_summaries_are_deterministic() -> None:
+    brief = TOOLS["draft_creative_brief"]
+    assert brief.summarize(brief.validate_args(VALID["draft_creative_brief"], NOW)) == (
+        "Susun draf brief video (vertical_1080p, 30 detik): Mengenalkan kopi susu gula aren ke mahasiswa."
+    )
+    storyboard = TOOLS["draft_storyboard"]
+    assert storyboard.summarize(storyboard.validate_args(VALID["draft_storyboard"], NOW)) == (
+        "Susun draf storyboard (landscape_1080p): 2 adegan, dengan musik"
+    )
+    silent = storyboard.validate_args(VALID["draft_storyboard"] | {"music": None}, NOW)
+    assert storyboard.summarize(silent) == "Susun draf storyboard (landscape_1080p): 2 adegan"
+
+
+def test_creative_tools_need_a_video_project_in_the_snapshot() -> None:
+    project = {"creative_project": {"id": CLIP, "status": "DRAFT"}, "asset_catalog": []}
+    for name in ("draft_creative_brief", "draft_storyboard"):
+        precondition = TOOLS[name].precondition
+        assert precondition is not None
+        assert precondition({}) == "no_creative_project"
+        assert precondition({"creative_project": None, "asset_catalog": []}) == "no_creative_project"
+        assert precondition(project) is None
+    assert all(
+        TOOLS[name].precondition is None
+        for name in (
+            "create_subtask_draft",
+            "draft_content_brief",
+            "send_client_message",
+            "publish_social_post",
+        )
+    )
 
 
 def test_normalisation_is_deterministic() -> None:
@@ -155,6 +299,63 @@ def test_normalisation_is_deterministic() -> None:
             "business_rule:scheduled_too_far_ahead",
         ),
         ("publish_social_post", {"caption": "x" * 2201}, "invalid_arguments:too_long"),
+        # The model cannot pick the scope: the project and unit come from the run's task.
+        ("draft_creative_brief", {"business_unit_id": "x"}, "invalid_arguments:extra_forbidden"),
+        ("draft_creative_brief", {"project_id": CLIP}, "invalid_arguments:extra_forbidden"),
+        ("draft_creative_brief", {"profile": "4k"}, "invalid_arguments:enum"),
+        ("draft_creative_brief", {"target_duration_seconds": 30.0}, "invalid_arguments:int_type"),
+        ("draft_creative_brief", {"target_duration_seconds": True}, "invalid_arguments:int_type"),
+        ("draft_creative_brief", {"target_duration_seconds": 4}, "invalid_arguments:greater_than_equal"),
+        ("draft_creative_brief", {"target_duration_seconds": 181}, "invalid_arguments:less_than_equal"),
+        ("draft_creative_brief", {"key_messages": []}, "invalid_arguments:too_short"),
+        ("draft_creative_brief", {"key_messages": ["a"] * 6}, "invalid_arguments:too_long"),
+        ("draft_creative_brief", {"objective": "x" * 1001}, "invalid_arguments:too_long"),
+        ("draft_creative_brief", {"objective": "  "}, "invalid_arguments:too_short"),
+        ("draft_creative_brief", {"audience": "Two\nlines"}, "invalid_arguments:control_characters"),
+        (
+            "draft_creative_brief",
+            {"style_notes": "a\u2066b\u2069"},
+            "invalid_arguments:bidi_control_characters",
+        ),
+        ("draft_storyboard", {"business_unit_id": "x"}, "invalid_arguments:extra_forbidden"),
+        ("draft_storyboard", {"project_id": CLIP}, "invalid_arguments:extra_forbidden"),
+        ("draft_storyboard", {"profile": "4k"}, "invalid_arguments:enum"),
+        ("draft_storyboard", {"scenes": []}, "invalid_arguments:too_short"),
+        ("draft_storyboard", {"scenes": [VIDEO_SCENE] * 31}, "invalid_arguments:too_long"),
+        ("draft_storyboard", {"scenes": [IMAGE_SCENE]}, "invalid_arguments:first_scene_crossfade"),
+        (
+            "draft_storyboard",
+            {"scenes": [VIDEO_SCENE | {"asset_version_id": "../../kbt-media/originals"}]},
+            "invalid_arguments:uuid_parsing",
+        ),
+        (
+            "draft_storyboard",
+            {"scenes": [VIDEO_SCENE | {"kind": "AUDIO"}]},
+            "invalid_arguments:literal_error",
+        ),
+        ("draft_storyboard", {"scenes": [VIDEO_SCENE | {"keep_audio": 1}]}, "invalid_arguments:bool_type"),
+        ("draft_storyboard", {"scenes": [VIDEO_SCENE | {"out_s": "4.5"}]}, "invalid_arguments:decimal_type"),
+        (
+            "draft_storyboard",
+            {"scenes": [VIDEO_SCENE | {"duration_s": 2}]},
+            "invalid_arguments:duration_not_allowed",
+        ),
+        (
+            "draft_storyboard",
+            {"scenes": [VIDEO_SCENE | {"storage_key": "originals/x"}]},
+            "invalid_arguments:extra_forbidden",
+        ),
+        (
+            "draft_storyboard",
+            {"scenes": [VIDEO_SCENE | {"text": {"content": "a\u202eb", "position": "TOP", "size": "S"}}]},
+            "invalid_arguments:bidi_control_characters",
+        ),
+        ("draft_storyboard", {"music": MUSIC | {"volume": 1.5}}, "invalid_arguments:less_than_equal"),
+        (
+            "draft_storyboard",
+            {"music": MUSIC | {"url": "https://x.test/a.mp3"}},
+            "invalid_arguments:extra_forbidden",
+        ),
     ],
 )
 def test_invalid_arguments_are_rejected(name: str, change: dict[str, Any], reason: str) -> None:
@@ -163,9 +364,21 @@ def test_invalid_arguments_are_rejected(name: str, change: dict[str, Any], reaso
 
 @pytest.mark.parametrize("name", sorted(VALID))
 def test_missing_arguments_are_rejected(name: str) -> None:
-    for field in VALID[name]:
+    fields = TOOLS[name].args_model.model_fields
+    required = [field for field, info in fields.items() if info.is_required()]
+    # Only the storyboard (the API's own model) has an optional field: no music, as if it were null.
+    assert sorted(set(fields) - set(required)) == (["music"] if name == "draft_storyboard" else [])
+    for field in required:
         args = {k: v for k, v in VALID[name].items() if k != field}
         assert _reason(name, args) == "invalid_arguments:missing"
+
+
+def test_a_storyboard_without_music_is_the_same_as_null_music() -> None:
+    tool = TOOLS["draft_storyboard"]
+    without = {k: v for k, v in VALID["draft_storyboard"].items() if k != "music"}
+    assert tool.validate_args(without, NOW) == tool.validate_args(
+        VALID["draft_storyboard"] | {"music": None}, NOW
+    )
 
 
 @pytest.mark.parametrize("raw", [None, "title", ["title"], 42])

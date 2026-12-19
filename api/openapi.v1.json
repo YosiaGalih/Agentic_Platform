@@ -855,6 +855,448 @@
         "title": "ApprovalPageOut",
         "type": "object"
       },
+      "AssetArchive": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 2000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "AssetArchive",
+        "type": "object"
+      },
+      "AssetOut": {
+        "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "bound_project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bound Project Id"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "latest_version": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssetVersionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "license_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License Note"
+          },
+          "original_filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Filename"
+          },
+          "rights_decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rights Decided At"
+          },
+          "rights_decided_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rights_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rights Note"
+          },
+          "rights_status": {
+            "title": "Rights Status",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "thumbnail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignedUrlOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "kind",
+          "title",
+          "description",
+          "tags",
+          "status",
+          "source",
+          "license_note",
+          "rights_status",
+          "rights_decided_by",
+          "rights_decided_at",
+          "rights_note",
+          "bound_project_id",
+          "original_filename",
+          "created_by",
+          "created_at",
+          "updated_at",
+          "archived_at",
+          "version",
+          "latest_version"
+        ],
+        "title": "AssetOut",
+        "type": "object"
+      },
+      "AssetPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AssetOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "AssetPageOut",
+        "type": "object"
+      },
+      "AssetSelectionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_id"
+        ],
+        "title": "AssetSelectionIn",
+        "type": "object"
+      },
+      "AssetUpdate": {
+        "additionalProperties": false,
+        "description": "Only the fields present in the body change; ``description`` and ``license_note`` may be set to null.\nThe source of an upload cannot change. Changing the license note of an asset whose rights were confirmed\nputs them back to UNCONFIRMED; revoked rights stay revoked.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 8000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "license_note": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License Note"
+          },
+          "tags": {
+            "items": {
+              "maxLength": 400,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Tags",
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 1000,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "AssetUpdate",
+        "type": "object"
+      },
+      "AssetVersionOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "display_height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Height as displayed (after rotation); null for audio.",
+            "title": "Display Height"
+          },
+          "display_width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Width as displayed (after rotation); null for audio.",
+            "title": "Display Width"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Length of a clean video or audio file in seconds; null for images and before the scan.",
+            "title": "Duration Seconds"
+          },
+          "has_audio": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the clean file has an audio track.",
+            "title": "Has Audio"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mime_type": {
+            "title": "Mime Type",
+            "type": "string"
+          },
+          "processed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Processed At"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "scan_status": {
+            "title": "Scan Status",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          },
+          "warnings": {
+            "description": "Accepted with a warning: HDR_SOURCE (HDR colours are converted on a best-effort basis), DATA_STREAMS_IGNORED (data tracks such as timecode or GPS are dropped from the derivatives).",
+            "items": {
+              "enum": [
+                "HDR_SOURCE",
+                "DATA_STREAMS_IGNORED"
+              ],
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "version_number",
+          "scan_status",
+          "reason_code",
+          "mime_type",
+          "size_bytes",
+          "created_at",
+          "processed_at",
+          "duration_seconds",
+          "display_width",
+          "display_height",
+          "has_audio",
+          "warnings"
+        ],
+        "title": "AssetVersionOut",
+        "type": "object"
+      },
       "AuditEntryOut": {
         "properties": {
           "action": {
@@ -996,6 +1438,229 @@
         "title": "AuditPage",
         "type": "object"
       },
+      "BriefApprovalOut": {
+        "properties": {
+          "brief": {
+            "$ref": "#/components/schemas/BriefOut"
+          },
+          "project": {
+            "$ref": "#/components/schemas/CreativeProjectOut"
+          }
+        },
+        "required": [
+          "brief",
+          "project"
+        ],
+        "title": "BriefApprovalOut",
+        "type": "object"
+      },
+      "BriefIn": {
+        "additionalProperties": false,
+        "description": "A new version of the project's brief. Every text field is plain text, shown as text.",
+        "properties": {
+          "audience": {
+            "maxLength": 1000,
+            "title": "Audience",
+            "type": "string"
+          },
+          "key_messages": {
+            "items": {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Key Messages",
+            "type": "array"
+          },
+          "objective": {
+            "maxLength": 4000,
+            "title": "Objective",
+            "type": "string"
+          },
+          "profile": {
+            "enum": [
+              "landscape_1080p",
+              "vertical_1080p",
+              "square_1080"
+            ],
+            "title": "Profile",
+            "type": "string"
+          },
+          "style_notes": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Style Notes"
+          },
+          "target_duration_seconds": {
+            "maximum": 180.0,
+            "minimum": 5.0,
+            "title": "Target Duration Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "objective",
+          "audience",
+          "key_messages",
+          "target_duration_seconds",
+          "profile"
+        ],
+        "title": "BriefIn",
+        "type": "object"
+      },
+      "BriefOut": {
+        "properties": {
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "approved_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "audience": {
+            "title": "Audience",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "created_by_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Run Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "key_messages": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Key Messages",
+            "type": "array"
+          },
+          "objective": {
+            "title": "Objective",
+            "type": "string"
+          },
+          "profile": {
+            "title": "Profile",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "style_notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Style Notes"
+          },
+          "target_duration_seconds": {
+            "title": "Target Duration Seconds",
+            "type": "integer"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "version_number",
+          "objective",
+          "audience",
+          "key_messages",
+          "target_duration_seconds",
+          "profile",
+          "style_notes",
+          "status",
+          "created_by",
+          "created_by_run_id",
+          "created_at",
+          "approved_by",
+          "approved_at"
+        ],
+        "title": "BriefOut",
+        "type": "object"
+      },
+      "BriefPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BriefOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "BriefPageOut",
+        "type": "object"
+      },
       "BusinessUnitList": {
         "properties": {
           "items": {
@@ -1039,6 +1704,750 @@
           "currency_code"
         ],
         "title": "BusinessUnitOut",
+        "type": "object"
+      },
+      "CommentIn": {
+        "additionalProperties": false,
+        "description": "A comment on a version, at a moment of it or, without ``at_seconds``, on the whole of it. The moment is\nkept in hundredths of a second, rounded down, and may not be later than the version's end.",
+        "properties": {
+          "at_seconds": {
+            "anyOf": [
+              {
+                "maximum": 600.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At Seconds"
+          },
+          "body": {
+            "maxLength": 8000,
+            "title": "Body",
+            "type": "string"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "title": "CommentIn",
+        "type": "object"
+      },
+      "CommentOut": {
+        "properties": {
+          "at_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The moment of the version the comment is about, in seconds; null: the whole version.",
+            "title": "At Seconds"
+          },
+          "author": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "version_id",
+          "at_seconds",
+          "body",
+          "author",
+          "created_at"
+        ],
+        "title": "CommentOut",
+        "type": "object"
+      },
+      "CommentPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CommentOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "CommentPageOut",
+        "type": "object"
+      },
+      "CreativeProjectCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A task of the same unit with no project yet.",
+            "title": "Task Id"
+          },
+          "title": {
+            "maxLength": 1000,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "title"
+        ],
+        "title": "CreativeProjectCreate",
+        "type": "object"
+      },
+      "CreativeProjectOut": {
+        "properties": {
+          "approved_brief_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Brief Id"
+          },
+          "approved_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Version Id"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "output_asset_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Asset Id"
+          },
+          "revision_round": {
+            "title": "Revision Round",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "title",
+          "description",
+          "status",
+          "task_id",
+          "revision_round",
+          "approved_brief_id",
+          "approved_version_id",
+          "output_asset_id",
+          "created_by",
+          "created_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "CreativeProjectOut",
+        "type": "object"
+      },
+      "CreativeProjectPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeProjectOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "CreativeProjectPageOut",
+        "type": "object"
+      },
+      "CreativeProjectUpdate": {
+        "additionalProperties": false,
+        "description": "Only the fields present in the body change; ``description`` may be set to null. The title is not part\nof the approved work: it can change whatever the status.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 1000,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "CreativeProjectUpdate",
+        "type": "object"
+      },
+      "DecisionIn": {
+        "additionalProperties": false,
+        "description": "Decide on the latest version of a project in review. APPROVE needs a fresh MFA step-up (401\n``STEP_UP_REQUIRED`` otherwise) and revokes the project's active delivery links to other versions;\nREQUEST_CHANGES sends the project back to editing for the next revision round.",
+        "properties": {
+          "decision": {
+            "enum": [
+              "APPROVE",
+              "REQUEST_CHANGES"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "title": "DecisionIn",
+        "type": "object"
+      },
+      "DecisionOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decided_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "decision": {
+            "enum": [
+              "APPROVE",
+              "REQUEST_CHANGES"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "revision_round": {
+            "description": "The revision round the version was made in.",
+            "title": "Revision Round",
+            "type": "integer"
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "version_id",
+          "version_number",
+          "decision",
+          "note",
+          "revision_round",
+          "decided_by",
+          "created_at"
+        ],
+        "title": "DecisionOut",
+        "type": "object"
+      },
+      "DecisionPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "DecisionPageOut",
+        "type": "object"
+      },
+      "DecisionResultOut": {
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/DecisionOut"
+          },
+          "project": {
+            "$ref": "#/components/schemas/CreativeProjectOut"
+          },
+          "superseded_links": {
+            "description": "Active delivery links to other versions the approval revoked.",
+            "title": "Superseded Links",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "decision",
+          "project",
+          "superseded_links"
+        ],
+        "title": "DecisionResultOut",
+        "type": "object"
+      },
+      "DeliveryCreatedOut": {
+        "properties": {
+          "link": {
+            "$ref": "#/components/schemas/DeliveryLinkOut"
+          },
+          "project": {
+            "$ref": "#/components/schemas/CreativeProjectOut"
+          },
+          "url": {
+            "description": "The link to give the client, shown this once. Its secret is in the fragment (after '#'), which browsers do not send to servers. Share it over a channel you trust: it cannot be shown again.",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "link",
+          "url",
+          "project"
+        ],
+        "title": "DeliveryCreatedOut",
+        "type": "object"
+      },
+      "DeliveryIn": {
+        "additionalProperties": false,
+        "description": "A link that delivers the project's approved version to a client. It needs ``deliveries.manage``, a\nfresh MFA step-up (401 ``STEP_UP_REQUIRED``), an approved or delivered project (409\n``PROJECT_NOT_APPROVED``), confirmed rights for every input of the version (409 ``RIGHTS_NOT_CONFIRMED``)\nand fewer than 10 active links (409 ``DELIVERY_LINK_LIMIT``). The first link moves the project to\n``DELIVERED``.",
+        "properties": {
+          "expires_in_hours": {
+            "default": 72,
+            "maximum": 720.0,
+            "minimum": 1.0,
+            "title": "Expires In Hours",
+            "type": "integer"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who the link is for, for the team's eyes only; blank is no label.",
+            "title": "Label"
+          },
+          "max_downloads": {
+            "default": 5,
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Max Downloads",
+            "type": "integer"
+          }
+        },
+        "title": "DeliveryIn",
+        "type": "object"
+      },
+      "DeliveryLinkOut": {
+        "description": "A delivery link, never with its secret: that is shown once, in the URL returned when the link is\nmade.",
+        "properties": {
+          "blocked_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "VERSION_NOT_APPROVED",
+                  "FILE_NOT_READY",
+                  "RIGHTS_NOT_CONFIRMED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an ACTIVE link, what refuses every redeem now beyond the link, the first that applies: the project no longer approves its version, the version has no clean file, or an input's rights are not confirmed. Null when nothing does, and for a link that is not active.",
+            "title": "Blocked Reason"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "download_count": {
+            "title": "Download Count",
+            "type": "integer"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "failed_attempts": {
+            "title": "Failed Attempts",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "last_redeemed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Redeemed At"
+          },
+          "locked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked At"
+          },
+          "max_downloads": {
+            "title": "Max Downloads",
+            "type": "integer"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "revoke_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "MANUAL",
+                  "SUPERSEDED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoke Reason"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "revoked_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "description": "The first that applies: REVOKED, LOCKED (too many wrong secrets), USED_UP, EXPIRED, else ACTIVE.",
+            "enum": [
+              "ACTIVE",
+              "EXPIRED",
+              "USED_UP",
+              "LOCKED",
+              "REVOKED"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "version_id",
+          "version_number",
+          "label",
+          "state",
+          "blocked_reason",
+          "expires_at",
+          "max_downloads",
+          "download_count",
+          "failed_attempts",
+          "locked_at",
+          "revoked_at",
+          "revoke_reason",
+          "revoked_by",
+          "last_redeemed_at",
+          "created_by",
+          "created_at"
+        ],
+        "title": "DeliveryLinkOut",
+        "type": "object"
+      },
+      "DeliveryLinkPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryLinkOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "DeliveryLinkPageOut",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -1382,6 +2791,43 @@
         "title": "ModelUsageOut",
         "type": "object"
       },
+      "Music": {
+        "additionalProperties": false,
+        "description": "A music track under the whole video, cut at its end.",
+        "properties": {
+          "asset_version_id": {
+            "format": "uuid",
+            "title": "Asset Version Id",
+            "type": "string"
+          },
+          "fade_in_s": {
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Fade In S",
+            "type": "number"
+          },
+          "fade_out_s": {
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Fade Out S",
+            "type": "number"
+          },
+          "volume": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Volume",
+            "type": "number"
+          }
+        },
+        "required": [
+          "asset_version_id",
+          "volume",
+          "fade_in_s",
+          "fade_out_s"
+        ],
+        "title": "Music",
+        "type": "object"
+      },
       "NotificationOut": {
         "properties": {
           "approval_id": {
@@ -1555,6 +3001,24 @@
         "title": "OfficeOverviewOut",
         "type": "object"
       },
+      "OriginalUrlIn": {
+        "additionalProperties": false,
+        "properties": {
+          "purpose": {
+            "enum": [
+              "PLAY",
+              "DOWNLOAD"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          }
+        },
+        "required": [
+          "purpose"
+        ],
+        "title": "OriginalUrlIn",
+        "type": "object"
+      },
       "OverviewTotals": {
         "properties": {
           "open_task_count": {
@@ -1574,6 +3038,260 @@
           "open_task_count"
         ],
         "title": "OverviewTotals",
+        "type": "object"
+      },
+      "QaAnalysisOut": {
+        "properties": {
+          "black_ms": {
+            "description": "Black pictures, in intervals of at least half a second.",
+            "title": "Black Ms",
+            "type": "integer"
+          },
+          "frozen_ms": {
+            "description": "Frozen pictures, in intervals of at least half a second.",
+            "title": "Frozen Ms",
+            "type": "integer"
+          },
+          "loudness_lufs": {
+            "description": "Integrated loudness (EBU R128); silence measures -70.",
+            "title": "Loudness Lufs",
+            "type": "number"
+          }
+        },
+        "required": [
+          "black_ms",
+          "frozen_ms",
+          "loudness_lufs"
+        ],
+        "title": "QaAnalysisOut",
+        "type": "object"
+      },
+      "QaFormatOut": {
+        "properties": {
+          "audio_codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Codec"
+          },
+          "audio_streams": {
+            "title": "Audio Streams",
+            "type": "integer"
+          },
+          "channels": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channels"
+          },
+          "container": {
+            "title": "Container",
+            "type": "string"
+          },
+          "frame_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Average frame rate as a fraction, e.g. 30/1.",
+            "title": "Frame Rate"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "nominal_frame_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nominal Frame Rate"
+          },
+          "other_streams": {
+            "title": "Other Streams",
+            "type": "integer"
+          },
+          "pixel_format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pixel Format"
+          },
+          "sample_rate": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Rate"
+          },
+          "square_pixels": {
+            "title": "Square Pixels",
+            "type": "boolean"
+          },
+          "video_codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Codec"
+          },
+          "video_profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Profile"
+          },
+          "video_streams": {
+            "title": "Video Streams",
+            "type": "integer"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "container",
+          "video_streams",
+          "audio_streams",
+          "other_streams",
+          "video_codec",
+          "video_profile",
+          "pixel_format",
+          "width",
+          "height",
+          "square_pixels",
+          "frame_rate",
+          "nominal_frame_rate",
+          "audio_codec",
+          "sample_rate",
+          "channels"
+        ],
+        "title": "QaFormatOut",
+        "type": "object"
+      },
+      "QaReportOut": {
+        "description": "What automatic QA measured on the output (docs/phase-2/DESIGN.md section 8). Each stage runs only if\nthe one before passed, so later fields may be missing. ``failures`` and ``warnings`` are codes such as\n``QA_TOO_MUCH_BLACK``; a warning never fails a render.",
+        "properties": {
+          "analysis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QaAnalysisOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "boxes": {
+            "description": "Top-level MP4 boxes, in file order.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Boxes",
+            "type": "array"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Decoded duration of the output.",
+            "title": "Duration Ms"
+          },
+          "expected_duration_ms": {
+            "title": "Expected Duration Ms",
+            "type": "integer"
+          },
+          "failures": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Failures",
+            "type": "array"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QaFormatOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "still_ms": {
+            "description": "How long the timeline shows still images (not judged as frozen).",
+            "title": "Still Ms",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "expected_duration_ms",
+          "still_ms"
+        ],
+        "title": "QaReportOut",
         "type": "object"
       },
       "ReadinessOut": {
@@ -1620,6 +3338,371 @@
         "title": "ReasonBody",
         "type": "object"
       },
+      "RedeemIn": {
+        "additionalProperties": false,
+        "description": "The secret from the fragment of a delivery link's URL (everything after '#').",
+        "properties": {
+          "secret": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Secret",
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret"
+        ],
+        "title": "RedeemIn",
+        "type": "object"
+      },
+      "RedeemOut": {
+        "description": "A signed URL that saves the delivered file, for one download: use it at once (5 minutes). Every redeem\ntakes one of the link's downloads.",
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "expires_in_seconds": {
+            "description": "The URL's lifetime from when it was signed.",
+            "title": "Expires In Seconds",
+            "type": "integer"
+          },
+          "filename": {
+            "description": "The name the file is saved as.",
+            "title": "Filename",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "filename",
+          "expires_at",
+          "expires_in_seconds"
+        ],
+        "title": "RedeemOut",
+        "type": "object"
+      },
+      "RenderJobOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a render failed: the first QA failure for QA_FAILED, otherwise e.g. ASSET_UNAVAILABLE, RENDER_FAILED, RENDER_TIMEOUT or RENDER_UNAVAILABLE.",
+            "title": "Failure Code"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "output_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Version Id"
+          },
+          "output_version_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Version Number"
+          },
+          "profile": {
+            "title": "Profile",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "qa_report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QaReportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requested_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "QUEUED",
+              "RENDERING",
+              "QA",
+              "SUCCEEDED",
+              "QA_FAILED",
+              "FAILED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "storyboard_id": {
+            "format": "uuid",
+            "title": "Storyboard Id",
+            "type": "string"
+          },
+          "storyboard_version": {
+            "title": "Storyboard Version",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "storyboard_id",
+          "storyboard_version",
+          "profile",
+          "status",
+          "failure_code",
+          "qa_report",
+          "output_version_id",
+          "output_version_number",
+          "requested_by",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "updated_at"
+        ],
+        "title": "RenderJobOut",
+        "type": "object"
+      },
+      "RenderPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RenderJobOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "RenderPageOut",
+        "type": "object"
+      },
+      "RenderProfile": {
+        "enum": [
+          "landscape_1080p",
+          "vertical_1080p",
+          "square_1080"
+        ],
+        "title": "RenderProfile",
+        "type": "string"
+      },
+      "RenderRequestIn": {
+        "additionalProperties": false,
+        "description": "Render one storyboard version of the project. The render's profile is the storyboard's.",
+        "properties": {
+          "storyboard_id": {
+            "format": "uuid",
+            "title": "Storyboard Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "storyboard_id"
+        ],
+        "title": "RenderRequestIn",
+        "type": "object"
+      },
+      "RenderRequestedOut": {
+        "properties": {
+          "project": {
+            "$ref": "#/components/schemas/CreativeProjectOut"
+          },
+          "render": {
+            "$ref": "#/components/schemas/RenderJobOut"
+          }
+        },
+        "required": [
+          "render",
+          "project"
+        ],
+        "title": "RenderRequestedOut",
+        "type": "object"
+      },
+      "ReopenedOut": {
+        "properties": {
+          "project": {
+            "$ref": "#/components/schemas/CreativeProjectOut"
+          },
+          "reopening": {
+            "$ref": "#/components/schemas/ReopeningOut"
+          }
+        },
+        "required": [
+          "project",
+          "reopening"
+        ],
+        "title": "ReopenedOut",
+        "type": "object"
+      },
+      "ReopeningOut": {
+        "description": "An approved or delivered project reopened for another revision round, and why.",
+        "properties": {
+          "approved_version_id": {
+            "description": "The version approved when the project was reopened.",
+            "format": "uuid",
+            "title": "Approved Version Id",
+            "type": "string"
+          },
+          "approved_version_number": {
+            "title": "Approved Version Number",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "from_status": {
+            "enum": [
+              "APPROVED",
+              "DELIVERED"
+            ],
+            "title": "From Status",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "reopened_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "revision_round": {
+            "description": "The revision round the reopening started.",
+            "title": "Revision Round",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "from_status",
+          "approved_version_id",
+          "approved_version_number",
+          "revision_round",
+          "reason",
+          "reopened_by",
+          "created_at"
+        ],
+        "title": "ReopeningOut",
+        "type": "object"
+      },
+      "ReopeningPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReopeningOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "ReopeningPageOut",
+        "type": "object"
+      },
       "RequiredReasonBody": {
         "additionalProperties": false,
         "properties": {
@@ -1646,6 +3729,37 @@
           "revoked"
         ],
         "title": "RevokedCount",
+        "type": "object"
+      },
+      "RightsDecisionIn": {
+        "additionalProperties": false,
+        "description": "Confirm or revoke the right to use an upload, for the version (license note) the approver has read.",
+        "properties": {
+          "decision": {
+            "enum": [
+              "CONFIRM",
+              "REVOKE"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "note": {
+            "maxLength": 4000,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "note",
+          "expected_version"
+        ],
+        "title": "RightsDecisionIn",
         "type": "object"
       },
       "RoleCode": {
@@ -1918,6 +4032,117 @@
         "title": "RunEventOut",
         "type": "object"
       },
+      "Scene": {
+        "additionalProperties": false,
+        "description": "One clip of the timeline. VIDEO scenes take an optional trim (``in_s``/``out_s``, the whole clip by\ndefault); IMAGE scenes a ``duration_s``. ``transition`` is how the scene follows the previous one.",
+        "properties": {
+          "asset_version_id": {
+            "format": "uuid",
+            "title": "Asset Version Id",
+            "type": "string"
+          },
+          "audio_volume": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Audio Volume",
+            "type": "number"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "maximum": 60.0,
+                "minimum": 0.5,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "fit": {
+            "enum": [
+              "FIT",
+              "FILL"
+            ],
+            "title": "Fit",
+            "type": "string"
+          },
+          "in_s": {
+            "anyOf": [
+              {
+                "maximum": 600.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In S"
+          },
+          "keep_audio": {
+            "title": "Keep Audio",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "VIDEO",
+              "IMAGE"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "out_s": {
+            "anyOf": [
+              {
+                "maximum": 600.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Out S"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TextOverlay"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transition": {
+            "enum": [
+              "CUT",
+              "CROSSFADE"
+            ],
+            "title": "Transition",
+            "type": "string"
+          },
+          "transition_s": {
+            "maximum": 2.0,
+            "minimum": 0.25,
+            "title": "Transition S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "asset_version_id",
+          "kind",
+          "fit",
+          "keep_audio",
+          "audio_volume",
+          "transition",
+          "transition_s"
+        ],
+        "title": "Scene",
+        "type": "object"
+      },
       "ScopeType": {
         "enum": [
           "GLOBAL",
@@ -1925,6 +4150,44 @@
         ],
         "title": "ScopeType",
         "type": "string"
+      },
+      "SelectedAssetListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SelectedAssetOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "SelectedAssetListOut",
+        "type": "object"
+      },
+      "SelectedAssetOut": {
+        "properties": {
+          "added_at": {
+            "format": "date-time",
+            "title": "Added At",
+            "type": "string"
+          },
+          "added_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "asset": {
+            "$ref": "#/components/schemas/AssetOut"
+          }
+        },
+        "required": [
+          "asset",
+          "added_by",
+          "added_at"
+        ],
+        "title": "SelectedAssetOut",
+        "type": "object"
       },
       "SessionList": {
         "properties": {
@@ -2006,6 +4269,32 @@
           "current"
         ],
         "title": "SessionOut",
+        "type": "object"
+      },
+      "SignedUrlOut": {
+        "description": "A signed GET URL for one file: anyone holding it can fetch the file until ``expires_at`` (5 minutes).\nUse it at once; do not store, log or share it.",
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "expires_in_seconds": {
+            "description": "The URL's lifetime from when it was signed. A client counts it from when it asked for the URL, by its own clock, so a clock that differs from the server's does not cut the URL short or outlive it.",
+            "title": "Expires In Seconds",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "expires_at",
+          "expires_in_seconds"
+        ],
+        "title": "SignedUrlOut",
         "type": "object"
       },
       "StepOut": {
@@ -2135,6 +4424,158 @@
           "finished_at"
         ],
         "title": "StepOut",
+        "type": "object"
+      },
+      "StoryboardCreatedOut": {
+        "properties": {
+          "project": {
+            "$ref": "#/components/schemas/CreativeProjectOut"
+          },
+          "storyboard": {
+            "$ref": "#/components/schemas/StoryboardOut"
+          }
+        },
+        "required": [
+          "storyboard",
+          "project"
+        ],
+        "title": "StoryboardCreatedOut",
+        "type": "object"
+      },
+      "StoryboardOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "created_by_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Run Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "profile": {
+            "title": "Profile",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "spec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StoryboardSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "spec_hash": {
+            "title": "Spec Hash",
+            "type": "string"
+          },
+          "total_duration_seconds": {
+            "title": "Total Duration Seconds",
+            "type": "number"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "version_number",
+          "spec",
+          "spec_hash",
+          "profile",
+          "total_duration_seconds",
+          "created_by",
+          "created_by_run_id",
+          "created_at"
+        ],
+        "title": "StoryboardOut",
+        "type": "object"
+      },
+      "StoryboardPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StoryboardOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "StoryboardPageOut",
+        "type": "object"
+      },
+      "StoryboardSpec": {
+        "additionalProperties": false,
+        "description": "The timeline of a video (docs/phase-2/DESIGN.md section 7).",
+        "properties": {
+          "music": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Music"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile": {
+            "$ref": "#/components/schemas/RenderProfile"
+          },
+          "scenes": {
+            "items": {
+              "$ref": "#/components/schemas/Scene"
+            },
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Scenes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "profile",
+          "scenes"
+        ],
+        "title": "StoryboardSpec",
         "type": "object"
       },
       "TaskCreate": {
@@ -2421,6 +4862,42 @@
         "title": "TaskUpdate",
         "type": "object"
       },
+      "TextOverlay": {
+        "additionalProperties": false,
+        "description": "Plain text drawn over the scene: at most 120 characters on at most 2 lines, nothing invisible.",
+        "properties": {
+          "content": {
+            "maxLength": 1000,
+            "title": "Content",
+            "type": "string"
+          },
+          "position": {
+            "enum": [
+              "TOP",
+              "CENTER",
+              "BOTTOM"
+            ],
+            "title": "Position",
+            "type": "string"
+          },
+          "size": {
+            "enum": [
+              "S",
+              "M",
+              "L"
+            ],
+            "title": "Size",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "position",
+          "size"
+        ],
+        "title": "TextOverlay",
+        "type": "object"
+      },
       "ToolInfoOut": {
         "properties": {
           "description": {
@@ -2523,6 +5000,181 @@
           "model_calls"
         ],
         "title": "UnitSpendOut",
+        "type": "object"
+      },
+      "UploadIntentCreate": {
+        "additionalProperties": false,
+        "description": "What the browser is about to upload. The file name, MIME type, size and SHA-256 are checked in the\ndomain (``media.declarations``), which reports every problem as a field error.",
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "filename": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Filename",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "VIDEO",
+              "IMAGE",
+              "AUDIO"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "license_note": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License Note"
+          },
+          "mime_type": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Mime Type",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "sha256": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "OWN",
+              "CLIENT_PROVIDED",
+              "LICENSED",
+              "AI_GENERATED"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 1000,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "kind",
+          "filename",
+          "mime_type",
+          "size_bytes",
+          "sha256",
+          "title",
+          "source"
+        ],
+        "title": "UploadIntentCreate",
+        "type": "object"
+      },
+      "UploadIntentOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Headers",
+            "type": "object"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "method": {
+            "const": "PUT",
+            "title": "Method",
+            "type": "string"
+          },
+          "mime_type": {
+            "title": "Mime Type",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "upload_url": {
+            "title": "Upload Url",
+            "type": "string"
+          },
+          "upload_url_expires_at": {
+            "format": "date-time",
+            "title": "Upload Url Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "kind",
+          "status",
+          "filename",
+          "mime_type",
+          "size_bytes",
+          "upload_url",
+          "method",
+          "headers",
+          "upload_url_expires_at",
+          "expires_at",
+          "created_at"
+        ],
+        "title": "UploadIntentOut",
         "type": "object"
       },
       "UserInvite": {
@@ -2675,6 +5327,483 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VersionDetailOut": {
+        "properties": {
+          "active_links_to_supersede": {
+            "description": "Active delivery links to other versions of the project: approving this version revokes them.",
+            "title": "Active Links To Supersede",
+            "type": "integer"
+          },
+          "approved": {
+            "description": "This is the project's approved version.",
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "display_height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Height"
+          },
+          "display_width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Width"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "has_audio": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Audio"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "inputs": {
+            "description": "In the order the storyboard first uses them.",
+            "items": {
+              "$ref": "#/components/schemas/VersionInputOut"
+            },
+            "title": "Inputs",
+            "type": "array"
+          },
+          "latest": {
+            "description": "This is the newest version, the one a review decides on.",
+            "title": "Latest",
+            "type": "boolean"
+          },
+          "profile": {
+            "title": "Profile",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "qa_report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QaReportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "render_id": {
+            "format": "uuid",
+            "title": "Render Id",
+            "type": "string"
+          },
+          "requested_by": {
+            "$ref": "#/components/schemas/UserRef",
+            "description": "Who requested the render that made this version."
+          },
+          "scanner_engine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scanner Engine"
+          },
+          "scanner_signature_date": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scanner Signature Date"
+          },
+          "scanner_signatures": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scanner Signatures"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "storyboard_id": {
+            "format": "uuid",
+            "title": "Storyboard Id",
+            "type": "string"
+          },
+          "storyboard_version": {
+            "title": "Storyboard Version",
+            "type": "integer"
+          },
+          "thumbnail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignedUrlOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tool_versions": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The tools that made the video, e.g. ffmpeg.",
+            "title": "Tool Versions",
+            "type": "object"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "asset_id",
+          "version_number",
+          "render_id",
+          "storyboard_id",
+          "storyboard_version",
+          "profile",
+          "size_bytes",
+          "duration_seconds",
+          "display_width",
+          "display_height",
+          "has_audio",
+          "approved",
+          "latest",
+          "requested_by",
+          "created_at",
+          "qa_report",
+          "tool_versions",
+          "scanner_engine",
+          "scanner_signatures",
+          "scanner_signature_date",
+          "inputs",
+          "active_links_to_supersede"
+        ],
+        "title": "VersionDetailOut",
+        "type": "object"
+      },
+      "VersionInputOut": {
+        "description": "An asset version the render used. ``rights_status`` is the asset's now: delivery needs CONFIRMED for\nevery input. ``source`` and ``license_note`` are as they were when the version was rendered.",
+        "properties": {
+          "archived": {
+            "description": "The asset is archived now; it stays an input of this version.",
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "asset_title": {
+            "title": "Asset Title",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "VIDEO",
+              "IMAGE",
+              "AUDIO"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "license_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License Note"
+          },
+          "rights_status": {
+            "enum": [
+              "UNCONFIRMED",
+              "CONFIRMED",
+              "REVOKED"
+            ],
+            "title": "Rights Status",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "OWN",
+              "CLIENT_PROVIDED",
+              "LICENSED",
+              "AI_GENERATED"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "asset_id",
+          "asset_title",
+          "version_id",
+          "version_number",
+          "kind",
+          "source",
+          "license_note",
+          "rights_status",
+          "archived"
+        ],
+        "title": "VersionInputOut",
+        "type": "object"
+      },
+      "VersionMediaUrlIn": {
+        "additionalProperties": false,
+        "properties": {
+          "purpose": {
+            "enum": [
+              "PLAY",
+              "DOWNLOAD"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          }
+        },
+        "required": [
+          "purpose"
+        ],
+        "title": "VersionMediaUrlIn",
+        "type": "object"
+      },
+      "VersionOut": {
+        "description": "A version of the project's output: the video one successful render made. Never changed or deleted.",
+        "properties": {
+          "approved": {
+            "description": "This is the project's approved version.",
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "display_height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Height"
+          },
+          "display_width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Width"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "has_audio": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Audio"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "latest": {
+            "description": "This is the newest version, the one a review decides on.",
+            "title": "Latest",
+            "type": "boolean"
+          },
+          "profile": {
+            "title": "Profile",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "render_id": {
+            "format": "uuid",
+            "title": "Render Id",
+            "type": "string"
+          },
+          "requested_by": {
+            "$ref": "#/components/schemas/UserRef",
+            "description": "Who requested the render that made this version."
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "storyboard_id": {
+            "format": "uuid",
+            "title": "Storyboard Id",
+            "type": "string"
+          },
+          "storyboard_version": {
+            "title": "Storyboard Version",
+            "type": "integer"
+          },
+          "thumbnail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignedUrlOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "asset_id",
+          "version_number",
+          "render_id",
+          "storyboard_id",
+          "storyboard_version",
+          "profile",
+          "size_bytes",
+          "duration_seconds",
+          "display_width",
+          "display_height",
+          "has_audio",
+          "approved",
+          "latest",
+          "requested_by",
+          "created_at"
+        ],
+        "title": "VersionOut",
+        "type": "object"
+      },
+      "VersionPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VersionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "VersionPageOut",
         "type": "object"
       },
       "WorkerStatusOut": {
@@ -3543,6 +6672,563 @@
         ]
       }
     },
+    "/api/v1/assets": {
+      "get": {
+        "operationId": "list_assets_api_v1_assets_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "VIDEO",
+                    "IMAGE",
+                    "AUDIO",
+                    "RENDER_OUTPUT"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "PROCESSING",
+                    "READY",
+                    "QUARANTINED",
+                    "REJECTED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 400,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Archived",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Assets",
+        "tags": [
+          "assets"
+        ]
+      }
+    },
+    "/api/v1/assets/upload-intents": {
+      "post": {
+        "operationId": "create_upload_intent_api_v1_assets_upload_intents_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadIntentCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadIntentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Upload Intent",
+        "tags": [
+          "assets"
+        ]
+      }
+    },
+    "/api/v1/assets/upload-intents/{intent_id}/complete": {
+      "post": {
+        "operationId": "complete_upload_api_v1_assets_upload_intents__intent_id__complete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "intent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Intent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Complete Upload",
+        "tags": [
+          "assets"
+        ]
+      }
+    },
+    "/api/v1/assets/{asset_id}": {
+      "get": {
+        "operationId": "get_asset_api_v1_assets__asset_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Asset",
+        "tags": [
+          "assets"
+        ]
+      },
+      "patch": {
+        "operationId": "update_asset_api_v1_assets__asset_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Asset",
+        "tags": [
+          "assets"
+        ]
+      }
+    },
+    "/api/v1/assets/{asset_id}/archive": {
+      "post": {
+        "operationId": "archive_asset_api_v1_assets__asset_id__archive_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetArchive"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive Asset",
+        "tags": [
+          "assets"
+        ]
+      }
+    },
+    "/api/v1/assets/{asset_id}/original-url": {
+      "post": {
+        "operationId": "original_url_api_v1_assets__asset_id__original_url_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OriginalUrlIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedUrlOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Original Url",
+        "tags": [
+          "assets"
+        ]
+      }
+    },
+    "/api/v1/assets/{asset_id}/preview-url": {
+      "get": {
+        "operationId": "preview_url_api_v1_assets__asset_id__preview_url_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "variant",
+            "required": false,
+            "schema": {
+              "default": "preview",
+              "enum": [
+                "thumbnail",
+                "preview"
+              ],
+              "title": "Variant",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedUrlOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Url",
+        "tags": [
+          "assets"
+        ]
+      }
+    },
+    "/api/v1/assets/{asset_id}/rights": {
+      "post": {
+        "operationId": "decide_asset_rights_api_v1_assets__asset_id__rights_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RightsDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide Asset Rights",
+        "tags": [
+          "assets"
+        ]
+      }
+    },
     "/api/v1/audit-logs": {
       "get": {
         "operationId": "list_audit_logs_api_v1_audit_logs_get",
@@ -3856,6 +7542,1769 @@
         "summary": "Business Units",
         "tags": [
           "me"
+        ]
+      }
+    },
+    "/api/v1/creative-projects": {
+      "get": {
+        "operationId": "list_projects_api_v1_creative_projects_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "DRAFT",
+                    "BRIEF_APPROVED",
+                    "PLANNED",
+                    "GENERATING",
+                    "EDITING",
+                    "QA",
+                    "REVIEW",
+                    "APPROVED",
+                    "DELIVERED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreativeProjectPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Projects",
+        "tags": [
+          "creative-projects"
+        ]
+      },
+      "post": {
+        "operationId": "create_project_api_v1_creative_projects_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreativeProjectCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreativeProjectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Project",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}": {
+      "get": {
+        "operationId": "get_project_api_v1_creative_projects__project_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreativeProjectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Project",
+        "tags": [
+          "creative-projects"
+        ]
+      },
+      "patch": {
+        "operationId": "update_project_api_v1_creative_projects__project_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreativeProjectUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreativeProjectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Project",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/assets": {
+      "get": {
+        "operationId": "list_project_assets_api_v1_creative_projects__project_id__assets_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SelectedAssetListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Project Assets",
+        "tags": [
+          "creative-projects"
+        ]
+      },
+      "post": {
+        "operationId": "select_project_asset_api_v1_creative_projects__project_id__assets_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetSelectionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SelectedAssetOut"
+                }
+              }
+            },
+            "description": "The asset was already selected."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SelectedAssetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Select Project Asset",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/assets/{asset_id}": {
+      "delete": {
+        "operationId": "remove_project_asset_api_v1_creative_projects__project_id__assets__asset_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Project Asset",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/briefs": {
+      "get": {
+        "operationId": "list_briefs_api_v1_creative_projects__project_id__briefs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Briefs",
+        "tags": [
+          "creative-projects"
+        ]
+      },
+      "post": {
+        "operationId": "create_brief_api_v1_creative_projects__project_id__briefs_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BriefIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Brief",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/briefs/{brief_id}/approve": {
+      "post": {
+        "operationId": "approve_brief_api_v1_creative_projects__project_id__briefs__brief_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "brief_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brief Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefApprovalOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Brief",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/decisions": {
+      "get": {
+        "description": "The project's review decisions, newest first.",
+        "operationId": "list_decisions_api_v1_creative_projects__project_id__decisions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Decisions",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/deliveries": {
+      "get": {
+        "description": "The project's delivery links, newest first, without their secrets (``creative.read``).",
+        "operationId": "list_deliveries_api_v1_creative_projects__project_id__deliveries_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryLinkPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Deliveries",
+        "tags": [
+          "deliveries"
+        ]
+      },
+      "post": {
+        "description": "Make a link to the approved version (``deliveries.manage`` and a fresh MFA step-up). The response holds\nthe link's URL with its secret, this once; only the secret's hash is kept.",
+        "operationId": "create_delivery_api_v1_creative_projects__project_id__deliveries_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryCreatedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Delivery",
+        "tags": [
+          "deliveries"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/deliveries/{link_id}": {
+      "delete": {
+        "description": "Revoke a link at once and for good (``deliveries.manage``; no step-up). Revoking it again changes\nnothing.",
+        "operationId": "revoke_delivery_api_v1_creative_projects__project_id__deliveries__link_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Link Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryLinkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Delivery",
+        "tags": [
+          "deliveries"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/renders": {
+      "get": {
+        "operationId": "list_renders_api_v1_creative_projects__project_id__renders_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Renders",
+        "tags": [
+          "creative-projects"
+        ]
+      },
+      "post": {
+        "description": "Queue a render of a storyboard version; the media worker makes it. One render at a time per project\n(409 ``RENDER_ALREADY_ACTIVE``). The storyboard is checked again against the project's assets as they are\nnow (409 ``STORYBOARD_INVALID`` with ``field_errors``). A retry with the same ``Idempotency-Key`` returns\nthe same render (header ``Idempotent-Replayed: true``).",
+        "operationId": "request_render_api_v1_creative_projects__project_id__renders_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderRequestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderRequestedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Request Render",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/renders/{render_id}": {
+      "get": {
+        "operationId": "get_render_api_v1_creative_projects__project_id__renders__render_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "render_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Render Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderJobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Render",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/reopen": {
+      "post": {
+        "description": "Reopen an approved or delivered project for the next revision round (``creative.approve`` and a\nreason; 409 ``PROJECT_NOT_FINALIZED`` otherwise). It still names the version approved before.",
+        "operationId": "reopen_project_api_v1_creative_projects__project_id__reopen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequiredReasonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReopenedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reopen Project",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/reopenings": {
+      "get": {
+        "description": "The project's reopenings with their reasons, newest first.",
+        "operationId": "list_reopenings_api_v1_creative_projects__project_id__reopenings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReopeningPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Reopenings",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/storyboards": {
+      "get": {
+        "operationId": "list_storyboards_api_v1_creative_projects__project_id__storyboards_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoryboardPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Storyboards",
+        "tags": [
+          "creative-projects"
+        ]
+      },
+      "post": {
+        "description": "A new storyboard version. A timeline that does not fit the project's assets or the render limits is\na 409 ``STORYBOARD_INVALID`` whose ``field_errors`` name each problem (``scenes.2.out_s``).",
+        "operationId": "create_storyboard_api_v1_creative_projects__project_id__storyboards_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoryboardSpec"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoryboardCreatedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Storyboard",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/storyboards/{storyboard_id}": {
+      "get": {
+        "operationId": "get_storyboard_api_v1_creative_projects__project_id__storyboards__storyboard_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "storyboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Storyboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoryboardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Storyboard",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/versions": {
+      "get": {
+        "description": "The versions of the project's output, newest first: one per successful render.",
+        "operationId": "list_versions_api_v1_creative_projects__project_id__versions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Versions",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/versions/{version_id}": {
+      "get": {
+        "description": "A version with its QA report and the inputs it used, each with its asset's rights status now (needs\n``assets.read`` too).",
+        "operationId": "get_version_api_v1_creative_projects__project_id__versions__version_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Version",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/versions/{version_id}/comments": {
+      "get": {
+        "description": "The version's comments, oldest first.",
+        "operationId": "list_comments_api_v1_creative_projects__project_id__versions__version_id__comments_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Comments",
+        "tags": [
+          "creative-projects"
+        ]
+      },
+      "post": {
+        "description": "Comment on a version (``creative.edit``). A moment past its end is a 400 ``beyond_duration``.",
+        "operationId": "create_comment_api_v1_creative_projects__project_id__versions__version_id__comments_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Comment",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/versions/{version_id}/decisions": {
+      "post": {
+        "description": "Decide on the latest version of a project in review (``creative.approve``). 409\n``PROJECT_NOT_IN_REVIEW`` or ``VERSION_NOT_LATEST`` when there is nothing to decide on that version.",
+        "operationId": "decide_version_api_v1_creative_projects__project_id__versions__version_id__decisions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionResultOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide Version",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/versions/{version_id}/media-url": {
+      "post": {
+        "description": "A 5-minute URL for the version's video, to play (PLAY) or save (DOWNLOAD). Counts towards the hourly\nquota of full-resolution URLs (429 with ``Retry-After``) and is audited.",
+        "operationId": "version_media_url_api_v1_creative_projects__project_id__versions__version_id__media_url_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionMediaUrlIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedUrlOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Version Media Url",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/deliveries/{link_id}/redeem": {
+      "post": {
+        "description": "Public (no session): the page ``/d/<id>`` trades the link's secret for a signed URL that saves the\napproved version. The link, the version and the rights of its inputs are checked again now. Every\nrefusal is the same 404 ``DELIVERY_UNAVAILABLE``. Limits per address and per link answer 429, and 503\nwithout Redis.",
+        "operationId": "redeem_delivery_api_v1_deliveries__link_id__redeem_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Link Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RedeemIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RedeemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Redeem Delivery",
+        "tags": [
+          "deliveries"
         ]
       }
     },

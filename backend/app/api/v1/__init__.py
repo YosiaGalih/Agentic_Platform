@@ -6,8 +6,11 @@ from app.api.v1 import (
     agent_runs,
     agents,
     approvals,
+    assets,
     audit,
     auth,
+    creative_projects,
+    deliveries,
     me,
     notifications,
     office,
@@ -17,7 +20,22 @@ from app.api.v1 import (
 )
 
 api_router = APIRouter(prefix="/api/v1")
-for module in (auth, me, office, tasks, sessions, users, audit, agents, agent_runs, approvals, notifications):
+for module in (
+    auth,
+    me,
+    office,
+    tasks,
+    sessions,
+    users,
+    audit,
+    agents,
+    agent_runs,
+    approvals,
+    notifications,
+    assets,
+    creative_projects,
+    deliveries,
+):
     api_router.include_router(module.router)
 
 __all__ = ["api_router"]

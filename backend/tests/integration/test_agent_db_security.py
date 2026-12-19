@@ -20,8 +20,9 @@ from tests.conftest import TestDatabase
 
 # Tables with a business_unit_id column that deliberately have no RLS (docs/phase-1/DESIGN.md s9):
 # audit_logs (append-only, read through audit.read only), user_roles (identity data, read by the
-# authorizer before any unit is known) and agent_jobs (routing data only: ids and timing).
-RLS_EXEMPT = {"audit_logs", "user_roles", "agent_jobs"}
+# authorizer before any unit is known), agent_jobs and media_jobs (routing data only: ids and timing;
+# docs/phase-2/DESIGN.md s9).
+RLS_EXEMPT = {"audit_logs", "user_roles", "agent_jobs", "media_jobs"}
 HASH = "a" * 64
 
 

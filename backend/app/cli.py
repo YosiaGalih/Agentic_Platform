@@ -22,7 +22,13 @@ from sqlalchemy.pool import NullPool
 
 from app.api.v1.schemas import UserInvite
 from app.core.clock import SystemClock
-from app.core.config import ConfigurationError, Settings, load_settings, to_asyncpg_url
+from app.core.config import (
+    ConfigurationError,
+    Settings,
+    load_settings,
+    load_storage_init_settings,
+    to_asyncpg_url,
+)
 from app.domains.agents import registry
 from app.domains.audit.service import ActorType, AuditEvent, AuditWriter, Outcome
 from app.domains.audit.unit_of_work import UnitOfWork
@@ -30,6 +36,7 @@ from app.domains.audit.verify import verify_chain
 from app.domains.identity import rbac_sync
 from app.domains.identity.admin import USER_ADMIN_LOCK_KEY
 from app.domains.identity.policy import RoleCode, ScopeType
+from app.infrastructure import storage_admin
 from app.infrastructure.db import Database
 from app.infrastructure.models import BusinessUnit, User, UserRole
 
@@ -268,6 +275,8 @@ def build_openapi_document() -> dict[str, Any]:
         oidc_client_id="openapi-export",
         oidc_client_secret="openapi-export-only",  # noqa: S106  # nosec B106
         audit_hmac_keys="export:" + "A" * 43 + "=",
+        storage_endpoint_url="http://127.0.0.1:1",
+        storage_credentials="openapi-export:openapi-export-only",
         enable_api_docs=True,
         log_json=False,
         log_level="WARNING",
@@ -303,6 +312,45 @@ def cmd_check_config() -> int:
     return 0
 
 
+def cmd_storage_init() -> int:
+    """Create or update the storage accounts, buckets and bucket policies (storage-init one-shot)."""
+    try:
+        settings = load_storage_init_settings().ensure_valid()
+        report = storage_admin.provision(
+            endpoint_url=settings.storage_endpoint_url,
+            admin_url=settings.storage_admin_url,
+            region=settings.storage_region,
+            root=storage_admin.StorageAccount.parse(settings.storage_root_credentials, name="root"),
+            api=storage_admin.StorageAccount.parse(settings.storage_api_credentials, name="api"),
+            media=storage_admin.StorageAccount.parse(settings.storage_media_credentials, name="media"),
+        )
+    except ConfigurationError as exc:
+        _print({"command": "storage-init", "ok": False, "problems": exc.problems})
+        return 1
+    except ValidationError as exc:  # names the fields only: pydantic messages may quote the input
+        fields = sorted({str(error["loc"][0]).upper() for error in exc.errors() if error["loc"]})
+        _print(
+            {"command": "storage-init", "ok": False, "problems": [f"missing or invalid: {f}" for f in fields]}
+        )
+        return 1
+    except storage_admin.StorageProvisionError as exc:
+        _print({"command": "storage-init", "ok": False, "problems": [str(exc)]})
+        return 1
+    except Exception as exc:  # noqa: BLE001 - e.g. a missing secret file; the message may quote input
+        _print({"command": "storage-init", "ok": False, "problems": [type(exc).__name__]})
+        return 1
+    _print(
+        {
+            "command": "storage-init",
+            "ok": True,
+            "accounts": report.accounts,
+            "buckets": report.buckets,
+            "policies": list(report.policies),
+        }
+    )
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -316,6 +364,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     export = sub.add_parser("export-openapi", help="write the OpenAPI document")
     export.add_argument("--output", type=Path, default=Path("../api/openapi.v1.json"))
     sub.add_parser("check-config", help="validate configuration (never prints secret values)")
+    sub.add_parser("storage-init", help="create or update storage accounts, buckets and policies (root key)")
     args = parser.parse_args(argv)
 
     if args.command == "sync-rbac":
@@ -332,6 +381,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return cmd_export_openapi(args.output)
     if args.command == "check-config":
         return cmd_check_config()
+    if args.command == "storage-init":
+        return cmd_storage_init()
     parser.error("unknown command")
     return 2
 

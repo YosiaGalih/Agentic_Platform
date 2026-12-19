@@ -67,7 +67,7 @@ def decision_denial(
             return "permission_denied"
     elif not decider.can_in_business_unit(Permission.APPROVALS_DECIDE, business_unit_id):
         return "permission_denied"
-    if not decider.can_in_business_unit(tool.permission, business_unit_id):
+    if not all(decider.can_in_business_unit(p, business_unit_id) for p in tool.permissions):
         return "tool_permission_denied"
     return None
 

@@ -13,7 +13,12 @@ services:
   worker:
     environment:
       AGENT_PROVIDER: anthropic
-    secrets: [database_url, audit_hmac_keys, anthropic_api_key]
+    # The full list, repeated from docker-compose.yml: the worker keeps its own database role (kbt_agent_worker).
+    secrets:
+      - source: agent_worker_database_url
+        target: database_url
+      - audit_hmac_keys
+      - anthropic_api_key
     networks: [data, worker_egress]
 
 networks:

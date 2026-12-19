@@ -21,7 +21,7 @@ from app.domains.agents.canonical import payload_hash
 from app.domains.agents.guards import preflight, requester_actor
 from app.domains.agents.lifecycle import agent_actor, fail_run, finish_run, lock_run, touch
 from app.domains.agents.pricing import SCRIPTED_MODEL_ID, estimate_input_tokens, worst_case_cost
-from app.domains.agents.prompts import render_task_brief, system_prompt
+from app.domains.agents.prompts import prompt_fingerprint, render_task_brief, run_prompt
 from app.domains.agents.providers.base import PlanRequest, PlanResponse, ProviderError, ToolProposal
 from app.domains.agents.registry import AgentSpec, resolve_model
 from app.domains.agents.runtime import TransientJobError, WorkerContext
@@ -43,6 +43,15 @@ class Prepared:
     spec: AgentSpec
     request: PlanRequest
     reservation: budget.Reservation
+
+    def sent(self) -> dict[str, Any]:
+        """For the audit, what the model was sent. Run creation fingerprints the prompt with the requester's
+        permissions at that time; the planner offers the tools their permissions allow when it plans
+        (``tools.offered_tools``), so each model call records both."""
+        return {
+            "prompt_sha256": prompt_fingerprint(self.request.system_prompt, self.request.tools),
+            "offered_tools": [str(tool.get("name")) for tool in self.request.tools],
+        }
 
 
 @dataclass(frozen=True)
@@ -68,6 +77,7 @@ def evaluate(
     actor: Actor | None,
     business_unit_id: uuid.UUID,
     now: datetime,
+    snapshot: Mapping[str, Any],
 ) -> Evaluation:
     name = proposal.name if isinstance(proposal.name, str) else ""
     tool = TOOLS.get(name) if name in spec.allowed_tools and name not in PROHIBITED_TOOL_NAMES else None
@@ -86,8 +96,11 @@ def evaluate(
     except ToolArgsInvalid as exc:
         return Evaluation(name, tool, _untrusted_input(proposal.input), PolicyDecision.DENY, exc.reason, None)
     normalized = args.model_dump(mode="json")
-    if actor is None or not actor.can_in_business_unit(tool.permission, business_unit_id):
+    if actor is None or not all(actor.can_in_business_unit(p, business_unit_id) for p in tool.permissions):
         return Evaluation(name, tool, normalized, PolicyDecision.DENY, "requester_lacks_permission", None)
+    violation = tool.precondition(snapshot) if tool.precondition is not None else None
+    if violation:  # e.g. a drafting tool for a task without a creative project
+        return Evaluation(name, tool, normalized, PolicyDecision.DENY, f"business_rule:{violation}", None)
     decision = PolicyDecision.REQUIRES_APPROVAL if tool.requires_approval else PolicyDecision.ALLOW
     return Evaluation(name, tool, normalized, decision, None, tool.summarize(args))
 
@@ -113,15 +126,18 @@ class Planner:
         await self._record(job, prepared, response)
 
     # ------------------------------------------------------------------ transaction 1
-    def _build_request(self, run: AgentRun, spec: AgentSpec) -> tuple[PlanRequest, str]:
+    def _build_request(self, run: AgentRun, spec: AgentSpec, requester: Actor) -> tuple[PlanRequest, str]:
         settings = self._ctx.settings
         scripted = self._ctx.provider.name == "scripted"
         model_id = SCRIPTED_MODEL_ID if scripted else resolve_model(spec.model_alias, settings)
+        system, tools = run_prompt(
+            spec, run.input_snapshot, requester=requester, business_unit_id=run.business_unit_id
+        )
         request = PlanRequest(
             model=model_id,
-            system_prompt=system_prompt(spec.prompt_version, max_tool_calls=spec.max_tool_calls),
+            system_prompt=system,
             user_message=render_task_brief(run.input_snapshot),
-            tools=tuple(TOOLS[name].api_definition() for name in spec.allowed_tools),
+            tools=tools,
             max_tokens=settings.agent_max_output_tokens,
             effort=settings.agent_effort,
             timeout_seconds=settings.agent_request_timeout_seconds,
@@ -148,18 +164,18 @@ class Planner:
                 await jobs.finish(session, job, now=now)
                 await uow.commit()
                 return None
-            failure, spec, _ = await preflight(session, run, now)
+            failure, spec, requester = await preflight(session, run, now)
             if (
                 failure is None
                 and spec is not None
                 and await budget.model_calls(session, run.id) >= spec.max_turns
             ):
                 failure = FailureCode.TURN_LIMIT_REACHED
-            if failure is not None or spec is None:
+            if failure is not None or spec is None or requester is None:
                 await fail_run(uow, run, code=failure or FailureCode.AGENT_DISABLED, now=now)
                 await uow.commit()
                 return None
-            request, model_id = self._build_request(run, spec)
+            request, model_id = self._build_request(run, spec, requester)
             try:
                 reservation = await budget.reserve(
                     session,
@@ -251,6 +267,7 @@ class Planner:
                         "request_sent": exc.request_sent,
                         "provider_request_id": exc.request_id,
                         "cost_usd": str(cost),
+                        **prepared.sent(),
                     },
                 )
             )
@@ -313,6 +330,7 @@ class Planner:
                         "ledger_settled": settled,
                         "provider_request_id": response.request_id,
                         "proposals": len(response.proposals),
+                        **prepared.sent(),
                     },
                 )
             )
@@ -344,7 +362,12 @@ class Planner:
         evaluations = []
         for index, proposal in enumerate(response.proposals[:MAX_RECORDED_STEPS], start=1):
             evaluation = evaluate(
-                proposal, spec=spec, actor=actor, business_unit_id=run.business_unit_id, now=now
+                proposal,
+                spec=spec,
+                actor=actor,
+                business_unit_id=run.business_unit_id,
+                now=now,
+                snapshot=run.input_snapshot,
             )
             if index > spec.max_tool_calls:
                 evaluation = Evaluation(

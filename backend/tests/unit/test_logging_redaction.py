@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import logging
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from app.core.logging import REDACTED, configure_logging, get_logger, redact, redact_text
+from app.infrastructure.storage import s3_client
 
 JWT = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlLXZhbHVl"
 ANTHROPIC_KEY = "sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
@@ -91,3 +93,26 @@ def test_records_seen_by_other_handlers_are_already_redacted(caplog: pytest.LogC
     assert "handoff" in raw
     assert JWT not in raw
     assert ANTHROPIC_KEY not in raw
+
+
+def test_client_libraries_stay_quiet_at_debug(capsys: pytest.CaptureFixture[str]) -> None:
+    """botocore logs the signature of every request it signs at DEBUG, presigned URLs included; a DEBUG
+    deployment must not write storage signatures (5-minute credentials) into its logs."""
+    configure_logging("DEBUG", json=True)
+    get_logger("test").debug("debug_is_on")
+    client = s3_client(
+        "http://localhost:3000",
+        access_key="logging-test-access",
+        secret="logging-test-secret",
+        region="us-east-1",
+    )
+    url = client.generate_presigned_url(
+        "get_object", Params={"Bucket": "kbt-media", "Key": "unit/asset/original.mp4"}, ExpiresIn=300
+    )
+    signature = parse_qs(urlsplit(url).query)["X-Amz-Signature"][0]
+    output = capsys.readouterr()
+    rendered = output.out + output.err
+    assert "debug_is_on" in rendered  # the application's own DEBUG lines still come through
+    assert signature not in rendered
+    for name in ("boto3", "botocore", "s3transfer", "urllib3", "httpx", "httpcore", "anthropic"):
+        assert logging.getLogger(name).getEffectiveLevel() >= logging.WARNING, name

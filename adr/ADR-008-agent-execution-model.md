@@ -37,3 +37,27 @@ membuat biaya per run sulit dibatasi.
 - (+) Biaya per run terprediksi (satu panggilan, maksimal tiga percobaan).
 - (−) Model tidak bisa bereaksi terhadap hasil langkah sebelumnya; rencana bergantung pada brief saja.
 - (−) Penyimpangan sadar dari blueprint §6.3 langkah 8–9 untuk Phase 1; harus ditinjau di awal Phase 2.
+
+## Addendum — tinjauan awal Phase 2 (2026-12-13)
+- Status: Accepted (Phase 2). Terkait: `docs/phase-2/DESIGN.md` §11, §19 #18; IMPLEMENTATION_PLAN Task 10.
+
+**Keputusan: satu panggilan model per run tetap berlaku di Phase 2, tanpa loop observasi.** Tool Phase 2 hanya
+menyusun draf (`draft_creative_brief`, `draft_storyboard`). Yang dibutuhkan model untuk menyusunnya (brief
+proyek dan katalog aset terpilih) diberikan di awal sebagai blok data berlabel tak tepercaya, bukan sebagai
+hasil tool. Jadi belum ada tool baca yang hasilnya memang dibutuhkan model di tengah run, dan loop observasi
+hanya akan menambah kanal injection kedua. Tinjauan ini diulang bila ada tool baca seperti itu.
+
+**Tambahan: tool yang ditawarkan per run.**
+- Model hanya ditawari tool yang izinnya dipegang peminta di unit run dan yang prasyaratnya dipenuhi snapshot
+  run (tool kreatif butuh proyek). Panduan proyek video di system prompt hanya ada bersama tool kreatif.
+- Ini **mempersempit yang dilihat model dan tidak mengotorisasi apa pun**: planner dan executor tetap
+  memeriksa setiap usulan dengan aturan keputusan 2 dan 3. Usulan tool yang tidak ditawarkan tetap ditolak
+  seperti usulan terlarang lain.
+- Audit `agent.model.call` mencatat tool yang ditawarkan dan fingerprint prompt yang dikirim.
+- Alasannya biaya dan fokus: tanpa penyempitan ini, setiap run membawa skema tool kreatif, dan run biasa
+  kehilangan ruang retry dalam budget run (addendum ADR-011).
+
+**Konsekuensi tambahan:**
+- (+) Proyek ditentukan server dari task, bukan oleh model; render, review, dan delivery tidak tersedia untuk
+  agent.
+- (−) Model tidak melihat hasil draf yang ditolak validasi bisnis; run gagal dan orang menyusun ulang.

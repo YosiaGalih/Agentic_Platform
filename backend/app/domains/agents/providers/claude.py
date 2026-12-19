@@ -64,12 +64,13 @@ class ClaudeProvider:
                 {"type": "text", "text": request.system_prompt, "cache_control": {"type": "ephemeral"}}
             ],
             "messages": [{"role": "user", "content": request.user_message}],
-            "tools": [dict(tool) for tool in request.tools],
-            # Opus 5.5 rejects forced tool_choice; strict tools keep arguments schema-valid.
-            "tool_choice": {"type": "auto"},
             "thinking": {"type": "adaptive"},
             "output_config": {"effort": request.effort},
         }
+        if request.tools:  # a requester may be offered no tool (tools.offered_tools): then send neither
+            params["tools"] = [dict(tool) for tool in request.tools]
+            # Opus 5.5 rejects forced tool_choice; strict tools keep arguments schema-valid.
+            params["tool_choice"] = {"type": "auto"}
         if request.refusal_fallback:
             params["betas"] = [REFUSAL_FALLBACK_BETA]
             params["fallbacks"] = "default"
