@@ -28,10 +28,12 @@ One job, in order, each step failing closed:
    render and appends the audit event.
 
 A render that fails at any point after the request ends FAILED or QA_FAILED with its code: no version, the
-project back to EDITING, the requester notified, an audit event, and whatever an earlier attempt stored under
-the render's keys removed (best effort). A render whose job dies (retries used up, a bug, a lost worker) is
-failed by ``fail`` (``RENDER_UNAVAILABLE`` or ``RENDER_ERROR``); ``stranded`` finds the active renders that
-no job will finish, and the worker's reclaim fails them, so no project stays in QA for good.
+project back to EDITING (back to REVIEW when its latest version is still undecided: the render was requested
+in review, and that version is still the one to decide on), the requester notified, an audit event, and
+whatever an earlier attempt stored under the render's keys removed (best effort). A render whose job dies
+(retries used up, a bug, a lost worker) is failed by ``fail`` (``RENDER_UNAVAILABLE`` or ``RENDER_ERROR``);
+``stranded`` finds the active renders that no job will finish, and the worker's reclaim fails them, so no
+project stays in QA for good.
 
 Transient failures (storage, clamd, the sandbox, the spool) raise ``TransientMediaError`` and the job is
 retried. A rendered version is never SCANNING: it is written once, CLEAN, in the transaction that records it.
@@ -88,6 +90,7 @@ from app.infrastructure.models import (
     CreativeProject,
     MediaJob,
     RenderJob,
+    ReviewDecision,
     Storyboard,
     VersionInput,
 )
@@ -641,7 +644,7 @@ class RenderProcessor:
 
     async def fail(self, *, business_unit_id: uuid.UUID, render_id: uuid.UUID, code: str) -> bool:
         """Fail a render whose job is dead (retries used up, a bug, a lost worker). True when it was still
-        active; the project goes back to EDITING."""
+        active; the project goes back as any failed render's does (``_status_after_failure``)."""
         target = await self._load_target(business_unit_id, render_id)
         if target is None or target.status not in ACTIVE_RENDER_VALUES:
             return False
@@ -1085,6 +1088,9 @@ class RenderProcessor:
         asset.updated_at = now
         if not created:
             asset.version += 1
+        # Before the project moves: app.guard_project_update lets the worker into REVIEW only with an
+        # undecided current version to review.
+        await session.flush()
         render.status = RenderStatus.SUCCEEDED.value
         render.output_version_id = version.id
         render.qa_report = result.qa_report.model_dump(mode="json")
@@ -1143,9 +1149,10 @@ class RenderProcessor:
         render.finished_at = now
         render.updated_at = now
         status_from = project.status
-        if project.status == ProjectStatus.QA.value:
-            require_transition(project.status, ProjectStatus.EDITING)
-            project.status = ProjectStatus.EDITING.value
+        status_to = await _status_after_failure(session, project)
+        if status_to is not None:
+            require_transition(project.status, status_to)
+            project.status = status_to.value
             project.version += 1
             project.updated_at = now
         await session.flush()
@@ -1199,6 +1206,29 @@ class RenderProcessor:
             RenderStatus.QA_FAILED.value,
         ):
             await self._discard(current)
+
+
+async def _status_after_failure(session: AsyncSession, project: CreativeProject) -> ProjectStatus | None:
+    """Where a failed render leaves its project (DESIGN section 5.2); None: where it is. Back in REVIEW while
+    the output's current version is undecided: the render was requested in review (one active render per
+    project; a decision needs REVIEW, so nothing decided it meanwhile) and that version is still the one to
+    decide on. Otherwise QA goes back to EDITING, and a render that failed before QA leaves EDITING as it is:
+    no version yet, or the latest was decided (changes requested, or approved and reopened)."""
+    status = parse_status(project.status)
+    if status not in (ProjectStatus.EDITING, ProjectStatus.QA):
+        return None
+    if project.output_asset_id is not None:
+        decided = select(ReviewDecision.id).where(ReviewDecision.version_id == Asset.current_version_id)
+        awaiting = await session.execute(
+            select(Asset.id).where(
+                Asset.id == project.output_asset_id,
+                Asset.current_version_id.is_not(None),
+                ~decided.exists(),
+            )
+        )
+        if awaiting.first() is not None:
+            return ProjectStatus.REVIEW
+    return ProjectStatus.EDITING if status is ProjectStatus.QA else None
 
 
 async def _locked_project(session: AsyncSession, project_id: uuid.UUID) -> CreativeProject | None:

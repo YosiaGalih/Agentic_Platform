@@ -244,7 +244,7 @@ class MediaWorker:
         self, kind: MediaJobKind, unit_id: uuid.UUID | None, target_id: uuid.UUID | None, *, transient: bool
     ) -> None:
         """Fail what a dead job was for: an upload's version is rejected, a render fails and its project goes
-        back to EDITING. PURGE jobs have no target."""
+        back to EDITING (to REVIEW while its latest version is undecided). PURGE jobs have no target."""
         codes = DEAD_JOB_CODES.get(kind)
         if codes is None or unit_id is None or target_id is None:
             return

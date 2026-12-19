@@ -24,10 +24,12 @@ HASH = "b" * 64
 STATUSES = tuple(status.value for status in ProjectStatus)
 # The only status changes each worker makes (docs/phase-2/DESIGN.md sections 5.2 and 9). The agent worker's
 # first storyboard plans a project whose brief was approved (``add_storyboard_version``); the media worker
-# starts QA, then passes or fails it (``RenderProcessor``). Everything else is a person's decision, made
-# through the API.
+# starts QA, then passes or fails it (``RenderProcessor``). A failed render requested in review puts the
+# project back in review (from QA or, failed before QA, from EDITING), and only while the version under review
+# is undecided (``REVIEW_MOVES``). Everything else is a person's decision, made through the API.
 AGENT_MOVES = frozenset({("BRIEF_APPROVED", "PLANNED")})
-MEDIA_MOVES = frozenset({("EDITING", "QA"), ("QA", "REVIEW"), ("QA", "EDITING")})
+REVIEW_MOVES = frozenset({("QA", "REVIEW"), ("EDITING", "REVIEW")})
+MEDIA_MOVES = frozenset({("EDITING", "QA"), ("QA", "EDITING")}) | REVIEW_MOVES
 MOVE = "UPDATE app.creative_projects SET status = $2, updated_at = now(), version = version + 1 WHERE id = $1"
 PHASE2_UNIT_TABLES = {
     "creative_projects",
@@ -563,6 +565,8 @@ async def test_media_role_does_its_job(media_db: asyncpg.Connection, studio: dic
         "SELECT * FROM app.delivery_links",
         "INSERT INTO app.delivery_links (id) VALUES (gen_random_uuid())",
         "INSERT INTO app.review_decisions (id) VALUES (gen_random_uuid())",
+        "SELECT * FROM app.review_decisions",
+        "SELECT decision, reason, decided_by FROM app.review_decisions",
         "SELECT * FROM app.project_reopenings",
         "INSERT INTO app.project_reopenings (id) VALUES (gen_random_uuid())",
         "SELECT * FROM app.agent_runs",
@@ -579,14 +583,37 @@ async def test_media_role_cannot_touch_what_it_is_not_trusted_with(
         await media_db.execute(statement)
 
 
+async def _name_output(admin_db: asyncpg.Connection, unit: dict[str, Any]) -> None:
+    """The unit's clip stands in for the project's render output (as superuser, which the guard does not
+    hold): the guard asks only whether the output's current version was decided."""
+    await admin_db.execute(
+        "UPDATE app.creative_projects SET output_asset_id = $2 WHERE id = $1", unit["project"], unit["asset"]
+    )
+
+
+async def _decide(admin_db: asyncpg.Connection, studio: dict[str, Any], unit: dict[str, Any]) -> None:
+    """A reviewer's decision on the unit's version (as superuser)."""
+    await admin_db.execute(
+        "INSERT INTO app.review_decisions (id, business_unit_id, project_id, version_id, decision, reason, "
+        "revision_round, decided_by, created_at) VALUES (gen_random_uuid(), $1, $2, $3, 'REQUEST_CHANGES', "
+        "'Logo kurang besar', 0, $4, now())",
+        unit["unit"],
+        unit["project"],
+        unit["version"],
+        studio["user"],
+    )
+
+
 async def test_media_worker_moves_a_project_only_through_qa(
     media_db: asyncpg.Connection, admin_db: asyncpg.Connection, studio: dict[str, Any]
 ) -> None:
-    """A render starts QA, then passes it (REVIEW) or fails it (back to EDITING). The media worker's column
-    grant cannot say which values it writes: a trigger holds its role to those moves, so no bug in the
-    worker approves, delivers or reopens a project, starts a render or skips QA. A reopened project still
-    names its approved version, so the approval check constraint alone would not stop it."""
+    """A render starts QA, then passes it (REVIEW) or fails it (back to EDITING, or back to REVIEW when it was
+    requested in review). The media worker's column grant cannot say which values it writes: a trigger holds
+    its role to those moves, so no bug in the worker approves, delivers or reopens a project, starts a render
+    or skips QA. A reopened project still names its approved version, so the approval check constraint alone
+    would not stop it."""
     stock = studio["units"]["STOCK_VIDEO"]
+    await _name_output(admin_db, stock)  # with a version still to review: REVIEW_MOVES are allowed
     for current in STATUSES:
         for target in STATUSES:
             await _set_status(admin_db, stock, current)
@@ -600,6 +627,43 @@ async def test_media_worker_moves_a_project_only_through_qa(
                 ):
                     async with media_db.transaction():
                         await media_db.execute(MOVE, stock["project"], target)
+
+
+@pytest.mark.parametrize("output", ["none", "decided"])
+async def test_media_worker_puts_a_project_in_review_only_with_a_version_to_review(
+    media_db: asyncpg.Connection, admin_db: asyncpg.Connection, studio: dict[str, Any], output: str
+) -> None:
+    """Into REVIEW only while the output's current version is undecided: not before the first version, and
+    not once a reviewer decided on it (changes requested, or approved and reopened), so no bug in the worker
+    puts a decided version back in front of a reviewer."""
+    stock = studio["units"]["STOCK_VIDEO"]
+    if output == "decided":
+        await _name_output(admin_db, stock)
+        await _decide(admin_db, studio, stock)
+    for current, target in sorted(REVIEW_MOVES):
+        await _set_status(admin_db, stock, current)
+        async with media_db.transaction():
+            await _in_unit(media_db, stock["unit"])
+            with pytest.raises(
+                Denied, match=f"media worker may not move a project from {current} to {target}"
+            ):
+                await media_db.execute(MOVE, stock["project"], target)
+
+
+async def test_media_role_reads_only_which_versions_were_decided(
+    media_db: asyncpg.Connection, admin_db: asyncpg.Connection, studio: dict[str, Any]
+) -> None:
+    """The guard reads decisions as the media worker: it sees which versions were decided in its unit
+    (row-level security), never what was decided, why, or by whom."""
+    stock, client = studio["units"]["STOCK_VIDEO"], studio["units"]["CLIENT_SERVICES"]
+    for unit in (stock, client):
+        await _decide(admin_db, studio, unit)
+    async with media_db.transaction():
+        await _in_unit(media_db, stock["unit"])
+        rows = await media_db.fetch("SELECT id, business_unit_id, version_id FROM app.review_decisions")
+        assert [(row["business_unit_id"], row["version_id"]) for row in rows] == [
+            (stock["unit"], stock["version"])
+        ]
 
 
 async def test_media_worker_names_a_render_output_once(

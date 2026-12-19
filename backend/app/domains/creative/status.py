@@ -1,8 +1,10 @@
 """The creative project state machine (docs/phase-2/DESIGN.md section 5.2).
 
 ``DRAFT -> BRIEF_APPROVED -> PLANNED -> EDITING -> QA -> REVIEW -> APPROVED -> DELIVERED``, with
-``QA -> EDITING`` (QA failed), ``REVIEW -> EDITING`` (changes requested) and reopening
-(``APPROVED|DELIVERED -> EDITING``, with ``creative.approve`` and a reason). ``GENERATING`` is reserved:
+``QA -> EDITING`` (QA failed), ``REVIEW -> EDITING`` (changes requested, or a render requested in review),
+``EDITING -> REVIEW`` (that render failed before QA while the version under review is undecided; QA failed
+goes ``QA -> REVIEW`` then) and reopening (``APPROVED|DELIVERED -> EDITING``, with ``creative.approve`` and a
+reason). ``GENERATING`` is reserved:
 Phase 2 neither enters nor leaves it. Every other change is a 409, and so is a status this code does not
 know (fail closed).
 """
@@ -33,7 +35,7 @@ TRANSITIONS: Mapping[ProjectStatus, frozenset[ProjectStatus]] = {
     _S.BRIEF_APPROVED: frozenset({_S.PLANNED}),
     _S.PLANNED: frozenset({_S.EDITING}),
     _S.GENERATING: frozenset(),
-    _S.EDITING: frozenset({_S.QA}),
+    _S.EDITING: frozenset({_S.QA, _S.REVIEW}),
     _S.QA: frozenset({_S.REVIEW, _S.EDITING}),
     _S.REVIEW: frozenset({_S.APPROVED, _S.EDITING}),
     _S.APPROVED: frozenset({_S.DELIVERED, _S.EDITING}),

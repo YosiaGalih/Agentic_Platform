@@ -141,6 +141,7 @@ function deliveryLink(overrides: Partial<DeliveryLink> = {}): DeliveryLink {
     version_number: 2,
     label: 'Tim pemasaran klien',
     state: 'ACTIVE',
+    blocked_reason: null,
     expires_at: '2026-01-05T00:00:00Z',
     max_downloads: 5,
     download_count: 0,
@@ -820,6 +821,31 @@ describe('Delivery tab', () => {
     expect(superseded).toHaveTextContent('digantikan oleh versi yang baru disetujui');
     expect(expired).toHaveTextContent('Kedaluwarsa');
     expect(screen.queryByRole('button', { name: 'Cabut…' })).not.toBeInTheDocument();
+  });
+
+  it('says when an active link cannot be used yet, and why', async () => {
+    renderProject(
+      owner,
+      { ...approvedProject, status: 'DELIVERED' },
+      deliveryRoutes([
+        deliveryLink({ blocked_reason: 'RIGHTS_NOT_CONFIRMED' }),
+        deliveryLink({ id: 'd6d6d6d6-d6d6-4d6d-8d6d-d6d6d6d6d6d6', label: 'Klien lain', blocked_reason: 'SOMETHING_NEW' }),
+        deliveryLink({ id: 'd7d7d7d7-d7d7-4d7d-8d7d-d7d7d7d7d7d7', label: 'Siap' }),
+      ]),
+    );
+
+    const rows = await screen.findAllByTestId('delivery-link');
+    const [rights, unknown, ready] = rows as [HTMLElement, HTMLElement, HTMLElement];
+    expect(rows.map((row) => row.getAttribute('data-blocked'))).toEqual(['RIGHTS_NOT_CONFIRMED', 'SOMETHING_NEW', null]);
+    expect(rights).toHaveTextContent('Tertahan');
+    expect(rights).toHaveTextContent(
+      'Klien belum bisa mengunduh lewat link ini: hak pakai salah satu input belum dikonfirmasi.',
+    );
+    expect(unknown).toHaveTextContent('Klien belum bisa mengunduh lewat link ini: ada pemeriksaan yang belum terpenuhi.');
+    expect(ready).not.toHaveTextContent('Tertahan');
+    expect(ready).not.toHaveTextContent('Klien belum bisa mengunduh');
+    // Still active: it can be revoked, as any active link.
+    expect(screen.getAllByRole('button', { name: 'Cabut…' })).toHaveLength(3);
   });
 
   it('shows the links to someone without deliveries.manage, with no way to make or revoke one', async () => {

@@ -34,6 +34,7 @@ def link_out(link: LinkView) -> DeliveryLinkOut:
         version_number=link.version_number,
         label=link.label,
         state=link.state,  # a LinkState value
+        blocked_reason=link.blocked_reason,  # a LinkBlock value
         expires_at=link.expires_at,
         max_downloads=link.max_downloads,
         download_count=link.download_count,

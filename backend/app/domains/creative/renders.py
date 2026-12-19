@@ -14,7 +14,8 @@ queues it here; the media worker renders it in the sandbox, runs QA and records 
   (``inputs_too_large`` included). The media worker checks once more when the render starts.
 * The project's content must not be finalized; ``PLANNED`` and ``REVIEW`` go to ``EDITING``, which stays
   ``EDITING``. Requesting a render from ``REVIEW`` does not start a revision round (a decision does,
-  Task 14). The render's profile is the storyboard's.
+  Task 14), and if that render fails the project goes back to ``REVIEW`` (the version under review is still
+  undecided). The render's profile is the storyboard's.
 * The API's database role may only insert a QUEUED render with nothing the worker finds out (grant and
   restrictive policy): how a render ends is the worker's to say.
 * Reading needs ``creative.read``; renders are listed newest first.

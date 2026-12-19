@@ -1,8 +1,9 @@
 """RENDER jobs in the media worker (docs/phase-2/DESIGN.md sections 5.2, 5.3 and 8;
 docs/phase-2/IMPLEMENTATION_PLAN.md Task 12): a storyboard requested through the API is rendered by the real
 sandbox, scanned by clamd, checked again by the worker and stored as the next version of the project's output,
-with its inputs recorded. Failures end the render with a code, the project back to EDITING, and nothing of the
-render left in storage.
+with its inputs recorded. Failures end the render with a code, the project back to EDITING (to REVIEW when
+the render was requested in review and its version is still undecided), and nothing of the render left in
+storage.
 
 The successful paths upload real media and run the real sandbox (``make test-services``); failures decided
 before the sandbox runs use assets written straight to the database (``tests/support/creative.py``)."""
@@ -41,6 +42,7 @@ from tests.support.creative import (
 )
 from tests.support.media import Factory, Uploader, keys_under, read_object
 from tests.support.storage import TestStorage
+from tests.support.versions import record_version
 
 F = sandbox.FIXTURES
 OUTPUT_NAMES = ("output.mp4", "thumb.jpg", "preview.mp4")
@@ -481,6 +483,117 @@ async def test_a_render_that_fails_qa_ends_with_its_report_and_no_version(
     metadata = event["safe_metadata"]
     assert (metadata["status"], metadata["failures"]) == ("QA_FAILED", ["QA_TOO_MUCH_BLACK"])
     assert (metadata["status_from"], metadata["status_to"]) == ("QA", "EDITING")
+
+
+# ------------------------------------------------------------------------ a render requested in review
+async def _decide(
+    reviewer: Member, project: dict[str, Any], version_id: uuid.UUID, decision: str, note: str | None = None
+) -> int:
+    body: dict[str, Any] = {"decision": decision} | ({} if note is None else {"note": note})
+    response = await reviewer.client.post(
+        f"{PROJECTS}/{project['id']}/versions/{version_id}/decisions", json=body
+    )
+    return response.status_code
+
+
+async def test_a_render_requested_in_review_that_fails_qa_puts_the_project_back_in_review(
+    creative: Member,
+    owner: Member,
+    admin_db: asyncpg.Connection,
+    make_context: Factory,
+    test_storage: TestStorage,
+) -> None:
+    """A version waits for review and another render is requested meanwhile (DESIGN section 5.2): when that
+    render fails, the version under review is still the latest and still undecided, so the project goes back
+    to REVIEW, where a reviewer can decide on it, not to EDITING, where nobody could."""
+    worker = MediaWorker(make_context())
+    uploader = Uploader(creative.client, creative.user.id, creative.unit, test_storage)
+    clip = await renderable(admin_db, creative)
+    black = await ingested(
+        worker, uploader, admin_db, media_files.png(64, 48, level=0), "hitam.png", "image/png", "IMAGE"
+    )
+    spec = {"profile": "vertical_1080p", "scenes": [video_scene(clip)]}
+    project, storyboard = await planned_project(creative, owner, clip, black, spec=spec)
+    first = await record_version(make_context(), await requested(creative, project, storyboard))
+    assert (await project_row(admin_db, project))["status"] == "REVIEW"
+    written = await creative.client.post(
+        f"{PROJECTS}/{project['id']}/storyboards",
+        json={"profile": "square_1080", "scenes": [photo_scene(black, duration_s=3)]},
+    )
+    assert written.status_code == 201, written.text
+    render_id = await requested(creative, project, written.json()["storyboard"])
+    assert (await project_row(admin_db, project))["status"] == "EDITING"
+
+    assert await worker.run_once()
+
+    render = await render_row(admin_db, render_id)
+    assert (render["status"], render["failure_code"]) == ("QA_FAILED", "QA_TOO_MUCH_BLACK")
+    stored = await project_row(admin_db, project)
+    assert stored["status"] == "REVIEW"
+    assert (
+        await admin_db.fetchval(
+            "SELECT current_version_id FROM app.assets WHERE id = $1", stored["output_asset_id"]
+        )
+        == first
+    )
+    failed = (await render_audit(admin_db, project))[-1]
+    assert (failed["action"], failed["reason_code"]) == ("creative.render.failed", "QA_TOO_MUCH_BLACK")
+    assert (failed["safe_metadata"]["status_from"], failed["safe_metadata"]["status_to"]) == ("QA", "REVIEW")
+    assert await _decide(owner, project, first, "APPROVE") == 201
+    assert (await project_row(admin_db, project))["approved_version_id"] == first
+
+
+async def test_a_render_requested_in_review_that_fails_before_qa_puts_the_project_back_in_review(
+    creative: Member, owner: Member, admin_db: asyncpg.Connection, make_context: Factory
+) -> None:
+    """Failed before QA (the project still EDITING): back to REVIEW as well."""
+    clip = await renderable(admin_db, creative)
+    project, storyboard = await planned_project(creative, owner, clip)
+    first = await record_version(make_context(), await requested(creative, project, storyboard))
+    render_id = await requested(creative, project, storyboard)
+
+    assert await MediaWorker(stand_in(make_context(), ensure_space_error=ValueError("a bug"))).run_once()
+
+    assert (await render_row(admin_db, render_id))["failure_code"] == "RENDER_ERROR"
+    assert (await project_row(admin_db, project))["status"] == "REVIEW"
+    failed = (await render_audit(admin_db, project))[-1]
+    assert (failed["safe_metadata"]["status_from"], failed["safe_metadata"]["status_to"]) == (
+        "EDITING",
+        "REVIEW",
+    )
+    assert await _decide(owner, project, first, "REQUEST_CHANGES", "Logo kurang besar") == 201
+    assert (await project_row(admin_db, project))["status"] == "EDITING"
+
+
+@pytest.mark.parametrize("decided", ["changes requested", "approved and reopened"])
+async def test_a_failed_render_after_a_decision_leaves_the_project_in_editing(
+    creative: Member, owner: Member, admin_db: asyncpg.Connection, make_context: Factory, decided: str
+) -> None:
+    """Once a reviewer decided on the latest version, the project waits for a new one in EDITING: a failed
+    render does not put a decided version back in front of a reviewer."""
+    clip = await renderable(admin_db, creative)
+    project, storyboard = await planned_project(creative, owner, clip)
+    first = await record_version(make_context(), await requested(creative, project, storyboard))
+    if decided == "changes requested":
+        assert await _decide(owner, project, first, "REQUEST_CHANGES", "Logo kurang besar") == 201
+    else:
+        assert await _decide(owner, project, first, "APPROVE") == 201
+        reopened = await owner.client.post(
+            f"{PROJECTS}/{project['id']}/reopen", json={"reason": "Klien minta warna logo diganti"}
+        )
+        assert reopened.status_code == 200, reopened.text
+    assert (await project_row(admin_db, project))["status"] == "EDITING"
+    render_id = await requested(creative, project, storyboard)
+
+    assert await MediaWorker(stand_in(make_context(), ensure_space_error=ValueError("a bug"))).run_once()
+
+    assert (await render_row(admin_db, render_id))["failure_code"] == "RENDER_ERROR"
+    assert (await project_row(admin_db, project))["status"] == "EDITING"
+    failed = (await render_audit(admin_db, project))[-1]
+    assert (failed["safe_metadata"]["status_from"], failed["safe_metadata"]["status_to"]) == (
+        "EDITING",
+        "EDITING",
+    )
 
 
 async def test_a_qa_pass_its_measures_contradict_fails_the_render_and_removes_what_was_stored(

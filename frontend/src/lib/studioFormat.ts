@@ -123,6 +123,13 @@ export const DELIVERY_STATE_TONES: Record<DeliveryLinkState, Tone> = {
   REVOKED: 'warning',
 };
 
+/** Why an active link cannot be used yet: the checks the download page makes beyond the link itself. */
+export const DELIVERY_BLOCK_LABELS: Record<string, string> = {
+  VERSION_NOT_APPROVED: 'proyek tidak lagi menyetujui versi ini',
+  FILE_NOT_READY: 'file versi ini tidak tersedia',
+  RIGHTS_NOT_CONFIRMED: 'hak pakai salah satu input belum dikonfirmasi',
+};
+
 /** Why a link was revoked: by hand, or because another version was approved. */
 export const REVOKE_REASON_LABELS: Record<string, string> = {
   MANUAL: 'dicabut manual',

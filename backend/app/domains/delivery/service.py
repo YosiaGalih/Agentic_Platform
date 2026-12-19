@@ -46,6 +46,7 @@ from app.domains.delivery.links import (
     MAX_EXPIRES_IN_HOURS,
     RevokeReason,
     active_link,
+    blocked_links,
     input_rights,
     link_event,
     link_state,
@@ -76,6 +77,7 @@ class LinkView:
     version_number: int
     label: str | None
     state: str
+    blocked_reason: str | None  # a LinkBlock value, ACTIVE links only
     expires_at: datetime
     max_downloads: int
     download_count: int
@@ -313,6 +315,7 @@ async def _link_views(
 ) -> builtins.list[LinkView]:
     people = {link.created_by for link, _ in rows} | {link.revoked_by for link, _ in rows if link.revoked_by}
     names = await user_names(session, people)
+    blocked = await blocked_links(session, [link for link, _ in rows], now)
     return [
         LinkView(
             id=link.id,
@@ -321,6 +324,7 @@ async def _link_views(
             version_number=number,
             label=link.label,
             state=link_state(link, now).value,
+            blocked_reason=blocked[link.id].value if link.id in blocked else None,
             expires_at=link.expires_at,
             max_downloads=link.max_downloads,
             download_count=link.download_count,

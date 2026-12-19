@@ -387,6 +387,62 @@ async def test_links_are_listed_without_their_secrets(
     ]
 
 
+BLOCKS = {
+    # What the redeem checks beyond the link itself, in its order (``redeem.py``): the list says which stops
+    # an ACTIVE link, so staff do not hand out a link that every client would find unavailable.
+    "VERSION_NOT_APPROVED": (
+        "UPDATE app.creative_projects SET status = 'EDITING', approved_version_id = NULL WHERE id = $1",
+        "project",
+    ),
+    "FILE_NOT_READY": (
+        "UPDATE app.asset_versions SET scan_status = 'REJECTED', reason_code = 'SCAN_FAILED' WHERE id = $1",
+        "version",
+    ),
+    "RIGHTS_NOT_CONFIRMED": ("UPDATE app.assets SET rights_status = 'REVOKED' WHERE id = $1", "clip"),
+}
+
+
+@pytest.mark.parametrize("reason", list(BLOCKS))
+async def test_the_list_says_what_stops_an_active_link(
+    creative: Member,
+    owner: Member,
+    viewer: Member,
+    admin_db: asyncpg.Connection,
+    make_context: Factory,
+    reason: str,
+) -> None:
+    project, _, version, clip = await approved_project(make_context, creative, owner, admin_db)
+    active, _ = await new_link(owner.client, project["id"], label="Klien")
+    revoked, _ = await new_link(owner.client, project["id"], label="Lama")
+    assert (await owner.client.delete(f"{deliveries(project['id'])}/{revoked['id']}")).status_code == 200
+    assert active["blocked_reason"] is None  # deliverable when it was made
+    statement, target = BLOCKS[reason]
+    await admin_db.execute(
+        statement, {"project": uuid.UUID(project["id"]), "version": version, "clip": clip.id}[target]
+    )
+
+    listed = {item["id"]: item for item in (await _list(viewer.client, project["id"]))["items"]}
+
+    assert (listed[active["id"]]["state"], listed[active["id"]]["blocked_reason"]) == ("ACTIVE", reason)
+    # A link that is not active says why in its state alone.
+    assert (listed[revoked["id"]]["state"], listed[revoked["id"]]["blocked_reason"]) == ("REVOKED", None)
+
+
+async def test_the_first_block_the_redeem_meets_is_the_one_listed(
+    creative: Member, owner: Member, admin_db: asyncpg.Connection, make_context: Factory
+) -> None:
+    project, _, version, clip = await approved_project(make_context, creative, owner, admin_db)
+    link, _ = await new_link(owner.client, project["id"])
+    for statement, target in BLOCKS.values():
+        await admin_db.execute(
+            statement, {"project": uuid.UUID(project["id"]), "version": version, "clip": clip.id}[target]
+        )
+
+    (item,) = (await _list(owner.client, project["id"]))["items"]
+
+    assert (item["id"], item["blocked_reason"]) == (link["id"], "VERSION_NOT_APPROVED")
+
+
 # ---------------------------------------------------------------------- revoking
 async def test_a_link_is_revoked_at_once_without_a_step_up(
     harness: Harness, creative: Member, owner: Member, admin_db: asyncpg.Connection, make_context: Factory

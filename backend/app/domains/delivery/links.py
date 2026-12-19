@@ -9,6 +9,9 @@ A link is delivered only while every input of its version has rights ``CONFIRMED
 when the link is made and again at every redeem. An input whose asset cannot be read counts as unconfirmed,
 and so does a version without inputs (fail closed).
 
+An ACTIVE link can still be refused by what the redeem checks beyond the link (``LinkBlock``, in the redeem's
+order): staff see it in the list (``blocked_links``), so they do not hand out a link no client can use.
+
 Approving a version revokes the project's active links to every other version (``SUPERSEDED``), in the
 approval's transaction and after its lock of the project row (lock order: the project, then its links), one
 ``delivery.link.revoked`` event per link. Metadata names the reason and ids, never the link's secret.
@@ -17,6 +20,7 @@ approval's transaction and after its lock of the project row (lock order: the pr
 from __future__ import annotations
 
 import uuid
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -28,7 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.domains.audit.service import ActorType, AuditEvent, Outcome
 from app.domains.audit.unit_of_work import UnitOfWork
 from app.domains.identity.principal import Principal
-from app.infrastructure.models import Asset, DeliveryLink, VersionInput
+from app.infrastructure.models import Asset, AssetVersion, CreativeProject, DeliveryLink, VersionInput
 
 MAX_ACTIVE_LINKS = 10  # per project
 DEFAULT_EXPIRES_IN_HOURS = 72
@@ -53,6 +57,17 @@ class LinkState(StrEnum):
     USED_UP = "USED_UP"
     EXPIRED = "EXPIRED"
     ACTIVE = "ACTIVE"
+
+
+class LinkBlock(StrEnum):
+    """What refuses an ACTIVE link's redeem beyond the link, the first that applies in the redeem's order."""
+
+    VERSION_NOT_APPROVED = "VERSION_NOT_APPROVED"  # the project approves another version, or none
+    FILE_NOT_READY = "FILE_NOT_READY"  # the version has no clean file
+    RIGHTS_NOT_CONFIRMED = "RIGHTS_NOT_CONFIRMED"  # an input's rights are not CONFIRMED now
+
+
+READY_SCAN_STATUS = "CLEAN"
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,18 +106,71 @@ def link_state(link: DeliveryLink, now: datetime) -> LinkState:
 async def input_rights(session: AsyncSession, version_id: uuid.UUID) -> InputRights:
     """How many of the version's inputs have rights ``CONFIRMED`` now, of how many. Every input recorded for
     the version counts; one whose asset this session cannot read is not confirmed."""
-    total, confirmed = (
-        await session.execute(
-            select(
-                func.count(VersionInput.input_version_id),
-                func.count(Asset.id).filter(Asset.rights_status == CONFIRMED),
-            )
-            .select_from(VersionInput)
-            .outerjoin(Asset, Asset.id == VersionInput.input_asset_id)
-            .where(VersionInput.output_version_id == version_id)
+    return (await versions_input_rights(session, [version_id]))[version_id]
+
+
+async def versions_input_rights(
+    session: AsyncSession, version_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, InputRights]:
+    """``input_rights`` of each version, in one query; a version without inputs has none confirmed of 0."""
+    rows = await session.execute(
+        select(
+            VersionInput.output_version_id,
+            func.count(VersionInput.input_version_id),
+            func.count(Asset.id).filter(Asset.rights_status == CONFIRMED),
         )
-    ).one()
-    return InputRights(confirmed=int(confirmed), total=int(total))
+        .select_from(VersionInput)
+        .outerjoin(Asset, Asset.id == VersionInput.input_asset_id)
+        .where(VersionInput.output_version_id.in_(set(version_ids)))
+        .group_by(VersionInput.output_version_id)
+    )
+    found = {
+        version_id: InputRights(confirmed=int(confirmed), total=int(total))
+        for version_id, total, confirmed in rows
+    }
+    return {
+        version_id: found.get(version_id, InputRights(confirmed=0, total=0)) for version_id in version_ids
+    }
+
+
+async def blocked_links(
+    session: AsyncSession, links: Sequence[DeliveryLink], now: datetime
+) -> dict[uuid.UUID, LinkBlock]:
+    """What refuses each ACTIVE link's redeem beyond the link (``LinkBlock``), as the redeem checks it now; a
+    link left out has nothing in its way, or is not active (its state says why). Three queries for any
+    number of links."""
+    active = [link for link in links if link_state(link, now) is LinkState.ACTIVE]
+    if not active:
+        return {}
+    approved = dict(
+        (
+            await session.execute(
+                select(CreativeProject.id, CreativeProject.approved_version_id).where(
+                    CreativeProject.id.in_({link.project_id for link in active})
+                )
+            )
+        ).all()
+    )
+    version_ids = {link.version_id for link in active}
+    ready = {
+        version_id
+        for version_id, scan_status, storage_key in await session.execute(
+            select(AssetVersion.id, AssetVersion.scan_status, AssetVersion.storage_key).where(
+                AssetVersion.id.in_(version_ids)
+            )
+        )
+        if scan_status == READY_SCAN_STATUS and storage_key is not None
+    }
+    rights = await versions_input_rights(session, version_ids)
+    blocked: dict[uuid.UUID, LinkBlock] = {}
+    for link in active:
+        if approved.get(link.project_id) != link.version_id:
+            blocked[link.id] = LinkBlock.VERSION_NOT_APPROVED
+        elif link.version_id not in ready:
+            blocked[link.id] = LinkBlock.FILE_NOT_READY
+        elif not rights[link.version_id].all_confirmed:
+            blocked[link.id] = LinkBlock.RIGHTS_NOT_CONFIRMED
+    return blocked
 
 
 async def links_to_supersede(

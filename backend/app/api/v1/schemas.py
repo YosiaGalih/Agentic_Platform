@@ -1124,6 +1124,7 @@ class ReopenedOut(BaseModel):
 
 # ---------------------------------------------------------------------- delivery (Task 15)
 DeliveryLinkStateName = Literal["ACTIVE", "EXPIRED", "USED_UP", "LOCKED", "REVOKED"]
+DeliveryLinkBlockName = Literal["VERSION_NOT_APPROVED", "FILE_NOT_READY", "RIGHTS_NOT_CONFIRMED"]
 RevokeReasonName = Literal["MANUAL", "SUPERSEDED"]
 
 
@@ -1153,6 +1154,11 @@ class DeliveryLinkOut(BaseModel):
     state: DeliveryLinkStateName = Field(
         description="The first that applies: REVOKED, LOCKED (too many wrong secrets), USED_UP, EXPIRED, "
         "else ACTIVE."
+    )
+    blocked_reason: DeliveryLinkBlockName | None = Field(
+        description="For an ACTIVE link, what refuses every redeem now beyond the link, the first that "
+        "applies: the project no longer approves its version, the version has no clean file, or an input's "
+        "rights are not confirmed. Null when nothing does, and for a link that is not active."
     )
     expires_at: datetime
     max_downloads: int

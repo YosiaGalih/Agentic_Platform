@@ -2253,6 +2253,23 @@
       "DeliveryLinkOut": {
         "description": "A delivery link, never with its secret: that is shown once, in the URL returned when the link is\nmade.",
         "properties": {
+          "blocked_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "VERSION_NOT_APPROVED",
+                  "FILE_NOT_READY",
+                  "RIGHTS_NOT_CONFIRMED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an ACTIVE link, what refuses every redeem now beyond the link, the first that applies: the project no longer approves its version, the version has no clean file, or an input's rights are not confirmed. Null when nothing does, and for a link that is not active.",
+            "title": "Blocked Reason"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -2389,6 +2406,7 @@
           "version_number",
           "label",
           "state",
+          "blocked_reason",
           "expires_at",
           "max_downloads",
           "download_count",

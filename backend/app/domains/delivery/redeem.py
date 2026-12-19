@@ -189,6 +189,7 @@ class RedeemService:
             state = link_state(link, now)
             if state is not LinkState.ACTIVE:
                 raise _Refused(_STATE_REASON[state])
+            # Beyond the link, in links.LinkBlock's order: the list shows staff the same reason.
             project = await session.get(CreativeProject, link.project_id)
             if project is None or project.approved_version_id != link.version_id:
                 raise _Refused(DenyReason.SUPERSEDED)

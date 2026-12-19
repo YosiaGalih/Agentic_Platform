@@ -21,6 +21,9 @@ ALLOWED = {
     (S.BRIEF_APPROVED, S.PLANNED),
     (S.PLANNED, S.EDITING),
     (S.EDITING, S.QA),
+    # A render requested in review that fails puts the project back in review, while the version under
+    # review is still undecided (the media worker only; app.guard_project_update holds it to that).
+    (S.EDITING, S.REVIEW),
     (S.QA, S.REVIEW),
     (S.QA, S.EDITING),
     (S.REVIEW, S.APPROVED),

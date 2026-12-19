@@ -10,6 +10,7 @@ import { useApiResource, usePaginatedList } from '@/lib/hooks';
 import { visibleText } from '@/lib/safeText';
 import {
   DELIVERABLE_STATUSES,
+  DELIVERY_BLOCK_LABELS,
   DELIVERY_STATE_LABELS,
   DELIVERY_STATE_TONES,
   describeStudioError,
@@ -243,6 +244,13 @@ function stateDetail(link: DeliveryLink): string {
   }
 }
 
+/** Why an active link cannot be used yet, as a sentence; null when nothing stops it. */
+function blockedDetail(link: DeliveryLink): string | null {
+  if (link.state !== 'ACTIVE' || !link.blocked_reason) return null;
+  const reason = own(DELIVERY_BLOCK_LABELS, link.blocked_reason) ?? 'ada pemeriksaan yang belum terpenuhi';
+  return `Klien belum bisa mengunduh lewat link ini: ${reason}.`;
+}
+
 function LinkRow({
   link,
   projectId,
@@ -263,6 +271,7 @@ function LinkRow({
   const cancelButton = useRef<HTMLButtonElement>(null);
   /** Where focus goes once the question closes: back to "Cabut…", or to the row that now says "Dicabut". */
   const focusAfterQuestion = useRef<'revoke-button' | 'row' | null>(null);
+  const blocked = blockedDetail(link);
 
   // The question takes the place of the button that asked it, so focus moves with it: to its safe answer
   // when it opens, and back when it closes.
@@ -304,12 +313,14 @@ function LinkRow({
       className="rounded-lg border border-white/10 bg-slate-950/40 p-3 text-sm"
       data-testid="delivery-link"
       data-state={link.state}
+      data-blocked={blocked ? link.blocked_reason : undefined}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="truncate font-medium text-white">{link.label ? visibleText(link.label) : 'Tanpa label'}</span>
           <span className="text-xs text-slate-400">v{link.version_number}</span>
           <Chip tone={tone(DELIVERY_STATE_TONES, link.state)}>{labelOf(DELIVERY_STATE_LABELS, link.state)}</Chip>
+          {blocked ? <Chip tone="warning">Tertahan</Chip> : null}
         </div>
         {canRevoke && link.state === 'ACTIVE' && !confirming ? (
           <button ref={revokeButton} type="button" className={buttonClass.secondary} onClick={() => setConfirming(true)}>
@@ -322,6 +333,7 @@ function LinkRow({
         {link.last_redeemed_at ? ` · terakhir diunduh ${formatDateTime(link.last_redeemed_at)}` : ''}
         {link.failed_attempts > 0 ? ` · ${link.failed_attempts} percobaan dengan kode salah` : ''}
       </p>
+      {blocked ? <p className="mt-1 text-xs text-amber-200">{blocked}</p> : null}
       <p className="mt-1 text-xs text-slate-500">
         Dibuat oleh {visibleText(link.created_by.display_name)}, {formatDateTime(link.created_at)}
       </p>
