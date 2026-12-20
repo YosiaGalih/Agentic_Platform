@@ -14,8 +14,11 @@ import type { Page, StockIdea, StockItemDetail } from '@/lib/types';
 
 import { buttonClass, ErrorBanner, inputClass, labelClass } from '../ui';
 
-/** Ideas an item may be linked to (DESIGN section 5.1): accepted, or already in production. */
-const OPEN_IDEA_STATUSES = new Set(['ACCEPTED', 'IN_PRODUCTION']);
+/**
+ * Ideas an item may be linked to (DESIGN section 5.1): accepted, or already in production. Each status is asked
+ * for on its own, so the API's filter (not a page of the newest ideas) decides what the picker offers.
+ */
+const IDEA_LIMIT = 100;
 
 /**
  * "Jadikan item stock": offers one clean video version of a STOCK_VIDEO unit (an upload's current version or
@@ -30,15 +33,20 @@ export function MakeStockItem({ assetVersionId, businessUnitId }: { assetVersion
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
   const allowed = canEditStock(me, businessUnitId);
-  const ideas = useApiResource<Page<StockIdea>>(open && allowed ? '/api/v1/stock/ideas' : null, {
+  const path = open && allowed ? '/api/v1/stock/ideas' : null;
+  const accepted = useApiResource<Page<StockIdea>>(path, { business_unit_id: businessUnitId, status: 'ACCEPTED', limit: IDEA_LIMIT });
+  const inProduction = useApiResource<Page<StockIdea>>(path, {
     business_unit_id: businessUnitId,
-    limit: 100,
+    status: 'IN_PRODUCTION',
+    limit: IDEA_LIMIT,
   });
 
   if (!allowed) {
     return null;
   }
-  const openIdeas = (ideas.data?.items ?? []).filter((idea) => OPEN_IDEA_STATUSES.has(idea.status));
+  const openIdeas = [...(accepted.data?.items ?? []), ...(inProduction.data?.items ?? [])];
+  const loadingIdeas = accepted.loading || inProduction.loading;
+  const ideasError = accepted.error ?? inProduction.error;
 
   async function create() {
     setSubmitting(true);
@@ -74,9 +82,9 @@ export function MakeStockItem({ assetVersionId, businessUnitId }: { assetVersion
           className={inputClass}
           value={ideaId}
           onChange={(event) => setIdeaId(event.target.value)}
-          disabled={ideas.loading}
+          disabled={loadingIdeas}
         >
-          <option value="">{ideas.loading ? 'Memuat ide…' : 'Tanpa ide'}</option>
+          <option value="">{loadingIdeas ? 'Memuat ide…' : 'Tanpa ide'}</option>
           {openIdeas.map((idea) => (
             <option key={idea.id} value={idea.id}>
               {visibleText(idea.title)} ({label(IDEA_STATUS_LABELS, idea.status)})
@@ -93,7 +101,7 @@ export function MakeStockItem({ assetVersionId, businessUnitId }: { assetVersion
         </button>
       </div>
       {error ? <ErrorBanner message={describeStockError(error)} /> : null}
-      {ideas.error ? <ErrorBanner message={describeStockError(ideas.error)} /> : null}
+      {ideasError ? <ErrorBanner message={describeStockError(ideasError)} /> : null}
     </div>
   );
 }

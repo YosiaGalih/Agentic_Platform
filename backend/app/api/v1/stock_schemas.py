@@ -126,6 +126,13 @@ class StockItemArchive(RequestModel):
     expected_version: _Version
 
 
+class StockItemTaskLink(RequestModel):
+    """The task an agent run may draft this item's metadata for; ``null`` unlinks it."""
+
+    expected_version: _Version
+    task_id: uuid.UUID | None = Field(description="A task of the item's unit, or null.")
+
+
 class StockTechnicalFactsOut(BaseModel):
     duration_seconds: float | None
     width: int | None = Field(description="Display width, after rotation.")
@@ -249,6 +256,7 @@ class StockChecklistOut(BaseModel):
     platform_key: str
     rule_set_version: str
     verified_at: date
+    rules_stale: bool = Field(description="Rules checked more than 180 days ago: verify them again.")
     metadata_version_id: uuid.UUID | None = Field(description="The current version it read; null if none.")
     passed: bool = Field(description="Metadata present and no FAIL; attestations are asked at the request.")
     attestations_required: list[str]

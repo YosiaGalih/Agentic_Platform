@@ -16,7 +16,7 @@ from __future__ import annotations
 import builtins
 import uuid
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
@@ -35,7 +35,6 @@ from app.domains.stock.rules.base import PlatformKey
 from app.domains.stock.units import require_stock_unit
 from app.infrastructure.models import StockPlatform
 
-STALE_AFTER = timedelta(days=180)
 RESOURCE_TYPE = "stock_platform"
 
 
@@ -182,7 +181,7 @@ class PlatformService:
                     enableable=rules.enableable,
                     rule_set_version=rules.version,
                     verified_at=rules.verified_at,
-                    stale=today - rules.verified_at > STALE_AFTER,
+                    stale=rules.stale_on(today),
                     updated_by_id=None if row is None else row.updated_by,
                     updated_by_name=None if row is None else names.get(row.updated_by, ""),
                     updated_at=None if row is None else row.updated_at,

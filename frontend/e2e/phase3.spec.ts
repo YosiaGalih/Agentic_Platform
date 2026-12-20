@@ -15,6 +15,7 @@ test.describe.configure({ mode: 'serial' });
 
 const STAMP = Date.now();
 const IDEA_TITLE = `E2E ide bar warna ${STAMP}`;
+const TASK_TITLE = `E2E task klip stock ${STAMP}`;
 const CLIP_TITLE = `E2E klip stock ${STAMP}`;
 const METADATA_TITLE = 'Bar warna SMPTE untuk uji siaran televisi';
 const KEYWORDS = 'bar warna, smpte, uji siaran, televisi, kalibrasi, sinyal';
@@ -45,6 +46,18 @@ test('A Stock Operator goes from idea to an item whose Adobe checklist passes al
   await expect(idea.getByTestId('idea-status')).toHaveText('Diterima');
   await expect(idea.getByTestId('agent-idea-label')).toHaveCount(0);
   await expect(idea.getByRole('button', { name: 'Terima' })).toHaveCount(0);
+
+  // A task in the stock unit, to link the item to later (the item page's Task panel).
+  await page.goto('/tasks');
+  await page.locator('#task-bu').selectOption({ label: 'Stock Video Business' });
+  await page.locator('#task-title').fill(TASK_TITLE);
+  const taskCreated = page.waitForResponse(
+    (response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/v1/tasks',
+  );
+  await page.getByRole('button', { name: 'Simpan draft' }).click();
+  const taskResponse = await taskCreated;
+  expect(taskResponse.status()).toBe(201);
+  const taskId = ((await taskResponse.json()) as { id: string }).id;
 
   // A 1080p clip is uploaded into the stock unit and scanned by the worker.
   const assetId = await upload(page, 'clip_stock_1080p.mp4', CLIP_TITLE);
@@ -101,6 +114,20 @@ test('A Stock Operator goes from idea to an item whose Adobe checklist passes al
   await expect(checklist.getByTestId('checklist-disclaimer')).toHaveText(
     'Checklist lulus tidak menjamin diterima marketplace.',
   );
+
+  // The item is linked to the task after it was made (the API checks the task's unit and the item's version).
+  const taskPanel = page.getByTestId('item-task');
+  const taskSelect = taskPanel.getByLabel('Task');
+  const taskOption = taskSelect.locator('option').filter({ hasText: TASK_TITLE });
+  await expect(taskOption).toHaveCount(1);
+  await taskSelect.selectOption((await taskOption.getAttribute('value')) ?? '');
+  const linked = page.waitForResponse(
+    (response) => response.request().method() === 'PUT' && new URL(response.url()).pathname === `/api/v1/stock/items/${itemId}/task`,
+  );
+  await taskPanel.getByRole('button', { name: 'Simpan task' }).click();
+  expect((await linked).status()).toBe(200);
+  await expect(page.getByText('Task item tersimpan.')).toBeVisible();
+  await expect(page.getByTestId('item-task').getByRole('link', { name: TASK_TITLE })).toHaveAttribute('href', `/tasks/${taskId}`);
 
   // Linking the first item moved the idea into production, and the catalogue lists the item.
   await page.goto('/stock/ideas');

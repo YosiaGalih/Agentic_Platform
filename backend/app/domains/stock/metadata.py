@@ -96,6 +96,7 @@ class ItemChecklist:
     checklist: Checklist
     rules: RuleSet
     metadata_version_id: uuid.UUID | None
+    rules_stale: bool
 
 
 # ---------------------------------------------------------------------- cleaning (shared with the agent tool)
@@ -305,10 +306,12 @@ class MetadataService:
         self, uow: UnitOfWork, principal: Principal, item_id: uuid.UUID, platform: PlatformKey
     ) -> ItemChecklist:
         item = await self._visible(uow.session, principal, item_id, action="stock.item.checklist")
+        rules = RULE_SETS[platform]
         return ItemChecklist(
             checklist=await checklist_for(uow.session, item, platform),
-            rules=RULE_SETS[platform],
+            rules=rules,
             metadata_version_id=item.current_metadata_version_id,
+            rules_stale=rules.stale_on(self._clock.now().date()),
         )
 
     # ------------------------------------------------------------------ helpers

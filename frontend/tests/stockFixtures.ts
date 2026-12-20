@@ -1,4 +1,4 @@
-import type { StockChecklist, StockIdea, StockItemDetail, StockMetadataVersion, StockPlatform } from '@/lib/types';
+import type { StockChecklist, StockIdea, StockItemDetail, StockMetadataVersion, StockPlatform, Task } from '@/lib/types';
 
 import { BU } from './fixtures';
 
@@ -134,6 +134,7 @@ export function checklistFixture(overrides: Partial<StockChecklist> = {}): Stock
     passed: true,
     attestations_required: ['NOT_UPSCALED'],
     disclaimer: 'Checklist lulus tidak menjamin diterima marketplace.',
+    rules_stale: false,
     items: [
       { code: 'RESOLUTION', kind: 'AUTO', result: 'PASS', message_id: 'RESOLUTION.ok', message: 'Resolusi 1920x1080 diterima.', params: { width: 1920, height: 1080 } },
       { code: 'NOT_UPSCALED', kind: 'ATTEST', result: 'ATTEST_REQUIRED', message_id: 'NOT_UPSCALED.required', message: 'x', params: {} },
@@ -152,6 +153,28 @@ export function platformFixture(overrides: Partial<StockPlatform> = {}): StockPl
     stale: false,
     updated_by: null,
     updated_at: null,
+    ...overrides,
+  };
+}
+
+export const TASK_ID = '99999999-9999-4999-8999-999999999991';
+
+export function taskFixture(overrides: Partial<Task> = {}): Task {
+  return {
+    id: TASK_ID,
+    business_unit_id: BU.stock.id,
+    title: 'Siapkan klip kopi pagi',
+    description: null,
+    task_type: 'GENERAL',
+    status: 'IN_PROGRESS',
+    priority: 3,
+    requested_by: OPERATOR,
+    due_at: null,
+    created_at: '2026-12-19T08:00:00Z',
+    updated_at: '2026-12-19T08:00:00Z',
+    version: 1,
+    assigned_agent_key: null,
+    parent_task_id: null,
     ...overrides,
   };
 }

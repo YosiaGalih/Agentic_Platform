@@ -663,7 +663,7 @@ async def test_api_does_its_job(app_db: asyncpg.Connection, stock: dict[str, Any
         )
         await app_db.execute(
             "UPDATE app.stock_items SET current_metadata_version_id = $2, content_note = 'Kopi', "
-            "version = version + 1 WHERE id = $1",
+            "task_id = NULL, version = version + 1 WHERE id = $1",
             unit["item"],
             unit["metadata"],
         )

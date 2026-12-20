@@ -25,7 +25,10 @@ CATEGORY_MAX = 100
 
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 _INVISIBLE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Zl", "Zp"})
-_VISIBLE_FORMAT_CHARACTERS = frozenset("\u200c\u200d")  # joiners keep emoji sequences and some scripts intact
+# Letters that draw nothing (Hangul fillers): not format characters, but as invisible as one. The joiners
+# U+200C/U+200D are format characters (Cf) and are refused with the rest, as `make unicode-scan` does
+# (DESIGN 7).
+_BLANK_LETTERS = frozenset("\u115f\u1160\u3164\uffa0")
 _VARIATION_SELECTORS = re.compile("[\u180b-\u180f\ufe00-\ufe0f\U000e0100-\U000e01ef]")
 
 
@@ -39,9 +42,9 @@ def _check_characters(text: str, *, allowed: frozenset[str] = frozenset()) -> No
     if _VARIATION_SELECTORS.search(text):
         raise TextRejected("INVISIBLE_CHARACTER")
     for char in text:
-        if char in allowed or char in _VISIBLE_FORMAT_CHARACTERS:
+        if char in allowed:
             continue
-        if unicodedata.category(char) in _INVISIBLE_CATEGORIES:
+        if char in _BLANK_LETTERS or unicodedata.category(char) in _INVISIBLE_CATEGORIES:
             raise TextRejected("INVISIBLE_CHARACTER")
 
 

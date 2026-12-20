@@ -4526,6 +4526,11 @@
             "title": "Rule Set Version",
             "type": "string"
           },
+          "rules_stale": {
+            "description": "Rules checked more than 180 days ago: verify them again.",
+            "title": "Rules Stale",
+            "type": "boolean"
+          },
           "verified_at": {
             "format": "date",
             "title": "Verified At",
@@ -4536,6 +4541,7 @@
           "platform_key",
           "rule_set_version",
           "verified_at",
+          "rules_stale",
           "metadata_version_id",
           "passed",
           "attestations_required",
@@ -5516,6 +5522,36 @@
           "next_cursor"
         ],
         "title": "StockItemPageOut",
+        "type": "object"
+      },
+      "StockItemTaskLink": {
+        "additionalProperties": false,
+        "description": "The task an agent run may draft this item's metadata for; ``null`` unlinks it.",
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A task of the item's unit, or null.",
+            "title": "Task Id"
+          }
+        },
+        "required": [
+          "expected_version",
+          "task_id"
+        ],
+        "title": "StockItemTaskLink",
         "type": "object"
       },
       "StockMetadataCreate": {
@@ -12223,6 +12259,60 @@
           }
         },
         "summary": "Adopt Metadata Version",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/items/{item_id}/task": {
+      "put": {
+        "description": "Link the item to a task of its unit (or unlink it with ``null``); an agent run of that task may\ndraft the item's metadata. 404: another unit's or a missing task. 409: ``VERSION_CONFLICT``,\n``ITEM_ARCHIVED``.",
+        "operationId": "link_task_api_v1_stock_items__item_id__task_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockItemTaskLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockItemDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Link Task",
         "tags": [
           "stock"
         ]

@@ -23,7 +23,7 @@ import {
 } from '@/lib/permissions';
 import { SessionProvider } from '@/lib/session';
 import { CHECK_LABELS, checkMessage } from '@/lib/stockFormat';
-import type { Me } from '@/lib/types';
+import type { Me, StockIdea } from '@/lib/types';
 
 import { assetFixture, BU, jsonResponse, makeMe, MEDIA_VIEWER_PERMISSIONS, NO_NOTIFICATIONS, stubApi, unit } from './fixtures';
 import { schemaErrors } from './openapiSchema';
@@ -41,6 +41,8 @@ import {
   STOCK_ASSET_ID,
   STOCK_OPERATOR_PERMISSIONS,
   STOCK_VIEWER_PERMISSIONS,
+  TASK_ID,
+  taskFixture,
 } from './stockFixtures';
 
 const push = vi.hoisted(() => vi.fn());
@@ -233,6 +235,7 @@ function itemRoutes(overrides: Routes = {}): Routes {
     [`GET ${ITEM}/checklist`]: () => jsonResponse(checklistFixture()),
     [`GET /api/v1/assets/${STOCK_ASSET_ID}`]: () =>
       jsonResponse(assetFixture({ id: STOCK_ASSET_ID, business_unit_id: BU.stock.id, thumbnail: null })),
+    'GET /api/v1/tasks': () => jsonResponse({ items: [taskFixture()], next_cursor: null }),
     ...overrides,
   };
 }
@@ -316,6 +319,80 @@ describe('stock item page', () => {
     expect(schemaErrors('StockMetadataCreate', metadataBody)).toEqual([]);
   });
 
+  it('warns when the marketplace rules were checked long ago', async () => {
+    renderWith(viewer, <StockItemView itemId={ITEM_ID} />, itemRoutes({
+      [`GET ${ITEM}/checklist`]: () => jsonResponse(checklistFixture({ rules_stale: true })),
+    }));
+
+    expect(await screen.findByTestId('checklist-stale')).toHaveTextContent(/periksa ulang aturan resmi/);
+  });
+
+  it('does not warn while the rules are recent', async () => {
+    renderWith(viewer, <StockItemView itemId={ITEM_ID} />, itemRoutes());
+
+    await screen.findByTestId('checklist-disclaimer');
+    expect(screen.queryByTestId('checklist-stale')).not.toBeInTheDocument();
+  });
+
+  it('links the item to an open task of its unit with a body the API declares', async () => {
+    const closed = taskFixture({ id: '99999999-9999-4999-8999-999999999992', title: 'Sudah selesai', status: 'COMPLETED' });
+    const api = renderWith(operator, <StockItemView itemId={ITEM_ID} />, itemRoutes({
+      'GET /api/v1/tasks': () => jsonResponse({ items: [taskFixture(), closed], next_cursor: null }),
+      [`PUT ${ITEM}/task`]: () => jsonResponse(itemFixture({ version: 2, task_id: TASK_ID })),
+      [`GET /api/v1/tasks/${TASK_ID}`]: () => jsonResponse(taskFixture()),
+    }));
+
+    const panel = await screen.findByTestId('item-task');
+    const select = within(panel).getByLabelText('Task');
+    await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(2));
+    // A closed task takes no new work.
+    expect(within(select).queryByRole('option', { name: /Sudah selesai/ })).not.toBeInTheDocument();
+    expect(api.calls.find((call) => call.url.pathname === '/api/v1/tasks')?.url.searchParams.get('business_unit_id')).toBe(BU.stock.id);
+    await userEvent.selectOptions(select, TASK_ID);
+    await userEvent.click(within(panel).getByRole('button', { name: 'Simpan task' }));
+
+    await screen.findByText('Task item tersimpan.');
+    const body = bodyOf(api, 'PUT', `${ITEM}/task`);
+    expect(body).toEqual({ expected_version: 1, task_id: TASK_ID });
+    expect(schemaErrors('StockItemTaskLink', body)).toEqual([]);
+    expect(await within(screen.getByTestId('item-task')).findByRole('link', { name: /Siapkan klip kopi pagi/ })).toHaveAttribute(
+      'href',
+      `/tasks/${TASK_ID}`,
+    );
+  });
+
+  it('unlinks a task with a null task id', async () => {
+    const api = renderWith(operator, <StockItemView itemId={ITEM_ID} />, itemRoutes({
+      [`GET ${ITEM}`]: () => jsonResponse(itemFixture({ task_id: TASK_ID })),
+      [`GET /api/v1/tasks/${TASK_ID}`]: () => jsonResponse(taskFixture()),
+      [`PUT ${ITEM}/task`]: () => jsonResponse(itemFixture({ version: 2, task_id: null })),
+    }));
+
+    const panel = await screen.findByTestId('item-task');
+    const select = within(panel).getByLabelText('Task');
+    await waitFor(() => expect(select).toHaveValue(TASK_ID));
+    await userEvent.selectOptions(select, '');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Simpan task' }));
+
+    await screen.findByText('Task item tersimpan.');
+    const body = bodyOf(api, 'PUT', `${ITEM}/task`);
+    expect(body).toEqual({ expected_version: 1, task_id: null });
+    expect(schemaErrors('StockItemTaskLink', body)).toEqual([]);
+  });
+
+  it('shows a reader the linked task without a picker', async () => {
+    renderWith(viewer, <StockItemView itemId={ITEM_ID} />, itemRoutes({
+      [`GET ${ITEM}`]: () => jsonResponse(itemFixture({ task_id: TASK_ID })),
+      [`GET /api/v1/tasks/${TASK_ID}`]: () => jsonResponse(taskFixture({ title: SCRIPT })),
+    }));
+
+    const panel = await screen.findByTestId('item-task');
+    expect(await within(panel).findByRole('link', { name: SCRIPT })).toHaveAttribute('href', `/tasks/${TASK_ID}`);
+    expect(document.querySelector('script')).toBeNull();
+    expect(within(panel).queryByLabelText('Task')).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: 'Simpan task' })).not.toBeInTheDocument();
+  });
+
   it('shows why the rights gate refuses the clip', async () => {
     renderWith(viewer, <StockItemView itemId={ITEM_ID} />, itemRoutes({
       [`GET ${ITEM}`]: () => jsonResponse(itemFixture({ rights_blocks: ['RIGHTS_NOT_CONFIRMED', `NEW${RLO}`] })),
@@ -329,17 +406,35 @@ describe('stock item page', () => {
 
 describe('make a stock item', () => {
   it('creates an item from a version and opens it', async () => {
+    const inProduction = ideaFixture({ id: '77777777-7777-4777-8777-77777777777a', status: 'IN_PRODUCTION', title: 'Sedang diproduksi' });
+    const done = ideaFixture({ id: '77777777-7777-4777-8777-777777777779', status: 'DONE', title: 'Selesai' });
+    // The API filters by status: the picker asks for exactly the statuses an item may link to (DESIGN 5.1), so
+    // an open idea is offered however many newer finished ideas the unit has.
+    const byStatus: Record<string, StockIdea[]> = { ACCEPTED: [ideaFixture()], IN_PRODUCTION: [inProduction], DONE: [done] };
     const api = renderWith(operator, <MakeStockItem assetVersionId={ASSET_VERSION_ID} businessUnitId={BU.stock.id} />, {
-      'GET /api/v1/stock/ideas': () =>
-        jsonResponse({ items: [ideaFixture(), ideaFixture({ id: '77777777-7777-4777-8777-777777777779', status: 'DONE', title: 'Selesai' })], next_cursor: null }),
+      'GET /api/v1/stock/ideas': ({ url }) => {
+        const status = url.searchParams.get('status');
+        return jsonResponse({ items: status ? (byStatus[status] ?? []) : [done], next_cursor: null });
+      },
       'POST /api/v1/stock/items': () => jsonResponse(itemFixture(), { status: 201 }),
     });
 
     await userEvent.click(await screen.findByRole('button', { name: 'Jadikan item stock' }));
     const select = await screen.findByLabelText('Ide stock (opsional)');
-    await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(2));
+    await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(3));
+    expect(within(select).getByRole('option', { name: /Sedang diproduksi/ })).toBeInTheDocument();
     // A finished idea cannot take items.
     expect(within(select).queryByRole('option', { name: /Selesai/ })).not.toBeInTheDocument();
+    const asked = api.calls
+      .filter((call) => call.url.pathname === '/api/v1/stock/ideas')
+      .map((call) => [call.url.searchParams.get('status'), call.url.searchParams.get('business_unit_id')]);
+    expect(asked).toEqual(
+      expect.arrayContaining([
+        ['ACCEPTED', BU.stock.id],
+        ['IN_PRODUCTION', BU.stock.id],
+      ]),
+    );
+    expect(asked).toHaveLength(2);
     await userEvent.selectOptions(select, IDEA_ID);
     await userEvent.click(screen.getByRole('button', { name: 'Buat item stock' }));
 

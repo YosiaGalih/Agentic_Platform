@@ -22,6 +22,7 @@ from app.api.v1.stock_schemas import (
     StockItemFactsUpdate,
     StockItemOut,
     StockItemPageOut,
+    StockItemTaskLink,
     StockMetadataCreate,
     StockMetadataVersionOut,
     StockMetadataVersionPageOut,
@@ -180,6 +181,20 @@ async def update_facts(
     return item_detail_out(detail)
 
 
+@router.put("/{item_id}/task", response_model=StockItemDetailOut)
+async def link_task(
+    item_id: uuid.UUID, body: StockItemTaskLink, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+) -> StockItemDetailOut:
+    """Link the item to a task of its unit (or unlink it with ``null``); an agent run of that task may
+    draft the item's metadata. 404: another unit's or a missing task. 409: ``VERSION_CONFLICT``,
+    ``ITEM_ARCHIVED``."""
+    detail = await services.stock_items.link_task(
+        uow, principal, item_id, expected_version=body.expected_version, task_id=body.task_id
+    )
+    await uow.commit()
+    return item_detail_out(detail)
+
+
 @router.post("/{item_id}/archive", response_model=StockItemDetailOut)
 async def archive_item(
     item_id: uuid.UUID, body: StockItemArchive, principal: PrincipalDep, services: ServicesDep, uow: UowDep
@@ -218,6 +233,7 @@ def checklist_out(result: ItemChecklist) -> StockChecklistOut:
         platform_key=checklist.platform_key.value,
         rule_set_version=checklist.rule_set_version,
         verified_at=result.rules.verified_at,
+        rules_stale=result.rules_stale,
         metadata_version_id=result.metadata_version_id,
         passed=checklist.passed,
         attestations_required=list(checklist.attestations_required),

@@ -18,6 +18,7 @@ import { buttonClass, Chip, ErrorBanner, LoadingState, PageHeader, Panel, Succes
 import { Checklist } from './Checklist';
 import { ContentFactsForm } from './ContentFactsForm';
 import { ItemFacts, RightsGate } from './ItemFacts';
+import { ItemTask } from './ItemTask';
 import { MetadataEditor } from './MetadataEditor';
 import { MetadataVersions } from './MetadataVersions';
 import { Timeline } from './Timeline';
@@ -215,6 +216,10 @@ export function StockItemView({ itemId }: { itemId: string }) {
         ) : (
           <MetadataVersions versions={versions.items} canAdopt={canEdit} onAdopted={metadataSaved('Draf agent disimpan sebagai versi Anda.')} />
         )}
+      </Panel>
+
+      <Panel title="Task" titleId="item-task-heading">
+        <ItemTask key={`${item.id}:${item.version}`} item={item} canEdit={canEdit} onSaved={changed('Task item tersimpan.')} />
       </Panel>
 
       <div className="grid gap-4 xl:grid-cols-2">

@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from enum import StrEnum
 
@@ -92,6 +92,13 @@ class RuleSet:
     categories: tuple[str, ...] | None  # None: no confirmed official list
     enableable: bool
     checks: tuple[Check, ...]
+
+    def stale_on(self, today: date) -> bool:
+        """Checked against the official pages over 180 days ago: the rules may have changed (DESIGN 6)."""
+        return today - self.verified_at > STALE_AFTER
+
+
+STALE_AFTER = timedelta(days=180)
 
 
 # --- shared checks ----------------------------------------------------------------------------------------

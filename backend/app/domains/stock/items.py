@@ -562,6 +562,38 @@ class StockItemService:
             )
         return await item_detail(uow.session, item)
 
+    async def link_task(
+        self,
+        uow: UnitOfWork,
+        principal: Principal,
+        item_id: uuid.UUID,
+        *,
+        expected_version: int,
+        task_id: uuid.UUID | None,
+    ) -> ItemDetail:
+        """Link the item to a task of its unit, or unlink it (``None``): an agent run of that task may then
+        draft the item's metadata (DESIGN section 11). Linking the same task again changes nothing."""
+        item = await self.changeable(uow.session, principal, item_id, action="stock.item.task_link")
+        if item.version != expected_version:
+            raise _version_conflict()
+        require_active(item)
+        if task_id is not None:
+            await require_task(uow.session, principal, item.business_unit_id, task_id)
+        if item.task_id != task_id:
+            item.task_id = task_id
+            item.version += 1
+            item.updated_at = self._clock.now()
+            await uow.session.flush()
+            uow.record(
+                item_event(
+                    principal,
+                    item,
+                    "stock.item.task_linked",
+                    {"task_id": None if task_id is None else str(task_id), "version": item.version},
+                )
+            )
+        return await item_detail(uow.session, item)
+
     async def archive(
         self, uow: UnitOfWork, principal: Principal, item_id: uuid.UUID, *, expected_version: int
     ) -> ItemDetail:

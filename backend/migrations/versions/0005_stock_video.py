@@ -579,7 +579,7 @@ def _runtime_grants(role: str) -> list[str]:
         f"GRANT SELECT, INSERT ON app.stock_items TO {r}",
         "GRANT UPDATE (has_identifiable_people, has_identifiable_property, release_names, content_note, "
         "ai_generated, ai_tool, facts_updated_by, facts_updated_at, status, archived_by, archived_at, "
-        f"current_metadata_version_id, updated_at, version) ON app.stock_items TO {r}",
+        f"current_metadata_version_id, task_id, updated_at, version) ON app.stock_items TO {r}",
         f"GRANT SELECT, INSERT ON app.stock_metadata_versions TO {r}",
         f"GRANT SELECT, INSERT ON app.stock_submissions TO {r}",
         "GRANT UPDATE (status, approved_by, approved_at, step_up_at, decline_reason, submitted_at, "

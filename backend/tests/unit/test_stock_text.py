@@ -7,6 +7,7 @@ from __future__ import annotations
 import pytest
 from app.domains.stock.text import (
     TextRejected,
+    clean_category,
     clean_description,
     clean_keywords,
     clean_line,
@@ -90,3 +91,34 @@ def test_short_lines_such_as_the_ai_tool() -> None:
     assert clean_line(" Generator X ", max_length=60) == "Generator X"
     assert _code(lambda: clean_line("g" * 61, max_length=60)) == "TOO_LONG"
     assert _code(lambda: clean_line("", max_length=60)) == "EMPTY"
+
+
+ZERO_WIDTH_NON_JOINER = chr(0x200C)
+ZERO_WIDTH_JOINER = chr(0x200D)
+HANGUL_FILLERS = [chr(0x115F), chr(0x1160), chr(0x3164), chr(0xFFA0)]
+
+
+@pytest.mark.parametrize("char", [ZERO_WIDTH_NON_JOINER, ZERO_WIDTH_JOINER, *HANGUL_FILLERS])
+def test_joiners_and_blank_letters_are_refused_like_other_invisible_characters(char: str) -> None:
+    # DESIGN section 7: the make unicode-scan pattern refuses U+200B..U+200F; Hangul fillers draw nothing.
+    for clean in (clean_title, clean_description, clean_category):
+        with pytest.raises(TextRejected) as refused:
+            clean(f"sun{char}set")
+        assert refused.value.code == "INVISIBLE_CHARACTER"
+    with pytest.raises(TextRejected) as refused:
+        clean_line(f"Sora{char}", max_length=50)
+    assert refused.value.code == "INVISIBLE_CHARACTER"
+    with pytest.raises(TextRejected) as refused:
+        clean_note(f"konsep{char}\nbaris dua", max_length=500)
+    assert refused.value.code == "INVISIBLE_CHARACTER"
+
+
+def test_an_invisible_character_cannot_hide_a_formula_or_a_duplicate_keyword() -> None:
+    with pytest.raises(TextRejected):
+        clean_title(f"{ZERO_WIDTH_NON_JOINER}+1")
+    with pytest.raises(TextRejected):
+        clean_title(f"{chr(0x3164)}=cmd")
+    with pytest.raises(TextRejected):
+        clean_keywords(["sunset", f"sun{ZERO_WIDTH_JOINER}set"])
+    with pytest.raises(TextRejected):
+        clean_release_names([f"Model{ZERO_WIDTH_JOINER} A"])

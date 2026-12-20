@@ -63,6 +63,16 @@ export function Checklist({ itemId }: { itemId: string }) {
               Aturan {visibleText(checklist.data.rule_set_version)}, diverifikasi {visibleText(checklist.data.verified_at)}
             </p>
           </div>
+          {checklist.data.rules_stale ? (
+            <p
+              role="status"
+              className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100"
+              data-testid="checklist-stale"
+            >
+              Aturan marketplace ini terakhir diverifikasi lebih dari 180 hari lalu: periksa ulang aturan resmi marketplace
+              sebelum mengajukan.
+            </p>
+          ) : null}
           <ul className="divide-y divide-white/5 rounded-lg border border-white/10" data-testid="checklist-items">
             {checklist.data.items.map((item, index) => (
               <li

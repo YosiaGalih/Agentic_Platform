@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+from datetime import timedelta
 from typing import Any
 
 import asyncpg
@@ -246,6 +247,24 @@ async def test_the_checklist_needs_a_known_platform(operator: Member, item: dict
     assert error_of(response) == (400, "VALIDATION_FAILED")
 
 
+async def test_the_checklist_warns_when_its_rules_were_checked_long_ago(
+    harness: Harness,
+    seed_user: SeedUser,
+    business_units: dict[str, uuid.UUID],
+    operator: Member,
+    item: dict[str, Any],
+) -> None:
+    # DESIGN section 6: past 180 days the UI warns "periksa ulang aturan" where the checklist is read.
+    path = f"{ITEMS}/{item['id']}/checklist"
+    fresh = (await operator.client.get(path, params={"platform": "adobe_stock"})).json()
+    harness.clock.advance(timedelta(days=200))
+    later = await member(harness, seed_user, business_units, "auditor", "viewer_auditor", "STOCK_VIDEO")
+    old = (await later.client.get(path, params={"platform": "adobe_stock"})).json()
+
+    assert (fresh["verified_at"], fresh["rules_stale"]) == ("2026-12-19", False)
+    assert (old["verified_at"], old["rules_stale"]) == ("2026-12-19", True)
+
+
 # ---------------------------------------------------------------------- permissions
 async def test_a_viewer_reads_versions_and_writes_none(
     operator: Member, viewer: Member, item: dict[str, Any], admin_db: asyncpg.Connection
@@ -275,3 +294,31 @@ async def test_another_units_operator_sees_no_metadata(outsider: Member, item: d
         f"{ITEMS}/{item['id']}/checklist", params={"platform": "adobe_stock"}
     )
     assert error_of(checklist) == (404, "NOT_FOUND")
+
+
+async def test_roles_without_stock_read_get_no_checklist_and_others_adopt_nothing(
+    harness: Harness,
+    seed_user: SeedUser,
+    business_units: dict[str, uuid.UUID],
+    operator: Member,
+    outsider: Member,
+    item: dict[str, Any],
+    admin_db: asyncpg.Connection,
+) -> None:
+    finance = await member(harness, seed_user, business_units, "keuangan", "finance", "STOCK_VIDEO")
+    draft = await insert_agent_metadata(admin_db, item["id"], operator.unit, operator.user.id, 1)
+
+    checklist = await finance.client.get(
+        f"{ITEMS}/{item['id']}/checklist", params={"platform": "adobe_stock"}
+    )
+    adopted = await outsider.client.post(f"{versions_of(item['id'])}/{draft}/adopt")
+
+    assert error_of(checklist) == (403, "PERMISSION_DENIED")
+    assert await last_denial(admin_db, finance.user.id) == (
+        "permission_denied",
+        "stock.item.checklist",
+        "stock.read",
+    )
+    assert error_of(adopted) == (404, "NOT_FOUND")
+    detail = (await operator.client.get(f"{ITEMS}/{item['id']}")).json()
+    assert detail["current_metadata_version_id"] is None

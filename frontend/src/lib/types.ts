@@ -986,6 +986,8 @@ export interface StockChecklist {
   platform_key: StockPlatformKey | string;
   rule_set_version: string;
   verified_at: string;
+  /** True when the rule set was last checked against the marketplace's rules more than 180 days ago. */
+  rules_stale: boolean;
   metadata_version_id: string | null;
   passed: boolean;
   attestations_required: string[];

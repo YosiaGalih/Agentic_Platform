@@ -361,6 +361,82 @@ async def test_ideas_and_tasks_of_another_unit_are_not_found(
     assert item["task_id"] == own_task["id"]
 
 
+# ---------------------------------------------------------------------- task link
+async def test_an_operator_links_an_item_to_a_task_of_its_unit_later(
+    operator: Member, admin_db: asyncpg.Connection
+) -> None:
+    # An agent drafts metadata only for the item of its task (DESIGN 11), so an item made without a task
+    # must be linkable afterwards.
+    clip = await insert_clip(admin_db, operator.unit, operator.user.id)
+    item = await create_item(operator.client, clip.version_id)
+    task = await create_task(operator.client, operator.unit, "Metadata klip", "Judul dan kata kunci.")
+
+    linked = await operator.client.put(
+        f"{ITEMS}/{item['id']}/task", json={"expected_version": 1, "task_id": task["id"]}
+    )
+
+    assert linked.status_code == 200, linked.text
+    assert (linked.json()["task_id"], linked.json()["version"]) == (task["id"], 2)
+    assert (await _item_row(admin_db, item["id"]))["task_id"] == uuid.UUID(task["id"])
+    assert await stock_events(admin_db, "stock_item", item["id"], "stock.item.task_linked") == [
+        ("stock.item.task_linked", operator.user.id, {"task_id": task["id"], "version": 2})
+    ]
+
+    same = await operator.client.put(
+        f"{ITEMS}/{item['id']}/task", json={"expected_version": 2, "task_id": task["id"]}
+    )
+    assert (same.status_code, same.json()["version"]) == (200, 2)  # nothing changed, nothing recorded
+    unlinked = await operator.client.put(
+        f"{ITEMS}/{item['id']}/task", json={"expected_version": 2, "task_id": None}
+    )
+    assert (unlinked.json()["task_id"], unlinked.json()["version"]) == (None, 3)
+    assert len(await stock_events(admin_db, "stock_item", item["id"], "stock.item.task_linked")) == 2
+
+
+async def test_a_task_link_is_refused_for_another_units_task_a_stale_form_or_an_archived_item(
+    operator: Member, owner: Member, admin_db: asyncpg.Connection, business_units: dict[str, uuid.UUID]
+) -> None:
+    clip = await insert_clip(admin_db, operator.unit, operator.user.id)
+    item = await create_item(operator.client, clip.version_id)
+    other_task = await create_task(
+        owner.client, business_units["CLIENT_SERVICES"], "Tugas lain", "Bukan stok."
+    )
+    own_task = await create_task(operator.client, operator.unit, "Klip kopi", "Lima klip uap kopi.")
+    path = f"{ITEMS}/{item['id']}/task"
+
+    foreign = await operator.client.put(path, json={"expected_version": 1, "task_id": other_task["id"]})
+    missing = await operator.client.put(path, json={"expected_version": 1, "task_id": str(uuid.uuid4())})
+    stale = await operator.client.put(path, json={"expected_version": 7, "task_id": own_task["id"]})
+    assert error_of(foreign) == error_of(missing) == (404, "NOT_FOUND")
+    assert error_of(stale) == (409, "VERSION_CONFLICT")
+    assert (await _item_row(admin_db, item["id"]))["task_id"] is None
+
+    await operator.client.post(f"{ITEMS}/{item['id']}/archive", json={"expected_version": 1})
+    archived = await operator.client.put(path, json={"expected_version": 2, "task_id": own_task["id"]})
+    assert error_of(archived) == (409, "ITEM_ARCHIVED")
+
+
+async def test_only_stock_editors_of_the_unit_link_tasks(
+    operator: Member, viewer: Member, outsider: Member, admin_db: asyncpg.Connection
+) -> None:
+    clip = await insert_clip(admin_db, operator.unit, operator.user.id)
+    item = await create_item(operator.client, clip.version_id)
+    task = await create_task(operator.client, operator.unit, "Klip kopi", "Lima klip uap kopi.")
+    body = {"expected_version": 1, "task_id": task["id"]}
+
+    denied = await viewer.client.put(f"{ITEMS}/{item['id']}/task", json=body)
+    hidden = await outsider.client.put(f"{ITEMS}/{item['id']}/task", json=body)
+
+    assert error_of(denied) == (403, "PERMISSION_DENIED")
+    assert await last_denial(admin_db, viewer.user.id) == (
+        "permission_denied",
+        "stock.item.task_link",
+        "stock.edit",
+    )
+    assert error_of(hidden) == (404, "NOT_FOUND")
+    assert (await _item_row(admin_db, item["id"]))["task_id"] is None
+
+
 # ---------------------------------------------------------------------- content facts
 async def test_an_operator_attests_the_content_facts(operator: Member, admin_db: asyncpg.Connection) -> None:
     clip = await insert_clip(admin_db, operator.unit, operator.user.id)
