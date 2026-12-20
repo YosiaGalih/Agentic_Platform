@@ -5866,6 +5866,760 @@
         "title": "StockPlatformSet",
         "type": "object"
       },
+      "StockSubmissionApprove": {
+        "additionalProperties": false,
+        "properties": {
+          "payload_hash": {
+            "description": "The payload hash the approver's screen showed.",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Payload Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "payload_hash"
+        ],
+        "title": "StockSubmissionApprove",
+        "type": "object"
+      },
+      "StockSubmissionChecklistOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StockChecklistItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "platform_key": {
+            "title": "Platform Key",
+            "type": "string"
+          },
+          "rule_set_version": {
+            "title": "Rule Set Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform_key",
+          "rule_set_version",
+          "passed",
+          "items"
+        ],
+        "title": "StockSubmissionChecklistOut",
+        "type": "object"
+      },
+      "StockSubmissionCreate": {
+        "additionalProperties": false,
+        "description": "What the requester reviewed: the item's current metadata version, the marketplace's current rules and\neach ATTEST check, checked.",
+        "properties": {
+          "attestations": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "description": "Every ATTEST code of the checklist, true.",
+            "maxProperties": 20,
+            "propertyNames": {
+              "maxLength": 50
+            },
+            "title": "Attestations",
+            "type": "object"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "metadata_version_id": {
+            "description": "The current metadata version the requester reviewed.",
+            "format": "uuid",
+            "title": "Metadata Version Id",
+            "type": "string"
+          },
+          "platform_key": {
+            "enum": [
+              "adobe_stock",
+              "shutterstock"
+            ],
+            "title": "Platform Key",
+            "type": "string"
+          },
+          "rule_set_version": {
+            "description": "The rule set version of the checklist the requester reviewed.",
+            "maxLength": 100,
+            "title": "Rule Set Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "platform_key",
+          "metadata_version_id",
+          "rule_set_version"
+        ],
+        "title": "StockSubmissionCreate",
+        "type": "object"
+      },
+      "StockSubmissionDecline": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "description": "1-500 characters, kept as written.",
+            "maxLength": 4000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "StockSubmissionDecline",
+        "type": "object"
+      },
+      "StockSubmissionDetailOut": {
+        "properties": {
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "approved_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attestations": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Attestations",
+            "type": "object"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "checklist": {
+            "$ref": "#/components/schemas/StockSubmissionChecklistOut",
+            "description": "The checklist as it was at the request."
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decline_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decline Reason"
+          },
+          "external_asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Asset Id"
+          },
+          "file_sha256": {
+            "title": "File Sha256",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "item_title": {
+            "title": "Item Title",
+            "type": "string"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/StockSubmittedMetadataOut",
+            "description": "The metadata version this submission carries."
+          },
+          "metadata_version_id": {
+            "format": "uuid",
+            "title": "Metadata Version Id",
+            "type": "string"
+          },
+          "needs_takedown": {
+            "description": "Accepted, and the rights gate refuses the clip now.",
+            "title": "Needs Takedown",
+            "type": "boolean"
+          },
+          "package_filename": {
+            "title": "Package Filename",
+            "type": "string"
+          },
+          "payload_hash": {
+            "description": "What the approver confirms (section 5.6).",
+            "title": "Payload Hash",
+            "type": "string"
+          },
+          "platform_key": {
+            "title": "Platform Key",
+            "type": "string"
+          },
+          "rejection_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejection Code"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "rights_blocks": {
+            "description": "What the rights gate refuses now; empty when it passes.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Rights Blocks",
+            "type": "array"
+          },
+          "rule_set_version": {
+            "title": "Rule Set Version",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Note"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "transitions": {
+            "items": {
+              "$ref": "#/components/schemas/StockSubmissionTransitionOut"
+            },
+            "title": "Transitions",
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "item_id",
+          "item_title",
+          "platform_key",
+          "status",
+          "metadata_version_id",
+          "rule_set_version",
+          "package_filename",
+          "file_sha256",
+          "payload_hash",
+          "requested_by",
+          "requested_at",
+          "approved_by",
+          "approved_at",
+          "decline_reason",
+          "submitted_at",
+          "external_asset_id",
+          "rejection_code",
+          "status_note",
+          "needs_takedown",
+          "created_at",
+          "updated_at",
+          "version",
+          "attestations",
+          "checklist",
+          "rights_blocks",
+          "metadata",
+          "transitions"
+        ],
+        "title": "StockSubmissionDetailOut",
+        "type": "object"
+      },
+      "StockSubmissionMarkAccepted": {
+        "additionalProperties": false,
+        "properties": {
+          "external_asset_id": {
+            "description": "The marketplace's id of the clip; unique per unit and marketplace.",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "External Asset Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "external_asset_id"
+        ],
+        "title": "StockSubmissionMarkAccepted",
+        "type": "object"
+      },
+      "StockSubmissionMarkRejected": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 1000 characters, kept as written.",
+            "title": "Note"
+          },
+          "rejection_code": {
+            "enum": [
+              "TECHNICAL_QUALITY",
+              "METADATA",
+              "SIMILAR_CONTENT",
+              "RELEASE_MISSING",
+              "IP_TRADEMARK",
+              "AI_POLICY",
+              "OTHER"
+            ],
+            "title": "Rejection Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rejection_code"
+        ],
+        "title": "StockSubmissionMarkRejected",
+        "type": "object"
+      },
+      "StockSubmissionMarkRemoved": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 500 characters.",
+            "title": "Note"
+          }
+        },
+        "title": "StockSubmissionMarkRemoved",
+        "type": "object"
+      },
+      "StockSubmissionMarkSubmitted": {
+        "additionalProperties": false,
+        "properties": {
+          "submitted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the clip was uploaded: between the approval and now; default now.",
+            "title": "Submitted At"
+          }
+        },
+        "title": "StockSubmissionMarkSubmitted",
+        "type": "object"
+      },
+      "StockSubmissionMarkUnderReview": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "StockSubmissionMarkUnderReview",
+        "type": "object"
+      },
+      "StockSubmissionOut": {
+        "properties": {
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "approved_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decline_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decline Reason"
+          },
+          "external_asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Asset Id"
+          },
+          "file_sha256": {
+            "title": "File Sha256",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "item_title": {
+            "title": "Item Title",
+            "type": "string"
+          },
+          "metadata_version_id": {
+            "format": "uuid",
+            "title": "Metadata Version Id",
+            "type": "string"
+          },
+          "needs_takedown": {
+            "description": "Accepted, and the rights gate refuses the clip now.",
+            "title": "Needs Takedown",
+            "type": "boolean"
+          },
+          "package_filename": {
+            "title": "Package Filename",
+            "type": "string"
+          },
+          "payload_hash": {
+            "description": "What the approver confirms (section 5.6).",
+            "title": "Payload Hash",
+            "type": "string"
+          },
+          "platform_key": {
+            "title": "Platform Key",
+            "type": "string"
+          },
+          "rejection_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejection Code"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "rule_set_version": {
+            "title": "Rule Set Version",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Note"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "item_id",
+          "item_title",
+          "platform_key",
+          "status",
+          "metadata_version_id",
+          "rule_set_version",
+          "package_filename",
+          "file_sha256",
+          "payload_hash",
+          "requested_by",
+          "requested_at",
+          "approved_by",
+          "approved_at",
+          "decline_reason",
+          "submitted_at",
+          "external_asset_id",
+          "rejection_code",
+          "status_note",
+          "needs_takedown",
+          "created_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "StockSubmissionOut",
+        "type": "object"
+      },
+      "StockSubmissionPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StockSubmissionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "StockSubmissionPageOut",
+        "type": "object"
+      },
+      "StockSubmissionTransitionOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "from_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Status"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "to_status": {
+            "title": "To Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_status",
+          "to_status",
+          "by",
+          "note",
+          "at"
+        ],
+        "title": "StockSubmissionTransitionOut",
+        "type": "object"
+      },
+      "StockSubmissionWithdraw": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 500 characters.",
+            "title": "Reason"
+          }
+        },
+        "title": "StockSubmissionWithdraw",
+        "type": "object"
+      },
+      "StockSubmittedMetadataOut": {
+        "properties": {
+          "categories": {
+            "description": "The categories for this marketplace.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "keywords": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Keywords",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version_number",
+          "title",
+          "description",
+          "keywords",
+          "categories"
+        ],
+        "title": "StockSubmittedMetadataOut",
+        "type": "object"
+      },
       "StockTechnicalFactsOut": {
         "properties": {
           "duration_seconds": {
@@ -11922,7 +12676,7 @@
     },
     "/api/v1/stock/items/{item_id}/archive": {
       "post": {
-        "description": "ACTIVE -> ARCHIVED. 409: ``VERSION_CONFLICT``, ``ITEM_ARCHIVED``.",
+        "description": "ACTIVE -> ARCHIVED. 409: ``VERSION_CONFLICT``, ``ITEM_ARCHIVED``, ``SUBMISSION_OPEN`` (an open\nsubmission: withdraw it, or record its marketplace outcome, first).",
         "operationId": "archive_item_api_v1_stock_items__item_id__archive_post",
         "parameters": [
           {
@@ -12413,6 +13167,716 @@
           }
         },
         "summary": "Set Platform",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/submissions": {
+      "get": {
+        "description": "Submissions of the units the principal reads (``stock.read``), newest change first.",
+        "operationId": "list_submissions_api_v1_stock_submissions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "READY_FOR_APPROVAL",
+                    "APPROVED_TO_SUBMIT",
+                    "DECLINED",
+                    "WITHDRAWN",
+                    "SUBMITTED",
+                    "UNDER_REVIEW",
+                    "ACCEPTED",
+                    "REJECTED",
+                    "REMOVED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "platform_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "adobe_stock",
+                    "shutterstock"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Platform Key"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockSubmissionPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Submissions",
+        "tags": [
+          "stock"
+        ]
+      },
+      "post": {
+        "description": "Ask for approval to submit an item to a marketplace (``stock.edit``). 409: ``ITEM_ARCHIVED``,\n``PLATFORM_DISABLED``, ``RIGHTS_BLOCKED``, ``NO_METADATA``, ``METADATA_NOT_HUMAN``, ``METADATA_CHANGED``,\n``RULES_CHANGED``, ``CHECKLIST_FAILED``, ``ATTESTATION_MISSING``, ``SUBMISSION_OPEN_EXISTS``,\n``IDEMPOTENCY_KEY_REUSED``. A retry with the same ``Idempotency-Key`` returns the same submission (header\n``Idempotent-Replayed: true``).",
+        "operationId": "request_submission_api_v1_stock_submissions_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockSubmissionCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockSubmissionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Request Submission",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/submissions/{submission_id}": {
+      "get": {
+        "operationId": "get_submission_api_v1_stock_submissions__submission_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Submission Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockSubmissionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Submission",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/submissions/{submission_id}/approve": {
+      "post": {
+        "description": "READY_FOR_APPROVAL -> APPROVED_TO_SUBMIT (``stock.approve``, MFA within 15 minutes: 401\n``STEP_UP_REQUIRED``). 409: ``PAYLOAD_CHANGED``, ``SELF_APPROVAL``, ``ITEM_ARCHIVED``,\n``PLATFORM_DISABLED``, ``RIGHTS_BLOCKED``, ``CHECKLIST_FAILED``, ``ATTESTATION_MISSING``,\n``INVALID_SUBMISSION_TRANSITION``.",
+        "operationId": "approve_submission_api_v1_stock_submissions__submission_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Submission Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockSubmissionApprove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockSubmissionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Submission",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/submissions/{submission_id}/decline": {
+      "post": {
+        "description": "READY_FOR_APPROVAL -> DECLINED with a reason (``stock.approve``).",
+        "operationId": "decline_submission_api_v1_stock_submissions__submission_id__decline_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Submission Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockSubmissionDecline"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockSubmissionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decline Submission",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/submissions/{submission_id}/mark-accepted": {
+      "post": {
+        "description": "SUBMITTED or UNDER_REVIEW -> ACCEPTED with the marketplace's id (``stock.edit``). 409\n``EXTERNAL_ID_TAKEN``.",
+        "operationId": "mark_accepted_api_v1_stock_submissions__submission_id__mark_accepted_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Submission Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockSubmissionMarkAccepted"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockSubmissionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Accepted",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/submissions/{submission_id}/mark-rejected": {
+      "post": {
+        "description": "SUBMITTED or UNDER_REVIEW -> REJECTED with a code and the marketplace's note (``stock.edit``).",
+        "operationId": "mark_rejected_api_v1_stock_submissions__submission_id__mark_rejected_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Submission Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockSubmissionMarkRejected"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockSubmissionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Rejected",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/submissions/{submission_id}/mark-removed": {
+      "post": {
+        "description": "ACCEPTED -> REMOVED: the clip was taken down (``stock.edit``).",
+        "operationId": "mark_removed_api_v1_stock_submissions__submission_id__mark_removed_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Submission Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockSubmissionMarkRemoved"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockSubmissionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Removed",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/submissions/{submission_id}/mark-submitted": {
+      "post": {
+        "description": "APPROVED_TO_SUBMIT -> SUBMITTED: a person uploaded the package (``stock.edit``). 409\n``INVALID_SUBMITTED_AT`` outside approval..now.",
+        "operationId": "mark_submitted_api_v1_stock_submissions__submission_id__mark_submitted_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Submission Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockSubmissionMarkSubmitted"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockSubmissionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Submitted",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/submissions/{submission_id}/mark-under-review": {
+      "post": {
+        "description": "SUBMITTED -> UNDER_REVIEW (``stock.edit``).",
+        "operationId": "mark_under_review_api_v1_stock_submissions__submission_id__mark_under_review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Submission Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockSubmissionMarkUnderReview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockSubmissionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Under Review",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/submissions/{submission_id}/withdraw": {
+      "post": {
+        "description": "READY_FOR_APPROVAL or APPROVED_TO_SUBMIT -> WITHDRAWN (``stock.edit``).",
+        "operationId": "withdraw_submission_api_v1_stock_submissions__submission_id__withdraw_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Submission Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockSubmissionWithdraw"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockSubmissionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Withdraw Submission",
         "tags": [
           "stock"
         ]

@@ -199,7 +199,8 @@ async def link_task(
 async def archive_item(
     item_id: uuid.UUID, body: StockItemArchive, principal: PrincipalDep, services: ServicesDep, uow: UowDep
 ) -> StockItemDetailOut:
-    """ACTIVE -> ARCHIVED. 409: ``VERSION_CONFLICT``, ``ITEM_ARCHIVED``."""
+    """ACTIVE -> ARCHIVED. 409: ``VERSION_CONFLICT``, ``ITEM_ARCHIVED``, ``SUBMISSION_OPEN`` (an open
+    submission: withdraw it, or record its marketplace outcome, first)."""
     detail = await services.stock_items.archive(
         uow, principal, item_id, expected_version=body.expected_version
     )

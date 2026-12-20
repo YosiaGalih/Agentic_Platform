@@ -37,6 +37,7 @@ from app.domains.stock.ideas import IdeaService
 from app.domains.stock.items import StockItemService
 from app.domains.stock.metadata import MetadataService
 from app.domains.stock.platforms import PlatformService
+from app.domains.stock.submissions import SubmissionService
 from app.domains.tasks.service import TaskService
 from app.infrastructure.db import Database
 from app.infrastructure.storage import ObjectStorage
@@ -79,6 +80,7 @@ class Services:
     stock_items: StockItemService
     stock_metadata: MetadataService
     stock_platforms: PlatformService
+    stock_submissions: SubmissionService
 
     @classmethod
     def build(
@@ -192,6 +194,9 @@ class Services:
             stock_items=stock_items,
             stock_metadata=MetadataService(authorizer=authorizer, clock=clock, items=stock_items),
             stock_platforms=PlatformService(authorizer=authorizer, clock=clock),
+            stock_submissions=SubmissionService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
         )
 
     async def aclose(self) -> None:

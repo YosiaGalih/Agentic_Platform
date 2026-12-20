@@ -18,6 +18,7 @@ from app.api.v1 import (
     stock_ideas,
     stock_items,
     stock_platforms,
+    stock_submissions,
     tasks,
     users,
 )
@@ -41,6 +42,7 @@ for module in (
     stock_ideas,
     stock_items,
     stock_platforms,
+    stock_submissions,
 ):
     api_router.include_router(module.router)
 

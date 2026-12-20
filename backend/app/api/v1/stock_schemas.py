@@ -12,7 +12,7 @@ import uuid
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 from app.api.v1.schemas import RequestModel, UserRef
 
@@ -285,3 +285,144 @@ class StockPlatformOut(BaseModel):
 
 class StockPlatformListOut(BaseModel):
     items: list[StockPlatformOut]
+
+
+# ---------------------------------------------------------------------- submissions
+SubmissionStatusName = Literal[
+    "READY_FOR_APPROVAL",
+    "APPROVED_TO_SUBMIT",
+    "DECLINED",
+    "WITHDRAWN",
+    "SUBMITTED",
+    "UNDER_REVIEW",
+    "ACCEPTED",
+    "REJECTED",
+    "REMOVED",
+]
+RejectionCodeName = Literal[
+    "TECHNICAL_QUALITY",
+    "METADATA",
+    "SIMILAR_CONTENT",
+    "RELEASE_MISSING",
+    "IP_TRADEMARK",
+    "AI_POLICY",
+    "OTHER",
+]
+_Note = Annotated[str, Field(max_length=4000)]
+
+
+class StockSubmissionCreate(RequestModel):
+    """What the requester reviewed: the item's current metadata version, the marketplace's current rules and
+    each ATTEST check, checked."""
+
+    item_id: uuid.UUID
+    platform_key: PlatformKeyName
+    metadata_version_id: uuid.UUID = Field(description="The current metadata version the requester reviewed.")
+    rule_set_version: Annotated[str, Field(max_length=100)] = Field(
+        description="The rule set version of the checklist the requester reviewed."
+    )
+    attestations: Annotated[dict[Annotated[str, Field(max_length=50)], _Bool], Field(max_length=20)] = Field(
+        default_factory=dict, description="Every ATTEST code of the checklist, true."
+    )
+
+
+class StockSubmissionApprove(RequestModel):
+    payload_hash: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] = Field(
+        description="The payload hash the approver's screen showed."
+    )
+
+
+class StockSubmissionDecline(RequestModel):
+    reason: _Note = Field(description="1-500 characters, kept as written.")
+
+
+class StockSubmissionWithdraw(RequestModel):
+    reason: _Note | None = Field(default=None, description="At most 500 characters.")
+
+
+class StockSubmissionMarkSubmitted(RequestModel):
+    submitted_at: AwareDatetime | None = Field(
+        default=None, description="When the clip was uploaded: between the approval and now; default now."
+    )
+
+
+class StockSubmissionMarkUnderReview(RequestModel):
+    pass
+
+
+class StockSubmissionMarkAccepted(RequestModel):
+    external_asset_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")] = Field(
+        description="The marketplace's id of the clip; unique per unit and marketplace."
+    )
+
+
+class StockSubmissionMarkRejected(RequestModel):
+    rejection_code: RejectionCodeName
+    note: _Note | None = Field(default=None, description="At most 1000 characters, kept as written.")
+
+
+class StockSubmissionMarkRemoved(RequestModel):
+    note: _Note | None = Field(default=None, description="At most 500 characters.")
+
+
+class StockSubmissionChecklistOut(BaseModel):
+    platform_key: str
+    rule_set_version: str
+    passed: bool
+    items: list[StockChecklistItemOut]
+
+
+class StockSubmittedMetadataOut(BaseModel):
+    version_number: int
+    title: str
+    description: str
+    keywords: list[str]
+    categories: list[str] = Field(description="The categories for this marketplace.")
+
+
+class StockSubmissionTransitionOut(BaseModel):
+    from_status: str | None
+    to_status: str
+    by: UserRef
+    note: str | None
+    at: datetime
+
+
+class StockSubmissionOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    item_id: uuid.UUID
+    item_title: str
+    platform_key: str
+    status: str
+    metadata_version_id: uuid.UUID
+    rule_set_version: str
+    package_filename: str
+    file_sha256: str
+    payload_hash: str = Field(description="What the approver confirms (section 5.6).")
+    requested_by: UserRef
+    requested_at: datetime
+    approved_by: UserRef | None
+    approved_at: datetime | None
+    decline_reason: str | None
+    submitted_at: datetime | None
+    external_asset_id: str | None
+    rejection_code: str | None
+    status_note: str | None
+    needs_takedown: bool = Field(description="Accepted, and the rights gate refuses the clip now.")
+    created_at: datetime
+    updated_at: datetime
+    version: int
+
+
+class StockSubmissionDetailOut(StockSubmissionOut):
+    attestations: dict[str, bool]
+    checklist: StockSubmissionChecklistOut = Field(description="The checklist as it was at the request.")
+    rights_blocks: list[str] = Field(description="What the rights gate refuses now; empty when it passes.")
+    metadata: StockSubmittedMetadataOut = Field(description="The metadata version this submission carries.")
+    transitions: list[StockSubmissionTransitionOut]
+
+
+class StockSubmissionPageOut(BaseModel):
+    items: list[StockSubmissionOut]
+    next_cursor: str | None

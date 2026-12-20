@@ -17,7 +17,8 @@
 * The rights gate (``rights.rights_blocks``) is read live with every detail; it never blocks creating an item.
 * Reading needs ``stock.read``, changing needs ``stock.edit``, in the item's unit (``stock/units.py``). Facts
   and archiving carry ``expected_version`` (409 ``VERSION_CONFLICT``); an archived item no longer changes
-  (409 ``ITEM_ARCHIVED``).
+  (409 ``ITEM_ARCHIVED``). An item with an open submission (waiting, approved, submitted, in review or
+  accepted) is not archived (409 ``SUBMISSION_OPEN``).
 * Audit metadata names fields, origins and identifiers, never the content note or release names.
 """
 
@@ -48,6 +49,7 @@ from app.domains.stock.checklist import clip_facts
 from app.domains.stock.ideas import RESOURCE_TYPE as IDEA_RESOURCE_TYPE
 from app.domains.stock.ideas import IdeaStatus
 from app.domains.stock.rights import APPROVE, Origin, RightsBlock, derived_ai, last_decision, rights_blocks
+from app.domains.stock.submission_status import OPEN_STATUSES, SubmissionStatus
 from app.domains.stock.text import TextRejected, clean_line, clean_note, clean_release_names
 from app.domains.stock.units import changeable_stock_row, require_stock_unit, require_task, visible_stock_row
 from app.infrastructure.models import (
@@ -57,6 +59,8 @@ from app.infrastructure.models import (
     StockIdea,
     StockItem,
     StockMetadataVersion,
+    StockSubmission,
+    StockSubmissionTransition,
 )
 
 MAX_PAGE_SIZE = 100
@@ -78,6 +82,7 @@ class TimelineEvent(StrEnum):
     ITEM_CREATED = "ITEM_CREATED"
     METADATA_VERSION_CREATED = "METADATA_VERSION_CREATED"
     FACTS_UPDATED = "FACTS_UPDATED"
+    SUBMISSION_STATUS = "SUBMISSION_STATUS"
     ARCHIVED = "ARCHIVED"
 
 
@@ -282,7 +287,8 @@ async def item_views(session: AsyncSession, items: Sequence[StockItem]) -> list[
 
 
 async def item_timeline(session: AsyncSession, item: StockItem) -> list[TimelineEntry]:
-    """The item's life in order: its idea, the item, metadata versions, facts and archiving."""
+    """The item's life in order: its idea, the item, metadata versions, facts, submission steps and
+    archiving."""
     entries: list[TimelineEntry] = []
     people: set[uuid.UUID] = {item.created_by}
     idea = None if item.idea_id is None else await session.get(StockIdea, item.idea_id)
@@ -302,6 +308,26 @@ async def item_timeline(session: AsyncSession, item: StockItem) -> list[Timeline
         people.add(item.facts_updated_by)
     if item.archived_by is not None:
         people.add(item.archived_by)
+    steps = (
+        await session.execute(
+            select(StockSubmissionTransition, StockSubmission.platform_key, StockSubmission.requested_at)
+            .join(StockSubmission, StockSubmission.id == StockSubmissionTransition.submission_id)
+            .where(StockSubmission.item_id == item.id)
+        )
+    ).all()
+    # Same-moment steps keep the order of their submissions and of the state machine.
+    status_order = {status.value: position for position, status in enumerate(SubmissionStatus)}
+    submission_steps = sorted(
+        steps,
+        key=lambda row: (
+            row[0].created_at,
+            row[2],
+            row[0].submission_id,
+            row[0].from_status is not None,
+            status_order[row[0].to_status],
+        ),
+    )
+    people |= {step.actor_id for step, _, _ in submission_steps}
     names = await user_names(session, people)
 
     def by(person: uuid.UUID | None) -> tuple[uuid.UUID | None, str | None]:
@@ -326,6 +352,16 @@ async def item_timeline(session: AsyncSession, item: StockItem) -> list[Timeline
         entries.append(
             TimelineEntry(
                 item.facts_updated_at, TimelineEvent.FACTS_UPDATED, *by(item.facts_updated_by), None
+            )
+        )
+    for step, platform_key, _ in submission_steps:
+        entries.append(
+            TimelineEntry(
+                step.created_at,
+                TimelineEvent.SUBMISSION_STATUS,
+                *by(step.actor_id),
+                step.submission_id,
+                {"platform_key": platform_key, "status": step.to_status},
             )
         )
     if item.archived_at is not None:
@@ -601,6 +637,17 @@ class StockItemService:
         if item.version != expected_version:
             raise _version_conflict()
         require_active(item)
+        # The item row is locked: a submission request of this item waits for the archive, then sees it.
+        open_submission = await uow.session.scalar(
+            select(StockSubmission.id).where(
+                StockSubmission.item_id == item.id,
+                StockSubmission.status.in_([status.value for status in OPEN_STATUSES]),
+            )
+        )
+        if open_submission is not None:
+            raise Conflict(
+                "Withdraw or close the item's open submissions before archiving it.", code="SUBMISSION_OPEN"
+            )
         now = self._clock.now()
         item.status = ItemStatus.ARCHIVED.value
         item.archived_by = principal.user_id

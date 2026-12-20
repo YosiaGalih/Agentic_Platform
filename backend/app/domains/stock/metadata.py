@@ -174,14 +174,22 @@ def metadata_facts(version: StockMetadataVersion, platform: PlatformKey) -> Meta
 async def checklist_for(session: AsyncSession, item: StockItem, platform: PlatformKey) -> Checklist:
     """The item's checklist for ``platform`` under its current rule set, with the current person's
     metadata."""
-    version = await session.get(AssetVersion, item.asset_version_id)
-    if version is None:  # pragma: no cover - the item's foreign key keeps its version
-        raise NotFound()
     meta = (
         None
         if item.current_metadata_version_id is None
         else await session.get(StockMetadataVersion, item.current_metadata_version_id)
     )
+    return await checklist_with(session, item, platform, meta)
+
+
+async def checklist_with(
+    session: AsyncSession, item: StockItem, platform: PlatformKey, meta: StockMetadataVersion | None
+) -> Checklist:
+    """The item's checklist for ``platform`` under its current rule set, with the given metadata version
+    (a submission's, at approval)."""
+    version = await session.get(AssetVersion, item.asset_version_id)
+    if version is None:  # pragma: no cover - the item's foreign key keeps its version
+        raise NotFound()
     rules = RULE_SETS[platform]
     return evaluate(
         clip_facts(item, version), None if meta is None else metadata_facts(meta, platform), rules
