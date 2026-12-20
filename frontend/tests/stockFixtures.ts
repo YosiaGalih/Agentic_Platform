@@ -104,6 +104,7 @@ export function itemFixture(overrides: Partial<StockItemDetail> = {}): StockItem
     archived_by: null,
     version: 1,
     rights_blocks: [],
+    royalties: null,
     timeline: [
       { at: '2026-12-01T08:00:00Z', event: 'IDEA_CREATED', by: OPERATOR, ref_id: IDEA_ID, params: {} },
       { at: '2026-12-02T08:00:00Z', event: 'ITEM_CREATED', by: OPERATOR, ref_id: ITEM_ID, params: {} },

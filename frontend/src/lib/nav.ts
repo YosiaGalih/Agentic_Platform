@@ -82,6 +82,18 @@ export const NAV_MODULES: readonly NavModule[] = [
         href: '/stock/items',
         requires: { stockUnitAnyOf: [PERMISSIONS.stockRead] },
       },
+      {
+        key: 'stock-royalties',
+        label: 'Royalti',
+        href: '/stock/royalties',
+        requires: { stockUnitAnyOf: [PERMISSIONS.stockRoyaltiesRead] },
+      },
+      {
+        key: 'stock-reports',
+        label: 'Laporan',
+        href: '/stock/reports',
+        requires: { stockUnitAnyOf: [PERMISSIONS.stockRoyaltiesRead] },
+      },
     ],
   },
   { key: 'client', label: 'Client Projects', phase: 4 },

@@ -420,6 +420,65 @@ describe('stock item page', () => {
     expect(blocks).toHaveTextContent('Hak pakai aset belum dikonfirmasi, atau sudah dicabut.');
     expect(blocks.textContent).toContain('U+202E');
   });
+
+  it('shows a royalty reader the posted royalties per currency, money from strings', async () => {
+    renderWith(viewer, <StockItemView itemId={ITEM_ID} />, itemRoutes({
+      [`GET ${ITEM}`]: () =>
+        jsonResponse(
+          itemFixture({
+            royalties: [
+              { currency: 'EUR', gross: null, withholding: null, net: '5.5000', units: 1, lines: 1 },
+              { currency: 'USD', gross: '1234.5000', withholding: '30.0000', net: '1204.5000', units: 3, lines: 2 },
+            ],
+          }),
+        ),
+    }));
+
+    const rows = await screen.findAllByTestId('item-royalty-row');
+    expect(rows).toHaveLength(2);
+    const usd = within(rows[1] as HTMLElement);
+    expect(usd.getByTestId('item-royalty-gross')).toHaveTextContent('USD 1.234,50');
+    expect(usd.getByTestId('item-royalty-withholding')).toHaveTextContent('USD 30,00');
+    expect(usd.getByTestId('item-royalty-net')).toHaveTextContent('USD 1.204,50');
+    expect(usd.getByTestId('item-royalty-units')).toHaveTextContent('3');
+    expect(within(rows[0] as HTMLElement).getByTestId('item-royalty-gross')).toHaveTextContent('—');
+    expect(screen.getByRole('link', { name: 'Laporan performa' })).toHaveAttribute('href', '/stock/reports');
+  });
+
+  it('says when an item has no posted royalty yet', async () => {
+    renderWith(viewer, <StockItemView itemId={ITEM_ID} />, itemRoutes({
+      [`GET ${ITEM}`]: () => jsonResponse(itemFixture({ royalties: [] })),
+    }));
+    expect(await screen.findByText('Belum ada royalti terposting.')).toBeInTheDocument();
+  });
+
+  it('hides the royalties of an item from a reader the API gave none', async () => {
+    renderWith(viewer, <StockItemView itemId={ITEM_ID} />, itemRoutes({
+      [`GET ${ITEM}`]: () => jsonResponse(itemFixture({ royalties: null })),
+    }));
+    await screen.findByTestId('timeline');
+    expect(screen.queryByRole('heading', { name: 'Royalti' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Belum ada royalti terposting.')).not.toBeInTheDocument();
+  });
+
+  it('names posted and voided royalties on the timeline with their marketplace and line count', async () => {
+    renderWith(viewer, <StockItemView itemId={ITEM_ID} />, itemRoutes({
+      [`GET ${ITEM}`]: () =>
+        jsonResponse(
+          itemFixture({
+            timeline: [
+              { at: '2026-12-01T08:00:00Z', event: 'IDEA_CREATED', by: null, ref_id: null, params: {} },
+              { at: '2026-12-10T08:00:00Z', event: 'ROYALTY_POSTED', by: null, ref_id: null, params: { platform_key: 'adobe_stock', lines: 2 } },
+              { at: '2026-12-11T08:00:00Z', event: 'ROYALTY_VOIDED', by: null, ref_id: null, params: { platform_key: `x${RLO}`, lines: 1 } },
+            ],
+          }),
+        ),
+    }));
+
+    const entries = await screen.findAllByTestId('timeline-entry');
+    expect(entries[1]).toHaveTextContent('Royalti diposting Adobe Stock: 2 baris');
+    expect(entries[2]).toHaveTextContent('Royalti di-void x\u27e6U+202E\u27e7: 1 baris');
+  });
 });
 
 describe('make a stock item', () => {

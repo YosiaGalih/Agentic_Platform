@@ -160,9 +160,11 @@ describe('navigationFor', () => {
     };
     const operator = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['stock.read', 'stock.edit'])] });
     expect(stock(operator)).toEqual({ href: '/stock', children: ['/stock/ideas', '/stock/items'] });
-    // Finance reads royalties only: the module opens, the catalogue links do not show.
-    const finance = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['stock.royalties.read'])] });
-    expect(stock(finance)).toEqual({ href: '/stock', children: [] });
+    // Finance reads royalties only: the module opens with the royalty and report links, not the catalogue.
+    const finance = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['stock.royalties.read', 'stock.royalties.approve'])] });
+    expect(stock(finance)).toEqual({ href: '/stock', children: ['/stock/royalties', '/stock/reports'] });
+    const both = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['stock.read', 'stock.royalties.read'])] });
+    expect(stock(both)).toEqual({ href: '/stock', children: ['/stock/ideas', '/stock/items', '/stock/royalties', '/stock/reports'] });
     // A Creative Operator holds no stock permission.
     const creative = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['creative.read', 'assets.read'])] });
     expect(stock(creative)).toBe('locked');

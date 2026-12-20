@@ -15,10 +15,17 @@ function detail(entry: StockTimelineEntry): string | null {
   if (entry.event === 'SUBMISSION_STATUS' && typeof entry.params.platform_key === 'string' && typeof entry.params.status === 'string') {
     return `${platformLabel(entry.params.platform_key)}: ${visibleText(label(SUBMISSION_STATUS_LABELS, entry.params.status))}`;
   }
+  if (
+    (entry.event === 'ROYALTY_POSTED' || entry.event === 'ROYALTY_VOIDED') &&
+    typeof entry.params.platform_key === 'string' &&
+    typeof entry.params.lines === 'number'
+  ) {
+    return `${platformLabel(entry.params.platform_key)}: ${entry.params.lines} baris`;
+  }
   return null;
 }
 
-/** The item's lifecycle, oldest first: idea, item, metadata versions, facts, submissions, archiving. */
+/** The item's lifecycle, oldest first: idea, item, metadata versions, facts, submissions, royalties, archiving. */
 export function Timeline({ entries }: { entries: StockTimelineEntry[] }) {
   if (entries.length === 0) {
     return <EmptyState>Belum ada catatan.</EmptyState>;

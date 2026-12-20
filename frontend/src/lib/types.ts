@@ -945,10 +945,23 @@ export interface StockTimelineEntry {
   params: Record<string, unknown>;
 }
 
+/** What the item earned per currency, from the OK lines of posted imports matched to its submissions. */
+export interface StockItemRoyalty {
+  currency: string;
+  /** Decimal strings with 4 places (never parsed into a float); null when no line carries the column. */
+  gross: string | null;
+  withholding: string | null;
+  net: string | null;
+  units: number;
+  lines: number;
+}
+
 export interface StockItemDetail extends StockItem {
   /** Read live from the asset library; empty when the clip may be offered. */
   rights_blocks: Array<StockRightsBlock | string>;
   timeline: StockTimelineEntry[];
+  /** Null when the reader lacks stock.royalties.read in the item's unit; an empty list when nothing is posted. */
+  royalties: StockItemRoyalty[] | null;
 }
 
 export interface StockMetadataVersion {
@@ -1098,4 +1111,136 @@ export interface StockPackageFile {
   filename: string;
   expires_at: string;
   expires_in_seconds: number;
+}
+
+// Royalties and reports (DESIGN sections 5.8 and 5.9; api/openapi.v1.json Royalty* and StockReport* schemas).
+
+export const ROYALTY_FIELDS = [
+  'period_date',
+  'external_asset_id',
+  'filename',
+  'gross_amount',
+  'withholding_amount',
+  'net_amount',
+  'currency',
+  'units',
+  'transaction_ref',
+  'license_type',
+  'title',
+] as const;
+export type RoyaltyField = (typeof ROYALTY_FIELDS)[number];
+
+export const ROYALTY_CURRENCIES = ['USD', 'EUR', 'GBP', 'IDR', 'AUD', 'CAD', 'JPY', 'SGD'] as const;
+export type RoyaltyCurrency = (typeof ROYALTY_CURRENCIES)[number];
+
+export const ROYALTY_DATE_FORMATS = ['YYYY-MM-DD', 'MM/DD/YYYY', 'DD/MM/YYYY', 'YYYY-MM'] as const;
+export type RoyaltyDateFormat = (typeof ROYALTY_DATE_FORMATS)[number];
+
+export const ROYALTY_DELIMITERS = [',', ';', '\t'] as const;
+export type RoyaltyDelimiter = (typeof ROYALTY_DELIMITERS)[number];
+
+export const IMPORT_STATUSES = ['PREVIEW', 'PENDING_APPROVAL', 'POSTED', 'VOIDED', 'DISCARDED'] as const;
+export type ImportStatus = (typeof IMPORT_STATUSES)[number];
+
+export const PARSE_STATUSES = ['OK', 'ERROR', 'DUPLICATE', 'SKIPPED'] as const;
+export type ParseStatus = (typeof PARSE_STATUSES)[number];
+
+export type MatchStatus = 'MATCHED' | 'UNMATCHED' | 'MANUAL';
+
+/** A versioned column mapping of one marketplace's report; the column names are untrusted header text. */
+export interface RoyaltyMapping {
+  id: string;
+  business_unit_id: string;
+  platform_key: StockPlatformKey | string;
+  name: string;
+  version_number: number;
+  columns: Partial<Record<RoyaltyField, string>>;
+  fixed_currency: string | null;
+  date_format: RoyaltyDateFormat | string;
+  decimal_separator: '.' | ',' | string;
+  delimiter: RoyaltyDelimiter | string;
+  created_by: UserRef;
+  created_at: string;
+}
+
+export interface RoyaltyTotal {
+  currency: string;
+  gross: string | null;
+  withholding: string | null;
+  net: string | null;
+}
+
+export interface RoyaltyImport {
+  id: string;
+  business_unit_id: string;
+  platform_key: StockPlatformKey | string;
+  kind: 'CSV' | 'MANUAL';
+  mapping: { id: string; name: string; version_number: number } | null;
+  file_sha256: string | null;
+  original_filename: string | null;
+  status: ImportStatus | string;
+  line_counts: Record<ParseStatus, number>;
+  /** Set when posting is requested: what `approval_hash` seals, per currency. */
+  totals: RoyaltyTotal[] | null;
+  approval_hash: string | null;
+  created_by: UserRef;
+  created_at: string;
+  requested_by: UserRef | null;
+  requested_at: string | null;
+  approved_by: UserRef | null;
+  approved_at: string | null;
+  rejected_by: UserRef | null;
+  rejected_at: string | null;
+  rejection_note: string | null;
+  voided_by: UserRef | null;
+  voided_at: string | null;
+  void_reason: string | null;
+  discarded_by: UserRef | null;
+  discarded_at: string | null;
+  updated_at: string;
+  version: number;
+}
+
+export interface RoyaltyLine {
+  id: string;
+  import_id: string;
+  row_number: number;
+  period_date: string | null;
+  external_asset_id: string | null;
+  filename: string | null;
+  gross_amount: string | null;
+  withholding_amount: string | null;
+  net_amount: string | null;
+  currency: string | null;
+  units: number | null;
+  transaction_ref: string | null;
+  license_type: string | null;
+  title: string | null;
+  parse_status: ParseStatus | string;
+  error_code: string | null;
+  match_status: MatchStatus | string | null;
+  submission_id: string | null;
+}
+
+export const REPORT_GROUPS = ['month', 'platform', 'item', 'category'] as const;
+export type ReportGroup = (typeof REPORT_GROUPS)[number];
+
+export interface StockReportRow {
+  /** Item id, marketplace key, category or YYYY-MM; "" for an item without a category; null for unmatched lines. */
+  key: string | null;
+  label: string;
+  currency: string;
+  gross: string | null;
+  withholding: string | null;
+  net: string | null;
+  units: number;
+  lines: number;
+}
+
+export interface StockReport {
+  business_unit_id: string;
+  group_by: ReportGroup;
+  from: string;
+  to: string;
+  rows: StockReportRow[];
 }

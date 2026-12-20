@@ -4,6 +4,7 @@ import {
   api,
   ApiError,
   apiFetch,
+  apiGetDownload,
   buildUrl,
   describeApiError,
   fieldErrorsByName,
@@ -229,6 +230,60 @@ describe('apiFetch', () => {
     );
 
     await expect(apiFetch('/api/v1/me')).rejects.toMatchObject({ name: 'AbortError' });
+  });
+});
+
+describe('raw bodies and GET downloads', () => {
+  beforeEach(() => {
+    setCsrfToken('csrf-123');
+  });
+
+  afterEach(() => {
+    setCsrfToken(null);
+  });
+
+  it('sends a file as the request body with its own content type, the CSRF token and the idempotency key', async () => {
+    const { calls } = stubApi({ 'POST /api/v1/stock/royalties/imports': () => jsonResponse({ id: 'i' }, { status: 201 }) });
+    const file = new Blob(['Date,Amount\n2026-12-01,1.00\n'], { type: 'text/csv' });
+
+    await api.post('/api/v1/stock/royalties/imports', undefined, {
+      query: { platform_key: 'adobe_stock' },
+      rawBody: { contentType: 'text/csv', data: file },
+      idempotencyKey: 'key-csv',
+    });
+
+    const [call] = calls;
+    expect(call?.url.search).toBe('?platform_key=adobe_stock');
+    expect(call?.init?.body).toBe(file);
+    const headers = headersOf(call?.init);
+    expect(headers['Content-Type']).toBe('text/csv');
+    expect(headers['X-CSRF-Token']).toBe('csrf-123');
+    expect(headers['Idempotency-Key']).toBe('key-csv');
+  });
+
+  it('refuses a JSON body and a raw body together', async () => {
+    stubApi({});
+    await expect(
+      apiFetch('/api/v1/x', { method: 'POST', body: { a: 1 }, rawBody: { contentType: 'text/csv', data: 'a' } }),
+    ).rejects.toThrow('either body or rawBody');
+  });
+
+  it('downloads a GET answer as a Blob under the server file name, or the fallback', async () => {
+    const { calls } = stubApi({
+      'GET /api/v1/stock/reports/performance': ({ url }) =>
+        new Response('a,b\n', {
+          status: 200,
+          headers: url.searchParams.get('named') === '1' ? { 'Content-Disposition': 'attachment; filename="performa-month-2026-01-2026-12.csv"' } : {},
+        }),
+    });
+
+    const named = await apiGetDownload('/api/v1/stock/reports/performance', { format: 'csv', named: 1 }, 'laporan.csv');
+    expect(named.filename).toBe('performa-month-2026-01-2026-12.csv');
+    expect(await named.blob.text()).toBe('a,b\n');
+    const unnamed = await apiGetDownload('/api/v1/stock/reports/performance', { format: 'csv' }, 'laporan.csv');
+    expect(unnamed.filename).toBe('laporan.csv');
+    expect(calls.map((call) => call.method)).toEqual(['GET', 'GET']);
+    expect(headersOf(calls[0]?.init)).not.toHaveProperty('X-CSRF-Token');
   });
 });
 

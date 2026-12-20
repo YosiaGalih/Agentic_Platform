@@ -119,6 +119,8 @@ export const TIMELINE_LABELS: Record<string, string> = {
   METADATA_VERSION_CREATED: 'Versi metadata',
   FACTS_UPDATED: 'Fakta konten diisi',
   SUBMISSION_STATUS: 'Pengajuan',
+  ROYALTY_POSTED: 'Royalti diposting',
+  ROYALTY_VOIDED: 'Royalti di-void',
   ARCHIVED: 'Diarsipkan',
 };
 

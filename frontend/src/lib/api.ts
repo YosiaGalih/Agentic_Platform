@@ -46,6 +46,11 @@ export interface ApiRequestOptions {
   idempotencyKey?: string;
   /** When true, a successful answer is returned as the `Response` itself (a file download), unread. */
   raw?: boolean;
+  /**
+   * A body sent as is under its own content type (a CSV report the API reads as `text/csv`), instead of a
+   * JSON `body`; the two cannot be combined.
+   */
+  rawBody?: { contentType: string; data: Blob | string };
 }
 
 let storedCsrfToken: string | null = null;
@@ -143,10 +148,16 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
   const method: HttpMethod = options.method ?? 'GET';
   const url = buildUrl(path, options.query);
   const headers: Record<string, string> = { Accept: 'application/json' };
-  let body: string | undefined;
+  let body: string | Blob | undefined;
+  if (options.body !== undefined && options.rawBody !== undefined) {
+    throw new Error('apiFetch takes either body or rawBody, not both');
+  }
   if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json';
     body = JSON.stringify(options.body);
+  } else if (options.rawBody !== undefined) {
+    headers['Content-Type'] = options.rawBody.contentType;
+    body = options.rawBody.data;
   }
   if (UNSAFE_METHODS.has(method)) {
     const token = options.csrfToken !== undefined ? options.csrfToken : storedCsrfToken;
@@ -207,6 +218,16 @@ export function attachmentFilename(header: string | null): string | null {
  */
 export async function apiDownload(path: string, body: unknown, fallbackName: string): Promise<{ blob: Blob; filename: string }> {
   const response = await apiFetch<Response>(path, { method: 'POST', body, raw: true });
+  return { blob: await response.blob(), filename: attachmentFilename(response.headers.get('content-disposition')) ?? fallbackName };
+}
+
+/** GETs a file (a report export): the same error and 401 handling as `api.get`, then the body as a Blob. */
+export async function apiGetDownload(
+  path: string,
+  query: Record<string, QueryValue>,
+  fallbackName: string,
+): Promise<{ blob: Blob; filename: string }> {
+  const response = await apiFetch<Response>(path, { method: 'GET', query, raw: true });
   return { blob: await response.blob(), filename: attachmentFilename(response.headers.get('content-disposition')) ?? fallbackName };
 }
 

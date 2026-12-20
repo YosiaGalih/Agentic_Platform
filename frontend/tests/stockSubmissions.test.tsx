@@ -582,10 +582,14 @@ describe('stock overview', () => {
         }
         return page([]);
       },
+      'GET /api/v1/stock/royalties/imports': () => jsonResponse({ items: [], next_cursor: null }),
+      'GET /api/v1/stock/reports/performance': ({ url }) =>
+        jsonResponse({ business_unit_id: BU.stock.id, group_by: 'item', from: url.searchParams.get('from'), to: url.searchParams.get('to'), rows: [] }),
     });
 
     await waitFor(() => expect(screen.getByTestId('summary-pending')).toHaveTextContent(/^2$/));
     await waitFor(() => expect(screen.getByTestId('summary-takedown')).toHaveTextContent(/^2$/));
     expect(screen.getByRole('link', { name: /Pengajuan/ })).toHaveAttribute('href', '/stock/submissions');
+    await waitFor(() => expect(screen.getByTestId('summary-unmatched')).toHaveTextContent(/^0$/));
   });
 });

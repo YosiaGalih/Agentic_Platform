@@ -1,11 +1,13 @@
 'use client';
 
 import Link from 'next/link';
+import { useState } from 'react';
 
 import { useApiResource } from '@/lib/hooks';
 import { canReadStock, PERMISSIONS, stockUnitsWith } from '@/lib/permissions';
+import { defaultReportRange } from '@/lib/royaltyFormat';
 import { useMe } from '@/lib/session';
-import type { StockSubmission } from '@/lib/types';
+import type { MeBusinessUnit, RoyaltyImport, StockReport, StockSubmission } from '@/lib/types';
 
 import { Forbidden, PageHeader, Panel } from '../ui';
 
@@ -58,14 +60,70 @@ function SubmissionSummary() {
   );
 }
 
+type ImportPage = { items: RoyaltyImport[]; next_cursor: string | null };
+
+function Figure({ testId, text }: { testId: string; text: string }) {
+  return (
+    <span className="text-2xl font-semibold text-white" data-testid={testId}>
+      {text}
+    </span>
+  );
+}
+
 /**
- * The Stock Video home (DESIGN section 12): what waits in the submission queue, and the catalogue. Unmatched
- * royalty rows join this page with the royalties milestone.
+ * One unit's royalty work: imports waiting for an approver, and posted lines of the last twelve months that no
+ * accepted submission claims yet. The second figure is the report's unmatched group (key null) summed over
+ * currencies; there is no unit-wide line list, and the report counts only posted, not voided, imports.
+ */
+function RoyaltySummary({ unit, named }: { unit: MeBusinessUnit; named: boolean }) {
+  const [range] = useState(() => defaultReportRange(new Date()));
+  const pending = useApiResource<ImportPage>('/api/v1/stock/royalties/imports', {
+    business_unit_id: unit.id,
+    status: 'PENDING_APPROVAL',
+    limit: SUMMARY_LIMIT,
+  });
+  const report = useApiResource<StockReport>('/api/v1/stock/reports/performance', {
+    business_unit_id: unit.id,
+    group_by: 'item',
+    from: range.from,
+    to: range.to,
+  });
+  const pendingText = pending.data
+    ? `${pending.data.items.length}${pending.data.next_cursor ? '+' : ''}`
+    : pending.loading
+      ? '…'
+      : '—';
+  const unmatchedText = report.data
+    ? String(report.data.rows.filter((row) => row.key === null).reduce((sum, row) => sum + row.lines, 0))
+    : report.loading
+      ? '…'
+      : '—';
+  return (
+    <div className="space-y-2">
+      {named ? <p className="text-sm font-medium text-slate-200">{unit.name}</p> : null}
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="rounded-xl border border-white/10 bg-slate-950/40 p-4">
+          <p className="text-sm text-slate-400">Impor royalti menunggu persetujuan posting</p>
+          <Figure testId="summary-royalty-pending" text={pendingText} />
+        </div>
+        <div className="rounded-xl border border-white/10 bg-slate-950/40 p-4">
+          <p className="text-sm text-slate-400">Baris royalti terposting yang belum dicocokkan (12 bulan terakhir)</p>
+          <Figure testId="summary-unmatched" text={unmatchedText} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The Stock Video home (DESIGN section 12): what waits in the submission queue, the catalogue, and for royalty
+ * readers the imports to approve and the posted lines still unmatched.
  */
 export function StockOverview() {
   const me = useMe();
   const readable = stockUnitsWith(me, PERMISSIONS.stockRead).length > 0;
-  const royalties = stockUnitsWith(me, PERMISSIONS.stockRoyaltiesRead).length > 0;
+  const royaltyUnits = stockUnitsWith(me, PERMISSIONS.stockRoyaltiesRead);
+  const royalties = royaltyUnits.length > 0;
 
   if (!readable && !royalties) {
     return (
@@ -107,6 +165,25 @@ export function StockOverview() {
       ) : (
         <p className="text-sm text-slate-400">Akses Anda di Stock Video terbatas pada royalti.</p>
       )}
+      {royalties ? (
+        <Panel title="Royalti" titleId="stock-royalty-heading">
+          <div className="space-y-4">
+            <div className="grid gap-4 md:grid-cols-2">
+              <Link href="/stock/royalties" className={CARD}>
+                <p className="font-medium text-white">Impor royalti</p>
+                <p className="mt-1 text-sm text-slate-400">Laporan penjualan marketplace: pratinjau, posting dengan persetujuan, void, dan pencocokan baris.</p>
+              </Link>
+              <Link href="/stock/reports" className={CARD}>
+                <p className="font-medium text-white">Laporan performa</p>
+                <p className="mt-1 text-sm text-slate-400">Royalti terposting per bulan, marketplace, item atau kategori, dengan ekspor CSV.</p>
+              </Link>
+            </div>
+            {royaltyUnits.map((unit) => (
+              <RoyaltySummary key={unit.id} unit={unit} named={royaltyUnits.length > 1} />
+            ))}
+          </div>
+        </Panel>
+      ) : null}
     </div>
   );
 }

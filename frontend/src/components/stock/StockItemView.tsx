@@ -18,6 +18,7 @@ import { buttonClass, Chip, ErrorBanner, LoadingState, PageHeader, Panel, Succes
 import { Checklist } from './Checklist';
 import { ContentFactsForm } from './ContentFactsForm';
 import { ItemFacts, RightsGate } from './ItemFacts';
+import { ItemRoyalties } from './ItemRoyalties';
 import { ItemSubmissions } from './ItemSubmissions';
 import { ItemTask } from './ItemTask';
 import { MetadataEditor } from './MetadataEditor';
@@ -212,6 +213,12 @@ export function StockItemView({ itemId }: { itemId: string }) {
       <Panel title="Pengajuan marketplace" titleId="item-submissions-heading">
         <ItemSubmissions item={item} canRequest={canEdit} onRequested={() => resource.reload()} />
       </Panel>
+
+      {item.royalties !== null ? (
+        <Panel title="Royalti" titleId="item-royalties-heading">
+          <ItemRoyalties royalties={item.royalties} />
+        </Panel>
+      ) : null}
 
       <Panel title="Riwayat versi metadata" titleId="item-versions-heading">
         {versions.loading ? (
