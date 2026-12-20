@@ -444,3 +444,189 @@ class StockPackageCsvRequest(RequestModel):
     submission_ids: Annotated[list[uuid.UUID], Field(min_length=1, max_length=500)] = Field(
         description="1-500 APPROVED_TO_SUBMIT submissions of one unit for this marketplace, in CSV row order."
     )
+
+
+# ---------------------------------------------------------------------- royalties
+RoyaltyFieldName = Literal[
+    "period_date",
+    "external_asset_id",
+    "filename",
+    "gross_amount",
+    "withholding_amount",
+    "net_amount",
+    "currency",
+    "units",
+    "transaction_ref",
+    "license_type",
+    "title",
+]
+CurrencyCode = Literal["USD", "EUR", "GBP", "IDR", "AUD", "CAD", "JPY", "SGD"]
+DateFormatName = Literal["YYYY-MM-DD", "MM/DD/YYYY", "DD/MM/YYYY", "YYYY-MM"]
+DecimalSeparatorName = Literal[".", ","]
+DelimiterName = Literal[",", ";", "\t"]
+ImportStatusName = Literal["PREVIEW", "PENDING_APPROVAL", "POSTED", "VOIDED", "DISCARDED"]
+ImportKindName = Literal["CSV", "MANUAL"]
+ParseStatusName = Literal["OK", "ERROR", "DUPLICATE", "SKIPPED"]
+MatchStatusName = Literal["MATCHED", "UNMATCHED", "MANUAL"]
+_Amount = Annotated[str, Field(max_length=40)]
+_Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+
+class RoyaltyMappingCreate(RequestModel):
+    business_unit_id: uuid.UUID
+    platform_key: PlatformKeyName
+    name: _Line = Field(description="1-100 characters; the same name saves a new version.")
+    columns: Annotated[dict[RoyaltyFieldName, _Line], Field(max_length=11)] = Field(
+        description="Report column name per royalty field (1-200 characters each). A date, an asset id or a "
+        "filename, a gross or net amount and a currency (or fixed_currency) are required."
+    )
+    fixed_currency: CurrencyCode | None = Field(
+        default=None, description="The currency of lines whose currency cell is blank or not mapped."
+    )
+    date_format: DateFormatName
+    decimal_separator: DecimalSeparatorName
+    delimiter: DelimiterName
+
+
+class RoyaltyMappingOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    platform_key: str
+    name: str
+    version_number: int
+    columns: dict[str, str]
+    fixed_currency: str | None
+    date_format: str
+    decimal_separator: str
+    delimiter: str
+    created_by: UserRef
+    created_at: datetime
+
+
+class RoyaltyMappingListOut(BaseModel):
+    items: list[RoyaltyMappingOut]
+
+
+class RoyaltyHeaderOut(BaseModel):
+    header: list[str] = Field(description="The report's column names, as written (untrusted text).")
+
+
+class RoyaltyManualLine(RequestModel):
+    period_date: date
+    currency: CurrencyCode
+    external_asset_id: _Line | None = Field(default=None, description="At most 200 characters.")
+    filename: _Line | None = Field(default=None, description="At most 255 characters.")
+    gross_amount: _Amount | None = Field(
+        default=None, description="A decimal with at most 4 places, e.g. 12.50."
+    )
+    withholding_amount: _Amount | None = None
+    net_amount: _Amount | None = None
+    units: Annotated[int, Field(ge=-1_000_000, le=1_000_000, strict=True)] | None = None
+    transaction_ref: _Line | None = Field(default=None, description="At most 200 characters.")
+    license_type: _Line | None = Field(default=None, description="At most 200 characters.")
+    title: _Text | None = Field(default=None, description="At most 2000 characters.")
+
+
+class RoyaltyManualImportCreate(RequestModel):
+    business_unit_id: uuid.UUID
+    platform_key: PlatformKeyName
+    lines: Annotated[list[RoyaltyManualLine], Field(min_length=1, max_length=50)]
+
+
+class RoyaltyMappingRefOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    version_number: int
+
+
+class RoyaltyLineCountsOut(BaseModel):
+    OK: int = 0
+    ERROR: int = 0
+    DUPLICATE: int = 0
+    SKIPPED: int = 0
+
+
+class RoyaltyTotalOut(BaseModel):
+    currency: str
+    gross: str | None = Field(description="Sum of the OK lines' gross amounts, 4 decimals; null when none.")
+    withholding: str | None
+    net: str | None
+
+
+class RoyaltyImportOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    platform_key: str
+    kind: ImportKindName
+    mapping: RoyaltyMappingRefOut | None
+    file_sha256: str | None
+    original_filename: str | None
+    status: ImportStatusName
+    line_counts: RoyaltyLineCountsOut
+    totals: list[RoyaltyTotalOut] | None = Field(
+        description="Per currency, set when posting is requested; what the approval hash seals."
+    )
+    approval_hash: str | None
+    created_by: UserRef
+    created_at: datetime
+    requested_by: UserRef | None
+    requested_at: datetime | None
+    approved_by: UserRef | None
+    approved_at: datetime | None
+    rejected_by: UserRef | None
+    rejected_at: datetime | None
+    rejection_note: str | None
+    voided_by: UserRef | None
+    voided_at: datetime | None
+    void_reason: str | None
+    discarded_by: UserRef | None
+    discarded_at: datetime | None
+    updated_at: datetime
+    version: int
+
+
+class RoyaltyImportPageOut(BaseModel):
+    items: list[RoyaltyImportOut]
+    next_cursor: str | None
+
+
+class RoyaltyPostingApprove(RequestModel):
+    approval_hash: _Sha256 = Field(description="The approval hash the approver's screen showed.")
+
+
+class RoyaltyPostingReject(RequestModel):
+    note: _Note = Field(description="1-1000 characters, kept as written.")
+
+
+class RoyaltyImportVoid(RequestModel):
+    reason: _Note = Field(description="1-500 characters, kept as written.")
+
+
+class RoyaltyLineOut(BaseModel):
+    id: uuid.UUID
+    import_id: uuid.UUID
+    row_number: int
+    period_date: date | None
+    external_asset_id: str | None
+    filename: str | None
+    gross_amount: str | None
+    withholding_amount: str | None
+    net_amount: str | None
+    currency: str | None
+    units: int | None
+    transaction_ref: str | None
+    license_type: str | None
+    title: str | None
+    parse_status: ParseStatusName
+    error_code: str | None
+    match_status: MatchStatusName | None
+    submission_id: uuid.UUID | None
+
+
+class RoyaltyLinePageOut(BaseModel):
+    items: list[RoyaltyLineOut]
+    next_cursor: str | None
+
+
+class RoyaltyLineMatch(RequestModel):
+    submission_id: uuid.UUID

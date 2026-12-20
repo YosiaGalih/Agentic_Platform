@@ -109,6 +109,14 @@ class PayloadTooLarge(AppError):
     status_code, code, message = 413, "PAYLOAD_TOO_LARGE", "The request body is too large."
 
 
+class UnsupportedMediaType(AppError):
+    status_code, code, message = (
+        415,
+        "UNSUPPORTED_MEDIA_TYPE",
+        "The request body has an unsupported content type.",
+    )
+
+
 class RateLimited(AppError):
     status_code, code, message = 429, "RATE_LIMITED", "Too many requests. Please retry later."
 
