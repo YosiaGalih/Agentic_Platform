@@ -48,7 +48,9 @@ format laporan royalti asli dan mutu draf dari model nyata (§0, §7).
 
 ## 3. Gate otomatis (lokal)
 
-Satu `make check` penuh pada kode `2b7538c` (log `final-make-check.log`, exit 0) **[Pasti]**:
+`make check` penuh dijalankan dua kali, exit 0 keduanya **[Pasti]**: pada kode `2b7538c` sebelum di-commit, lalu pada
+commit `c6f59ae` (kode yang sama ditambah dokumentasi): 3249 passed dalam 930 s, coverage 94,93 %, Vitest 458.
+Angka run pertama:
 
 | Gate | Hasil |
 |---|---|
@@ -141,6 +143,8 @@ E2E Playwright (`--trace off`) terhadap stack yang dibangun ulang dari kode yang
   keliru (referensi yang dipakai ulang marketplace) tidak bisa dibatalkan selain dengan pemetaan ulang atau entri
   manual; `1,234` (pemisah `.`) dan `1.234` (pemisah `,`) dibaca 1234, dan DD/MM tertukar dengan MM/DD bila semua
   tanggal ≤ 12; `match_line` dan `approve_posting` bisa deadlock pada impor yang menunggu (satu permintaan 500).
+
+Semua keputusan pembangun (178 ruling) dan 23 minor yang ditunda tercatat di `docs/phase-3/BUILD_RULINGS.md`.
 
 ## 7. Belum divalidasi atau belum dikerjakan
 
