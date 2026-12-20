@@ -3,7 +3,7 @@
 import { label } from '@/lib/assetFormat';
 import { formatDateTime } from '@/lib/format';
 import { visibleText } from '@/lib/safeText';
-import { TIMELINE_LABELS } from '@/lib/stockFormat';
+import { platformLabel, SUBMISSION_STATUS_LABELS, TIMELINE_LABELS } from '@/lib/stockFormat';
 import type { StockTimelineEntry } from '@/lib/types';
 
 import { EmptyState } from '../ui';
@@ -12,10 +12,13 @@ function detail(entry: StockTimelineEntry): string | null {
   if (entry.event === 'METADATA_VERSION_CREATED' && typeof entry.params.version_number === 'number') {
     return `v${entry.params.version_number}${entry.params.agent === true ? ' (draf agent)' : ''}`;
   }
+  if (entry.event === 'SUBMISSION_STATUS' && typeof entry.params.platform_key === 'string' && typeof entry.params.status === 'string') {
+    return `${platformLabel(entry.params.platform_key)}: ${visibleText(label(SUBMISSION_STATUS_LABELS, entry.params.status))}`;
+  }
   return null;
 }
 
-/** The item's lifecycle, oldest first: idea, item, metadata versions, facts, archiving. */
+/** The item's lifecycle, oldest first: idea, item, metadata versions, facts, submissions, archiving. */
 export function Timeline({ entries }: { entries: StockTimelineEntry[] }) {
   if (entries.length === 0) {
     return <EmptyState>Belum ada catatan.</EmptyState>;

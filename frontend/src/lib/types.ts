@@ -1007,3 +1007,93 @@ export interface StockPlatform {
   updated_by: UserRef | null;
   updated_at: string | null;
 }
+
+export const SUBMISSION_STATUSES = [
+  'READY_FOR_APPROVAL',
+  'APPROVED_TO_SUBMIT',
+  'DECLINED',
+  'WITHDRAWN',
+  'SUBMITTED',
+  'UNDER_REVIEW',
+  'ACCEPTED',
+  'REJECTED',
+  'REMOVED',
+] as const;
+export type SubmissionStatus = (typeof SUBMISSION_STATUSES)[number];
+
+export const REJECTION_CODES = [
+  'TECHNICAL_QUALITY',
+  'METADATA',
+  'SIMILAR_CONTENT',
+  'RELEASE_MISSING',
+  'IP_TRADEMARK',
+  'AI_POLICY',
+  'OTHER',
+] as const;
+export type RejectionCode = (typeof REJECTION_CODES)[number];
+
+/** A marketplace submission (DESIGN section 5.6): the package a person asked to send, and where it stands. */
+export interface StockSubmission {
+  id: string;
+  business_unit_id: string;
+  item_id: string;
+  item_title: string;
+  platform_key: StockPlatformKey | string;
+  status: SubmissionStatus | string;
+  metadata_version_id: string;
+  rule_set_version: string;
+  /** `kbt_` + 12 characters + the original extension: the name the file is uploaded under. */
+  package_filename: string;
+  file_sha256: string;
+  /** What the approver confirms; the API recomputes it from the stored data. */
+  payload_hash: string;
+  requested_by: UserRef;
+  requested_at: string;
+  approved_by: UserRef | null;
+  approved_at: string | null;
+  decline_reason: string | null;
+  submitted_at: string | null;
+  external_asset_id: string | null;
+  rejection_code: RejectionCode | string | null;
+  status_note: string | null;
+  /** Accepted, and the rights gate refuses the clip now: take it down at the marketplace. */
+  needs_takedown: boolean;
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+export interface StockSubmittedMetadata {
+  version_number: number;
+  title: string;
+  description: string;
+  keywords: string[];
+  categories: string[];
+}
+
+export interface StockSubmissionTransition {
+  from_status: SubmissionStatus | string | null;
+  to_status: SubmissionStatus | string;
+  by: UserRef;
+  note: string | null;
+  at: string;
+}
+
+export interface StockSubmissionDetail extends StockSubmission {
+  /** The attestation codes the requester checked. */
+  attestations: Record<string, boolean>;
+  /** The checklist as it was at the request. */
+  checklist: { platform_key: string; rule_set_version: string; passed: boolean; items: StockChecklistItem[] };
+  /** What the rights gate refuses now; empty when it passes. */
+  rights_blocks: Array<StockRightsBlock | string>;
+  metadata: StockSubmittedMetadata;
+  transitions: StockSubmissionTransition[];
+}
+
+/** A 5-minute signed `attachment` URL for the package file. */
+export interface StockPackageFile {
+  url: string;
+  filename: string;
+  expires_at: string;
+  expires_in_seconds: number;
+}

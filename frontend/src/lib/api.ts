@@ -44,6 +44,8 @@ export interface ApiRequestOptions {
    * one key per user intent, so a retried or double-clicked request is answered with the same result.
    */
   idempotencyKey?: string;
+  /** When true, a successful answer is returned as the `Response` itself (a file download), unread. */
+  raw?: boolean;
 }
 
 let storedCsrfToken: string | null = null;
@@ -177,7 +179,7 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
     return undefined as T;
   }
   if (response.ok) {
-    return (await response.json()) as T;
+    return (options.raw ? response : await response.json()) as T;
   }
 
   const error = await toApiError(response);
@@ -189,6 +191,23 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
     }
   }
   throw error;
+}
+
+const ATTACHMENT_NAME = /filename="([A-Za-z0-9._-]{1,100})"/;
+
+/** The `filename` of an `attachment` Content-Disposition when it is a plain file name; null otherwise. */
+export function attachmentFilename(header: string | null): string | null {
+  const match = header ? ATTACHMENT_NAME.exec(header) : null;
+  return match?.[1] ?? null;
+}
+
+/**
+ * POSTs a command whose answer is a file (a marketplace CSV): the same CSRF, error and 401 handling as
+ * `api.post`, then the body as a Blob with the server's file name, or `fallbackName` when it sends none.
+ */
+export async function apiDownload(path: string, body: unknown, fallbackName: string): Promise<{ blob: Blob; filename: string }> {
+  const response = await apiFetch<Response>(path, { method: 'POST', body, raw: true });
+  return { blob: await response.blob(), filename: attachmentFilename(response.headers.get('content-disposition')) ?? fallbackName };
 }
 
 export const api = {

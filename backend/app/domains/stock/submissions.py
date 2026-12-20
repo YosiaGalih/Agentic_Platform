@@ -677,8 +677,11 @@ class SubmissionService:
         platform_key: PlatformKey | None,
         limit: int,
         cursor: str | None,
+        item_id: uuid.UUID | None = None,
     ) -> SubmissionPage:
-        """Newest change first (``updated_at``, then id), ``limit`` at a time."""
+        """Newest change first (``updated_at``, then id), ``limit`` at a time.
+
+        ``item_id`` narrows the page to one item's submissions."""
         units = await self._authorizer.units_for(
             principal, Permission.STOCK_READ, business_unit_id, action="stock.submission.list"
         )
@@ -688,6 +691,8 @@ class SubmissionService:
             statement = statement.where(StockSubmission.status == status.value)
         if platform_key is not None:
             statement = statement.where(StockSubmission.platform_key == platform_key.value)
+        if item_id is not None:
+            statement = statement.where(StockSubmission.item_id == item_id)
         if cursor:
             updated_at, submission_id = decode_cursor(cursor)
             statement = statement.where(

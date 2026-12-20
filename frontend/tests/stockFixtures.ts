@@ -1,4 +1,12 @@
-import type { StockChecklist, StockIdea, StockItemDetail, StockMetadataVersion, StockPlatform, Task } from '@/lib/types';
+import type {
+  StockChecklist,
+  StockIdea,
+  StockItemDetail,
+  StockMetadataVersion,
+  StockPlatform,
+  StockSubmissionDetail,
+  Task,
+} from '@/lib/types';
 
 import { BU } from './fixtures';
 
@@ -175,6 +183,60 @@ export function taskFixture(overrides: Partial<Task> = {}): Task {
     version: 1,
     assigned_agent_key: null,
     parent_task_id: null,
+    ...overrides,
+  };
+}
+
+export const SUBMISSION_ID = '88888888-8888-4888-8888-888888888881';
+export const PAYLOAD_HASH = 'b'.repeat(64);
+export const OWNER_REF = { id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', display_name: 'Owner' };
+
+/** A submission waiting for approval on Adobe Stock, as `GET /stock/submissions/{id}` answers it. */
+export function submissionFixture(overrides: Partial<StockSubmissionDetail> = {}): StockSubmissionDetail {
+  return {
+    id: SUBMISSION_ID,
+    business_unit_id: BU.stock.id,
+    item_id: ITEM_ID,
+    item_title: 'Uap kopi',
+    platform_key: 'adobe_stock',
+    status: 'READY_FOR_APPROVAL',
+    metadata_version_id: HUMAN_VERSION_ID,
+    rule_set_version: 'adobe_stock.video.2026-12-20',
+    package_filename: 'kbt_abcdefghijkl.mp4',
+    file_sha256: 'c'.repeat(64),
+    payload_hash: PAYLOAD_HASH,
+    requested_by: OPERATOR,
+    requested_at: '2026-12-20T08:00:00Z',
+    approved_by: null,
+    approved_at: null,
+    decline_reason: null,
+    submitted_at: null,
+    external_asset_id: null,
+    rejection_code: null,
+    status_note: null,
+    needs_takedown: false,
+    created_at: '2026-12-20T08:00:00Z',
+    updated_at: '2026-12-20T08:00:00Z',
+    version: 1,
+    attestations: { NOT_UPSCALED: true },
+    checklist: {
+      platform_key: 'adobe_stock',
+      rule_set_version: 'adobe_stock.video.2026-12-20',
+      passed: true,
+      items: [
+        { code: 'TITLE', kind: 'AUTO', result: 'PASS', message_id: 'TITLE.ok', message: 'x', params: { length: 25, max: 70 } },
+        { code: 'NOT_UPSCALED', kind: 'ATTEST', result: 'ATTEST_REQUIRED', message_id: 'NOT_UPSCALED.required', message: 'x', params: {} },
+      ],
+    },
+    rights_blocks: [],
+    metadata: {
+      version_number: 1,
+      title: 'Uap kopi di cangkir putih',
+      description: 'Uap naik dari cangkir kopi panas di pagi hari.',
+      keywords: ['kopi', 'uap', 'pagi'],
+      categories: ['Food'],
+    },
+    transitions: [{ from_status: null, to_status: 'READY_FOR_APPROVAL', by: OPERATOR, note: null, at: '2026-12-20T08:00:00Z' }],
     ...overrides,
   };
 }

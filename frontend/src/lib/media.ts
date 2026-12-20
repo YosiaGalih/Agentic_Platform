@@ -33,3 +33,30 @@ export function openSignedUrl(url: string): boolean {
   opener(url);
   return true;
 }
+
+type BlobSaver = (blob: Blob, filename: string) => void;
+
+const defaultBlobSaver: BlobSaver = (blob, filename) => {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.rel = 'noopener';
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+let blobSaver: BlobSaver = defaultBlobSaver;
+
+/** Test seam: replace how a downloaded file is saved. Pass null to reset. */
+export function setBlobSaverForTesting(fn: BlobSaver | null): void {
+  blobSaver = fn ?? defaultBlobSaver;
+}
+
+/** Lets the browser save a file the page received (a CSV export) under `filename`, without navigating. */
+export function saveBlob(blob: Blob, filename: string): void {
+  blobSaver(blob, filename);
+}

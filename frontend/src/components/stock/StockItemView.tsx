@@ -18,6 +18,7 @@ import { buttonClass, Chip, ErrorBanner, LoadingState, PageHeader, Panel, Succes
 import { Checklist } from './Checklist';
 import { ContentFactsForm } from './ContentFactsForm';
 import { ItemFacts, RightsGate } from './ItemFacts';
+import { ItemSubmissions } from './ItemSubmissions';
 import { ItemTask } from './ItemTask';
 import { MetadataEditor } from './MetadataEditor';
 import { MetadataVersions } from './MetadataVersions';
@@ -207,6 +208,10 @@ export function StockItemView({ itemId }: { itemId: string }) {
           <Checklist key={`${item.id}:${item.updated_at}:${item.current_metadata_version_id ?? ''}`} itemId={item.id} />
         </Panel>
       </div>
+
+      <Panel title="Pengajuan marketplace" titleId="item-submissions-heading">
+        <ItemSubmissions item={item} canRequest={canEdit} onRequested={() => resource.reload()} />
+      </Panel>
 
       <Panel title="Riwayat versi metadata" titleId="item-versions-heading">
         {versions.loading ? (

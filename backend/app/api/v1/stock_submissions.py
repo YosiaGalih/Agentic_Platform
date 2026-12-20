@@ -133,10 +133,12 @@ async def list_submissions(
     business_unit_id: uuid.UUID | None = None,
     status: SubmissionStatusName | None = None,
     platform_key: PlatformKeyName | None = None,
+    item_id: uuid.UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     cursor: Annotated[str | None, Query(max_length=200)] = None,
 ) -> StockSubmissionPageOut:
-    """Submissions of the units the principal reads (``stock.read``), newest change first."""
+    """Submissions of the units the principal reads (``stock.read``), newest change first; ``item_id``
+    narrows the list to one item's submissions."""
     page = await services.stock_submissions.list(
         uow,
         principal,
@@ -145,6 +147,7 @@ async def list_submissions(
         platform_key=None if platform_key is None else PlatformKey(platform_key),
         limit=limit,
         cursor=cursor,
+        item_id=item_id,
     )
     return StockSubmissionPageOut(
         items=[submission_out(view) for view in page.items], next_cursor=page.next_cursor

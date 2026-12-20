@@ -236,6 +236,8 @@ function itemRoutes(overrides: Routes = {}): Routes {
     [`GET /api/v1/assets/${STOCK_ASSET_ID}`]: () =>
       jsonResponse(assetFixture({ id: STOCK_ASSET_ID, business_unit_id: BU.stock.id, thumbnail: null })),
     'GET /api/v1/tasks': () => jsonResponse({ items: [taskFixture()], next_cursor: null }),
+    'GET /api/v1/stock/submissions': () => jsonResponse({ items: [], next_cursor: null }),
+    'GET /api/v1/stock/platforms': () => jsonResponse({ items: [platformFixture()] }),
     ...overrides,
   };
 }

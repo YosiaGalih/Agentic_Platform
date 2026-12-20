@@ -13235,7 +13235,7 @@
     },
     "/api/v1/stock/submissions": {
       "get": {
-        "description": "Submissions of the units the principal reads (``stock.read``), newest change first.",
+        "description": "Submissions of the units the principal reads (``stock.read``), newest change first; ``item_id``\nnarrows the list to one item's submissions.",
         "operationId": "list_submissions_api_v1_stock_submissions_get",
         "parameters": [
           {
@@ -13300,6 +13300,23 @@
                 }
               ],
               "title": "Platform Key"
+            }
+          },
+          {
+            "in": "query",
+            "name": "item_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Item Id"
             }
           },
           {

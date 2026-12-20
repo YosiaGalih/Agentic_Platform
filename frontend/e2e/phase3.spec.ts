@@ -1,13 +1,23 @@
+import { readFile } from 'node:fs/promises';
+
 import { expect, test, type Page } from '@playwright/test';
 
-import { SCAN_TIMEOUT, upload, waitUntilReady } from './media';
+import { apiCall, SCAN_TIMEOUT, upload, waitUntilReady } from './media';
 import { signIn } from './support';
 
 /**
- * Phase 3 milestone 1 end-to-end scenarios (docs/phase-3/DESIGN.md): the stock catalogue. A Stock Operator
- * plans an idea, turns a clean upload into a stock item, attests its content facts, writes a metadata version
- * and reads the Adobe Stock checklist, which passes every automatic check and leaves the attestations to a
- * person. Stock data stays in STOCK_VIDEO units: other operators see no Stock menu and get 404 by id.
+ * Phase 3 end-to-end scenarios (docs/phase-3/DESIGN.md).
+ *
+ * Milestone 1, the stock catalogue: a Stock Operator plans an idea, turns a clean upload into a stock item,
+ * attests its content facts, writes a metadata version and reads the Adobe Stock checklist, which passes every
+ * automatic check and leaves the attestations to a person. Stock data stays in STOCK_VIDEO units: other
+ * operators see no Stock menu and get 404 by id.
+ *
+ * Milestone 2, submissions: the Owner enables Adobe Stock and confirms the clip's rights; the operator asks for
+ * approval with the attestations checked and cannot approve; the Owner approves with a fresh MFA; the operator
+ * downloads the package file and CSV, records the upload and the acceptance, and the item's timeline shows
+ * them; the Owner revokes the clip's rights and the accepted clip must come down.
+ *
  * Runs against the whole stack, the media worker included (the clip must be scanned and probed first).
  */
 
@@ -21,6 +31,9 @@ const METADATA_TITLE = 'Bar warna SMPTE untuk uji siaran televisi';
 const KEYWORDS = 'bar warna, smpte, uji siaran, televisi, kalibrasi, sinyal';
 
 let itemId: string | null = null;
+let clipAssetId: string | null = null;
+let submissionId: string | null = null;
+const TAKEDOWN_TEXT = 'Hak pakai dicabut — turunkan klip ini di marketplace, lalu tandai Diturunkan.';
 
 function mainNav(page: Page) {
   return page.getByRole('navigation', { name: 'Navigasi utama' }).first();
@@ -61,6 +74,7 @@ test('A Stock Operator goes from idea to an item whose Adobe checklist passes al
 
   // A 1080p clip is uploaded into the stock unit and scanned by the worker.
   const assetId = await upload(page, 'clip_stock_1080p.mp4', CLIP_TITLE);
+  clipAssetId = assetId;
   await waitUntilReady(page, assetId);
 
   // The asset page offers to make it a stock item, linked to the accepted idea.
@@ -191,4 +205,145 @@ test('A KOPI marketing operator is refused the stock item too', async ({ page })
   await signIn(page, 'kopi@kbt.test', 'Kopi Marketing Demo');
   expect(await statusesOf(page, [`/api/v1/stock/items/${itemId}`])).toEqual([[403, 'PERMISSION_DENIED']]);
   await expect(mainNav(page).getByRole('link', { name: 'Stock Video Business' })).toHaveCount(0);
+});
+
+/** Decides the asset's rights on its Asset Library page (the only decision offered is the one that changes it). */
+async function decideRights(page: Page, assetId: string, note: string, status: string) {
+  await page.goto(`/assets/${assetId}`);
+  const form = page.getByTestId('rights-form');
+  await form.locator('#rights-note').fill(note);
+  await form.getByRole('button', { name: 'Simpan keputusan' }).click();
+  await expect(page.getByTestId('rights-status')).toHaveText(status);
+}
+
+test('The Owner enables Adobe Stock and confirms the clip’s rights', async ({ page }) => {
+  expect(clipAssetId, 'the clip must have been uploaded by the first scenario').not.toBeNull();
+  await signIn(page, 'owner@kbt.test', 'Owner Demo');
+
+  await page.goto('/settings/stock-platforms');
+  const adobe = page.locator('[data-testid="platform-row"][data-platform="adobe_stock"]');
+  if ((await adobe.getByTestId('platform-state').textContent()) !== 'Aktif') {
+    await adobe.getByRole('button', { name: 'Aktifkan' }).click();
+  }
+  await expect(adobe.getByTestId('platform-state')).toHaveText('Aktif');
+
+  await decideRights(page, clipAssetId ?? '', 'Direkam sendiri oleh tim stock.', 'Dikonfirmasi');
+});
+
+test('A Stock Operator asks for approval with every attestation checked and cannot approve it', async ({ page }) => {
+  expect(itemId).not.toBeNull();
+  await signIn(page, 'stock@kbt.test', 'Stock Operator Demo');
+  await page.goto(`/stock/items/${itemId}`);
+  await expect(page.getByTestId('rights-ok')).toBeVisible();
+
+  const panel = page.getByTestId('item-submissions');
+  await panel.getByRole('button', { name: 'Minta persetujuan Adobe Stock…' }).click();
+  const dialog = page.getByRole('dialog');
+  const send = dialog.getByRole('button', { name: 'Kirim ke penyetuju' });
+  await expect(dialog.getByRole('checkbox')).toHaveCount(3);
+  await expect(send).toBeDisabled();
+  for (const box of await dialog.getByRole('checkbox').all()) {
+    await box.check();
+  }
+  const requested = page.waitForResponse(
+    (response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/v1/stock/submissions',
+  );
+  await send.click();
+  const response = await requested;
+  expect(response.status()).toBe(201);
+  expect(response.request().headers()['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/);
+  expect(Object.keys((response.request().postDataJSON() as { attestations: Record<string, boolean> }).attestations).sort()).toEqual([
+    'CATEGORY',
+    'NOT_UPSCALED',
+    'NO_UNRELEASED_MARKS',
+  ]);
+  submissionId = ((await response.json()) as { id: string }).id;
+  await expect(page.getByText('Pengajuan dikirim ke penyetuju.')).toBeVisible();
+  // One open submission per item and marketplace: no second request is offered.
+  await expect(panel.getByRole('button', { name: 'Minta persetujuan Adobe Stock…' })).toHaveCount(0);
+
+  // The queue shows it waiting; the operator holds no stock.approve, so there is nothing to approve with.
+  await panel.getByRole('link', { name: 'Buka pengajuan' }).click();
+  await page.waitForURL((url) => url.pathname === '/stock/submissions' && url.searchParams.get('id') === submissionId);
+  await expect(page.getByTestId('submission-status')).toHaveText('Menunggu persetujuan');
+  await expect(page.getByRole('button', { name: 'Tinjau & setujui…' })).toHaveCount(0);
+  await expect(page.getByText('Menunggu Owner atau Administrator meninjau dan menyetujui pengajuan ini.')).toBeVisible();
+  expect(await apiCall(page, 'POST', `/api/v1/stock/submissions/${submissionId}/approve`, { payload_hash: '0'.repeat(64) })).toBe(403);
+});
+
+test('The Owner approves with a fresh MFA what the dialog shows', async ({ page }) => {
+  expect(submissionId).not.toBeNull();
+  await signIn(page, 'owner@kbt.test', 'Owner Demo');
+  await page.goto('/stock');
+  await expect(page.getByTestId('summary-pending')).toHaveText(/^[1-9]\d*\+?$/);
+  await page.goto(`/stock/submissions?id=${submissionId}`);
+
+  await page.getByRole('button', { name: 'Tinjau & setujui…' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByTestId('approve-filename')).toHaveText(/^kbt_[a-z0-9]{12}\.mp4$/);
+  await expect(dialog.getByTestId('approve-title')).toHaveText(METADATA_TITLE);
+  await expect(dialog.getByTestId('approve-keywords')).toContainText('kalibrasi');
+  await expect(dialog.getByTestId('approve-attestations')).toContainText('Klip tidak di-upscale dari resolusi lebih rendah.');
+  // The dialog is in the address, so the return from a step-up opens it again.
+  expect(new URL(page.url()).searchParams.get('approve')).toBe('1');
+
+  const approved = page.waitForResponse(
+    (response) => response.request().method() === 'POST' && new URL(response.url()).pathname === `/api/v1/stock/submissions/${submissionId}/approve`,
+  );
+  await dialog.getByRole('button', { name: 'Setujui pengajuan' }).click();
+  const response = await approved;
+  expect(response.status()).toBe(200);
+  const detail = (await response.json()) as { payload_hash: string; status: string };
+  expect(response.request().postDataJSON()).toEqual({ payload_hash: detail.payload_hash });
+  await expect(page.getByText('Pengajuan disetujui. File dan CSV siap diunduh.')).toBeVisible();
+  await expect(page.getByTestId('submission-status')).toHaveText('Disetujui untuk diunggah');
+});
+
+test('The Stock Operator downloads the package, records the upload and the acceptance; the timeline shows them', async ({ page }) => {
+  expect(submissionId).not.toBeNull();
+  await signIn(page, 'stock@kbt.test', 'Stock Operator Demo');
+  await page.goto(`/stock/submissions?id=${submissionId}`);
+  await expect(page.getByTestId('upload-guide')).toContainText('SFTP');
+
+  const fileDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: /^Unduh file kbt_/ }).click();
+  const file = await fileDownload;
+  expect(file.suggestedFilename()).toMatch(/^kbt_[a-z0-9]{12}\.mp4$/);
+  expect(await file.failure()).toBeNull();
+
+  const csvDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Unduh CSV metadata' }).click();
+  const csv = await csvDownload;
+  expect(csv.suggestedFilename()).toMatch(/^kbt_adobe_stock_\d{8}\.csv$/);
+  const text = await readFile((await csv.path()) ?? '', 'utf8');
+  expect(text.split('\r\n')[0]).toBe('"Filename","Title","Keywords","Category","Releases"');
+  expect(text).toContain(`"${file.suggestedFilename()}","${METADATA_TITLE}"`);
+
+  await page.getByRole('button', { name: 'Tandai sudah dikirim' }).click();
+  await expect(page.getByTestId('submission-status')).toHaveText('Diunggah ke marketplace');
+  await page.getByLabel('ID aset di marketplace').fill(`E2E-${STAMP}`);
+  await page.getByRole('button', { name: 'Tandai diterima' }).click();
+  await expect(page.getByTestId('submission-status')).toHaveText('Diterima marketplace');
+
+  await page.goto(`/stock/items/${itemId}`);
+  const submissions = page.locator('[data-testid="timeline-entry"][data-event="SUBMISSION_STATUS"]');
+  await expect(submissions).toHaveText([
+    /Adobe Stock: Menunggu persetujuan/,
+    /Adobe Stock: Disetujui untuk diunggah/,
+    /Adobe Stock: Diunggah ke marketplace/,
+    /Adobe Stock: Diterima marketplace/,
+  ]);
+  await expect(page.getByTestId('item-submission')).toContainText(`E2E-${STAMP}`);
+});
+
+test('The Owner revokes the clip’s rights and the accepted clip must come down', async ({ page }) => {
+  expect(clipAssetId).not.toBeNull();
+  await signIn(page, 'owner@kbt.test', 'Owner Demo');
+  await decideRights(page, clipAssetId ?? '', 'Lisensi musik latar ternyata tidak mencakup stock.', 'Dicabut');
+
+  await page.goto(`/stock/items/${itemId}`);
+  await expect(page.getByTestId('takedown-banner')).toContainText(TAKEDOWN_TEXT);
+  await page.goto(`/stock/submissions?id=${submissionId}`);
+  await expect(page.getByTestId('takedown-banner')).toContainText(TAKEDOWN_TEXT);
+  await expect(page.getByRole('button', { name: 'Tandai diturunkan' })).toBeVisible();
 });

@@ -604,7 +604,23 @@ async def test_the_queue_filters_by_status_and_marketplace_within_the_readers_un
 
     assert (await outsider.client.get(SUBMISSIONS)).json()["items"] == []
     assert error_of(await outsider.client.get(f"{SUBMISSIONS}/{waiting['id']}")) == (404, "NOT_FOUND")
+    theirs = await outsider.client.get(SUBMISSIONS, params={"item_id": waiting["item_id"]})
+    assert theirs.json()["items"] == []
     assert error_of(await finance.client.get(SUBMISSIONS)) == (403, "PERMISSION_DENIED")
+
+
+async def test_the_queue_lists_one_items_submissions(
+    owner: Member, operator: Member, viewer: Member, admin_db: asyncpg.Connection
+) -> None:
+    waiting = await requested(operator, admin_db)
+    ready = await approved(owner, operator, admin_db)
+    assert waiting["item_id"] != ready["item_id"]
+
+    mine = (await viewer.client.get(SUBMISSIONS, params={"item_id": waiting["item_id"]})).json()["items"]
+    assert [entry["id"] for entry in mine] == [waiting["id"]]
+    unknown = (await viewer.client.get(SUBMISSIONS, params={"item_id": str(uuid.uuid4())})).json()["items"]
+    assert unknown == []
+    assert error_of(await viewer.client.get(SUBMISSIONS, params={"item_id": "item-1"}))[0] == 400
 
 
 async def test_the_item_timeline_shows_its_submissions(

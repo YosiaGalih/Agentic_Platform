@@ -64,7 +64,10 @@ export const RIGHTS_BLOCK_LABELS: Record<StockRightsBlock, string> = {
   INPUT_RIGHTS_NOT_CONFIRMED: 'Hak pakai salah satu bahan render belum dikonfirmasi, atau sudah dicabut.',
 };
 
-/** Statuses of a marketplace submission (DESIGN section 5.6); used from Task 8 on. */
+/** Shown on an accepted submission whose clip the rights gate refuses now (DESIGN section 5.5). */
+export const TAKEDOWN_TEXT = 'Hak pakai dicabut — turunkan klip ini di marketplace, lalu tandai Diturunkan.';
+
+/** Statuses of a marketplace submission (DESIGN section 5.6). */
 export const SUBMISSION_STATUS_LABELS: Record<string, string> = {
   READY_FOR_APPROVAL: 'Menunggu persetujuan',
   APPROVED_TO_SUBMIT: 'Disetujui untuk diunggah',
@@ -77,11 +80,37 @@ export const SUBMISSION_STATUS_LABELS: Record<string, string> = {
   REMOVED: 'Diturunkan',
 };
 
+export const SUBMISSION_STATUS_TONES: Record<string, Tone> = {
+  READY_FOR_APPROVAL: 'warning',
+  APPROVED_TO_SUBMIT: 'violet',
+  DECLINED: 'danger',
+  WITHDRAWN: 'neutral',
+  SUBMITTED: 'info',
+  UNDER_REVIEW: 'info',
+  ACCEPTED: 'success',
+  REJECTED: 'danger',
+  REMOVED: 'neutral',
+};
+
+/** Statuses after which a new submission for the same item and marketplace may start. */
+export const CLOSED_SUBMISSION_STATUSES: ReadonlySet<string> = new Set(['DECLINED', 'WITHDRAWN', 'REJECTED', 'REMOVED']);
+
+export const REJECTION_CODE_LABELS: Record<string, string> = {
+  TECHNICAL_QUALITY: 'Kualitas teknis',
+  METADATA: 'Metadata tidak sesuai',
+  SIMILAR_CONTENT: 'Konten serupa sudah ada',
+  RELEASE_MISSING: 'Release tidak ada',
+  IP_TRADEMARK: 'Hak cipta atau merek dagang',
+  AI_POLICY: 'Kebijakan konten AI',
+  OTHER: 'Lainnya',
+};
+
 export const TIMELINE_LABELS: Record<string, string> = {
   IDEA_CREATED: 'Ide dibuat',
   ITEM_CREATED: 'Item dibuat',
   METADATA_VERSION_CREATED: 'Versi metadata',
   FACTS_UPDATED: 'Fakta konten diisi',
+  SUBMISSION_STATUS: 'Pengajuan',
   ARCHIVED: 'Diarsipkan',
 };
 
@@ -197,6 +226,27 @@ const STOCK_ERRORS: Record<string, string> = {
   ALREADY_HUMAN: 'Versi ini sudah versi milik orang, bukan draf agent.',
   PLATFORM_RULES_UNVERIFIED: 'Daftar kategori resmi marketplace ini belum diverifikasi, jadi belum dapat diaktifkan.',
   VERSION_CONFLICT: 'Data telah diubah oleh orang lain. Muat ulang untuk melihat versi terbaru.',
+  // Submissions and packages (DESIGN sections 5.6 and 5.7).
+  SUBMISSION_OPEN: 'Item ini masih punya pengajuan terbuka di marketplace; tarik atau selesaikan dulu pengajuannya.',
+  PLATFORM_DISABLED: 'Marketplace ini belum diaktifkan untuk unit bisnis ini.',
+  RIGHTS_BLOCKED: 'Gerbang hak pakai menolak klip ini; lihat alasannya di halaman item.',
+  NO_METADATA: 'Item ini belum punya versi metadata.',
+  METADATA_NOT_HUMAN: 'Hanya versi metadata yang ditulis orang yang dapat diajukan.',
+  METADATA_CHANGED: 'Metadata item berubah sejak checklist ini dibuka. Muat ulang lalu periksa lagi.',
+  RULES_CHANGED: 'Aturan marketplace berubah sejak checklist ini dibuka. Muat ulang lalu periksa lagi.',
+  CHECKLIST_FAILED: 'Checklist otomatis belum lulus.',
+  UNKNOWN_ATTESTATION: 'Ada atestasi yang tidak dikenal aturan marketplace ini. Muat ulang halaman.',
+  ATTESTATION_MISSING: 'Centang semua atestasi yang diminta.',
+  SUBMISSION_OPEN_EXISTS: 'Sudah ada pengajuan terbuka untuk item dan marketplace ini.',
+  SELF_APPROVAL: 'Anda tidak dapat menyetujui pengajuan yang Anda minta sendiri.',
+  PAYLOAD_CHANGED: 'Isi pengajuan berbeda dari yang Anda tinjau. Muat ulang lalu tinjau lagi.',
+  INVALID_SUBMISSION_TRANSITION: 'Status pengajuan sudah berubah. Muat ulang untuk melihat status terbaru.',
+  INVALID_SUBMITTED_AT: 'Waktu pengiriman harus setelah persetujuan dan tidak di masa depan.',
+  EXTERNAL_ID_TAKEN: 'ID aset ini sudah dipakai pengajuan lain di marketplace yang sama.',
+  NOT_APPROVED: 'Paket hanya tersedia untuk pengajuan yang sudah disetujui.',
+  MIXED_UNITS: 'Satu CSV hanya untuk pengajuan dari satu unit bisnis.',
+  MIXED_PLATFORMS: 'Satu CSV hanya untuk satu marketplace.',
+  PACKAGE_CSV_TOO_LARGE: 'CSV terlalu besar; pilih lebih sedikit pengajuan.',
 };
 
 /** Fixed Indonesian message for a stock error; other codes go to the shared messages. */
@@ -234,4 +284,18 @@ export function splitList(value: string): string[] {
     .split(/[,\n]/)
     .map((entry) => entry.trim())
     .filter((entry) => entry.length > 0);
+}
+
+/** The label of a marketplace key; an unknown key reads as itself, shown as text. */
+export function platformLabel(key: string): string {
+  return own(PLATFORM_LABELS as Record<string, string>, key) ?? visibleText(key);
+}
+
+/** The text of an attestation code: its checklist item's text when the checklist has one, else the code. */
+export function attestationText(code: string, items: ReadonlyArray<Pick<StockChecklistItem, 'code' | 'message_id' | 'message' | 'params'>>): string {
+  const item = items.find((entry) => entry.code === code);
+  if (item) {
+    return checkMessage(item);
+  }
+  return own(CHECK_LABELS, `${code}.required`) ?? visibleText(code);
 }
