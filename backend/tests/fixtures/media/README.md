@@ -9,6 +9,7 @@ pinned in `backend/Dockerfile`. A rerun gives byte-identical files. Tests rely o
 | `clip_b.mp4` | 2 s, 320x240, 30 fps, H.264 (`smptebars`) + stereo AAC 48 kHz |
 | `clip_rotated.mp4` | `clip_a.mp4` with a display matrix of 90 degrees: shown as 240x320 |
 | `clip_size_switch.mp4` | 2 s of H.264 at 30 fps, no audio: 160x120 for 1 s, then 320x240 (new SPS mid-stream) |
+| `clip_stock_1080p.mp4` | 6 s, 1920x1080, 10 fps, H.264 (`smptebars`), no audio: meets the Adobe Stock video rules |
 | `photo.png` | 64x48 PNG |
 | `photo_rotated.jpg` | 80x40 JPEG with EXIF orientation 6: shown as 40x80 |
 | `music.mp3` | 2 s stereo MP3 at 44.1 kHz, no ID3 tag |

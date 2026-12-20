@@ -7,7 +7,9 @@ import { formatBytes, formatDuration, label, tone } from '@/lib/assetFormat';
 import { formatDateTime } from '@/lib/format';
 import { openSignedUrl } from '@/lib/media';
 import { useApiResource, usePaginatedList } from '@/lib/hooks';
+import { isStockUnit } from '@/lib/permissions';
 import { visibleText } from '@/lib/safeText';
+import { useMe } from '@/lib/session';
 import {
   DECISION_LABELS,
   DECISION_TONES,
@@ -19,6 +21,7 @@ import type { DecisionResult, Reopening, ReviewDecision, SignedUrl, Version, Ver
 import { isSameOrigin } from '@/lib/upload';
 
 import { buttonClass, Chip, cx, EmptyState, ErrorBanner, LoadingState, Panel, SuccessBanner, UntrustedText } from '../ui';
+import { MakeStockItem } from '../stock/MakeStockItem';
 import type { ProjectAbilities, ProjectTabProps } from './ProjectView';
 import { QaReportView } from './QaReport';
 import { ReviewPanel } from './ReviewPanel';
@@ -39,6 +42,7 @@ function VersionDetailPanel({
   can: ProjectAbilities;
   onDecided: (result: DecisionResult) => void;
 }) {
+  const me = useMe();
   const projectId = project.id;
   const detail = useApiResource<VersionDetail>(can.readAssets ? `/api/v1/creative-projects/${projectId}/versions/${version.id}` : null);
   const player = useRef<PlayerHandle | null>(null);
@@ -95,6 +99,10 @@ function VersionDetailPanel({
         </p>
         {downloadError ? <ErrorBanner message={describeStudioError(downloadError)} /> : null}
         {blocked ? <ErrorBanner message="Alamat unduhan tidak valid. Hubungi administrator." /> : null}
+        {version.approved && isStockUnit(me, project.business_unit_id) ? (
+          // An approved render of a STOCK_VIDEO unit can become a stock item (docs/phase-3/DESIGN.md §12).
+          <MakeStockItem assetVersionId={version.id} businessUnitId={project.business_unit_id} />
+        ) : null}
 
         <section>
           <h3 className="mb-2 text-sm font-semibold text-white">Review</h3>

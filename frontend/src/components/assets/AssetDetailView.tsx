@@ -20,7 +20,7 @@ import { fieldErrorText } from '@/lib/fieldErrors';
 import { formatDateTime } from '@/lib/format';
 import { useFocusFirstInvalid, usePolledResource } from '@/lib/hooks';
 import { openSignedUrl } from '@/lib/media';
-import { businessUnitName, PERMISSIONS } from '@/lib/permissions';
+import { businessUnitName, isStockUnit, PERMISSIONS } from '@/lib/permissions';
 import { isUuid, visibleText } from '@/lib/safeText';
 import { useMe, useSession } from '@/lib/session';
 import type { Asset, SignedUrl } from '@/lib/types';
@@ -39,6 +39,7 @@ import {
   UntrustedText,
 } from '../ui';
 import { describeAssetError } from './assetErrors';
+import { MakeStockItem } from '../stock/MakeStockItem';
 import { MediaPreview } from './MediaPreview';
 import { RightsPanel } from './RightsPanel';
 import { useAssetForm } from './useAssetForm';
@@ -507,6 +508,16 @@ export function AssetDetailView({ assetId }: { assetId: string }) {
             canPlayOriginal={upload && hasInBu(PERMISSIONS.assetsDownloadOriginal, unit)}
           />
           {canDownload ? <DownloadOriginal asset={asset} /> : null}
+          {asset.kind === 'VIDEO' &&
+          asset.status === 'READY' &&
+          !asset.archived_at &&
+          asset.latest_version?.scan_status === 'CLEAN' &&
+          isStockUnit(me, unit) ? (
+            // A clean, active video of a STOCK_VIDEO unit can become a stock item (docs/phase-3/DESIGN.md §12).
+            <div className="mt-4">
+              <MakeStockItem assetVersionId={asset.latest_version.id} businessUnitId={unit} />
+            </div>
+          ) : null}
         </Panel>
         <Panel title="Detail file" titleId="asset-facts-heading">
           <FileFacts asset={asset} />

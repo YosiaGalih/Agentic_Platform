@@ -32,6 +32,14 @@ export const PERMISSIONS = {
   creativeEdit: 'creative.edit',
   creativeApprove: 'creative.approve',
   deliveriesManage: 'deliveries.manage',
+  // Phase 3: Stock Video Business.
+  stockRead: 'stock.read',
+  stockEdit: 'stock.edit',
+  stockApprove: 'stock.approve',
+  stockPlatformsManage: 'stock.platforms.manage',
+  stockRoyaltiesRead: 'stock.royalties.read',
+  stockRoyaltiesImport: 'stock.royalties.import',
+  stockRoyaltiesApprove: 'stock.royalties.approve',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -63,4 +71,53 @@ export function businessUnitName(me: Me | null | undefined, businessUnitId: stri
     return 'Global';
   }
   return me?.business_units.find((bu) => bu.id === businessUnitId)?.name ?? `Unit ${businessUnitId.slice(0, 8)}`;
+}
+
+/** The unit code whose data the stock module holds (docs/phase-3/DESIGN.md section 5). */
+export const STOCK_UNIT_CODE = 'STOCK_VIDEO';
+
+/** STOCK_VIDEO units in which the user holds `permission`. */
+export function stockUnitsWith(me: Me | null | undefined, permission: string): MeBusinessUnit[] {
+  return busWith(me, permission).filter((bu) => bu.code === STOCK_UNIT_CODE);
+}
+
+/** True when `businessUnitId` is a STOCK_VIDEO unit of the user's scope. */
+export function isStockUnit(me: Me | null | undefined, businessUnitId: string | null | undefined): boolean {
+  return Boolean(me?.business_units.some((bu) => bu.id === businessUnitId && bu.code === STOCK_UNIT_CODE));
+}
+
+/** The permission held in that STOCK_VIDEO unit, or in any of them when no unit is given. */
+function stockCan(me: Me | null | undefined, permission: string, businessUnitId?: string): boolean {
+  if (businessUnitId === undefined) {
+    return stockUnitsWith(me, permission).length > 0;
+  }
+  return isStockUnit(me, businessUnitId) && hasInBu(me, permission, businessUnitId);
+}
+
+export function canReadStock(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return stockCan(me, PERMISSIONS.stockRead, businessUnitId);
+}
+
+export function canEditStock(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return stockCan(me, PERMISSIONS.stockEdit, businessUnitId);
+}
+
+export function canApproveStock(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return stockCan(me, PERMISSIONS.stockApprove, businessUnitId);
+}
+
+export function canManagePlatforms(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return stockCan(me, PERMISSIONS.stockPlatformsManage, businessUnitId);
+}
+
+export function canReadRoyalties(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return stockCan(me, PERMISSIONS.stockRoyaltiesRead, businessUnitId);
+}
+
+export function canImportRoyalties(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return stockCan(me, PERMISSIONS.stockRoyaltiesImport, businessUnitId);
+}
+
+export function canApproveRoyalties(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return stockCan(me, PERMISSIONS.stockRoyaltiesApprove, businessUnitId);
 }

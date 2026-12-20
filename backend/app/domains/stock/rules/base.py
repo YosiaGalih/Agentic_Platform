@@ -30,7 +30,7 @@ class CheckKind(StrEnum):
 
 
 class CheckResult(StrEnum):
-    PASS = "PASS"  # noqa: S105 - a check result, not a password
+    PASS = "PASS"  # noqa: S105  # nosec B105  # a check result, not a password
     FAIL = "FAIL"
     ATTEST_REQUIRED = "ATTEST_REQUIRED"
     INFO = "INFO"

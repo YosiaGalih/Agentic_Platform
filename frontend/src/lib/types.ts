@@ -844,3 +844,164 @@ export interface Redeemed {
   expires_at: string;
   expires_in_seconds: number;
 }
+
+// Phase 3: Stock Video Business (docs/phase-3/DESIGN.md sections 5 and 11; api/openapi.v1.json Stock* schemas).
+
+export const STOCK_PLATFORM_KEYS = ['adobe_stock', 'shutterstock'] as const;
+export type StockPlatformKey = (typeof STOCK_PLATFORM_KEYS)[number];
+
+export const IDEA_STATUSES = ['PROPOSED', 'ACCEPTED', 'IN_PRODUCTION', 'DONE', 'DISCARDED'] as const;
+export type IdeaStatus = (typeof IDEA_STATUSES)[number];
+
+export const IDEA_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH'] as const;
+export type IdeaPriority = (typeof IDEA_PRIORITIES)[number];
+
+export interface StockIdea {
+  id: string;
+  business_unit_id: string;
+  title: string;
+  concept: string;
+  shot_notes: string | null;
+  keywords_seed: string[];
+  target_platforms: Array<StockPlatformKey | string>;
+  priority: IdeaPriority | string;
+  status: IdeaStatus | string;
+  /** HUMAN or AGENT; an agent idea starts PROPOSED and a person accepts or discards it. */
+  source: 'HUMAN' | 'AGENT' | string;
+  rationale: string | null;
+  task_id: string | null;
+  created_by: UserRef | null;
+  created_by_run_id: string | null;
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+export const ITEM_STATUSES = ['ACTIVE', 'ARCHIVED'] as const;
+export type StockItemStatus = (typeof ITEM_STATUSES)[number];
+
+export interface StockTechnicalFacts {
+  duration_seconds: number | null;
+  width: number | null;
+  height: number | null;
+  fps: number | null;
+  video_codec: string | null;
+  has_audio: boolean | null;
+  hdr: boolean | null;
+  size_bytes: number;
+  extension: string;
+}
+
+export interface StockContentFacts {
+  /** NULL until a person attests them. */
+  has_identifiable_people: boolean | null;
+  has_identifiable_property: boolean | null;
+  release_names: string[];
+  content_note: string | null;
+  ai_generated: boolean;
+  /** True when the material says AI: a person cannot switch it off. */
+  ai_generated_derived: boolean;
+  ai_tool: string | null;
+  updated_by: UserRef | null;
+  updated_at: string | null;
+}
+
+export interface StockItem {
+  id: string;
+  business_unit_id: string;
+  asset_id: string;
+  asset_title: string;
+  asset_version_id: string;
+  asset_version_number: number;
+  origin: 'UPLOAD' | 'RENDER' | string;
+  project_id: string | null;
+  idea_id: string | null;
+  task_id: string | null;
+  status: StockItemStatus | string;
+  technical: StockTechnicalFacts;
+  content: StockContentFacts;
+  current_metadata_version_id: string | null;
+  created_by: UserRef;
+  created_at: string;
+  updated_at: string;
+  archived_at: string | null;
+  archived_by: UserRef | null;
+  version: number;
+}
+
+export type StockRightsBlock =
+  | 'SOURCE_NOT_ALLOWED'
+  | 'RIGHTS_NOT_CONFIRMED'
+  | 'ASSET_ARCHIVED'
+  | 'VERSION_NOT_APPROVED'
+  | 'INPUT_SOURCE_NOT_ALLOWED'
+  | 'INPUT_RIGHTS_NOT_CONFIRMED';
+
+export interface StockTimelineEntry {
+  at: string;
+  event: string;
+  by: UserRef | null;
+  ref_id: string | null;
+  params: Record<string, unknown>;
+}
+
+export interface StockItemDetail extends StockItem {
+  /** Read live from the asset library; empty when the clip may be offered. */
+  rights_blocks: Array<StockRightsBlock | string>;
+  timeline: StockTimelineEntry[];
+}
+
+export interface StockMetadataVersion {
+  id: string;
+  business_unit_id: string;
+  item_id: string;
+  version_number: number;
+  title: string;
+  description: string;
+  keywords: string[];
+  categories: Record<string, string | string[]>;
+  content_hash: string;
+  /** PERSON or AGENT: an agent draft is never current until a person saves it as their own version. */
+  author: 'PERSON' | 'AGENT' | string;
+  created_by: UserRef | null;
+  created_by_run_id: string | null;
+  adopted_from_id: string | null;
+  created_at: string;
+  current: boolean;
+}
+
+export type StockCheckKind = 'AUTO' | 'ATTEST' | 'INFO';
+export type StockCheckResult = 'PASS' | 'FAIL' | 'ATTEST_REQUIRED' | 'INFO';
+
+export interface StockChecklistItem {
+  code: string;
+  kind: StockCheckKind | string;
+  result: StockCheckResult | string;
+  message_id: string;
+  message: string;
+  params: Record<string, unknown>;
+}
+
+export interface StockChecklist {
+  platform_key: StockPlatformKey | string;
+  rule_set_version: string;
+  verified_at: string;
+  metadata_version_id: string | null;
+  passed: boolean;
+  attestations_required: string[];
+  disclaimer: string;
+  items: StockChecklistItem[];
+}
+
+export interface StockPlatform {
+  platform_key: StockPlatformKey | string;
+  enabled: boolean;
+  /** False while the marketplace's official category list is unverified: it cannot be enabled. */
+  enableable: boolean;
+  rule_set_version: string;
+  verified_at: string;
+  /** The rules were checked against the official pages more than 180 days ago. */
+  stale: boolean;
+  updated_by: UserRef | null;
+  updated_at: string | null;
+}

@@ -37,6 +37,8 @@ const UNDERSTOOD = new Set([
   'maxLength',
   'minItems',
   'maxItems',
+  'minProperties',
+  'maxProperties',
   'format',
   'title',
   'description',
@@ -143,12 +145,22 @@ function check(raw: Schema, value: unknown, path: string, errors: string[]): voi
         errors.push(`${path}.${name}: required`);
       }
     }
+    const count = Object.keys(record).length;
+    if (typeof schema.minProperties === 'number' && count < schema.minProperties) {
+      errors.push(`${path}: fewer than ${schema.minProperties} properties`);
+    }
+    if (typeof schema.maxProperties === 'number' && count > schema.maxProperties) {
+      errors.push(`${path}: more than ${schema.maxProperties} properties`);
+    }
     for (const [name, item] of Object.entries(record)) {
       const property = properties[name];
       if (property) {
         check(property, item, `${path}.${name}`, errors);
       } else if (schema.additionalProperties === false) {
         errors.push(`${path}.${name}: not allowed`);
+      } else if (typeof schema.additionalProperties === 'object' && schema.additionalProperties !== null) {
+        // A map such as metadata categories: every value follows the one schema.
+        check(schema.additionalProperties as Schema, item, `${path}.${name}`, errors);
       }
     }
   }

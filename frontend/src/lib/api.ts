@@ -201,6 +201,9 @@ export const api = {
   patch<T>(path: string, body: unknown, options: Omit<ApiRequestOptions, 'method' | 'body'> = {}): Promise<T> {
     return apiFetch<T>(path, { ...options, method: 'PATCH', body });
   },
+  put<T>(path: string, body: unknown, options: Omit<ApiRequestOptions, 'method' | 'body'> = {}): Promise<T> {
+    return apiFetch<T>(path, { ...options, method: 'PUT', body });
+  },
   delete<T = void>(path: string, options: Omit<ApiRequestOptions, 'method' | 'body'> = {}): Promise<T> {
     return apiFetch<T>(path, { ...options, method: 'DELETE' });
   },

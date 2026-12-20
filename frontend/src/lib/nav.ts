@@ -1,4 +1,4 @@
-import { hasAnyBu, hasGlobal, PERMISSIONS } from './permissions';
+import { hasAnyBu, hasGlobal, PERMISSIONS, stockUnitsWith } from './permissions';
 import type { Me } from './types';
 
 /**
@@ -9,14 +9,16 @@ import type { Me } from './types';
  * hiding a link is presentation only: the API authorizes every request again.
  */
 
-/** The phase this build delivers (docs/phase-2/DESIGN.md). */
-export const CURRENT_PHASE = 2;
+/** The phase this build delivers (docs/phase-3/DESIGN.md). */
+export const CURRENT_PHASE = 3;
 
 export interface NavRequirement {
   /** Permission that must be granted through a GLOBAL grant. */
   global?: string;
   /** Permission that must be granted in at least one business unit. */
   anyBusinessUnit?: string;
+  /** At least one of these permissions, granted in a STOCK_VIDEO unit (the only units with stock data). */
+  stockUnitAnyOf?: readonly string[];
 }
 
 export interface NavLink {
@@ -65,7 +67,23 @@ export const NAV_MODULES: readonly NavModule[] = [
     phase: 2,
     requires: { anyBusinessUnit: PERMISSIONS.creativeRead },
   },
-  { key: 'stock', label: 'Stock Video Business', phase: 3 },
+  {
+    key: 'stock',
+    label: 'Stock Video Business',
+    href: '/stock',
+    phase: 3,
+    // DESIGN section 12: the menu is for holders of stock.read or stock.royalties.read.
+    requires: { stockUnitAnyOf: [PERMISSIONS.stockRead, PERMISSIONS.stockRoyaltiesRead] },
+    children: [
+      { key: 'stock-ideas', label: 'Ide', href: '/stock/ideas', requires: { stockUnitAnyOf: [PERMISSIONS.stockRead] } },
+      {
+        key: 'stock-items',
+        label: 'Katalog item',
+        href: '/stock/items',
+        requires: { stockUnitAnyOf: [PERMISSIONS.stockRead] },
+      },
+    ],
+  },
   { key: 'client', label: 'Client Projects', phase: 4 },
   { key: 'kopi', label: 'KOPI BUKA TUTUP', phase: 5 },
   { key: 'marketing', label: 'Marketing & Social Media', phase: 5 },
@@ -102,6 +120,12 @@ export const NAV_MODULES: readonly NavModule[] = [
         requires: { global: PERMISSIONS.usersRead },
       },
       { key: 'audit', label: 'Audit Log', href: '/audit', requires: { global: PERMISSIONS.auditRead } },
+      {
+        key: 'stock-platforms',
+        label: 'Marketplace Stock',
+        href: '/settings/stock-platforms',
+        requires: { stockUnitAnyOf: [PERMISSIONS.stockPlatformsManage] },
+      },
     ],
   },
 ];
@@ -114,6 +138,12 @@ export function meetsRequirement(me: Me | null | undefined, requirement: NavRequ
     return false;
   }
   if (requirement.anyBusinessUnit && !hasAnyBu(me, requirement.anyBusinessUnit)) {
+    return false;
+  }
+  if (
+    requirement.stockUnitAnyOf &&
+    !requirement.stockUnitAnyOf.some((permission) => stockUnitsWith(me, permission).length > 0)
+  ) {
     return false;
   }
   return true;
