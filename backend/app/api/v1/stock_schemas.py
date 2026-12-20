@@ -9,7 +9,7 @@ answer 400 ``VALIDATION_FAILED`` with one field error per refused field.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
@@ -81,3 +81,199 @@ class StockIdeaOut(BaseModel):
 class StockIdeaPageOut(BaseModel):
     items: list[StockIdeaOut]
     next_cursor: str | None
+
+
+# ---------------------------------------------------------------------- items
+ItemStatusName = Literal["ACTIVE", "ARCHIVED"]
+_Bool = Annotated[bool, Field(strict=True)]
+_Version = Annotated[int, Field(ge=1, strict=True)]
+
+
+class StockItemCreate(RequestModel):
+    asset_version_id: uuid.UUID = Field(
+        description="A clean video version of a STOCK_VIDEO unit: an upload's current version, or an "
+        "approved render's."
+    )
+    idea_id: uuid.UUID | None = Field(
+        default=None, description="An ACCEPTED or IN_PRODUCTION idea of the unit."
+    )
+    task_id: uuid.UUID | None = Field(default=None, description="A task of the same unit.")
+
+
+class StockItemFactsUpdate(RequestModel):
+    """Every content fact at once: the attestation replaces the previous one."""
+
+    expected_version: _Version
+    has_identifiable_people: _Bool
+    has_identifiable_property: _Bool = Field(
+        description="Logos and brands count, KOPI BUKA TUTUP's included."
+    )
+    release_names: Annotated[list[Annotated[str, Field(max_length=500)]], Field(max_length=50)] = Field(
+        default_factory=list,
+        description="At most 10 names (1-100 characters, no commas) of releases uploaded to the "
+        "marketplaces.",
+    )
+    content_note: _Text | None = Field(
+        default=None, description="What the clip shows, at most 1000 characters."
+    )
+    ai_generated: _Bool = Field(description="Stays true when the system derived it from the material.")
+    ai_tool: _Line | None = Field(
+        default=None, description="Required for an AI clip (1-60 characters), absent otherwise."
+    )
+
+
+class StockItemArchive(RequestModel):
+    expected_version: _Version
+
+
+class StockTechnicalFactsOut(BaseModel):
+    duration_seconds: float | None
+    width: int | None = Field(description="Display width, after rotation.")
+    height: int | None
+    fps: float | None
+    video_codec: str | None
+    has_audio: bool | None
+    hdr: bool | None
+    size_bytes: int
+    extension: str
+
+
+class StockContentFactsOut(BaseModel):
+    """NULL until a person attests them; until then the checklist fails."""
+
+    has_identifiable_people: bool | None
+    has_identifiable_property: bool | None
+    release_names: list[str]
+    content_note: str | None
+    ai_generated: bool
+    ai_generated_derived: bool
+    ai_tool: str | None
+    updated_by: UserRef | None
+    updated_at: datetime | None
+
+
+class StockItemOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    asset_id: uuid.UUID
+    asset_version_id: uuid.UUID
+    asset_title: str
+    asset_version_number: int
+    origin: str = Field(description="UPLOAD or RENDER.")
+    project_id: uuid.UUID | None
+    idea_id: uuid.UUID | None
+    task_id: uuid.UUID | None
+    status: str
+    technical: StockTechnicalFactsOut
+    content: StockContentFactsOut
+    current_metadata_version_id: uuid.UUID | None = Field(description="Always a person's version.")
+    created_by: UserRef
+    created_at: datetime
+    updated_at: datetime
+    archived_by: UserRef | None
+    archived_at: datetime | None
+    version: int
+
+
+class StockTimelineEntryOut(BaseModel):
+    at: datetime
+    event: str
+    by: UserRef | None = Field(description="The person; null for an agent run.")
+    ref_id: uuid.UUID | None
+    params: dict[str, str | int | bool | None]
+
+
+class StockItemDetailOut(StockItemOut):
+    rights_blocks: list[str] = Field(
+        description="What the rights gate refuses now (section 5.5), in a fixed order; empty when it passes."
+    )
+    timeline: list[StockTimelineEntryOut]
+
+
+class StockItemPageOut(BaseModel):
+    items: list[StockItemOut]
+    next_cursor: str | None
+
+
+# ---------------------------------------------------------------------- metadata and checklist
+_Category = Annotated[str, Field(max_length=500)]
+_Categories = dict[str, _Category | Annotated[list[_Category], Field(max_length=20)]]
+
+
+class StockMetadataCreate(RequestModel):
+    title: _Line = Field(description="1-200 characters, one line, no commas.")
+    description: _Line = Field(description="1-200 characters, one line.")
+    keywords: Annotated[list[Annotated[str, Field(max_length=200)]], Field(max_length=200)] = Field(
+        description="1-50 keywords of 1-50 characters: stored lowercase and unique, no commas."
+    )
+    categories: Annotated[_Categories, Field(max_length=10)] = Field(
+        default_factory=dict,
+        description="Per marketplace key, a category or a list of at most 5 (1-100 characters, no commas); "
+        "checked against the marketplace's list by the checklist.",
+    )
+
+
+class StockMetadataVersionOut(BaseModel):
+    id: uuid.UUID
+    item_id: uuid.UUID
+    business_unit_id: uuid.UUID
+    version_number: int
+    title: str
+    description: str
+    keywords: list[str]
+    categories: dict[str, str | list[str]]
+    content_hash: str
+    author: str = Field(description="PERSON, or AGENT for a draft an agent run wrote (never current).")
+    created_by: UserRef | None
+    created_by_run_id: uuid.UUID | None
+    adopted_from_id: uuid.UUID | None
+    created_at: datetime
+    current: bool
+
+
+class StockMetadataVersionPageOut(BaseModel):
+    items: list[StockMetadataVersionOut]
+    next_cursor: str | None
+
+
+class StockChecklistItemOut(BaseModel):
+    code: str
+    kind: str = Field(description="AUTO, ATTEST or INFO.")
+    result: str = Field(description="PASS, FAIL, ATTEST_REQUIRED or INFO.")
+    message_id: str
+    message: str = Field(description="Fixed Indonesian text for message_id, filled only with params.")
+    params: dict[str, bool | int | str]
+
+
+class StockChecklistOut(BaseModel):
+    platform_key: str
+    rule_set_version: str
+    verified_at: date
+    metadata_version_id: uuid.UUID | None = Field(description="The current version it read; null if none.")
+    passed: bool = Field(description="Metadata present and no FAIL; attestations are asked at the request.")
+    attestations_required: list[str]
+    disclaimer: str
+    items: list[StockChecklistItemOut]
+
+
+# ---------------------------------------------------------------------- marketplaces
+class StockPlatformSet(RequestModel):
+    business_unit_id: uuid.UUID
+    enabled: _Bool
+
+
+class StockPlatformOut(BaseModel):
+    platform_key: str
+    enabled: bool
+    enableable: bool = Field(
+        description="False while the marketplace's official category list is unverified."
+    )
+    rule_set_version: str
+    verified_at: date = Field(description="When the rule values were checked against the official pages.")
+    stale: bool = Field(description="Checked more than 180 days ago: verify the rules again.")
+    updated_by: UserRef | None
+    updated_at: datetime | None
+
+
+class StockPlatformListOut(BaseModel):
+    items: list[StockPlatformOut]

@@ -34,6 +34,9 @@ from app.domains.identity.oidc import OidcClient
 from app.domains.identity.sessions import SessionPolicy, SessionService
 from app.domains.office.overview import OfficeOverviewService
 from app.domains.stock.ideas import IdeaService
+from app.domains.stock.items import StockItemService
+from app.domains.stock.metadata import MetadataService
+from app.domains.stock.platforms import PlatformService
 from app.domains.tasks.service import TaskService
 from app.infrastructure.db import Database
 from app.infrastructure.storage import ObjectStorage
@@ -73,6 +76,9 @@ class Services:
     deliveries: DeliveryService
     delivery_redeem: RedeemService
     stock_ideas: IdeaService
+    stock_items: StockItemService
+    stock_metadata: MetadataService
+    stock_platforms: PlatformService
 
     @classmethod
     def build(
@@ -119,6 +125,7 @@ class Services:
             authorizer=authorizer, storage=storage, clock=clock, settings=settings, limiter=limiter
         )
         asset_library = AssetLibrary(authorizer=authorizer, clock=clock, media_urls=media_urls)
+        stock_items = StockItemService(authorizer=authorizer, clock=clock)
         return cls(
             settings=settings,
             clock=clock,
@@ -182,6 +189,9 @@ class Services:
                 settings=settings,
             ),
             stock_ideas=IdeaService(authorizer=authorizer, clock=clock),
+            stock_items=stock_items,
+            stock_metadata=MetadataService(authorizer=authorizer, clock=clock, items=stock_items),
+            stock_platforms=PlatformService(authorizer=authorizer, clock=clock),
         )
 
     async def aclose(self) -> None:

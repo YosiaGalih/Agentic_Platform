@@ -21,6 +21,7 @@ KEYWORD_MAX = 50
 KEYWORDS_MAX = 50
 RELEASE_NAME_MAX = 100
 RELEASE_NAMES_MAX = 10
+CATEGORY_MAX = 100
 
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 _INVISIBLE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Zl", "Zp"})
@@ -81,6 +82,11 @@ def clean_keywords(values: Iterable[str]) -> list[str]:
     if not keywords:
         raise TextRejected("EMPTY")
     return keywords
+
+
+def clean_category(value: str) -> str:
+    """A marketplace category name or code: it lands in a package CSV cell, where several are comma-joined."""
+    return _csv_cell(value, max_length=CATEGORY_MAX, comma=False)
 
 
 def clean_release_names(values: Iterable[str]) -> list[str]:

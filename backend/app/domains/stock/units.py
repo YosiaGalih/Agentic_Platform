@@ -22,7 +22,7 @@ from app.core.errors import Conflict, NotFound, PermissionDenied
 from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
-from app.infrastructure.models import BusinessUnit
+from app.infrastructure.models import BusinessUnit, Task
 
 STOCK_UNIT_CODE = "STOCK_VIDEO"
 
@@ -107,3 +107,19 @@ async def changeable_stock_row[Row: StockRow](
         principal, row, permission, resource_type=resource_type, authorizer=authorizer, action=action
     )
     return row
+
+
+async def require_task(
+    session: AsyncSession, principal: Principal, business_unit_id: uuid.UUID, task_id: uuid.UUID
+) -> None:
+    """A task the principal can read, in the record's unit; another unit's task and a missing one are the same
+    ``NotFound``."""
+    task = None
+    if principal.can_in_business_unit(Permission.TASKS_READ, business_unit_id):
+        task = (
+            await session.execute(
+                select(Task.id).where(Task.id == task_id, Task.business_unit_id == business_unit_id)
+            )
+        ).scalar_one_or_none()
+    if task is None:
+        raise NotFound()

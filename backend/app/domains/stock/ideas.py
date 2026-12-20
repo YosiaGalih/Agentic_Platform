@@ -23,7 +23,7 @@ from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import Clock
-from app.core.errors import Conflict, FieldError, NotFound, ValidationFailed
+from app.core.errors import Conflict, FieldError, ValidationFailed
 from app.core.pagination import decode_cursor, encode_cursor
 from app.domains.assets.views import user_names
 from app.domains.audit.service import ActorType, AuditEvent, Outcome
@@ -33,8 +33,13 @@ from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
 from app.domains.stock.rules.base import PlatformKey
 from app.domains.stock.text import TextRejected, clean_keywords, clean_line, clean_note
-from app.domains.stock.units import changeable_stock_row, require_stock_unit, visible_stock_row
-from app.infrastructure.models import StockIdea, Task
+from app.domains.stock.units import (
+    changeable_stock_row,
+    require_stock_unit,
+    require_task,
+    visible_stock_row,
+)
+from app.infrastructure.models import StockIdea
 
 MAX_PAGE_SIZE = 100
 TITLE_MAX = 120
@@ -257,7 +262,7 @@ class IdeaService:
             }
         )
         if new.task_id is not None:
-            await self._require_task(uow.session, principal, new.business_unit_id, new.task_id)
+            await require_task(uow.session, principal, new.business_unit_id, new.task_id)
         now = self._clock.now()
         idea = StockIdea(
             id=uuid.uuid4(),
@@ -353,7 +358,7 @@ class IdeaService:
             raise Conflict("Only proposed or accepted ideas can be edited.", code="IDEA_NOT_EDITABLE")
         cleaned = clean_idea_fields(changes)
         if cleaned.get("task_id") is not None:
-            await self._require_task(uow.session, principal, idea.business_unit_id, cleaned["task_id"])
+            await require_task(uow.session, principal, idea.business_unit_id, cleaned["task_id"])
         changed = sorted(name for name, value in cleaned.items() if getattr(idea, name) != value)
         if changed:
             for name in changed:
@@ -418,19 +423,3 @@ class IdeaService:
             authorizer=self._authorizer,
             action=action,
         )
-
-    @staticmethod
-    async def _require_task(
-        session: AsyncSession, principal: Principal, business_unit_id: uuid.UUID, task_id: uuid.UUID
-    ) -> None:
-        """A task the principal can read, in the idea's unit; another unit's task and a missing one are the
-        same ``NotFound``."""
-        task = None
-        if principal.can_in_business_unit(Permission.TASKS_READ, business_unit_id):
-            task = (
-                await session.execute(
-                    select(Task.id).where(Task.id == task_id, Task.business_unit_id == business_unit_id)
-                )
-            ).scalar_one_or_none()
-        if task is None:
-            raise NotFound()
