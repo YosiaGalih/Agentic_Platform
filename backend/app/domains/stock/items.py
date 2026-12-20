@@ -48,6 +48,7 @@ from app.domains.identity.principal import Principal
 from app.domains.stock.checklist import clip_facts
 from app.domains.stock.ideas import RESOURCE_TYPE as IDEA_RESOURCE_TYPE
 from app.domains.stock.ideas import IdeaStatus
+from app.domains.stock.reports import ItemRoyalty, RoyaltyStep, item_royalties, item_royalty_steps
 from app.domains.stock.rights import APPROVE, Origin, RightsBlock, derived_ai, last_decision, rights_blocks
 from app.domains.stock.submission_status import OPEN_STATUSES, SubmissionStatus
 from app.domains.stock.text import TextRejected, clean_line, clean_note, clean_release_names
@@ -83,6 +84,8 @@ class TimelineEvent(StrEnum):
     METADATA_VERSION_CREATED = "METADATA_VERSION_CREATED"
     FACTS_UPDATED = "FACTS_UPDATED"
     SUBMISSION_STATUS = "SUBMISSION_STATUS"
+    ROYALTY_POSTED = "ROYALTY_POSTED"
+    ROYALTY_VOIDED = "ROYALTY_VOIDED"
     ARCHIVED = "ARCHIVED"
 
 
@@ -168,6 +171,7 @@ class ItemDetail:
     item: ItemView
     rights_blocks: list[RightsBlock]
     timeline: list[TimelineEntry]
+    royalties: list[ItemRoyalty] | None  # None: the reader may not see royalties in the item's unit
 
 
 @dataclass(frozen=True)
@@ -286,11 +290,14 @@ async def item_views(session: AsyncSession, items: Sequence[StockItem]) -> list[
     return views
 
 
-async def item_timeline(session: AsyncSession, item: StockItem) -> list[TimelineEntry]:
-    """The item's life in order: its idea, the item, metadata versions, facts, submission steps and
-    archiving."""
+async def item_timeline(
+    session: AsyncSession, item: StockItem, royalty_steps: Sequence[RoyaltyStep] = ()
+) -> list[TimelineEntry]:
+    """The item's life in order: its idea, the item, metadata versions, facts, submission steps, the posting
+    and voiding of royalty imports that carry its lines, and archiving."""
     entries: list[TimelineEntry] = []
     people: set[uuid.UUID] = {item.created_by}
+    people |= {step.by for step in royalty_steps}
     idea = None if item.idea_id is None else await session.get(StockIdea, item.idea_id)
     if idea is not None and idea.created_by is not None:
         people.add(idea.created_by)
@@ -364,16 +371,32 @@ async def item_timeline(session: AsyncSession, item: StockItem) -> list[Timeline
                 {"platform_key": platform_key, "status": step.to_status},
             )
         )
+    for royalty in royalty_steps:
+        entries.append(
+            TimelineEntry(
+                royalty.at,
+                TimelineEvent.ROYALTY_VOIDED if royalty.voided else TimelineEvent.ROYALTY_POSTED,
+                *by(royalty.by),
+                royalty.import_id,
+                {"platform_key": royalty.platform_key, "lines": royalty.lines},
+            )
+        )
     if item.archived_at is not None:
         entries.append(TimelineEntry(item.archived_at, TimelineEvent.ARCHIVED, *by(item.archived_by), None))
     return sorted(entries, key=lambda entry: (entry.at, _TIMELINE_ORDER[entry.event]))
 
 
-async def item_detail(session: AsyncSession, item: StockItem) -> ItemDetail:
+async def item_detail(session: AsyncSession, principal: Principal, item: StockItem) -> ItemDetail:
+    """The item, its rights gate and timeline; its royalties only for a reader with
+    ``stock.royalties.read`` in its unit."""
+    royalties_visible = principal.can_in_business_unit(Permission.STOCK_ROYALTIES_READ, item.business_unit_id)
     return ItemDetail(
         item=(await item_views(session, [item]))[0],
         rights_blocks=await rights_blocks(session, item),
-        timeline=await item_timeline(session, item),
+        timeline=await item_timeline(
+            session, item, await item_royalty_steps(session, item) if royalties_visible else ()
+        ),
+        royalties=await item_royalties(session, item) if royalties_visible else None,
     )
 
 
@@ -516,7 +539,7 @@ class StockItemService:
                     },
                 )
             )
-        return await item_detail(session, item)
+        return await item_detail(session, principal, item)
 
     async def list(
         self,
@@ -560,7 +583,7 @@ class StockItemService:
             authorizer=self._authorizer,
             action="stock.item.get",
         )
-        return await item_detail(uow.session, item)
+        return await item_detail(uow.session, principal, item)
 
     async def update_facts(
         self,
@@ -608,7 +631,7 @@ class StockItemService:
                     principal, item, "stock.item.facts_updated", {"changed": changed, "version": item.version}
                 )
             )
-        return await item_detail(uow.session, item)
+        return await item_detail(uow.session, principal, item)
 
     async def link_task(
         self,
@@ -640,7 +663,7 @@ class StockItemService:
                     {"task_id": None if task_id is None else str(task_id), "version": item.version},
                 )
             )
-        return await item_detail(uow.session, item)
+        return await item_detail(uow.session, principal, item)
 
     async def archive(
         self, uow: UnitOfWork, principal: Principal, item_id: uuid.UUID, *, expected_version: int
@@ -668,7 +691,7 @@ class StockItemService:
         item.updated_at = now
         await uow.session.flush()
         uow.record(item_event(principal, item, "stock.item.archived", {"version": item.version}))
-        return await item_detail(uow.session, item)
+        return await item_detail(uow.session, principal, item)
 
     # ------------------------------------------------------------------ helpers
     async def changeable(

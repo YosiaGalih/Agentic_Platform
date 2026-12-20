@@ -5,9 +5,11 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+import asyncpg
 import httpx
 
 from tests.support.creative import Member
+from tests.support.stock_submissions import approve, mark, requested
 
 ROYALTIES = "/api/v1/stock/royalties"
 MAPPINGS = f"{ROYALTIES}/mappings"
@@ -135,3 +137,17 @@ async def lines_of(
     response = await client.get(f"{IMPORTS}/{royalty_import['id']}/lines", params={"limit": "500", **params})
     assert response.status_code == 200, response.text
     return list(response.json()["items"])
+
+
+async def accepted(
+    owner: Member, operator: Member, admin_db: asyncpg.Connection, external_id: str, **ready: Any
+) -> dict[str, Any]:
+    """An Adobe Stock submission the marketplace accepted under ``external_id`` (``ready``: as for
+    ``ready_item``)."""
+    submission = await requested(operator, admin_db, **ready)
+    response = await approve(owner.client, submission)
+    assert response.status_code == 200, response.text
+    assert (await mark(operator, submission, "submitted")).status_code == 200
+    response = await mark(operator, submission, "accepted", external_asset_id=external_id)
+    assert response.status_code == 200, response.text
+    return dict(response.json())

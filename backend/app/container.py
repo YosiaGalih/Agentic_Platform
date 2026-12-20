@@ -38,6 +38,7 @@ from app.domains.stock.items import StockItemService
 from app.domains.stock.metadata import MetadataService
 from app.domains.stock.package import PackageService
 from app.domains.stock.platforms import PlatformService
+from app.domains.stock.reports import ReportService
 from app.domains.stock.royalties.service import RoyaltyService
 from app.domains.stock.submissions import SubmissionService
 from app.domains.tasks.service import TaskService
@@ -85,6 +86,7 @@ class Services:
     stock_submissions: SubmissionService
     stock_packages: PackageService
     stock_royalties: RoyaltyService
+    stock_reports: ReportService
 
     @classmethod
     def build(
@@ -205,6 +207,7 @@ class Services:
             stock_royalties=RoyaltyService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
+            stock_reports=ReportService(authorizer=authorizer),
         )
 
     async def aclose(self) -> None:

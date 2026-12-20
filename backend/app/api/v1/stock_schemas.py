@@ -190,11 +190,23 @@ class StockTimelineEntryOut(BaseModel):
     params: dict[str, str | int | bool | None]
 
 
+class StockItemRoyaltyOut(BaseModel):
+    currency: str
+    gross: str | None = Field(description="Decimal string with 4 places; null when no line carries it.")
+    withholding: str | None
+    net: str | None
+    units: int
+    lines: int
+
+
 class StockItemDetailOut(StockItemOut):
     rights_blocks: list[str] = Field(
         description="What the rights gate refuses now (section 5.5), in a fixed order; empty when it passes."
     )
     timeline: list[StockTimelineEntryOut]
+    royalties: list[StockItemRoyaltyOut] | None = Field(
+        description="Posted royalties per currency, all months; null without stock.royalties.read."
+    )
 
 
 class StockItemPageOut(BaseModel):
@@ -630,3 +642,29 @@ class RoyaltyLinePageOut(BaseModel):
 
 class RoyaltyLineMatch(RequestModel):
     submission_id: uuid.UUID
+
+
+# ---------------------------------------------------------------------- reports
+ReportGroupName = Literal["item", "platform", "category", "month"]
+
+
+class StockReportRowOut(BaseModel):
+    key: str | None = Field(
+        description='Item id, marketplace key, category or YYYY-MM; "" for an item without a category; null '
+        "for unmatched lines."
+    )
+    label: str
+    currency: str
+    gross: str | None = Field(description="Decimal string with 4 places; null when no line carries it.")
+    withholding: str | None
+    net: str | None
+    units: int
+    lines: int
+
+
+class StockReportOut(BaseModel):
+    business_unit_id: uuid.UUID
+    group_by: ReportGroupName
+    from_month: str = Field(serialization_alias="from")
+    to_month: str = Field(serialization_alias="to")
+    rows: list[StockReportRowOut]

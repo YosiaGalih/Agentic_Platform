@@ -22,6 +22,7 @@ from app.api.v1.stock_schemas import (
     StockItemFactsUpdate,
     StockItemOut,
     StockItemPageOut,
+    StockItemRoyaltyOut,
     StockItemTaskLink,
     StockMetadataCreate,
     StockMetadataVersionOut,
@@ -106,6 +107,19 @@ def item_detail_out(detail: ItemDetail) -> StockItemDetailOut:
                 params=entry.params,
             )
             for entry in detail.timeline
+        ],
+        royalties=None
+        if detail.royalties is None
+        else [
+            StockItemRoyaltyOut(
+                currency=total.currency,
+                gross=total.gross,
+                withholding=total.withholding,
+                net=total.net,
+                units=total.units,
+                lines=total.lines,
+            )
+            for total in detail.royalties
         ],
     )
 

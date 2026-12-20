@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from typing import Any
 
 import asyncpg
 import httpx
@@ -19,6 +18,7 @@ from tests.support.royalties import (
     IMPORTS,
     MAPPINGS,
     ROYALTIES,
+    accepted,
     approve_import,
     create_mapping,
     csv_file,
@@ -32,7 +32,6 @@ from tests.support.royalties import (
     upload,
 )
 from tests.support.stock import stock_events
-from tests.support.stock_submissions import approved, mark
 
 
 @pytest.fixture
@@ -76,17 +75,6 @@ async def stale(harness: Harness, who: Member) -> httpx.AsyncClient:
     client = harness.client()
     await login(harness, client, who.user, auth_age_seconds=20 * 60)
     return client
-
-
-async def accepted(
-    owner: Member, operator: Member, admin_db: asyncpg.Connection, external_id: str
-) -> dict[str, Any]:
-    """An Adobe Stock submission the marketplace accepted under ``external_id``."""
-    submission = await approved(owner, operator, admin_db)
-    assert (await mark(operator, submission, "submitted")).status_code == 200
-    response = await mark(operator, submission, "accepted", external_asset_id=external_id)
-    assert response.status_code == 200, response.text
-    return dict(response.json())
 
 
 def clean_report() -> bytes:

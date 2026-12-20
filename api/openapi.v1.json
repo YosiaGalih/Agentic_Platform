@@ -6314,6 +6314,21 @@
             "title": "Rights Blocks",
             "type": "array"
           },
+          "royalties": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StockItemRoyaltyOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Posted royalties per currency, all months; null without stock.royalties.read.",
+            "title": "Royalties"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -6372,7 +6387,8 @@
           "archived_at",
           "version",
           "rights_blocks",
-          "timeline"
+          "timeline",
+          "royalties"
         ],
         "title": "StockItemDetailOut",
         "type": "object"
@@ -6631,6 +6647,66 @@
           "next_cursor"
         ],
         "title": "StockItemPageOut",
+        "type": "object"
+      },
+      "StockItemRoyaltyOut": {
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "gross": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Decimal string with 4 places; null when no line carries it.",
+            "title": "Gross"
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "integer"
+          },
+          "net": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net"
+          },
+          "units": {
+            "title": "Units",
+            "type": "integer"
+          },
+          "withholding": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withholding"
+          }
+        },
+        "required": [
+          "currency",
+          "gross",
+          "withholding",
+          "net",
+          "units",
+          "lines"
+        ],
+        "title": "StockItemRoyaltyOut",
         "type": "object"
       },
       "StockItemTaskLink": {
@@ -7034,6 +7110,127 @@
           "enabled"
         ],
         "title": "StockPlatformSet",
+        "type": "object"
+      },
+      "StockReportOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "from": {
+            "title": "From",
+            "type": "string"
+          },
+          "group_by": {
+            "enum": [
+              "item",
+              "platform",
+              "category",
+              "month"
+            ],
+            "title": "Group By",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/StockReportRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "to": {
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "group_by",
+          "from",
+          "to",
+          "rows"
+        ],
+        "title": "StockReportOut",
+        "type": "object"
+      },
+      "StockReportRowOut": {
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "gross": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Decimal string with 4 places; null when no line carries it.",
+            "title": "Gross"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Item id, marketplace key, category or YYYY-MM; \"\" for an item without a category; null for unmatched lines.",
+            "title": "Key"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "integer"
+          },
+          "net": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net"
+          },
+          "units": {
+            "title": "Units",
+            "type": "integer"
+          },
+          "withholding": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withholding"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "currency",
+          "gross",
+          "withholding",
+          "net",
+          "units",
+          "lines"
+        ],
+        "title": "StockReportRowOut",
         "type": "object"
       },
       "StockSubmissionApprove": {
@@ -14355,6 +14552,104 @@
           }
         },
         "summary": "Set Platform",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/reports/performance": {
+      "get": {
+        "description": "Totals of the ``OK`` lines of posted imports of one Stock Video unit per group and currency, from\n``from`` to ``to`` (YYYY-MM, both included, at most 36 months; ``stock.royalties.read``). Gross,\nwithholding and net stay separate; unmatched lines are one group with key ``null``. ``format=csv``\nreturns the same rows as a CSV attachment and is audited. 400: ``to`` ``BEFORE_FROM`` or\n``RANGE_TOO_LONG``; 409: ``NOT_A_STOCK_UNIT``.",
+        "operationId": "performance_report_api_v1_stock_reports_performance_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Unit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_by",
+            "required": true,
+            "schema": {
+              "enum": [
+                "item",
+                "platform",
+                "category",
+                "month"
+              ],
+              "title": "Group By",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "maxLength": 7,
+              "minLength": 7,
+              "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "maxLength": 7,
+              "minLength": 7,
+              "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+              "title": "To",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockReportOut"
+                }
+              },
+              "text/csv": {}
+            },
+            "description": "With format=csv, the report as an attachment."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Performance Report",
         "tags": [
           "stock"
         ]
