@@ -1,7 +1,8 @@
 # Phase 3 — Stock Video Business: Design
 
-- **Status:** Draf untuk persetujuan pemilik produk (2026-12-19). Dokumen ini masuk ke `docs/phase-3/DESIGN.md`
-  setelah PR #9 (Phase 2) di-merge; Phase 3 dibangun dari `main` setelah merge itu.
+- **Status:** Disetujui pemilik produk (2026-12-19: "Setuju dan lanjutkan"); **dibangun** (2026-12-20). Perbedaan
+  antara desain ini dan yang dibangun ada di §21; keputusan rinci ada di ADR-016, ADR-017, dan addendum #2 ADR-008.
+  Hasil validasi: `docs/phase-3/VALIDATION_REPORT.md`.
 - **Tanggal:** 2026-12-19
 - **Dasar:** `docs/END_TO_END_DESIGN.md` §3.4C, §4.1, §4.3, §5 (agent Stock Research / Stock Metadata &
   Compliance / Stock Submission), §6 (tool), §7 (tabel stock), §8 (contoh API), §13 Phase 3, §14 #6/#7;
@@ -533,3 +534,73 @@ file mentahnya (SHA-256 tetap untuk deteksi file ganda). Kebijakan retensi keuan
 - Status marketplace dicatat manual → bisa terlambat atau salah; timeline + audit memperlihatkan siapa mencatat.
 - Format laporan royalti tidak diketahui → pemetaan manual pertama kali butuh ketelitian; preview wajib.
 - Kualitas draf metadata terbatas tanpa vision (§18 #9).
+
+## 21. As-built (2026-12-20): perbedaan dari desain di atas
+
+Setiap butir diputuskan saat implementasi dan dicatat beserta biayanya bila keliru. Yang tidak disebut di sini
+dibangun seperti tertulis.
+
+**Umum dan katalog**
+- Galat validasi menjawab `400 VALIDATION_FAILED` dengan error per field, bukan `422` (kontrak API Phase 0).
+- Kode tambahan: `ASSET_ARCHIVED` (aset diarsipkan saat membuat item), `IDEA_NOT_OPEN` (ide hanya bisa dihubungkan
+  saat `ACCEPTED`/`IN_PRODUCTION`), `SUBMISSION_OPEN` (item dengan pengajuan terbuka tidak bisa diarsipkan),
+  `NOT_APPLICABLE` (`ai_tool` untuk klip non-AI).
+- Task bisa dihubungkan ke item setelah dibuat lewat `PUT /stock/items/{id}/task` (dengan `expected_version`,
+  audit baru `stock.item.task_linked`); ide hanya saat item dibuat.
+- Membuat atau mengadopsi metadata tidak menaikkan `version` item; metadata punya versinya sendiri. Penomoran
+  versi memakai advisory lock transaksi, untuk simpanan manusia dan draf agent.
+- Pembersih teks juga menolak U+200C/U+200D dan huruf pengisi Hangul di semua teks stock (§7 "semua teks").
+- Kategori: Adobe `categories=None` (ATTEST "pilih di portal"), Shutterstock `enableable=False` (§6 as-built).
+- `rules_stale` dihitung backend dari jam server (`STALE_AFTER` = 180 hari).
+
+**Pengajuan dan paket**
+- `payload_hash` juga mengikat **nama release** yang di-snapshot saat permintaan (ditampilkan di dialog
+  persetujuan dan ditulis ke CSV). Fakta konten dikunci selama ada pengajuan `APPROVED_TO_SUBMIT`
+  (`409 SUBMISSION_APPROVED`: tarik dulu).
+- Persetujuan mengevaluasi ulang item aktif, marketplace aktif, gerbang hak pakai, checklist AUTO, dan atestasi.
+  Kode: `PAYLOAD_CHANGED`, `RULES_CHANGED` (rule set yang berlaku bukan versi yang diminta), `FACTS_CHANGED`,
+  `CHECKLIST_FAILED`, `RIGHTS_BLOCKED`, `PLATFORM_DISABLED`, `SELF_APPROVAL` (diaudit terpisah). Versi metadata
+  dipatok pengajuan; `METADATA_CHANGED` hanya saat permintaan. Izin dan status diperiksa sebelum
+  step-up.
+- Unduh file paket dan CSV juga menolak `409 PLATFORM_DISABLED`; CSV lintas unit menolak `409 MIXED_UNITS`.
+- Approve, decline, dan withdraw tidak memakai `Idempotency-Key`: kunci baris + tabel transisi membuat replay
+  menjadi `409` tanpa efek ganda. Permintaan dan pencatatan status memakai `Idempotency-Key`.
+- Hak pakai yang dicabut saat `SUBMITTED`/`UNDER_REVIEW` juga menandai takedown (desain hanya menyebut
+  `ACCEPTED`). Tidak ada transisi otomatis; operator mencatat hasilnya (runbook §5).
+- `GET /stock/submissions` mendapat filter `item_id`; timeline item mendapat event `SUBMISSION_STATUS`.
+- CSV paket tetap UTF-8 tanpa BOM (untuk marketplace); kolom `Releases` dari snapshot pengajuan.
+
+**Royalti dan laporan**
+- `line_hash` memuat urutan kemunculan fakta identik dalam satu file (salinan ke-n cocok dengan salinan ke-n).
+- Duplikat (§5.8 "`transaction_ref` sama atau `line_hash` sama"): referensi menentukan hanya bila kedua baris
+  punya referensi (dua referensi berbeda = dua pembayaran); bila salah satu tidak punya, `line_hash` yang
+  menentukan. Laporan yang diekspor ulang setelah kolom referensi dipetakan tidak terposting dua kali.
+- Impor yang belum diposting menampilkan `overlapping_lines` (peringatan, tidak masuk hash persetujuan); impor
+  `POSTED` menampilkan `dependent_duplicates` untuk dialog void. Void tidak membalik `DUPLICATE` impor lain.
+- Kode tambahan: `MAPPING_MISMATCH`, `MAPPING_COLUMN_AMBIGUOUS`, `MAPPING_REQUIRED_FIELD`, `PLATFORM_MISMATCH`,
+  `NOTHING_TO_POST`, `DUPLICATES_CHANGED` (impor tetap `PENDING_APPROVAL`), `EXTRA_CELLS`, `MALFORMED_CSV`.
+- Kolom mata uang dan mata uang tetap boleh dipetakan bersamaan: sel menang, sel kosong memakai yang tetap.
+- Impor manual menolak input salah utuh dengan error `lines.<n>.<field>`, bukan menyimpan baris `ERROR`.
+- Self-approval posting dan void mencakup importir dan peminta (kecuali Owner global, §9); keputusan dijaga status
+  dan versi, tanpa `Idempotency-Key`.
+- Laporan: `business_unit_id` wajib; respons berupa objek; item dinamai dengan judul asetnya; item dengan beberapa
+  kategori dihitung di kategori pertama; bulan `YYYY-MM` tahun 2000–2099; hanya ekspor CSV yang diaudit; CSV
+  laporan UTF-8 dengan BOM untuk Excel.
+
+**Agent**
+- Item di snapshot hanya bila **tepat satu** item `ACTIVE` terhubung ke task; snapshot tanpa nama release (hanya
+  jumlahnya) dan tanpa nama tool AI (hanya `ai_generated`). `RuleSet.metadata_limits` memberi model batas tiap
+  marketplace.
+- Argumen tool yang ditolak aturan teks stock **ditolak saat rencana** (langkah `DENIED`, run `FAILED`
+  `PLAN_REJECTED_BY_POLICY`, alasan `invalid_arguments:<kode>`), bukan "langkah gagal" saat eksekusi (§10).
+  Perubahan aturan bisnis antara rencana dan eksekusi tetap `TOOL_FAILED` (`business_rule:<kode>`).
+- `categories` di `draft_stock_metadata` adalah objek tertutup dengan satu daftar per marketplace (skema tool ketat).
+- Ide agent membawa `task_id` run; audit memakai aksi API (`stock.idea.created`,
+  `stock.metadata.version_created`) dengan `actor_type = AGENT`.
+- Provider `scripted` (tanpa egress) menyusun draf metadata dari kata-kata `content_note` bila ada item, dan
+  mengusulkan ide hanya bila judul/deskripsi task memuat kata "ide", "idea", atau "konsep".
+
+**Ditunda (minor, tercatat di `VALIDATION_REPORT.md`):** entri manual menerima pemisah ribuan; header tidak
+dinormalisasi NFC; trigger `app.guard_royalty_line_update` membandingkan dengan `<>`; nomor baris salah bila ada
+baris kosong sebelum header; penjaga formula CSV laporan tidak membuang spasi di depan; fallback nama file hanya
+untuk baris tanpa ID aset; picker pencocokan dibatasi 100 pengajuan per status.
