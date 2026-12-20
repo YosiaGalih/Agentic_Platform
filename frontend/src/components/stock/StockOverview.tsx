@@ -15,13 +15,19 @@ const SUMMARY_LIMIT = 100;
 
 type Page = { items: StockSubmission[]; next_cursor: string | null };
 
-/** A count from one page of the queue; "100+" when more remain. */
-function Count({ page, testId, matching }: { page: { data?: Page; error?: unknown; loading: boolean }; testId: string; matching?: (entry: StockSubmission) => boolean }) {
-  const text = page.data
-    ? `${(matching ? page.data.items.filter(matching) : page.data.items).length}${page.data.next_cursor ? '+' : ''}`
-    : page.loading
-      ? '…'
-      : '—';
+type PageResource = { data?: Page; error?: unknown; loading: boolean };
+
+/** A count over pages of the queue; "100+" when one of them has more. */
+function Count({ pages, testId, matching }: { pages: PageResource[]; testId: string; matching?: (entry: StockSubmission) => boolean }) {
+  const loaded = pages.every((page) => page.data);
+  let text = '—';
+  if (loaded) {
+    const items = pages.flatMap((page) => page.data?.items ?? []);
+    const more = pages.some((page) => page.data?.next_cursor);
+    text = `${(matching ? items.filter(matching) : items).length}${more ? '+' : ''}`;
+  } else if (pages.some((page) => page.loading)) {
+    text = '…';
+  }
   return (
     <span className="text-2xl font-semibold text-white" data-testid={testId}>
       {text}
@@ -29,19 +35,24 @@ function Count({ page, testId, matching }: { page: { data?: Page; error?: unknow
   );
 }
 
-/** What waits in the readable units' queues: submissions to approve and accepted clips to take down. */
+/**
+ * What waits in the readable units' queues: submissions to approve, and clips whose rights were revoked while
+ * the marketplace has them (sent, under review or accepted) and must be cancelled or taken down.
+ */
 function SubmissionSummary() {
   const pending = useApiResource<Page>('/api/v1/stock/submissions', { status: 'READY_FOR_APPROVAL', limit: SUMMARY_LIMIT });
+  const submitted = useApiResource<Page>('/api/v1/stock/submissions', { status: 'SUBMITTED', limit: SUMMARY_LIMIT });
+  const reviewing = useApiResource<Page>('/api/v1/stock/submissions', { status: 'UNDER_REVIEW', limit: SUMMARY_LIMIT });
   const accepted = useApiResource<Page>('/api/v1/stock/submissions', { status: 'ACCEPTED', limit: SUMMARY_LIMIT });
   return (
     <div className="grid gap-4 md:grid-cols-2">
       <div className="rounded-xl border border-white/10 bg-slate-950/40 p-4">
         <p className="text-sm text-slate-400">Pengajuan menunggu persetujuan</p>
-        <Count page={pending} testId="summary-pending" />
+        <Count pages={[pending]} testId="summary-pending" />
       </div>
       <div className="rounded-xl border border-white/10 bg-slate-950/40 p-4">
-        <p className="text-sm text-slate-400">Klip yang harus diturunkan (hak pakai dicabut)</p>
-        <Count page={accepted} testId="summary-takedown" matching={(entry) => entry.needs_takedown} />
+        <p className="text-sm text-slate-400">Klip yang harus dibatalkan atau diturunkan (hak pakai dicabut)</p>
+        <Count pages={[submitted, reviewing, accepted]} testId="summary-takedown" matching={(entry) => entry.needs_takedown} />
       </div>
     </div>
   );

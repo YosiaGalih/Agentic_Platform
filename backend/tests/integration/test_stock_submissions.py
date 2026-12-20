@@ -67,6 +67,11 @@ async def finance(harness: Harness, seed_user: SeedUser, business_units: dict[st
 
 
 @pytest.fixture
+async def creative(harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]) -> Member:
+    return await member(harness, seed_user, business_units, "kreatif", "creative_operator", "STOCK_VIDEO")
+
+
+@pytest.fixture
 async def outsider(harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]) -> Member:
     return await member(harness, seed_user, business_units, "luar", "stock_operator", "CLIENT_SERVICES")
 
@@ -338,6 +343,11 @@ async def test_the_owner_approves_with_a_fresh_step_up_and_the_shown_hash(
 
     again = await approve(owner.client, submission)
     assert error_of(again) == (409, "INVALID_SUBMISSION_TRANSITION")
+    # A decided submission is refused as such, without asking for a step-up first.
+    assert error_of(await approve(await stale(harness, owner), submission)) == (
+        409,
+        "INVALID_SUBMISSION_TRANSITION",
+    )
 
 
 async def test_an_operator_cannot_approve(operator: Member, admin_db: asyncpg.Connection) -> None:
@@ -353,9 +363,16 @@ async def test_an_operator_cannot_approve(operator: Member, admin_db: asyncpg.Co
 
 
 async def test_an_administrator_cannot_approve_their_own_request_but_the_owner_can(
-    admin: Member, owner: Member, admin_db: asyncpg.Connection
+    harness: Harness, admin: Member, owner: Member, admin_db: asyncpg.Connection
 ) -> None:
     own = await requested(admin, admin_db)
+    # Refused before any step-up (no MFA re-login can change it) and audited as a denial.
+    assert error_of(await approve(await stale(harness, admin), own)) == (409, "SELF_APPROVAL")
+    assert await last_denial(admin_db, admin.user.id) == (
+        "self_approval_forbidden",
+        "stock.submission.approve",
+        None,
+    )
     assert error_of(await approve(admin.client, own)) == (409, "SELF_APPROVAL")
     assert await status_of(admin_db, own["id"]) == "READY_FOR_APPROVAL"
 
@@ -468,6 +485,80 @@ async def test_the_operator_withdraws_before_the_upload(
     assert error_of(late) == (409, "INVALID_SUBMISSION_TRANSITION")
 
 
+async def test_the_releases_are_bound_at_request_and_the_facts_freeze_once_approved(
+    owner: Member, operator: Member, admin_db: asyncpg.Connection
+) -> None:
+    releases = ["Rilis properti kedai"]
+    facts = {"has_identifiable_property": True, "release_names": releases}
+    submission = await requested(operator, admin_db, facts=facts)
+    assert submission["release_names"] == releases
+    item = (await operator.client.get(f"{ITEMS}/{submission['item_id']}")).json()
+    path = f"{ITEMS}/{item['id']}/facts"
+
+    # Facts may still change while the submission waits, but then the approver refuses what was asked.
+    changed = await operator.client.patch(
+        path, json=facts_body(item["version"], **facts | {"release_names": ["Rilis lain"]})
+    )
+    assert changed.status_code == 200, changed.text
+    assert error_of(await approve(owner.client, submission)) == (409, "FACTS_CHANGED")
+    restored = await operator.client.patch(path, json=facts_body(changed.json()["version"], **facts))
+    assert restored.status_code == 200, restored.text
+    response = await approve(owner.client, submission)
+    assert response.status_code == 200, response.text
+    assert response.json()["release_names"] == releases
+
+    # Once approved, the facts stay as approved until the submission is withdrawn.
+    edit = facts_body(restored.json()["version"], **facts | {"content_note": "Catatan yang diperbaiki."})
+    assert error_of(await operator.client.patch(path, json=edit)) == (409, "SUBMISSION_APPROVED")
+    withdrawn = await operator.client.post(f"{SUBMISSIONS}/{submission['id']}/withdraw", json={})
+    assert withdrawn.status_code == 200, withdrawn.text
+    assert (await operator.client.patch(path, json=edit)).status_code == 200
+
+
+async def test_nobody_without_the_permission_or_outside_the_unit_changes_a_submission(
+    operator: Member,
+    viewer: Member,
+    finance: Member,
+    creative: Member,
+    outsider: Member,
+    admin_db: asyncpg.Connection,
+) -> None:
+    submission = await requested(operator, admin_db)
+    base = f"{SUBMISSIONS}/{submission['id']}"
+    commands: list[tuple[str, str, dict[str, object]]] = [
+        ("approve", "stock.submission.approve", {"payload_hash": submission["payload_hash"]}),
+        ("decline", "stock.submission.decline", {"reason": "Tidak."}),
+        ("withdraw", "stock.submission.withdraw", {}),
+        ("mark-submitted", "stock.submission.record_status", {}),
+        ("mark-under-review", "stock.submission.record_status", {}),
+        ("mark-accepted", "stock.submission.record_status", {"external_asset_id": "AS-1"}),
+        ("mark-rejected", "stock.submission.record_status", {"rejection_code": "OTHER"}),
+        ("mark-removed", "stock.submission.record_status", {}),
+    ]
+
+    for who in (viewer, finance, creative):
+        for path, action, body in commands:
+            response = await who.client.post(
+                f"{base}/{path}", json=body, headers={"Idempotency-Key": f"deny-{uuid.uuid4().hex}"}
+            )
+            assert error_of(response) == (403, "PERMISSION_DENIED"), (who.user.display_name, path)
+            assert (await last_denial(admin_db, who.user.id))[:2] == ("permission_denied", action)
+    for path, _, body in commands:
+        response = await outsider.client.post(
+            f"{base}/{path}", json=body, headers={"Idempotency-Key": f"deny-{uuid.uuid4().hex}"}
+        )
+        assert error_of(response) == (404, "NOT_FOUND"), path
+
+    assert await status_of(admin_db, submission["id"]) == "READY_FOR_APPROVAL"
+    assert (
+        await admin_db.fetchval(
+            "SELECT count(*) FROM app.stock_submission_transitions WHERE submission_id = $1",
+            uuid.UUID(submission["id"]),
+        )
+        == 1
+    )
+
+
 # ---------------------------------------------------------------------- marketplace statuses
 async def test_the_upload_time_lies_between_the_approval_and_now(
     harness: Harness, owner: Member, operator: Member, admin_db: asyncpg.Connection
@@ -563,6 +654,29 @@ async def test_an_accepted_clip_whose_rights_are_revoked_needs_a_takedown(
     removed = await mark(operator, submission, "removed", note="Diturunkan dari portal.")
     assert removed.status_code == 200, removed.text
     assert (removed.json()["status"], removed.json()["needs_takedown"]) == ("REMOVED", False)
+
+
+async def test_rights_revoked_while_the_marketplace_reviews_the_clip_flag_it_too(
+    owner: Member, operator: Member, admin_db: asyncpg.Connection
+) -> None:
+    submission = await approved(owner, operator, admin_db)
+    assert (await mark(operator, submission, "submitted")).status_code == 200
+    await admin_db.execute(
+        "UPDATE app.assets SET rights_status = 'REVOKED' "
+        "WHERE id = (SELECT asset_id FROM app.stock_items WHERE id = $1)",
+        uuid.UUID(submission["item_id"]),
+    )
+
+    detail = (await operator.client.get(f"{SUBMISSIONS}/{submission['id']}")).json()
+    assert (detail["status"], detail["needs_takedown"]) == ("SUBMITTED", True)
+    listed = (await operator.client.get(SUBMISSIONS, params={"status": "SUBMITTED"})).json()["items"]
+    assert [(entry["id"], entry["needs_takedown"]) for entry in listed] == [(submission["id"], True)]
+    reviewing = await mark(operator, submission, "under-review")
+    assert reviewing.status_code == 200, reviewing.text
+    assert reviewing.json()["needs_takedown"] is True
+    rejected = await mark(operator, submission, "rejected", rejection_code="OTHER", note="Dibatalkan.")
+    assert rejected.status_code == 200, rejected.text
+    assert rejected.json()["needs_takedown"] is False
 
 
 async def test_a_viewer_reads_statuses_but_records_none(

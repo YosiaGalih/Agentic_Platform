@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { label, tone } from '@/lib/assetFormat';
 import { formatDateTime } from '@/lib/format';
 import { useApiResource } from '@/lib/hooks';
-import { canApproveStock, canEditStock } from '@/lib/permissions';
+import { canApproveStock, canEditStock, isGlobalOwner } from '@/lib/permissions';
 import { visibleText } from '@/lib/safeText';
 import { useMe } from '@/lib/session';
 import {
@@ -71,6 +71,8 @@ export function SubmissionPanel({
   const submission = latest && (!resource.data || latest.version >= resource.data.version) ? latest : resource.data;
   const canApprove = submission ? canApproveStock(me, submission.business_unit_id) : false;
   const waiting = submission?.status === 'READY_FOR_APPROVAL';
+  // The API refuses self-approval to everyone but the Owner: such a requester may still decline.
+  const ownRequest = Boolean(submission && me && submission.requested_by.id === me.user.id && !isGlobalOwner(me));
 
   // The dialog is open while the address asks for it (set when opened, kept through a step-up) and the
   // submission still waits for an approver; a stale request in the address is forgotten.
@@ -168,8 +170,8 @@ export function SubmissionPanel({
             <Fact term={`Metadata v${submission.metadata.version_number}`}>{visibleText(submission.metadata.title)}</Fact>
           </dl>
           {waiting && canApprove ? (
-            <button type="button" className={buttonClass.primary} onClick={openApprove}>
-              Tinjau & setujui…
+            <button type="button" className={ownRequest ? buttonClass.secondary : buttonClass.primary} onClick={openApprove}>
+              {ownRequest ? 'Tinjau…' : 'Tinjau & setujui…'}
             </button>
           ) : null}
           {waiting && !canApprove ? (
@@ -208,7 +210,7 @@ export function SubmissionPanel({
       </Panel>
 
       {approving ? (
-        <ApproveSubmissionDialog submission={submission} onCancel={closeApprove} onDecided={(result, text) => {
+        <ApproveSubmissionDialog submission={submission} ownRequest={ownRequest} onCancel={closeApprove} onDecided={(result, text) => {
           closeApprove();
           changed(result, text);
         }} />

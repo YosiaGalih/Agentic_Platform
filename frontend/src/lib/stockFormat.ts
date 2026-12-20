@@ -66,6 +66,14 @@ export const RIGHTS_BLOCK_LABELS: Record<StockRightsBlock, string> = {
 
 /** Shown on an accepted submission whose clip the rights gate refuses now (DESIGN section 5.5). */
 export const TAKEDOWN_TEXT = 'Hak pakai dicabut — turunkan klip ini di marketplace, lalu tandai Diturunkan.';
+/** Rights revoked while the marketplace still has the upload (sent or under review): no transition cancels it. */
+export const CANCEL_UPLOAD_TEXT =
+  'Hak pakai dicabut — batalkan unggahan di marketplace bila masih bisa, lalu catat hasilnya: Ditolak bila batal atau ditolak, atau Diterima lalu Diturunkan.';
+
+/** What a flagged submission asks of the operator, by where the clip is at the marketplace. */
+export function takedownText(status: string): string {
+  return status === 'ACCEPTED' ? TAKEDOWN_TEXT : CANCEL_UPLOAD_TEXT;
+}
 
 /** Statuses of a marketplace submission (DESIGN section 5.6). */
 export const SUBMISSION_STATUS_LABELS: Record<string, string> = {
@@ -228,6 +236,8 @@ const STOCK_ERRORS: Record<string, string> = {
   VERSION_CONFLICT: 'Data telah diubah oleh orang lain. Muat ulang untuk melihat versi terbaru.',
   // Submissions and packages (DESIGN sections 5.6 and 5.7).
   SUBMISSION_OPEN: 'Item ini masih punya pengajuan terbuka di marketplace; tarik atau selesaikan dulu pengajuannya.',
+  SUBMISSION_APPROVED: 'Pengajuan item ini sudah disetujui; fakta yang disetujui tidak bisa diubah. Tarik pengajuannya dulu.',
+  FACTS_CHANGED: 'Rilis item berubah setelah pengajuan diminta. Tarik pengajuan ini lalu ajukan lagi.',
   PLATFORM_DISABLED: 'Marketplace ini belum diaktifkan untuk unit bisnis ini.',
   RIGHTS_BLOCKED: 'Gerbang hak pakai menolak klip ini; lihat alasannya di halaman item.',
   NO_METADATA: 'Item ini belum punya versi metadata.',

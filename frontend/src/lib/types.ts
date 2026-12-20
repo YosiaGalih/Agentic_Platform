@@ -1044,6 +1044,8 @@ export interface StockSubmission {
   rule_set_version: string;
   /** `kbt_` + 12 characters + the original extension: the name the file is uploaded under. */
   package_filename: string;
+  /** The item's release names at the request: what the package CSV carries. */
+  release_names: string[];
   file_sha256: string;
   /** What the approver confirms; the API recomputes it from the stored data. */
   payload_hash: string;

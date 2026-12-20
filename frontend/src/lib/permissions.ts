@@ -94,6 +94,11 @@ function stockCan(me: Me | null | undefined, permission: string, businessUnitId?
   return isStockUnit(me, businessUnitId) && hasInBu(me, permission, businessUnitId);
 }
 
+/** The Owner (a global role): the one approver who may approve their own stock submission (DESIGN 5.6). */
+export function isGlobalOwner(me: Me | null | undefined): boolean {
+  return (me?.roles ?? []).some((grant) => grant.role === 'owner' && grant.scope_type === 'GLOBAL');
+}
+
 export function canReadStock(me: Me | null | undefined, businessUnitId?: string): boolean {
   return stockCan(me, PERMISSIONS.stockRead, businessUnitId);
 }

@@ -8,8 +8,15 @@ import { formatDateTime } from '@/lib/format';
 import { usePaginatedList } from '@/lib/hooks';
 import { canEditStock, PERMISSIONS } from '@/lib/permissions';
 import { isUuid, visibleText } from '@/lib/safeText';
+import { ApiError } from '@/lib/api';
 import { useMe } from '@/lib/session';
-import { describeStockError, platformLabel, SUBMISSION_STATUS_LABELS, SUBMISSION_STATUS_TONES } from '@/lib/stockFormat';
+import {
+  describeStockError,
+  platformLabel,
+  RIGHTS_BLOCK_LABELS,
+  SUBMISSION_STATUS_LABELS,
+  SUBMISSION_STATUS_TONES,
+} from '@/lib/stockFormat';
 import { SUBMISSION_STATUSES, type StockSubmission, type SubmissionStatus } from '@/lib/types';
 
 import { buttonClass, Chip, cx, EmptyState, ErrorBanner, Forbidden, inputClass, LoadingState, PageHeader, Panel } from '../ui';
@@ -32,9 +39,31 @@ function rememberSelection(id: string | null, approve: boolean) {
 }
 
 /** One CSV per marketplace for the approved submissions loaded in the queue (the API takes one marketplace). */
+const SUBMISSION_FIELD = 'submission_ids.';
+
+/**
+ * The submissions a refused CSV names (`submission_ids.<id>` field errors), with why: their status, or the
+ * rights block the gate reads now. Ids the queue has not loaded are named by the id.
+ */
+export function blockedSubmissions(error: unknown, submissions: StockSubmission[]): { id: string; title: string; reason: string }[] {
+  if (!(error instanceof ApiError)) {
+    return [];
+  }
+  const titles = new Map(submissions.map((submission) => [submission.id, submission.item_title]));
+  return error.fieldErrors
+    .filter((item) => item.field.startsWith(SUBMISSION_FIELD))
+    .map((item) => {
+      const id = item.field.slice(SUBMISSION_FIELD.length);
+      const reason =
+        (RIGHTS_BLOCK_LABELS as Record<string, string>)[item.code] ?? SUBMISSION_STATUS_LABELS[item.code] ?? item.code;
+      return { id, title: titles.get(id) ?? id, reason };
+    });
+}
+
 function CsvExports({ submissions }: { submissions: StockSubmission[] }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(undefined);
+  const blocked = blockedSubmissions(error, submissions);
   const groups = useMemo(() => {
     const byPlatform = new Map<string, string[]>();
     for (const submission of submissions) {
@@ -71,6 +100,15 @@ function CsvExports({ submissions }: { submissions: StockSubmission[] }) {
         ))}
       </div>
       {error ? <ErrorBanner message={describeStockError(error)} /> : null}
+      {blocked.length > 0 ? (
+        <ul className="space-y-1 text-sm text-red-100" data-testid="csv-blocked">
+          {blocked.map((entry) => (
+            <li key={`${entry.id}:${entry.reason}`}>
+              {visibleText(entry.title)}: {visibleText(entry.reason)}
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }

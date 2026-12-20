@@ -252,6 +252,20 @@ def submission_event(
     )
 
 
+async def _locked_item(session: AsyncSession, submission: StockSubmission) -> StockItem:
+    item = (
+        await session.execute(
+            select(StockItem)
+            .where(StockItem.id == submission.item_id)
+            .with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if item is None:  # pragma: no cover - the foreign key keeps the item
+        raise NotFound()
+    return item
+
+
 async def _item_of(session: AsyncSession, submission: StockSubmission) -> StockItem:
     item = await session.get(StockItem, submission.item_id)
     if item is None:  # pragma: no cover - the foreign key keeps the item
@@ -259,11 +273,19 @@ async def _item_of(session: AsyncSession, submission: StockSubmission) -> StockI
     return item
 
 
+# Where the clip is at the marketplace: a revoked right then needs the upload cancelled or the clip removed.
+_AT_MARKETPLACE = frozenset(
+    status.value
+    for status in (SubmissionStatus.SUBMITTED, SubmissionStatus.UNDER_REVIEW, SubmissionStatus.ACCEPTED)
+)
+
+
 async def _needs_takedown(session: AsyncSession, submissions: Sequence[StockSubmission]) -> set[uuid.UUID]:
-    """Accepted submissions whose clip the rights gate refuses now (section 5.5)."""
+    """Submissions sent to, reviewed at or accepted by the marketplace whose clip the rights gate refuses now
+    (section 5.5): the upload must be cancelled or the clip taken down."""
     flagged: set[uuid.UUID] = set()
     for submission in submissions:
-        if submission.status == SubmissionStatus.ACCEPTED.value and await rights_blocks(
+        if submission.status in _AT_MARKETPLACE and await rights_blocks(
             session, await _item_of(session, submission)
         ):
             flagged.add(submission.id)
@@ -411,6 +433,7 @@ class SubmissionService:
             checklist=checklist_snapshot(checklist),
             attestations=attestations,
             package_filename=package_filename(item.id, version.extension),
+            release_names=list(item.release_names or ()),
             file_sha256=version.sha256,
             payload_hash="0" * 64,
             status=SubmissionStatus.READY_FOR_APPROVAL.value,
@@ -469,15 +492,31 @@ class SubmissionService:
         submission = await self._changeable(
             session, principal, submission_id, Permission.STOCK_APPROVE, action
         )
-        if not self._has_fresh_mfa(principal):
-            log.info("step_up_required", action=action)
-            raise StepUpRequired()
+        # Refusals no step-up can change come first: nobody signs in again only to be refused.
         current = SubmissionStatus(submission.status)
         require_submission_transition(current, SubmissionStatus.APPROVED_TO_SUBMIT)
         own = submission.requested_by == principal.user_id
         if own and not principal.holds_global_role(RoleCode.OWNER):
-            raise Conflict("Another approver approves your request.", code="SELF_APPROVAL")
-        item = await _item_of(session, submission)
+            raise await self._authorizer.deny(
+                principal,
+                action=action,
+                reason="self_approval_forbidden",
+                error=Conflict("Another approver approves your request.", code="SELF_APPROVAL"),
+                business_unit_id=submission.business_unit_id,
+                resource_type=RESOURCE_TYPE,
+                resource_id=str(submission.id),
+            )
+        if not self._has_fresh_mfa(principal):
+            log.info("step_up_required", action=action)
+            raise StepUpRequired()
+        # Lock order: submission, then item. The item lock waits for a facts update in flight (and holds the
+        # next one back until this approval commits): the facts checked here are the facts approved.
+        item = await _locked_item(session, submission)
+        if list(item.release_names or ()) != list(submission.release_names):
+            raise Conflict(
+                "The item's releases changed after the request: withdraw it and request again.",
+                code="FACTS_CHANGED",
+            )
         version = await session.get(AssetVersion, item.asset_version_id)
         meta = await session.get(StockMetadataVersion, submission.metadata_version_id)
         if version is None or meta is None:  # pragma: no cover - foreign keys keep both

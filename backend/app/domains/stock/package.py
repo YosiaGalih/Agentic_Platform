@@ -39,6 +39,7 @@ from app.domains.audit.unit_of_work import UnitOfWork
 from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
+from app.domains.stock.platforms import enabled_platforms
 from app.domains.stock.rights import RightsBlock, rights_blocks
 from app.domains.stock.rules import RULE_SETS
 from app.domains.stock.rules.base import PlatformKey
@@ -159,6 +160,11 @@ def _not_approved(field_errors: list[FieldError] | None = None) -> Conflict:
     )
 
 
+def _platform_disabled() -> Conflict:
+    # The Owner's off switch for the marketplace (DESIGN section 5.4) stops packages too.
+    return Conflict("This marketplace is not enabled for the unit.", code="PLATFORM_DISABLED")
+
+
 def _blocked(field_errors: list[FieldError]) -> Conflict:
     return Conflict(
         "The rights gate refuses this clip now.", code="RIGHTS_BLOCKED", field_errors=field_errors
@@ -193,6 +199,10 @@ class PackageService:
         )
         if submission.status not in FILE_STATUSES:
             raise _not_approved()
+        if PlatformKey(submission.platform_key) not in await enabled_platforms(
+            session, submission.business_unit_id
+        ):
+            raise _platform_disabled()
         item = await session.get(StockItem, submission.item_id)
         if item is None:  # pragma: no cover - the foreign key keeps the item
             raise NotFound()
@@ -271,6 +281,8 @@ class PackageService:
         ]
         if waiting:
             raise _not_approved(waiting)
+        if platform_key not in await enabled_platforms(session, submissions[0].business_unit_id):
+            raise _platform_disabled()
         rows: list[PackageRow] = []
         refused: list[FieldError] = []
         listed = RULE_SETS[platform_key].categories is not None
@@ -290,7 +302,7 @@ class PackageService:
                     description=meta.description,
                     keywords=tuple(meta.keywords),
                     categories=categories,
-                    releases=tuple(item.release_names or ()),
+                    releases=tuple(submission.release_names),
                 )
             )
         if refused:

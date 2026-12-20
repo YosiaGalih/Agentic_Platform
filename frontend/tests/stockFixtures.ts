@@ -36,7 +36,7 @@ export const STOCK_OPERATOR_PERMISSIONS = [
 ];
 export const STOCK_VIEWER_PERMISSIONS = ['office.overview.read', 'tasks.read', 'assets.read', 'stock.read', 'stock.royalties.read'];
 
-const OPERATOR = { id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', display_name: 'Operator Stock' };
+export const OPERATOR = { id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', display_name: 'Operator Stock' };
 
 export function ideaFixture(overrides: Partial<StockIdea> = {}): StockIdea {
   return {
@@ -203,6 +203,7 @@ export function submissionFixture(overrides: Partial<StockSubmissionDetail> = {}
     metadata_version_id: HUMAN_VERSION_ID,
     rule_set_version: 'adobe_stock.video.2026-12-20',
     package_filename: 'kbt_abcdefghijkl.mp4',
+    release_names: [],
     file_sha256: 'c'.repeat(64),
     payload_hash: PAYLOAD_HASH,
     requested_by: OPERATOR,

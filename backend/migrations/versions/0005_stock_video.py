@@ -239,6 +239,8 @@ def upgrade() -> None:
             checklist jsonb NOT NULL CHECK (jsonb_typeof(checklist) = 'object'),
             attestations jsonb NOT NULL DEFAULT '{{}}'::jsonb CHECK (jsonb_typeof(attestations) = 'object'),
             package_filename varchar(30) NOT NULL CHECK (package_filename ~ '^kbt_[a-z2-7]{{12}}\\.(mp4|mov)$'),
+            release_names text[] NOT NULL DEFAULT '{{}}'
+                CHECK (cardinality(release_names) <= 10 AND length(array_to_string(release_names, '')) <= 1000),
             file_sha256 char(64) NOT NULL CHECK (file_sha256 {SHA256}),
             payload_hash char(64) NOT NULL CHECK (payload_hash {SHA256}),
             status varchar(30) NOT NULL CHECK (status IN ({SUBMISSION_STATUSES})),

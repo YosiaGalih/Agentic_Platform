@@ -769,6 +769,8 @@ class StockSubmission(Base):
     checklist: Mapped[dict[str, Any]] = mapped_column(JSONB)
     attestations: Mapped[dict[str, Any]] = mapped_column(JSONB)
     package_filename: Mapped[str] = mapped_column(String(30))
+    # The release names at the request: bound by the payload hash and written to the package CSV.
+    release_names: Mapped[list[str]] = mapped_column(ARRAY(Text))
     file_sha256: Mapped[str] = mapped_column(CHAR(64))
     payload_hash: Mapped[str] = mapped_column(CHAR(64))
     status: Mapped[str] = mapped_column(String(30))

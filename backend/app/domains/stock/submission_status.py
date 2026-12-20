@@ -9,7 +9,7 @@ package filename: an approver approves exactly that, and a changed fact is a dif
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Protocol
@@ -88,6 +88,9 @@ class PayloadFacts(Protocol):
     @property
     def package_filename(self) -> str: ...
 
+    @property
+    def release_names(self) -> Sequence[str]: ...
+
 
 def submission_payload_hash(submission: PayloadFacts, item_version_sha256: str, metadata_hash: str) -> str:
     """What an approver approves: recomputed from the stored rows at approval and compared with the hash the
@@ -102,5 +105,6 @@ def submission_payload_hash(submission: PayloadFacts, item_version_sha256: str, 
             "metadata_hash": metadata_hash,
             "attestations": dict(submission.attestations),
             "package_filename": submission.package_filename,
+            "release_names": list(submission.release_names),
         }
     )

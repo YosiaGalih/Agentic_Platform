@@ -116,6 +116,49 @@ async def test_rights_revoked_after_the_approval_block_the_file(
     assert await stock_events(admin_db, "stock_submission", submission["id"], FILE_URL_ISSUED) == []
 
 
+async def test_a_marketplace_the_owner_switched_off_gets_no_package(
+    owner: Member, operator: Member, admin_db: asyncpg.Connection
+) -> None:
+    submission = await approved(owner, operator, admin_db)
+    await admin_db.execute(
+        "UPDATE app.stock_platforms SET is_enabled = false WHERE business_unit_id = $1",
+        operator.unit,
+    )
+
+    assert error_of(await operator.client.post(file_url(submission))) == (409, "PLATFORM_DISABLED")
+    exported = await operator.client.post(
+        CSV_ROUTE, json={"platform_key": "adobe_stock", "submission_ids": [submission["id"]]}
+    )
+    assert error_of(exported) == (409, "PLATFORM_DISABLED")
+    assert await stock_events(admin_db, "stock_submission", submission["id"], FILE_URL_ISSUED) == []
+    assert await stock_events(admin_db, "stock_submission", submission["id"], CSV_EXPORTED) == []
+
+
+async def test_the_csv_releases_are_the_ones_the_approver_saw(
+    owner: Member, operator: Member, admin_db: asyncpg.Connection
+) -> None:
+    releases = ["Rilis properti kedai", "Rilis model A"]
+    submission = await requested(
+        operator, admin_db, facts={"has_identifiable_property": True, "release_names": releases}
+    )
+    response = await owner.client.post(
+        f"{SUBMISSIONS}/{submission['id']}/approve", json={"payload_hash": submission["payload_hash"]}
+    )
+    assert response.status_code == 200, response.text
+    # Past the API (which freezes the facts while the submission is approved): the row says otherwise now.
+    await admin_db.execute(
+        "UPDATE app.stock_items SET release_names = ARRAY['Rilis lain'] WHERE id = $1",
+        uuid.UUID(submission["item_id"]),
+    )
+
+    exported = await operator.client.post(
+        CSV_ROUTE, json={"platform_key": "adobe_stock", "submission_ids": [submission["id"]]}
+    )
+
+    assert exported.status_code == 200, exported.text
+    assert parse(exported.content)[1][4] == ",".join(releases)
+
+
 async def test_readers_and_other_units_get_no_file(
     owner: Member, operator: Member, viewer: Member, outsider: Member, admin_db: asyncpg.Connection
 ) -> None:

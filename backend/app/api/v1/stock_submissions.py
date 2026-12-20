@@ -64,6 +64,7 @@ def _fields(view: SubmissionView) -> dict[str, Any]:
         "metadata_version_id": s.metadata_version_id,
         "rule_set_version": s.rule_set_version,
         "package_filename": s.package_filename,
+        "release_names": list(s.release_names),
         "file_sha256": s.file_sha256,
         "payload_hash": s.payload_hash,
         "requested_by": _user(view.requested_by),

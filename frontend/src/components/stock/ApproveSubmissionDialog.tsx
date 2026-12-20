@@ -43,13 +43,19 @@ function Row({ term, children, testId }: { term: string; children: React.ReactNo
  * (`PAYLOAD_CHANGED`), checks the rights gate and the checklist again, refuses self-approval, and needs an MFA
  * step-up of at most 15 minutes: on `STEP_UP_REQUIRED` the API client sends the approver to sign in again and
  * back to this page, whose address names the open dialog. Declining needs a reason.
+ *
+ * The dialog also opens by itself from the address, so the first focus is on "Batal", never on the approval.
+ * `ownRequest` (the user asked for it and is not the Owner) leaves only the decline: the API refuses
+ * self-approval.
  */
 export function ApproveSubmissionDialog({
   submission,
+  ownRequest = false,
   onCancel,
   onDecided,
 }: {
   submission: StockSubmissionDetail;
+  ownRequest?: boolean;
   onCancel: () => void;
   onDecided: (result: StockSubmissionDetail, message: string) => void;
 }) {
@@ -60,8 +66,8 @@ export function ApproveSubmissionDialog({
   const titleId = useId();
   const reasonId = useId();
   const panel = useRef<HTMLDivElement>(null);
-  const approveButton = useRef<HTMLButtonElement>(null);
-  useFocusTrap(panel, approveButton);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  useFocusTrap(panel, cancelButton);
   const meta = submission.metadata;
   const items = submission.checklist.items;
   const attested = Object.entries(submission.attestations);
@@ -127,6 +133,17 @@ export function ApproveSubmissionDialog({
           <Row term="Kategori" testId="approve-categories">
             {meta.categories.length > 0 ? meta.categories.map((entry) => visibleText(entry)).join(', ') : 'Dipilih di portal marketplace'}
           </Row>
+          <Row term="Rilis (kolom Releases CSV)" testId="approve-releases">
+            {submission.release_names.length > 0 ? (
+              <ul className="space-y-1">
+                {submission.release_names.map((name, index) => (
+                  <li key={`${name}:${index}`}>{visibleText(name)}</li>
+                ))}
+              </ul>
+            ) : (
+              'Tanpa rilis'
+            )}
+          </Row>
           <Row term="Atestasi" testId="approve-attestations">
             {attested.length === 0 ? (
               'Tidak ada'
@@ -173,6 +190,9 @@ export function ApproveSubmissionDialog({
           Persetujuan memerlukan verifikasi MFA terbaru (paling lama 15 menit). Bila MFA Anda sudah lebih lama, Anda akan diminta masuk ulang lalu
           kembali ke dialog ini; setujui lagi setelahnya. Kode persetujuan: <code>{submission.payload_hash.slice(0, 12)}</code>
         </p>
+        {ownRequest ? (
+          <p className="text-sm text-amber-100">Ini pengajuan Anda sendiri: penyetuju lain yang menyetujuinya. Anda tetap dapat menolaknya.</p>
+        ) : null}
         {declining ? (
           <div>
             <label htmlFor={reasonId} className={labelClass}>
@@ -193,7 +213,7 @@ export function ApproveSubmissionDialog({
         ) : null}
         {error && !reasonError ? <ErrorBanner message={describeStockError(error)} /> : null}
         <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" className={buttonClass.secondary} onClick={onCancel} disabled={busy}>
+          <button ref={cancelButton} type="button" className={buttonClass.secondary} onClick={onCancel} disabled={busy}>
             Batal
           </button>
           {declining ? (
@@ -210,9 +230,11 @@ export function ApproveSubmissionDialog({
               <button type="button" className={buttonClass.danger} onClick={() => setDeclining(true)} disabled={busy}>
                 Tolak pengajuan…
               </button>
-              <button ref={approveButton} type="button" className={buttonClass.primary} onClick={() => void decide('approve')} disabled={busy}>
-                {busy ? 'Mengirim…' : 'Setujui pengajuan'}
-              </button>
+              {ownRequest ? null : (
+                <button type="button" className={buttonClass.primary} onClick={() => void decide('approve')} disabled={busy}>
+                  {busy ? 'Mengirim…' : 'Setujui pengajuan'}
+                </button>
+              )}
             </>
           )}
         </div>

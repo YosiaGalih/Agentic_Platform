@@ -12,7 +12,7 @@ import { UploadGuide } from '@/components/stock/UploadGuide';
 import { setCsrfToken, setNavigateForTesting } from '@/lib/api';
 import { setBlobSaverForTesting, setOpenerForTesting } from '@/lib/media';
 import { SessionProvider } from '@/lib/session';
-import { TAKEDOWN_TEXT } from '@/lib/stockFormat';
+import { CANCEL_UPLOAD_TEXT, TAKEDOWN_TEXT } from '@/lib/stockFormat';
 import type { Me, StockSubmissionDetail } from '@/lib/types';
 
 import { assetFixture, BU, jsonResponse, makeMe, NO_NOTIFICATIONS, stubApi, unit } from './fixtures';
@@ -22,6 +22,7 @@ import {
   ITEM_ID,
   itemFixture,
   metadataFixture,
+  OPERATOR,
   OWNER_REF,
   PAYLOAD_HASH,
   platformFixture,
@@ -118,6 +119,7 @@ describe('approve dialog', () => {
     search.current = `id=${SUBMISSION_ID}`;
     const detail = submissionFixture({
       metadata: { version_number: 2, title: SCRIPT, description: 'Deskripsi', keywords: ['kopi', `uap${RLO}`], categories: ['Food'] },
+      release_names: ['Rilis model A', `Rilis${RLO} kedai`],
     });
     const api = renderWith(
       owner,
@@ -137,6 +139,8 @@ describe('approve dialog', () => {
     expect(within(dialog).getByTestId('approve-keywords')).toHaveTextContent(/uap.U\+202E/);
     expect(within(dialog).getByTestId('approve-keywords').textContent).not.toContain(RLO);
     expect(within(dialog).getByTestId('approve-categories')).toHaveTextContent('Food');
+    expect(within(dialog).getByTestId('approve-releases')).toHaveTextContent('Rilis model A');
+    expect(within(dialog).getByTestId('approve-releases')).toHaveTextContent(/Rilis.U\+202E/);
     expect(within(dialog).getByTestId('approve-attestations')).toHaveTextContent('Klip tidak di-upscale dari resolusi lebih rendah.');
     const checks = within(dialog).getAllByTestId('approve-check');
     expect(checks.map((entry) => entry.getAttribute('data-code'))).toEqual(['TITLE', 'NOT_UPSCALED']);
@@ -182,6 +186,58 @@ describe('approve dialog', () => {
 
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('button', { name: 'Setujui pengajuan' })).toBeInTheDocument();
+    // Opened by the address, not by a click: a stray Enter must not approve.
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Batal' })).toHaveFocus());
+    expect(within(dialog).getByTestId('approve-releases')).toHaveTextContent('Tanpa rilis');
+  });
+
+  it('offers an administrator only the decline of their own request', async () => {
+    const user = userEvent.setup();
+    search.current = `id=${SUBMISSION_ID}`;
+    const permissions = [...STOCK_OPERATOR_PERMISSIONS, 'stock.approve'];
+    const requester = makeMe({
+      user: { ...owner.user, id: OPERATOR.id, display_name: OPERATOR.display_name },
+      roles: [{ grant_id: 'g-admin', role: 'administrator', role_name: 'Administrator', scope_type: 'GLOBAL', business_unit_id: null }],
+      global_permissions: [],
+      business_units: [unit(BU.stock, permissions)],
+    });
+    renderWith(requester, <SubmissionQueue />, queueRoutes(submissionFixture()));
+
+    await user.click(await screen.findByRole('button', { name: 'Tinjau…' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).queryByRole('button', { name: 'Setujui pengajuan' })).not.toBeInTheDocument();
+    expect(dialog).toHaveTextContent('Ini pengajuan Anda sendiri: penyetuju lain yang menyetujuinya. Anda tetap dapat menolaknya.');
+    expect(within(dialog).getByRole('button', { name: 'Tolak pengajuan…' })).toBeInTheDocument();
+  });
+
+  it('lets the Owner approve their own request', async () => {
+    search.current = `id=${SUBMISSION_ID}`;
+    const ownerSelf = makeMe({
+      user: { ...owner.user, id: OPERATOR.id, display_name: OPERATOR.display_name },
+      roles: [{ grant_id: 'g-owner', role: 'owner', role_name: 'Owner', scope_type: 'GLOBAL', business_unit_id: null }],
+      global_permissions: [],
+      business_units: owner.business_units,
+    });
+    renderWith(ownerSelf, <SubmissionQueue />, queueRoutes(submissionFixture()));
+
+    expect(await screen.findByRole('button', { name: 'Tinjau & setujui…' })).toBeInTheDocument();
+  });
+
+  it('says what to do when the item’s releases changed after the request', async () => {
+    const user = userEvent.setup();
+    search.current = `id=${SUBMISSION_ID}`;
+    renderWith(
+      owner,
+      <SubmissionQueue />,
+      queueRoutes(submissionFixture(), {
+        [`POST ${SUBMISSION}/approve`]: () => jsonResponse({ code: 'FACTS_CHANGED', message: 'x', request_id: 'r' }, { status: 409 }),
+      }),
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Tinjau & setujui…' }));
+    await user.click(screen.getByRole('button', { name: 'Setujui pengajuan' }));
+
+    expect(await screen.findByText(/Rilis item berubah setelah pengajuan diminta\. Tarik pengajuan ini lalu ajukan lagi\./)).toBeInTheDocument();
   });
 
   it('does not reopen the dialog for a submission that is no longer waiting', async () => {
@@ -230,6 +286,16 @@ describe('takedown and upload guidance', () => {
 
     expect(TAKEDOWN_TEXT).toBe('Hak pakai dicabut — turunkan klip ini di marketplace, lalu tandai Diturunkan.');
     expect(screen.getByRole('alert')).toHaveTextContent(TAKEDOWN_TEXT);
+  });
+
+  it('asks to cancel the upload when the rights are revoked while the marketplace reviews the clip', () => {
+    render(<TakedownBanner submission={submissionFixture({ status: 'UNDER_REVIEW', needs_takedown: true })} />);
+
+    expect(CANCEL_UPLOAD_TEXT).toBe(
+      'Hak pakai dicabut — batalkan unggahan di marketplace bila masih bisa, lalu catat hasilnya: Ditolak bila batal atau ditolak, atau Diterima lalu Diturunkan.',
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(CANCEL_UPLOAD_TEXT);
+    expect(screen.getByRole('alert')).not.toHaveTextContent(TAKEDOWN_TEXT);
   });
 
   it('shows nothing while the clip may stay', () => {
@@ -315,6 +381,32 @@ describe('package and marketplace status', () => {
       platform_key: 'adobe_stock',
       submission_ids: [SUBMISSION_ID, second.id],
     });
+  });
+
+  it('names the submissions that block the marketplace CSV', async () => {
+    const user = userEvent.setup();
+    const second = { ...approved, id: '88888888-8888-4888-8888-888888888882', item_title: `Kopi${RLO} kedua` };
+    renderWith(operator, <SubmissionQueue />, {
+      [`GET ${SUBMISSIONS}`]: ({ url }) =>
+        url.searchParams.get('status') === 'APPROVED_TO_SUBMIT' ? page([approved, second]) : page([]),
+      [`POST ${SUBMISSIONS}/package/csv`]: () =>
+        jsonResponse(
+          {
+            code: 'RIGHTS_BLOCKED',
+            message: 'x',
+            request_id: 'r',
+            field_errors: [{ field: `submission_ids.${second.id}`, code: 'RIGHTS_NOT_CONFIRMED' }],
+          },
+          { status: 409 },
+        ),
+    });
+
+    await user.selectOptions(await screen.findByLabelText('Status pengajuan'), 'APPROVED_TO_SUBMIT');
+    await user.click(await screen.findByRole('button', { name: 'Unduh CSV Adobe Stock (2 klip)' }));
+
+    const blocked = await screen.findByTestId('csv-blocked');
+    expect(blocked).toHaveTextContent(/Kopi.U\+202E. kedua: Hak pakai aset belum dikonfirmasi, atau sudah dicabut\./);
+    expect(blocked).not.toHaveTextContent('Uap kopi');
   });
 
   it('records the upload and the acceptance with idempotency keys and bodies the API declares', async () => {
@@ -485,12 +577,15 @@ describe('stock overview', () => {
             submissionFixture({ id: '88888888-8888-4888-8888-888888888884', status: 'ACCEPTED' }),
           ]);
         }
+        if (status === 'SUBMITTED') {
+          return page([submissionFixture({ id: '88888888-8888-4888-8888-888888888885', status: 'SUBMITTED', needs_takedown: true })]);
+        }
         return page([]);
       },
     });
 
     await waitFor(() => expect(screen.getByTestId('summary-pending')).toHaveTextContent(/^2$/));
-    await waitFor(() => expect(screen.getByTestId('summary-takedown')).toHaveTextContent(/^1$/));
+    await waitFor(() => expect(screen.getByTestId('summary-takedown')).toHaveTextContent(/^2$/));
     expect(screen.getByRole('link', { name: /Pengajuan/ })).toHaveAttribute('href', '/stock/submissions');
   });
 });

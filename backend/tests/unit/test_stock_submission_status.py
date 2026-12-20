@@ -102,6 +102,7 @@ class _Submission:
     )
     attestations: dict[str, Any] = field(default_factory=lambda: {"NOT_UPSCALED": True, "CATEGORY": True})
     package_filename: str = "kbt_aaaaaaaaaaaa.mp4"
+    release_names: list[str] = field(default_factory=lambda: ["Rilis model A", "Rilis kedai"])
 
 
 FILE = "a" * 64
@@ -120,6 +121,7 @@ def test_the_payload_hash_is_the_sha256_of_the_canonical_payload() -> None:
             "metadata_hash": META,
             "attestations": {"CATEGORY": True, "NOT_UPSCALED": True},
             "package_filename": "kbt_aaaaaaaaaaaa.mp4",
+            "release_names": ["Rilis model A", "Rilis kedai"],
         },
         sort_keys=True,
         separators=(",", ":"),
@@ -137,6 +139,9 @@ def test_the_payload_hash_is_the_sha256_of_the_canonical_payload() -> None:
         {"metadata_version_id": uuid.UUID("44444444-4444-4444-8444-444444444444")},
         {"attestations": {"NOT_UPSCALED": True, "CATEGORY": False}},
         {"package_filename": "kbt_bbbbbbbbbbbb.mp4"},
+        {"release_names": ["Rilis model B", "Rilis kedai"]},
+        {"release_names": ["Rilis kedai", "Rilis model A"]},
+        {"release_names": []},
     ],
 )
 def test_every_bound_fact_changes_the_hash(change: dict[str, Any]) -> None:

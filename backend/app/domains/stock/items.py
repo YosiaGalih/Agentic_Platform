@@ -576,6 +576,18 @@ class StockItemService:
         if item.version != expected_version:
             raise _version_conflict()
         require_active(item)
+        # An approval binds the facts it checked; the item row lock orders this with an approval in flight.
+        approved = await uow.session.scalar(
+            select(StockSubmission.id).where(
+                StockSubmission.item_id == item.id,
+                StockSubmission.status == SubmissionStatus.APPROVED_TO_SUBMIT.value,
+            )
+        )
+        if approved is not None:
+            raise Conflict(
+                "A submission of this item is approved: withdraw it before changing the facts.",
+                code="SUBMISSION_APPROVED",
+            )
         cleaned = clean_facts(facts)
         if item.ai_generated_derived and not cleaned["ai_generated"]:
             raise Conflict(

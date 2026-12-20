@@ -277,6 +277,22 @@ describe('stock item page', () => {
     expect(screen.queryByRole('button', { name: 'Simpan fakta konten' })).not.toBeInTheDocument();
   });
 
+  it('says to withdraw the approved submission before the facts change', async () => {
+    renderWith(operator, <StockItemView itemId={ITEM_ID} />, itemRoutes({
+      [`PATCH ${ITEM}/facts`]: () => jsonResponse({ code: 'SUBMISSION_APPROVED', message: 'x', request_id: 'r' }, { status: 409 }),
+    }));
+
+    const facts = await screen.findByTestId('content-facts-form');
+    const [peopleNo, propertyNo] = within(facts).getAllByRole('radio', { name: 'Tidak' });
+    await userEvent.click(peopleNo as HTMLElement);
+    await userEvent.click(propertyNo as HTMLElement);
+    await userEvent.click(within(facts).getByRole('button', { name: 'Simpan fakta konten' }));
+
+    expect(
+      await within(facts).findByText(/Pengajuan item ini sudah disetujui; fakta yang disetujui tidak bisa diubah\. Tarik pengajuannya dulu\./),
+    ).toBeInTheDocument();
+  });
+
   it('attests content facts and writes metadata with bodies the API declares', async () => {
     const api = renderWith(operator, <StockItemView itemId={ITEM_ID} />, itemRoutes({
       [`PATCH ${ITEM}/facts`]: () =>

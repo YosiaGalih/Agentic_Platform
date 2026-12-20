@@ -398,6 +398,9 @@ class StockSubmissionOut(BaseModel):
     metadata_version_id: uuid.UUID
     rule_set_version: str
     package_filename: str
+    release_names: list[str] = Field(
+        description="The item's release names at the request: what the package CSV carries."
+    )
     file_sha256: str
     payload_hash: str = Field(description="What the approver confirms (section 5.6).")
     requested_by: UserRef
@@ -409,7 +412,10 @@ class StockSubmissionOut(BaseModel):
     external_asset_id: str | None
     rejection_code: str | None
     status_note: str | None
-    needs_takedown: bool = Field(description="Accepted, and the rights gate refuses the clip now.")
+    needs_takedown: bool = Field(
+        description="Sent to, under review at or accepted by the marketplace, and the rights gate refuses "
+        "the clip now."
+    )
     created_at: datetime
     updated_at: datetime
     version: int
