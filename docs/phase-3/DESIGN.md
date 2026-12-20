@@ -318,6 +318,16 @@ CSV: kolom `Filename,Description,Keywords,Categories,Illustration,Mature Content
   Shutterstock tidak bisa diaktifkan.
 - Resolusi minimum Shutterstock dan rentang fps kedua marketplace tidak ditemukan → tidak diperiksa (INFO).
 
+**As-built (2026-12-20, Task 2):** halaman kategori kedua marketplace tidak bisa dibuka dari lingkungan
+pembangunan (jaringan sesi menolak `helpx.adobe.com` dan `submit.shutterstock.com`), jadi fallback di atas
+berlaku [Pasti]:
+- Adobe `adobe_stock.video.2026-12-19`: `categories=None`; `CATEGORY` = ATTEST "Pilih kategori di portal
+  marketplace saat upload"; kolom `Category` CSV dikosongkan. Marketplace tetap bisa diaktifkan.
+- Shutterstock `shutterstock.video.2026-12-19`: `categories=None`, `enableable=False`; `CATEGORIES` selalu
+  FAIL `list_unverified`. Mengaktifkannya butuh rule set versi baru dengan daftar yang disalin dari halaman resmi.
+- `CONTENT_FACTS` (AUTO, kedua rule set) gagal bila orang/properti belum diatestasi atau klip AI belum punya
+  `ai_tool`; `METADATA_MISSING` dipakai untuk butir yang butuh metadata saat item belum punya versi.
+
 ## 7. Validasi teks dan keamanan CSV
 - Semua teks metadata, ide, catatan, dan alasan: NFC; buang/ tolak karakter kontrol, tak terlihat, dan bidi
   override (pola `make unicode-scan`); satu baris untuk judul/deskripsi/kata kunci.
