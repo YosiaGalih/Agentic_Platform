@@ -71,12 +71,13 @@ export function ImportDetail({ importId }: { importId: string }) {
   const canApprove = Boolean(record && canApproveRoyalties(me, record.business_unit_id));
   const pending = record?.status === 'PENDING_APPROVAL';
   const posted = record?.status === 'POSTED';
-  // The API refuses the importer and the requester (unless the global Owner): they may still reject.
+  // The API refuses the importer and the requester (unless the global Owner) the approval, where they may still
+  // reject, and the void.
   const own = Boolean(
     record && me && (record.created_by.id === me.user.id || record.requested_by?.id === me.user.id) && !isGlobalOwner(me),
   );
   const approving = dialog === 'approve' && pending && canApprove;
-  const voiding = dialog === 'void' && posted && canApprove;
+  const voiding = dialog === 'void' && posted && canApprove && !own;
 
   // A dialog the address asks for that no longer applies (decided meanwhile, no permission) is forgotten during
   // render, so it cannot pop up later when the import reaches that status again.
@@ -212,10 +213,13 @@ export function ImportDetail({ importId }: { importId: string }) {
               {own ? 'Tinjau…' : 'Tinjau & setujui posting…'}
             </button>
           ) : null}
-          {posted && canApprove ? (
+          {posted && canApprove && !own ? (
             <button type="button" className={buttonClass.danger} onClick={() => open('void')}>
               Void impor…
             </button>
+          ) : null}
+          {posted && canApprove && own ? (
+            <p className="text-sm text-slate-400">Void dilakukan Finance atau Owner lain, bukan pengunggah impor ini.</p>
           ) : null}
           {(record.status === 'PREVIEW' || pending) && canImport ? (
             discarding ? (

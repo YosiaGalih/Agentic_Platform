@@ -245,7 +245,8 @@ const STOCK_ERRORS: Record<string, string> = {
   NO_METADATA: 'Item ini belum punya versi metadata.',
   METADATA_NOT_HUMAN: 'Hanya versi metadata yang ditulis orang yang dapat diajukan.',
   METADATA_CHANGED: 'Metadata item berubah sejak checklist ini dibuka. Muat ulang lalu periksa lagi.',
-  RULES_CHANGED: 'Aturan marketplace berubah sejak checklist ini dibuka. Muat ulang lalu periksa lagi.',
+  RULES_CHANGED:
+    'Aturan marketplace berubah sejak checklist ini dibuka. Pengaju: muat ulang lalu periksa lagi. Penyetuju: tolak pengajuan ini agar diajukan ulang dengan aturan baru.',
   CHECKLIST_FAILED: 'Checklist otomatis belum lulus.',
   UNKNOWN_ATTESTATION: 'Ada atestasi yang tidak dikenal aturan marketplace ini. Muat ulang halaman.',
   ATTESTATION_MISSING: 'Centang semua atestasi yang diminta.',

@@ -571,6 +571,26 @@ describe('void and manual matching', () => {
     expect(screen.getByTestId('void-reason')).toHaveTextContent('Laporan salah');
   });
 
+  it('offers no void to the approver who imported the file, even from the address', async () => {
+    window.history.replaceState(null, '', '?void=1');
+    const importer = makeMe({
+      user: { id: OPERATOR.id, email: 'admin@kbt.test', display_name: OPERATOR.display_name, status: 'ACTIVE' },
+      global_permissions: [],
+      roles: [{ grant_id: 'g-admin', role: 'administrator', role_name: 'Administrator', scope_type: 'GLOBAL', business_unit_id: null }],
+      business_units: [unit(BU.stock, [...STOCK_OPERATOR_PERMISSIONS, 'stock.royalties.approve'])],
+    });
+    renderWith(importer, <ImportDetail importId={IMPORT_ID} />, {
+      [`GET ${IMPORT}`]: () => jsonResponse(posted),
+      [`GET ${IMPORT}/lines`]: () => linesPage([lineFixture({ match_status: 'MATCHED', submission_id: SUBMISSION_ID })]),
+      ['GET /api/v1/stock/submissions']: () => jsonResponse({ items: [], next_cursor: null }),
+    });
+
+    expect(await screen.findByText('Diposting')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Void impor…' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByText('Void dilakukan Finance atau Owner lain, bukan pengunggah impor ini.')).toBeInTheDocument();
+  });
+
   it('warns before a void that lines of later posted imports flagged as its duplicates will count nowhere', async () => {
     const user = userEvent.setup();
     const later = '55555555-5555-4555-8555-555555555559';

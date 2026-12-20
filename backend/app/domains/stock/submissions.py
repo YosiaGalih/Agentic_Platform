@@ -11,8 +11,8 @@
 * An approver (``stock.approve``) approves with a fresh MFA step-up (401 ``STEP_UP_REQUIRED``) and the payload
   hash their screen showed: it is recomputed from the stored rows (``PAYLOAD_CHANGED``). The rights gate, the
   marketplace, the AUTO checks and the attestations are evaluated again with the submission's metadata
-  version. The requester does not approve their own request unless they are the global Owner
-  (``SELF_APPROVAL``).
+  version, under the rule set version the request named (``RULES_CHANGED`` after a deploy). The requester
+  does not approve their own request unless they are the global Owner (``SELF_APPROVAL``).
 * Every move locks the submission row (``FOR NO KEY UPDATE``) and writes a transition and an audit event in
   the same transaction. Recorded marketplace statuses carry an Idempotency-Key, kept on their transition.
 * Untrusted text (reasons, notes) is stored as written after the stock text rules; audit events carry ids,
@@ -533,6 +533,13 @@ class SubmissionService:
         blocks = await rights_blocks(session, item)
         if blocks:
             raise _rights_blocked(blocks)
+        # A rule set deployed since the request: the operator attested the old checklist. Decline it, so the
+        # operator requests again under the new rules.
+        if submission.rule_set_version != RULE_SETS[platform].version:
+            raise Conflict(
+                "The marketplace rules changed since the request: decline it so it is requested again.",
+                code="RULES_CHANGED",
+            )
         checklist = await checklist_with(session, item, platform, meta)
         if not checklist.passed:
             raise _failed(checklist)

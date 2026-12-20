@@ -144,6 +144,24 @@ async def line_totals(session: AsyncSession, import_id: uuid.UUID) -> dict[str, 
     }
 
 
+def same_payment(line: Any, other: Any) -> ColumnElement[bool]:
+    """Two lines are the same payment when both carry a transaction reference and the references are equal,
+    or when either has none and the line hashes are equal: a report exported before the reference column was
+    mapped (or by a marketplace that leaves it out) still finds its re-export, while two references that
+    differ stay two payments. The hash does not cover the reference."""
+    return or_(
+        and_(
+            line.transaction_ref.is_not(None),
+            other.transaction_ref.is_not(None),
+            other.transaction_ref == line.transaction_ref,
+        ),
+        and_(
+            or_(line.transaction_ref.is_(None), other.transaction_ref.is_(None)),
+            other.line_hash == line.line_hash,
+        ),
+    )
+
+
 def _already_posted(platform_key: str) -> ColumnElement[bool]:
     """True for a line (``RoyaltyLine``, correlated) that an ``OK`` line of another posted import carries."""
     other = aliased(RoyaltyLine)
@@ -157,13 +175,7 @@ def _already_posted(platform_key: str) -> ColumnElement[bool]:
             other.parse_status == ParseStatus.OK.value,
             posted.status == ImportStatus.POSTED.value,
             posted.platform_key == platform_key,
-            or_(
-                and_(
-                    RoyaltyLine.transaction_ref.is_not(None),
-                    other.transaction_ref == RoyaltyLine.transaction_ref,
-                ),
-                and_(RoyaltyLine.transaction_ref.is_(None), other.line_hash == RoyaltyLine.line_hash),
-            ),
+            same_payment(RoyaltyLine, other),
         )
         .correlate(RoyaltyLine)
         .exists()
@@ -262,27 +274,19 @@ async def dependent_duplicates(
 ) -> list[DependentDuplicates]:
     """Per other posted import of the unit and marketplace, its ``DUPLICATE`` lines that an ``OK`` line of
     this import carries and no ``OK`` line of a third posted import does: what voiding this import leaves
-    counted nowhere. The same reference-or-hash rule as ``_already_posted``, seen from the duplicate line."""
+    counted nowhere. The same ``same_payment`` rule as ``_already_posted``, seen from the duplicate line."""
     duplicate = aliased(RoyaltyLine)
     duplicate_import = aliased(RoyaltyImport)
     mine = aliased(RoyaltyLine)
     third = aliased(RoyaltyLine)
     third_import = aliased(RoyaltyImport)
 
-    def same_payment(candidate: Any) -> ColumnElement[bool]:
-        return or_(
-            and_(
-                duplicate.transaction_ref.is_not(None), candidate.transaction_ref == duplicate.transaction_ref
-            ),
-            and_(duplicate.transaction_ref.is_(None), candidate.line_hash == duplicate.line_hash),
-        )
-
     carried_here = (
         select(mine.id)
         .where(
             mine.import_id == royalty_import.id,
             mine.parse_status == ParseStatus.OK.value,
-            same_payment(mine),
+            same_payment(duplicate, mine),
         )
         .correlate(duplicate)
         .exists()
@@ -297,7 +301,7 @@ async def dependent_duplicates(
             third.parse_status == ParseStatus.OK.value,
             third_import.status == ImportStatus.POSTED.value,
             third_import.platform_key == royalty_import.platform_key,
-            same_payment(third),
+            same_payment(duplicate, third),
         )
         .correlate(duplicate)
         .exists()

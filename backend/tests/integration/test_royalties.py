@@ -471,6 +471,38 @@ async def test_lines_already_posted_are_duplicates_and_stay_out_of_the_totals(
     ]
 
 
+async def test_a_later_report_with_references_finds_the_lines_posted_without_them(
+    operator: Member, finance: Member
+) -> None:
+    mapping = await create_mapping(operator)
+    # January went in before anyone mapped the reference column: its lines carry no reference.
+    earlier = await posted(
+        operator, finance, csv_file(line(asset="N1"), line(asset="N2", net="2.00")), mapping
+    )
+
+    # The same January, exported again with the reference column mapped, plus one new sale.
+    later = await imported(
+        operator,
+        csv_file(
+            line(asset="N1", ref="TX-N1"),
+            line(asset="N2", net="2.00", ref="TX-N2"),
+            line(asset="N3", net="5.00", ref="TX-N3"),
+        ),
+        mapping,
+    )
+    assert later["line_counts"] == {"OK": 1, "ERROR": 0, "DUPLICATE": 2, "SKIPPED": 0}
+    waiting = (await request_posting(operator, later)).json()
+    assert waiting["totals"] == [
+        {"currency": "USD", "gross": "1.0000", "withholding": "0.3000", "net": "5.0000"}
+    ]
+    assert (await approve_import(finance.client, waiting)).status_code == 200
+    # Voiding January would leave the two re-exported lines counted nowhere: the void dialog says so.
+    detail = (await finance.client.get(f"{IMPORTS}/{earlier['id']}")).json()
+    assert detail["dependent_duplicates"] == [
+        {"import_id": later["id"], "original_filename": "laporan.csv", "lines": 2}
+    ]
+
+
 async def test_two_imports_with_the_same_line_approved_at_once_post_it_once(
     operator: Member, finance: Member, admin_db: asyncpg.Connection, test_database: TestDatabase
 ) -> None:
@@ -541,6 +573,31 @@ async def test_void_needs_a_step_up_and_keeps_the_lines(
         ("stock.royalty.import_voided", finance.user.id)
     ]
     assert "Laporan ganda" not in str(events[0][2])
+
+
+async def test_the_importer_cannot_void_their_own_import_unless_they_are_the_owner(
+    harness: Harness, admin: Member, owner: Member, finance: Member, admin_db: asyncpg.Connection
+) -> None:
+    own = await posted(admin, finance, csv_file(line(asset="SV1")))
+    path = f"{IMPORTS}/{own['id']}/void"
+    # Refused before any step-up (no MFA re-login can change it) and audited as a denial.
+    assert error_of(await (await stale(harness, admin)).post(path, json={"reason": "Salah periode"})) == (
+        409,
+        "SELF_APPROVAL",
+    )
+    assert await last_denial(admin_db, admin.user.id) == (
+        "self_approval_forbidden",
+        "stock.royalty.void",
+        None,
+    )
+    assert error_of(await admin.client.post(path, json={"reason": "Salah periode"})) == (409, "SELF_APPROVAL")
+    assert (await import_status(admin_db, own["id"]))["status"] == "POSTED"
+    voided = await finance.client.post(path, json={"reason": "Salah periode"})
+    assert voided.status_code == 200, voided.text
+
+    owners = await posted(owner, finance, csv_file(line(asset="SV2")))
+    by_owner = await owner.client.post(f"{IMPORTS}/{owners['id']}/void", json={"reason": "Salah periode"})
+    assert by_owner.status_code == 200, by_owner.text
 
 
 async def test_discard_drops_the_file_and_keeps_its_digest(
@@ -681,9 +738,13 @@ async def test_a_posted_import_names_the_later_lines_a_void_would_leave_counted_
 ) -> None:
     mapping = await create_mapping(operator)
     earlier = await posted(
-        operator, finance, csv_file(line(asset="W1"), line(asset="W2", ref="TX-W"), line(asset="W4")), mapping
+        operator,
+        finance,
+        csv_file(line(asset="W1", ref="TX-E"), line(asset="W2", ref="TX-W"), line(asset="W4")),
+        mapping,
     )
-    # The same money facts as W1 under its own reference: not a duplicate here, so W1 is posted twice over.
+    # The same money facts as W1 under another reference: two references that differ are two payments, so
+    # W1 is posted twice over.
     beside = await posted(
         operator, finance, csv_file(line(asset="W1", ref="TX-C"), line(asset="C1")), mapping
     )

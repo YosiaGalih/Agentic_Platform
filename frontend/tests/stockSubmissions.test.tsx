@@ -240,6 +240,23 @@ describe('approve dialog', () => {
     expect(await screen.findByText(/Rilis item berubah setelah pengajuan diminta\. Tarik pengajuan ini lalu ajukan lagi\./)).toBeInTheDocument();
   });
 
+  it('tells the approver to decline a request made under rules replaced since', async () => {
+    const user = userEvent.setup();
+    search.current = `id=${SUBMISSION_ID}`;
+    renderWith(
+      owner,
+      <SubmissionQueue />,
+      queueRoutes(submissionFixture(), {
+        [`POST ${SUBMISSION}/approve`]: () => jsonResponse({ code: 'RULES_CHANGED', message: 'x', request_id: 'r' }, { status: 409 }),
+      }),
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Tinjau & setujui…' }));
+    await user.click(screen.getByRole('button', { name: 'Setujui pengajuan' }));
+
+    expect(await screen.findByText(/Penyetuju: tolak pengajuan ini agar diajukan ulang dengan aturan baru\./)).toBeInTheDocument();
+  });
+
   it('does not reopen the dialog for a submission that is no longer waiting', async () => {
     search.current = `id=${SUBMISSION_ID}&approve=1`;
     renderWith(owner, <SubmissionQueue />, queueRoutes(submissionFixture({ status: 'APPROVED_TO_SUBMIT' })));

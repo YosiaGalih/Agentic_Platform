@@ -16,8 +16,8 @@
   them), then the import is ``POSTED`` and its lines matched.
   The approver may instead reject it back to ``PREVIEW`` with a note.
 * ``PREVIEW`` and ``PENDING_APPROVAL`` imports can be discarded: the file is dropped at once, its SHA-256
-  stays. A posted import is voided (approve permission, step-up, reason); its lines stay and leave the
-  reports.
+  stays. A posted import is voided by someone else, as it was posted (approve permission, not the importer
+  unless the global Owner: ``SELF_APPROVAL``, step-up, reason); its lines stay and leave the reports.
 * A person with the import permission matches a posted ``OK`` line to an accepted (or removed) submission
   of the same marketplace by hand (``MANUAL``); every match is audited with the one it replaced.
 
@@ -722,6 +722,18 @@ class RoyaltyService:
         )
         current = ImportStatus(royalty_import.status)
         require_import_transition(current, ImportStatus.VOIDED)
+        # Another person voids, as another person posts (DESIGN 5.8, 9): refused before any step-up.
+        own = principal.user_id in (royalty_import.created_by, royalty_import.requested_by)
+        if own and not principal.holds_global_role(RoleCode.OWNER):
+            raise await self._authorizer.deny(
+                principal,
+                action=action,
+                reason="self_approval_forbidden",
+                error=Conflict("Someone other than the importer voids this import.", code="SELF_APPROVAL"),
+                business_unit_id=royalty_import.business_unit_id,
+                resource_type=IMPORT_RESOURCE,
+                resource_id=str(royalty_import.id),
+            )
         if not self._has_fresh_mfa(principal):
             log.info("step_up_required", action=action)
             raise StepUpRequired()
@@ -746,6 +758,7 @@ class RoyaltyService:
                     "status_from": current.value,
                     "status_to": royalty_import.status,
                     "step_up": True,
+                    "own_import": own,
                     "dependent_duplicate_lines": sum(dependent.lines for dependent in dependents),
                     "dependent_imports": len(dependents),
                 },

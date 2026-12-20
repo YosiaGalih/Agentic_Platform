@@ -3,13 +3,17 @@ records (docs/phase-3/DESIGN.md sections 5.5 and 5.6; IMPLEMENTATION_PLAN.md Tas
 
 from __future__ import annotations
 
+import dataclasses
 import re
 import uuid
 from datetime import timedelta
+from types import MappingProxyType
 
 import asyncpg
 import httpx
 import pytest
+from app.domains.stock import submissions
+from app.domains.stock.rules import PlatformKey
 
 from tests.conftest import Harness, SeedUser, TestDatabase, login
 from tests.support.assets import error_of, field_errors, last_denial
@@ -446,6 +450,24 @@ async def test_metadata_written_after_the_request_does_not_change_what_is_approv
     )
     assert detail["metadata"]["title"] == metadata_body()["title"]
     assert (await approve(owner.client, submission)).status_code == 200
+
+
+async def test_rules_deployed_after_the_request_are_refused_at_the_approval(
+    owner: Member, operator: Member, admin_db: asyncpg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    submission = await requested(operator, admin_db)
+    platform = PlatformKey(submission["platform_key"])
+    current = submissions.RULE_SETS
+    deployed = dataclasses.replace(current[platform], version=f"{platform.value}.video.2027-06-01")
+    # A deploy ships a new rule set while the request waits: the operator attested the old checklist.
+    monkeypatch.setattr(submissions, "RULE_SETS", MappingProxyType({**current, platform: deployed}))
+
+    assert error_of(await approve(owner.client, submission)) == (409, "RULES_CHANGED")
+    assert await status_of(admin_db, submission["id"]) == "READY_FOR_APPROVAL"
+    declined = await owner.client.post(
+        f"{SUBMISSIONS}/{submission['id']}/decline", json={"reason": "Aturan baru: ajukan ulang"}
+    )
+    assert declined.status_code == 200, declined.text
 
 
 async def test_the_approver_declines_with_a_reason(
