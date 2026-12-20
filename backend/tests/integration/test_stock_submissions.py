@@ -1,12 +1,11 @@
-"""Stock submissions: request, step-up approval, decline, withdraw and the marketplace statuses a person records
-(docs/phase-3/DESIGN.md sections 5.5 and 5.6; IMPLEMENTATION_PLAN.md Task 6)."""
+"""Stock submissions: request, step-up approval, decline, withdraw and the marketplace statuses a person
+records (docs/phase-3/DESIGN.md sections 5.5 and 5.6; IMPLEMENTATION_PLAN.md Task 6)."""
 
 from __future__ import annotations
 
 import re
 import uuid
 from datetime import timedelta
-from typing import Any
 
 import asyncpg
 import httpx
@@ -24,10 +23,20 @@ from tests.support.stock import (
     metadata_body,
     stock_events,
 )
+from tests.support.stock_submissions import (
+    ADOBE_ATTESTATIONS,
+    ADOBE_RULES,
+    SUBMISSIONS,
+    approve,
+    approved,
+    body_for,
+    enable,
+    mark,
+    ready_item,
+    request,
+    requested,
+)
 
-SUBMISSIONS = "/api/v1/stock/submissions"
-ADOBE_RULES = "adobe_stock.video.2026-12-19"
-ADOBE_ATTESTATIONS = {"CATEGORY": True, "NOT_UPSCALED": True, "NO_UNRELEASED_MARKS": True}
 REQUESTED = "stock.submission.requested"
 APPROVED = "stock.submission.approved"
 
@@ -63,92 +72,6 @@ async def outsider(harness: Harness, seed_user: SeedUser, business_units: dict[s
 
 
 # ---------------------------------------------------------------------- helpers
-async def enable(admin_db: asyncpg.Connection, member: Member, key: str = "adobe_stock") -> None:
-    """The marketplace on, as an Owner leaves it (Shutterstock cannot be enabled through the API while its
-    category list is unverified: a test that needs it enabled stands for a later, verified rule set)."""
-    await admin_db.execute(
-        "INSERT INTO app.stock_platforms (business_unit_id, platform_key, is_enabled, updated_by, updated_at) "
-        "VALUES ($1, $2, true, $3, now()) ON CONFLICT (business_unit_id, platform_key) "
-        "DO UPDATE SET is_enabled = true",
-        member.unit,
-        key,
-        member.user.id,
-    )
-
-
-async def ready_item(
-    member: Member,
-    admin_db: asyncpg.Connection,
-    *,
-    clip: dict[str, Any] | None = None,
-    facts: dict[str, Any] | None = None,
-    meta: dict[str, Any] | None = None,
-) -> tuple[dict[str, Any], str]:
-    """An item with attested facts and a person's metadata version: (item, metadata version id)."""
-    stored = await insert_clip(admin_db, member.unit, member.user.id, **(clip or {}))
-    item = await create_item(member.client, stored.version_id)
-    attested = await member.client.patch(
-        f"{ITEMS}/{item['id']}/facts", json=facts_body(item["version"], **(facts or {}))
-    )
-    assert attested.status_code == 200, attested.text
-    written = await member.client.post(f"{ITEMS}/{item['id']}/metadata-versions", json=metadata_body(**(meta or {})))
-    assert written.status_code == 201, written.text
-    return attested.json(), written.json()["id"]
-
-
-def body_for(
-    item: dict[str, Any],
-    metadata_version_id: str,
-    *,
-    platform: str = "adobe_stock",
-    rules: str = ADOBE_RULES,
-    attestations: dict[str, bool] | None = None,
-) -> dict[str, Any]:
-    return {
-        "item_id": item["id"],
-        "platform_key": platform,
-        "metadata_version_id": metadata_version_id,
-        "rule_set_version": rules,
-        "attestations": ADOBE_ATTESTATIONS if attestations is None else attestations,
-    }
-
-
-async def request(member: Member, body: dict[str, Any], key: str | None = None) -> httpx.Response:
-    return await member.client.post(
-        SUBMISSIONS, json=body, headers={"Idempotency-Key": key or f"sub-{uuid.uuid4().hex}"}
-    )
-
-
-async def requested(member: Member, admin_db: asyncpg.Connection, **ready: Any) -> dict[str, Any]:
-    """A submission waiting for approval on an enabled Adobe Stock."""
-    await enable(admin_db, member)
-    item, version = await ready_item(member, admin_db, **ready)
-    response = await request(member, body_for(item, version))
-    assert response.status_code == 201, response.text
-    return dict(response.json())
-
-
-async def approve(client: httpx.AsyncClient, submission: dict[str, Any], digest: str | None = None) -> httpx.Response:
-    return await client.post(
-        f"{SUBMISSIONS}/{submission['id']}/approve", json={"payload_hash": digest or submission["payload_hash"]}
-    )
-
-
-async def approved(owner: Member, operator: Member, admin_db: asyncpg.Connection) -> dict[str, Any]:
-    submission = await requested(operator, admin_db)
-    response = await approve(owner.client, submission)
-    assert response.status_code == 200, response.text
-    return dict(response.json())
-
-
-async def mark(member: Member, submission: dict[str, Any], step: str, key: str | None = None, **body: Any) -> httpx.Response:
-    return await member.client.post(
-        f"{SUBMISSIONS}/{submission['id']}/mark-{step}",
-        json=body,
-        headers={"Idempotency-Key": key or f"mark-{uuid.uuid4().hex}"},
-    )
-
-
 async def stale(harness: Harness, who: Member) -> httpx.AsyncClient:
     """``who`` signed in with MFA 20 minutes ago: past the 15-minute step-up window."""
     client = harness.client()
@@ -157,7 +80,11 @@ async def stale(harness: Harness, who: Member) -> httpx.AsyncClient:
 
 
 async def status_of(admin_db: asyncpg.Connection, submission_id: str) -> str:
-    return str(await admin_db.fetchval("SELECT status FROM app.stock_submissions WHERE id = $1", uuid.UUID(submission_id)))
+    return str(
+        await admin_db.fetchval(
+            "SELECT status FROM app.stock_submissions WHERE id = $1", uuid.UUID(submission_id)
+        )
+    )
 
 
 # ---------------------------------------------------------------------- request
@@ -183,7 +110,10 @@ async def test_an_operator_requests_approval_for_a_ready_item(
     assert submission["attestations"] == ADOBE_ATTESTATIONS
     assert submission["checklist"]["passed"] is True
     assert {entry["code"] for entry in submission["checklist"]["items"]} >= {"TITLE", "NOT_UPSCALED"}
-    assert submission["requested_by"] == {"id": str(operator.user.id), "display_name": operator.user.display_name}
+    assert submission["requested_by"] == {
+        "id": str(operator.user.id),
+        "display_name": operator.user.display_name,
+    }
     assert submission["approved_by"] is None
     assert submission["needs_takedown"] is False
     assert submission["metadata"]["title"] == metadata_body()["title"]
@@ -200,7 +130,11 @@ async def test_an_operator_requests_approval_for_a_ready_item(
     assert replay.status_code == 201
     assert replay.headers["Idempotent-Replayed"] == "true"
     assert replay.json()["id"] == submission["id"]
-    reused = await request(operator, body_for(item, version, attestations={**ADOBE_ATTESTATIONS}) | {"platform_key": "shutterstock"}, key="sub-request-0001")
+    reused = await request(
+        operator,
+        body_for(item, version, attestations={**ADOBE_ATTESTATIONS}) | {"platform_key": "shutterstock"},
+        key="sub-request-0001",
+    )
     assert error_of(reused) == (409, "IDEMPOTENCY_KEY_REUSED")
     assert await admin_db.fetchval("SELECT count(*) FROM app.stock_submissions") == 1
 
@@ -211,14 +145,18 @@ async def test_a_request_needs_an_enabled_marketplace(operator: Member, admin_db
     assert error_of(await request(operator, body_for(item, version))) == (409, "PLATFORM_DISABLED")
 
 
-async def test_licensed_material_is_refused_by_the_rights_gate(operator: Member, admin_db: asyncpg.Connection) -> None:
+async def test_licensed_material_is_refused_by_the_rights_gate(
+    operator: Member, admin_db: asyncpg.Connection
+) -> None:
     await enable(admin_db, operator)
     item, version = await ready_item(operator, admin_db, clip={"source": "LICENSED"})
 
     response = await request(operator, body_for(item, version))
 
     assert error_of(response) == (409, "RIGHTS_BLOCKED")
-    assert ("rights", "SOURCE_NOT_ALLOWED") in [(e["field"], e["code"]) for e in response.json()["field_errors"]]
+    assert ("rights", "SOURCE_NOT_ALLOWED") in [
+        (e["field"], e["code"]) for e in response.json()["field_errors"]
+    ]
 
 
 async def test_a_title_over_70_characters_fails_the_adobe_checklist(
@@ -233,35 +171,47 @@ async def test_a_title_over_70_characters_fails_the_adobe_checklist(
     assert [(e["field"], e["code"]) for e in response.json()["field_errors"]] == [("checklist.TITLE", "FAIL")]
 
 
-async def test_an_ai_clip_fails_the_shutterstock_checklist(operator: Member, admin_db: asyncpg.Connection) -> None:
+async def test_an_ai_clip_fails_the_shutterstock_checklist(
+    operator: Member, admin_db: asyncpg.Connection
+) -> None:
     await enable(admin_db, operator, "shutterstock")
     item, version = await ready_item(operator, admin_db, facts={"ai_generated": True, "ai_tool": "Generator"})
     rules = (
         await operator.client.get(f"{ITEMS}/{item['id']}/checklist", params={"platform": "shutterstock"})
     ).json()["rule_set_version"]
 
-    response = await request(operator, body_for(item, version, platform="shutterstock", rules=rules, attestations={}))
+    response = await request(
+        operator, body_for(item, version, platform="shutterstock", rules=rules, attestations={})
+    )
 
     assert error_of(response) == (409, "CHECKLIST_FAILED")
-    assert ("checklist.AI_NOT_ACCEPTED", "FAIL") in [(e["field"], e["code"]) for e in response.json()["field_errors"]]
+    assert ("checklist.AI_NOT_ACCEPTED", "FAIL") in [
+        (e["field"], e["code"]) for e in response.json()["field_errors"]
+    ]
 
 
 async def test_every_attestation_must_be_checked(operator: Member, admin_db: asyncpg.Connection) -> None:
     await enable(admin_db, operator)
     item, version = await ready_item(operator, admin_db)
 
-    missing = await request(operator, body_for(item, version, attestations={"CATEGORY": True, "NOT_UPSCALED": False}))
+    missing = await request(
+        operator, body_for(item, version, attestations={"CATEGORY": True, "NOT_UPSCALED": False})
+    )
     assert error_of(missing) == (409, "ATTESTATION_MISSING")
     assert sorted((e["field"], e["code"]) for e in missing.json()["field_errors"]) == [
         ("attestations.NOT_UPSCALED", "REQUIRED"),
         ("attestations.NO_UNRELEASED_MARKS", "REQUIRED"),
     ]
-    unknown = await request(operator, body_for(item, version, attestations={**ADOBE_ATTESTATIONS, "AI_QUALITY": True}))
+    unknown = await request(
+        operator, body_for(item, version, attestations={**ADOBE_ATTESTATIONS, "AI_QUALITY": True})
+    )
     assert field_errors(unknown) == [("attestations.AI_QUALITY", "UNKNOWN_ATTESTATION")]
     assert await admin_db.fetchval("SELECT count(*) FROM app.stock_submissions") == 0
 
 
-async def test_only_a_persons_current_metadata_is_submitted(operator: Member, admin_db: asyncpg.Connection) -> None:
+async def test_only_a_persons_current_metadata_is_submitted(
+    operator: Member, admin_db: asyncpg.Connection
+) -> None:
     await enable(admin_db, operator)
     clip = await insert_clip(admin_db, operator.unit, operator.user.id)
     item = await create_item(operator.client, clip.version_id)
@@ -288,7 +238,9 @@ async def test_the_request_binds_the_metadata_and_rules_the_operator_reviewed(
 
     changed = await request(operator, body_for(item, reviewed))
     assert error_of(changed) == (409, "METADATA_CHANGED")
-    old_rules = await request(operator, body_for(item, newer.json()["id"], rules="adobe_stock.video.2026-01-01"))
+    old_rules = await request(
+        operator, body_for(item, newer.json()["id"], rules="adobe_stock.video.2026-01-01")
+    )
     assert error_of(old_rules) == (409, "RULES_CHANGED")
     current = await request(operator, body_for(item, newer.json()["id"]))
     assert current.status_code == 201, current.text
@@ -304,7 +256,9 @@ async def test_one_open_submission_per_item_and_marketplace(
 
     assert error_of(await request(operator, body_for(item, version))) == (409, "SUBMISSION_OPEN_EXISTS")
 
-    declined = await owner.client.post(f"{SUBMISSIONS}/{first.json()['id']}/decline", json={"reason": "Judul kurang jelas."})
+    declined = await owner.client.post(
+        f"{SUBMISSIONS}/{first.json()['id']}/decline", json={"reason": "Judul kurang jelas."}
+    )
     assert declined.status_code == 200, declined.text
     revision = await request(operator, body_for(item, version))
     assert revision.status_code == 201, revision.text
@@ -317,11 +271,15 @@ async def test_an_archived_item_is_not_submitted_and_an_item_with_an_open_submis
     submission = await requested(operator, admin_db)
     item = (await operator.client.get(f"{ITEMS}/{submission['item_id']}")).json()
 
-    refused = await operator.client.post(f"{ITEMS}/{item['id']}/archive", json={"expected_version": item["version"]})
+    refused = await operator.client.post(
+        f"{ITEMS}/{item['id']}/archive", json={"expected_version": item["version"]}
+    )
     assert error_of(refused) == (409, "SUBMISSION_OPEN")
 
     other, version = await ready_item(operator, admin_db)
-    archived = await operator.client.post(f"{ITEMS}/{other['id']}/archive", json={"expected_version": other["version"]})
+    archived = await operator.client.post(
+        f"{ITEMS}/{other['id']}/archive", json={"expected_version": other["version"]}
+    )
     assert archived.status_code == 200, archived.text
     assert error_of(await request(operator, body_for(other, version))) == (409, "ITEM_ARCHIVED")
 
@@ -333,7 +291,11 @@ async def test_only_stock_editors_of_the_unit_request(
     item, version = await ready_item(operator, admin_db)
 
     assert error_of(await request(viewer, body_for(item, version))) == (403, "PERMISSION_DENIED")
-    assert await last_denial(admin_db, viewer.user.id) == ("permission_denied", "stock.submission.request", "stock.edit")
+    assert await last_denial(admin_db, viewer.user.id) == (
+        "permission_denied",
+        "stock.submission.request",
+        "stock.edit",
+    )
     assert error_of(await request(finance, body_for(item, version))) == (403, "PERMISSION_DENIED")
     assert error_of(await request(outsider, body_for(item, version))) == (404, "NOT_FOUND")
     assert await admin_db.fetchval("SELECT count(*) FROM app.stock_submissions") == 0
@@ -360,14 +322,19 @@ async def test_the_owner_approves_with_a_fresh_step_up_and_the_shown_hash(
     assert result["approved_by"] == {"id": str(owner.user.id), "display_name": owner.user.display_name}
     assert result["approved_at"] is not None
     assert result["payload_hash"] == submission["payload_hash"]
-    assert [step["to_status"] for step in result["transitions"]] == ["READY_FOR_APPROVAL", "APPROVED_TO_SUBMIT"]
+    assert [step["to_status"] for step in result["transitions"]] == [
+        "READY_FOR_APPROVAL",
+        "APPROVED_TO_SUBMIT",
+    ]
     row = await admin_db.fetchrow(
         "SELECT approved_by, step_up_at IS NOT NULL AS stepped FROM app.stock_submissions WHERE id = $1",
         uuid.UUID(submission["id"]),
     )
     assert (row["approved_by"], row["stepped"]) == (owner.user.id, True)
     events = await stock_events(admin_db, "stock_submission", submission["id"], APPROVED)
-    assert [(action, actor, meta["step_up"]) for action, actor, meta in events] == [(APPROVED, owner.user.id, True)]
+    assert [(action, actor, meta["step_up"]) for action, actor, meta in events] == [
+        (APPROVED, owner.user.id, True)
+    ]
 
     again = await approve(owner.client, submission)
     assert error_of(again) == (409, "INVALID_SUBMISSION_TRANSITION")
@@ -377,7 +344,11 @@ async def test_an_operator_cannot_approve(operator: Member, admin_db: asyncpg.Co
     submission = await requested(operator, admin_db)
 
     assert error_of(await approve(operator.client, submission)) == (403, "PERMISSION_DENIED")
-    assert await last_denial(admin_db, operator.user.id) == ("permission_denied", "stock.submission.approve", "stock.approve")
+    assert await last_denial(admin_db, operator.user.id) == (
+        "permission_denied",
+        "stock.submission.approve",
+        "stock.approve",
+    )
     assert await status_of(admin_db, submission["id"]) == "READY_FOR_APPROVAL"
 
 
@@ -400,7 +371,8 @@ async def test_rights_revoked_after_the_request_block_the_approval(
 ) -> None:
     submission = await requested(operator, admin_db)
     await admin_db.execute(
-        "UPDATE app.assets SET rights_status = 'REVOKED' WHERE id = (SELECT asset_id FROM app.stock_items WHERE id = $1)",
+        "UPDATE app.assets SET rights_status = 'REVOKED' "
+        "WHERE id = (SELECT asset_id FROM app.stock_items WHERE id = $1)",
         uuid.UUID(submission["item_id"]),
     )
 
@@ -411,7 +383,11 @@ async def test_rights_revoked_after_the_request_block_the_approval(
 
 
 async def test_two_approvals_at_once_succeed_once(
-    harness: Harness, test_database: TestDatabase, owner: Member, operator: Member, admin_db: asyncpg.Connection
+    harness: Harness,
+    test_database: TestDatabase,
+    owner: Member,
+    operator: Member,
+    admin_db: asyncpg.Connection,
 ) -> None:
     submission = await requested(operator, admin_db)
     second = harness.client()
@@ -426,10 +402,14 @@ async def test_two_approvals_at_once_succeed_once(
     )
 
     assert sorted(response.status_code for response in responses) == [200, 409]
-    assert await admin_db.fetchval(
-        "SELECT count(*) FROM app.stock_submission_transitions WHERE submission_id = $1 AND to_status = 'APPROVED_TO_SUBMIT'",
-        uuid.UUID(submission["id"]),
-    ) == 1
+    assert (
+        await admin_db.fetchval(
+            "SELECT count(*) FROM app.stock_submission_transitions "
+            "WHERE submission_id = $1 AND to_status = 'APPROVED_TO_SUBMIT'",
+            uuid.UUID(submission["id"]),
+        )
+        == 1
+    )
 
 
 async def test_metadata_written_after_the_request_does_not_change_what_is_approved(
@@ -437,7 +417,8 @@ async def test_metadata_written_after_the_request_does_not_change_what_is_approv
 ) -> None:
     submission = await requested(operator, admin_db)
     newer = await operator.client.post(
-        f"{ITEMS}/{submission['item_id']}/metadata-versions", json=metadata_body(title="Judul yang lebih baru")
+        f"{ITEMS}/{submission['item_id']}/metadata-versions",
+        json=metadata_body(title="Judul yang lebih baru"),
     )
     assert newer.status_code == 201, newer.text
 
@@ -461,10 +442,14 @@ async def test_the_approver_declines_with_a_reason(
 
     response = await owner.client.post(path, json={"reason": "Kata kunci <b>terlalu</b> umum."})
     assert response.status_code == 200, response.text
-    assert (response.json()["status"], response.json()["decline_reason"]) == ("DECLINED", "Kata kunci <b>terlalu</b> umum.")
+    assert (response.json()["status"], response.json()["decline_reason"]) == (
+        "DECLINED",
+        "Kata kunci <b>terlalu</b> umum.",
+    )
     assert error_of(await approve(owner.client, submission)) == (409, "INVALID_SUBMISSION_TRANSITION")
     events = await stock_events(admin_db, "stock_submission", submission["id"], "stock.submission.declined")
-    assert len(events) == 1 and "reason" not in events[0][2]
+    assert len(events) == 1
+    assert "reason" not in events[0][2]
 
 
 async def test_the_operator_withdraws_before_the_upload(
@@ -493,7 +478,9 @@ async def test_the_upload_time_lies_between_the_approval_and_now(
 
     before = await mark(operator, submission, "submitted", submitted_at=(now - timedelta(days=1)).isoformat())
     assert error_of(before) == (409, "INVALID_SUBMITTED_AT")
-    future = await mark(operator, submission, "submitted", submitted_at=(now + timedelta(minutes=5)).isoformat())
+    future = await mark(
+        operator, submission, "submitted", submitted_at=(now + timedelta(minutes=5)).isoformat()
+    )
     assert error_of(future) == (409, "INVALID_SUBMITTED_AT")
 
     once = f"mark-{uuid.uuid4().hex}"
@@ -504,10 +491,13 @@ async def test_the_upload_time_lies_between_the_approval_and_now(
     assert (replay.status_code, replay.headers["Idempotent-Replayed"]) == (200, "true")
     reused = await mark(operator, submission, "under-review", key=once)
     assert error_of(reused) == (409, "IDEMPOTENCY_KEY_REUSED")
-    assert await admin_db.fetchval(
-        "SELECT count(*) FROM app.stock_submission_transitions WHERE submission_id = $1",
-        uuid.UUID(submission["id"]),
-    ) == 3
+    assert (
+        await admin_db.fetchval(
+            "SELECT count(*) FROM app.stock_submission_transitions WHERE submission_id = $1",
+            uuid.UUID(submission["id"]),
+        )
+        == 3
+    )
 
 
 async def test_an_accepted_clip_carries_one_marketplace_id(
@@ -520,7 +510,10 @@ async def test_an_accepted_clip_carries_one_marketplace_id(
     assert (await mark(operator, first, "under-review")).status_code == 200
 
     assert field_errors(await mark(operator, first, "accepted"))[0][0] == "external_asset_id"
-    assert field_errors(await mark(operator, first, "accepted", external_asset_id="12 34"))[0][0] == "external_asset_id"
+    assert (
+        field_errors(await mark(operator, first, "accepted", external_asset_id="12 34"))[0][0]
+        == "external_asset_id"
+    )
     accepted = await mark(operator, first, "accepted", external_asset_id="AS-1234567")
     assert accepted.status_code == 200, accepted.text
     assert (accepted.json()["status"], accepted.json()["external_asset_id"]) == ("ACCEPTED", "AS-1234567")
@@ -557,7 +550,8 @@ async def test_an_accepted_clip_whose_rights_are_revoked_needs_a_takedown(
     assert (await mark(operator, submission, "submitted")).status_code == 200
     assert (await mark(operator, submission, "accepted", external_asset_id="AS-77")).status_code == 200
     await admin_db.execute(
-        "UPDATE app.assets SET rights_status = 'REVOKED' WHERE id = (SELECT asset_id FROM app.stock_items WHERE id = $1)",
+        "UPDATE app.assets SET rights_status = 'REVOKED' "
+        "WHERE id = (SELECT asset_id FROM app.stock_items WHERE id = $1)",
         uuid.UUID(submission["item_id"]),
     )
 
@@ -577,13 +571,22 @@ async def test_a_viewer_reads_statuses_but_records_none(
     submission = await approved(owner, operator, admin_db)
 
     assert error_of(await mark(viewer, submission, "submitted")) == (403, "PERMISSION_DENIED")
-    assert await last_denial(admin_db, viewer.user.id) == ("permission_denied", "stock.submission.record_status", "stock.edit")
+    assert await last_denial(admin_db, viewer.user.id) == (
+        "permission_denied",
+        "stock.submission.record_status",
+        "stock.edit",
+    )
     assert (await viewer.client.get(f"{SUBMISSIONS}/{submission['id']}")).status_code == 200
 
 
 # ---------------------------------------------------------------------- reading
 async def test_the_queue_filters_by_status_and_marketplace_within_the_readers_units(
-    owner: Member, operator: Member, viewer: Member, finance: Member, outsider: Member, admin_db: asyncpg.Connection
+    owner: Member,
+    operator: Member,
+    viewer: Member,
+    finance: Member,
+    outsider: Member,
+    admin_db: asyncpg.Connection,
 ) -> None:
     waiting = await requested(operator, admin_db)
     ready = await approved(owner, operator, admin_db)
@@ -592,7 +595,9 @@ async def test_the_queue_filters_by_status_and_marketplace_within_the_readers_un
     assert [entry["id"] for entry in everything] == [ready["id"], waiting["id"]]
     queue = (await viewer.client.get(SUBMISSIONS, params={"status": "READY_FOR_APPROVAL"})).json()["items"]
     assert [entry["id"] for entry in queue] == [waiting["id"]]
-    assert (await viewer.client.get(SUBMISSIONS, params={"platform_key": "shutterstock"})).json()["items"] == []
+    assert (await viewer.client.get(SUBMISSIONS, params={"platform_key": "shutterstock"})).json()[
+        "items"
+    ] == []
     paged = (await viewer.client.get(SUBMISSIONS, params={"limit": 1})).json()
     rest = (await viewer.client.get(SUBMISSIONS, params={"limit": 1, "cursor": paged["next_cursor"]})).json()
     assert [entry["id"] for entry in paged["items"] + rest["items"]] == [ready["id"], waiting["id"]]

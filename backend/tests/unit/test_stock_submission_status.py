@@ -65,7 +65,9 @@ def test_the_statuses_and_rejection_codes_are_the_designs() -> None:
 
 
 def test_the_transition_table_is_the_designs() -> None:
-    assert {(source, target) for source, targets in SUBMISSION_TRANSITIONS.items() for target in targets} == ALLOWED
+    assert {
+        (source, target) for source, targets in SUBMISSION_TRANSITIONS.items() for target in targets
+    } == ALLOWED
 
 
 @pytest.mark.parametrize("source", list(S))
@@ -80,9 +82,11 @@ def test_every_pair_is_allowed_or_refused(source: SubmissionStatus, target: Subm
 
 
 def test_a_closed_submission_lets_a_new_one_start() -> None:
-    # One open submission per item and marketplace; DECLINED, WITHDRAWN, REJECTED and REMOVED let a revision in.
-    assert OPEN_STATUSES == frozenset(
-        {S.READY_FOR_APPROVAL, S.APPROVED_TO_SUBMIT, S.SUBMITTED, S.UNDER_REVIEW, S.ACCEPTED}
+    # One open submission per item and marketplace; DECLINED, WITHDRAWN, REJECTED and REMOVED let a
+    # revision in.
+    assert (
+        frozenset({S.READY_FOR_APPROVAL, S.APPROVED_TO_SUBMIT, S.SUBMITTED, S.UNDER_REVIEW, S.ACCEPTED})
+        == OPEN_STATUSES
     )
     for closed in (S.DECLINED, S.WITHDRAWN, S.REJECTED, S.REMOVED):
         assert not SUBMISSION_TRANSITIONS[closed]
@@ -93,7 +97,9 @@ class _Submission:
     id: uuid.UUID = field(default_factory=lambda: uuid.UUID("11111111-1111-4111-8111-111111111111"))
     platform_key: str = "adobe_stock"
     rule_set_version: str = "adobe_stock.video.2026-12-19"
-    metadata_version_id: uuid.UUID = field(default_factory=lambda: uuid.UUID("22222222-2222-4222-8222-222222222222"))
+    metadata_version_id: uuid.UUID = field(
+        default_factory=lambda: uuid.UUID("22222222-2222-4222-8222-222222222222")
+    )
     attestations: dict[str, Any] = field(default_factory=lambda: {"NOT_UPSCALED": True, "CATEGORY": True})
     package_filename: str = "kbt_aaaaaaaaaaaa.mp4"
 
@@ -166,5 +172,5 @@ def test_the_package_filename_is_deterministic_and_differs_per_item() -> None:
 
 @pytest.mark.parametrize("extension", ["MP4", "mkv", "", "mp4 ", "../mp4"])
 def test_only_the_two_package_extensions_are_accepted(extension: str) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"an \.mp4 or \.mov file"):
         package_filename(uuid.uuid4(), extension)

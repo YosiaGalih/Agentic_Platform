@@ -283,7 +283,7 @@ async def submission_views(
         .join(Asset, Asset.id == StockItem.asset_id)
         .where(StockItem.id.in_(items))
     )
-    titles: dict[uuid.UUID, str] = {item_id: title for item_id, title in rows}
+    titles: dict[uuid.UUID, str] = {row.id: row.title for row in rows}
     takedown = await _needs_takedown(session, submissions)
     return [
         SubmissionView(
