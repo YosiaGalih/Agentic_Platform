@@ -6,7 +6,7 @@ import { api, fieldErrorsByName } from '@/lib/api';
 import { fieldErrorText } from '@/lib/fieldErrors';
 import { useFocusTrap } from '@/lib/focus';
 import { formatDateTime } from '@/lib/format';
-import { describeRoyaltyError, IMPORT_KIND_LABELS } from '@/lib/royaltyFormat';
+import { describeRoyaltyError, IMPORT_KIND_LABELS, overlapText } from '@/lib/royaltyFormat';
 import { label } from '@/lib/assetFormat';
 import { visibleText } from '@/lib/safeText';
 import { platformLabel } from '@/lib/stockFormat';
@@ -33,7 +33,8 @@ function Row({ term, children, testId }: { term: string; children: ReactNode; te
  * The approver's view of an import waiting for posting (DESIGN section 5.8): the file, who imported and asked,
  * the line counts and the totals per currency, gross, withholding and net apart, exactly as the posting request
  * sealed them. Approving sends that `approval_hash`; the API recomputes it (`PAYLOAD_CHANGED`), re-checks the
- * duplicates under the posting lock (`DUPLICATES_CHANGED` returns the import to preview), refuses the importer
+ * duplicates under the posting lock (`DUPLICATES_CHANGED` leaves the import waiting: the approver rejects it to
+ * preview, and the importer's next posting request recounts them), refuses the importer
  * (`SELF_APPROVAL`, unless the global Owner) and needs an MFA step-up of at most 15 minutes. Opened from the
  * address after a step-up, the first focus is on "Batal". `own` leaves only the rejection.
  */
@@ -116,6 +117,11 @@ export function ApprovePostingDialog({
           <p className="mb-2 text-xs text-slate-400">Yang akan diposting: baris OK, per mata uang. Bruto, potongan, dan neto tidak dijumlahkan.</p>
           <TotalsTable totals={record.totals ?? []} rowTestId="approve-total" cellPrefix="total" />
         </section>
+        {record.overlapping_lines ? (
+          <p className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100" data-testid="approve-overlap">
+            {overlapText(record.overlapping_lines)} Periksa barisnya sebelum menyetujui, atau tolak bila laporannya meliput penjualan yang sama.
+          </p>
+        ) : null}
         <p className="text-xs text-slate-400">
           Persetujuan memerlukan verifikasi MFA terbaru (paling lama 15 menit). Bila MFA Anda sudah lebih lama, Anda akan diminta masuk ulang lalu
           kembali ke dialog ini; setujui lagi setelahnya. Kode persetujuan: <code>{(record.approval_hash ?? '').slice(0, 12)}</code>

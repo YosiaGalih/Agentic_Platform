@@ -17,6 +17,7 @@ from app.api.v1.stock_schemas import (
     MatchStatusName,
     ParseStatusName,
     PlatformKeyName,
+    RoyaltyDependentDuplicatesOut,
     RoyaltyHeaderOut,
     RoyaltyImportOut,
     RoyaltyImportPageOut,
@@ -127,6 +128,17 @@ def import_out(view: ImportView) -> RoyaltyImportOut:
         discarded_at=i.discarded_at,
         updated_at=i.updated_at,
         version=i.version,
+        dependent_duplicates=None
+        if view.dependent_duplicates is None
+        else [
+            RoyaltyDependentDuplicatesOut(
+                import_id=dependent.import_id,
+                original_filename=dependent.original_filename,
+                lines=dependent.lines,
+            )
+            for dependent in view.dependent_duplicates
+        ],
+        overlapping_lines=view.overlapping_lines,
     )
 
 

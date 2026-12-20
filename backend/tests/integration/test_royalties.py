@@ -674,3 +674,79 @@ async def test_a_void_between_request_and_approval_sends_the_import_back(
     again = (await request_posting(operator, back.json())).json()
     assert again["line_counts"] == {"OK": 2, "ERROR": 0, "DUPLICATE": 0, "SKIPPED": 0}
     assert (await approve_import(finance.client, again)).json()["status"] == "POSTED"
+
+
+async def test_a_posted_import_names_the_later_lines_a_void_would_leave_counted_nowhere(
+    operator: Member, finance: Member, admin_db: asyncpg.Connection
+) -> None:
+    mapping = await create_mapping(operator)
+    earlier = await posted(
+        operator, finance, csv_file(line(asset="W1"), line(asset="W2", ref="TX-W"), line(asset="W4")), mapping
+    )
+    # The same money facts as W1 under its own reference: not a duplicate here, so W1 is posted twice over.
+    beside = await posted(
+        operator, finance, csv_file(line(asset="W1", ref="TX-C"), line(asset="C1")), mapping
+    )
+    later = await posted(
+        operator,
+        finance,
+        csv_file(line(asset="W1"), line(asset="W2b", ref="TX-W"), line(asset="W4"), line(asset="B1")),
+        mapping,
+    )
+    assert later["line_counts"] == {"OK": 1, "ERROR": 0, "DUPLICATE": 3, "SKIPPED": 0}
+
+    detail = (await finance.client.get(f"{IMPORTS}/{earlier['id']}")).json()
+    # W1 stays posted through the other import; TX-W and W4 would count nowhere once the earlier one is void.
+    assert detail["dependent_duplicates"] == [
+        {"import_id": later["id"], "original_filename": "laporan.csv", "lines": 2}
+    ]
+    assert (await finance.client.get(f"{IMPORTS}/{beside['id']}")).json()["dependent_duplicates"] == []
+    waiting = await pending(operator, csv_file(line(asset="P1")), mapping)
+    assert waiting["dependent_duplicates"] is None
+    listed = (
+        await finance.client.get(IMPORTS, params={"business_unit_id": earlier["business_unit_id"]})
+    ).json()
+    assert {entry["dependent_duplicates"] is None for entry in listed["items"]} == {True}
+
+    voided = await finance.client.post(f"{IMPORTS}/{earlier['id']}/void", json={"reason": "Periode salah"})
+    assert voided.status_code == 200, voided.text
+    events = await stock_events(admin_db, "royalty_import", earlier["id"], "stock.royalty.import_voided")
+    assert events[0][2]["dependent_duplicate_lines"] == 2
+    assert events[0][2]["dependent_imports"] == 1
+
+
+async def test_a_line_repeated_in_one_report_counts_each_copy_once(operator: Member, finance: Member) -> None:
+    mapping = await create_mapping(operator)
+    sale = line(asset="M1", net="0.33")
+    await posted(operator, finance, csv_file(sale, sale, line(asset="M0")), mapping)
+
+    # Two sales were posted; the later report lists three: one is new.
+    later = await imported(operator, csv_file(sale, sale, sale, line(asset="M2")), mapping)
+    assert later["line_counts"] == {"OK": 2, "ERROR": 0, "DUPLICATE": 2, "SKIPPED": 0}
+
+
+async def test_an_import_counts_its_lines_whose_clip_day_and_currency_were_posted_with_other_amounts(
+    operator: Member, finance: Member
+) -> None:
+    mapping = await create_mapping(operator)
+    await posted(operator, finance, csv_file(line(asset="O1"), line(asset="O2", file="o2.mp4")), mapping)
+    later = await imported(
+        operator,
+        csv_file(
+            line(asset="O1"),  # the same payment: a duplicate, not an overlap
+            line(asset="O1", gross="3.00", tax="0.90", net="2.10"),  # a half-month total over a full month?
+            line(asset="O1", date="2026-11-04"),  # another day
+            line(asset="", file="O2.MP4", gross="2.00", tax="0.60", net="1.40"),  # the same clip by filename
+            line(asset="O3"),
+        ),
+        mapping,
+    )
+    assert later["line_counts"] == {"OK": 4, "ERROR": 0, "DUPLICATE": 1, "SKIPPED": 0}
+    assert later["overlapping_lines"] is None  # only on the import read on its own
+
+    detail = (await operator.client.get(f"{IMPORTS}/{later['id']}")).json()
+    assert detail["overlapping_lines"] == 2
+    waiting = (await request_posting(operator, later)).json()
+    assert (await finance.client.get(f"{IMPORTS}/{later['id']}")).json()["overlapping_lines"] == 2
+    assert (await approve_import(finance.client, waiting)).status_code == 200
+    assert (await finance.client.get(f"{IMPORTS}/{later['id']}")).json()["overlapping_lines"] is None

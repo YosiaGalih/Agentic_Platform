@@ -127,6 +127,14 @@ export const REPORT_GROUP_LABELS: Record<ReportGroup, string> = {
   category: 'Per kategori',
 };
 
+/**
+ * The warning for an import's OK lines whose clip, day and currency already have posted royalty with other
+ * amounts (`overlapping_lines`): maybe two reports cover the same sales. Nothing is refused.
+ */
+export function overlapText(lines: number): string {
+  return `${lines} baris OK punya klip, tanggal dan mata uang yang sama dengan royalti yang sudah diposting dari impor lain, tetapi angkanya berbeda.`;
+}
+
 /** Why the parser refused a line (`error_code`), also the field codes of a typed line. */
 const LINE_ERRORS: Record<string, string> = {
   BAD_DATE: 'Tanggal tidak sesuai format pemetaan.',
@@ -139,6 +147,8 @@ const LINE_ERRORS: Record<string, string> = {
   BAD_UNITS: 'Jumlah unit bukan bilangan bulat.',
   CELL_TOO_LONG: 'Ada sel yang terlalu panjang.',
   TEXT_REJECTED: 'Teks memuat karakter yang ditolak (tak terlihat, pengubah arah, atau awalan rumus).',
+  EXTRA_CELLS:
+    'Baris ini punya sel terisi di luar kolom header, sehingga kolomnya bergeser (mis. angka 1,234.50 tanpa tanda kutip).',
 };
 
 /** The text of a line's parser code; an unknown code is shown as visible text, none as nothing. */
@@ -151,7 +161,7 @@ export function lineErrorText(code: string | null | undefined): string {
 
 /** Why a report file was refused (400 field `file`). */
 const FILE_ERRORS: Record<string, string> = {
-  ENCODING: 'File bukan teks UTF-8.',
+  ENCODING: 'File bukan teks UTF-8. Di Excel, simpan ulang lewat Save As → "CSV UTF-8 (Comma delimited)".',
   TOO_LARGE: 'File lebih dari 1.000.000 byte.',
   TOO_MANY_ROWS: 'File lebih dari 20.000 baris.',
   TOO_MANY_COLUMNS: 'File lebih dari 60 kolom.',
@@ -191,7 +201,7 @@ const ROYALTY_ERRORS: Record<string, string> = {
   IMPORT_HAS_ERRORS: 'Masih ada baris error. Perbaiki file lalu impor ulang.',
   NOTHING_TO_POST: 'Tidak ada baris OK untuk diposting.',
   DUPLICATES_CHANGED:
-    'Sebagian baris kini menjadi duplikat impor lain yang sudah diposting, jadi impor dikembalikan ke pratinjau. Tinjau lalu ajukan lagi.',
+    'Sejak posting diajukan, impor lain untuk marketplace ini diposting atau di-void, sehingga daftar duplikatnya berubah. Impor ini masih menunggu persetujuan: tolak posting ini ke pratinjau; duplikat dihitung ulang saat importir mengajukan posting lagi.',
   SELF_APPROVAL: 'Anda tidak dapat menyetujui posting impor yang Anda unggah atau ajukan sendiri.',
   PAYLOAD_CHANGED: 'Isi impor berbeda dari yang Anda tinjau. Muat ulang lalu tinjau lagi.',
   INVALID_IMPORT_TRANSITION: 'Status impor sudah berubah. Muat ulang untuk melihat status terbaru.',

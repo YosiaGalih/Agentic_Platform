@@ -65,10 +65,14 @@ describe('royalty labels and errors', () => {
       'BAD_UNITS',
       'CELL_TOO_LONG',
       'TEXT_REJECTED',
+      'EXTRA_CELLS',
     ]) {
       expect(lineErrorText(code)).not.toBe(code);
     }
     expect(lineErrorText('BAD_DATE')).toBe('Tanggal tidak sesuai format pemetaan.');
+    expect(lineErrorText('EXTRA_CELLS')).toBe(
+      'Baris ini punya sel terisi di luar kolom header, sehingga kolomnya bergeser (mis. angka 1,234.50 tanpa tanda kutip).',
+    );
     expect(lineErrorText(`NEW${RLO}`)).toBe('NEW\u27e6U+202E\u27e7');
     expect(lineErrorText(null)).toBe('');
   });
@@ -80,6 +84,9 @@ describe('royalty labels and errors', () => {
     expect(describeRoyaltyError(new ApiError(409, 'DUPLICATES_CHANGED', 'x', 'req-1', []))).toContain('(ID permintaan: req-1)');
     expect(describeRoyaltyError(new ApiError(400, 'VALIDATION_FAILED', 'x', null, [{ field: 'file', code: 'TOO_LARGE' }]))).toBe(
       'File lebih dari 1.000.000 byte.',
+    );
+    expect(describeRoyaltyError(new ApiError(400, 'VALIDATION_FAILED', 'x', null, [{ field: 'file', code: 'ENCODING' }]))).toBe(
+      'File bukan teks UTF-8. Di Excel, simpan ulang lewat Save As → "CSV UTF-8 (Comma delimited)".',
     );
     expect(describeRoyaltyError(new ApiError(409, 'NOT_A_STOCK_UNIT', 'x', null, []))).toBe('Unit bisnis ini bukan unit Stock Video.');
     expect(describeRoyaltyError(new ApiError(403, 'PERMISSION_DENIED', 'x', null, []))).toBe(

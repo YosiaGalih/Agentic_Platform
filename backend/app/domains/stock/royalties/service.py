@@ -12,7 +12,8 @@
 * Someone else with ``stock.royalties.approve`` (the importer only when they are the global Owner:
   ``SELF_APPROVAL``) approves with a fresh MFA step-up and the hash their screen showed (``PAYLOAD_CHANGED``).
   Under the unit-and-marketplace posting lock the duplicates are checked again (``DUPLICATES_CHANGED``: the
-  import goes back to preview through a rejection), then the import is ``POSTED`` and its lines matched.
+  import stays ``PENDING_APPROVAL``; the approver rejects it to preview and the next posting request recounts
+  them), then the import is ``POSTED`` and its lines matched.
   The approver may instead reject it back to ``PREVIEW`` with a note.
 * ``PREVIEW`` and ``PENDING_APPROVAL`` imports can be discarded: the file is dropped at once, its SHA-256
   stays. A posted import is voided (approve permission, step-up, reason); its lines stay and leave the
@@ -63,24 +64,27 @@ from app.domains.stock.royalties.parser import (
     AmountRejected,
     ParsedRow,
     RoyaltyFileRejected,
-    line_hash,
     parse_amount,
     parse_csv,
     read_header,
+    with_line_hashes,
 )
 from app.domains.stock.royalties.posting import (
     MATCHABLE_SUBMISSIONS,
+    DependentDuplicates,
     ImportKind,
     ImportStatus,
     MatchStatus,
     ParseStatus,
     approval_hash,
+    dependent_duplicates,
     duplicates_changed,
     line_counts,
     line_totals,
     lock_postings,
     mark_duplicates,
     match_lines,
+    overlapping_lines,
     require_import_transition,
 )
 from app.domains.stock.rules.base import PlatformKey
@@ -178,6 +182,10 @@ class ImportView:
     mapping: MappingRef | None
     people: Mapping[uuid.UUID, Person] = field(default_factory=dict)
     replayed: bool = False
+    # Only for one posted import read on its own: what a void would leave counted nowhere (None elsewhere).
+    dependent_duplicates: tuple[DependentDuplicates, ...] | None = None
+    # Only for one import in preview or waiting for approval, read on its own (None elsewhere).
+    overlapping_lines: int | None = None
 
     def person(self, user_id: uuid.UUID | None) -> Person | None:
         return None if user_id is None else self.people.get(user_id)
@@ -719,6 +727,8 @@ class RoyaltyService:
             raise StepUpRequired()
         # Postings of this marketplace wait: one that counted on these lines being posted sees the void.
         await lock_postings(session, royalty_import.business_unit_id, royalty_import.platform_key)
+        # Lines of later posted imports flagged DUPLICATE only because of these count nowhere after the void.
+        dependents = await dependent_duplicates(session, royalty_import)
         now = self._clock.now()
         royalty_import.status = ImportStatus.VOIDED.value
         royalty_import.voided_by = principal.user_id
@@ -732,7 +742,13 @@ class RoyaltyService:
                 principal,
                 royalty_import,
                 "stock.royalty.import_voided",
-                {"status_from": current.value, "status_to": royalty_import.status, "step_up": True},
+                {
+                    "status_from": current.value,
+                    "status_to": royalty_import.status,
+                    "step_up": True,
+                    "dependent_duplicate_lines": sum(dependent.lines for dependent in dependents),
+                    "dependent_imports": len(dependents),
+                },
             )
         )
         return (await import_views(session, [royalty_import]))[0]
@@ -838,7 +854,15 @@ class RoyaltyService:
 
     async def get_import(self, uow: UnitOfWork, principal: Principal, import_id: uuid.UUID) -> ImportView:
         royalty_import = await self._visible(uow.session, principal, import_id, "stock.royalty.get")
-        return (await import_views(uow.session, [royalty_import]))[0]
+        view = (await import_views(uow.session, [royalty_import]))[0]
+        if royalty_import.status in (ImportStatus.PREVIEW.value, ImportStatus.PENDING_APPROVAL.value):
+            return dataclasses.replace(
+                view, overlapping_lines=await overlapping_lines(uow.session, royalty_import)
+            )
+        if royalty_import.status != ImportStatus.POSTED.value:
+            return view
+        dependents = await dependent_duplicates(uow.session, royalty_import)
+        return dataclasses.replace(view, dependent_duplicates=tuple(dependents))
 
     async def list_lines(
         self,
@@ -1133,7 +1157,7 @@ def _manual_rows(lines: Sequence[ManualLineIn]) -> list[ParsedRow]:
             license_type=values["license_type"],
             title_text=values["title"],
         )
-        rows.append(dataclasses.replace(row, line_hash=line_hash(row)))
+        rows.append(row)
     if errors:
         raise ValidationFailed(field_errors=errors[:50])
-    return rows
+    return with_line_hashes(rows)

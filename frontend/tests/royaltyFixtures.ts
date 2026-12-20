@@ -60,6 +60,8 @@ export function importFixture(overrides: Partial<RoyaltyImport> = {}): RoyaltyIm
     discarded_at: null,
     updated_at: '2026-12-20T08:00:00Z',
     version: 1,
+    dependent_duplicates: null,
+    overlapping_lines: 0,
     ...overrides,
   };
 }

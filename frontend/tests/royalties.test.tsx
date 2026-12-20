@@ -249,7 +249,9 @@ describe('royalty import upload and mapping', () => {
       }),
     );
     await user.upload(await screen.findByLabelText('File laporan (CSV)'), csvFile());
-    expect(await screen.findByText('File bukan teks UTF-8. (ID permintaan: r-9)')).toBeInTheDocument();
+    expect(
+      await screen.findByText('File bukan teks UTF-8. Di Excel, simpan ulang lewat Save As → "CSV UTF-8 (Comma delimited)". (ID permintaan: r-9)'),
+    ).toBeInTheDocument();
   });
 
   it('lists imports with their status and offers no upload to a reader without the import permission', async () => {
@@ -343,6 +345,16 @@ describe('import preview', () => {
 
     expect(screen.getByRole('button', { name: 'Ajukan posting' })).toBeDisabled();
     expect(screen.getByText('Ada 2 baris error: perbaiki file lalu impor ulang. Impor ini dapat dibuang.')).toBeInTheDocument();
+    expect(screen.queryByTestId('overlap-warning')).not.toBeInTheDocument();
+  });
+
+  it('warns the importer about lines whose clip, day and currency were already posted with other amounts', async () => {
+    renderWith(operator, <ImportDetail importId={IMPORT_ID} />, previewRoutes(importFixture({ overlapping_lines: 2 }), [lineFixture()]));
+
+    expect(await screen.findByTestId('overlap-warning')).toHaveTextContent(
+      '2 baris OK punya klip, tanggal dan mata uang yang sama dengan royalti yang sudah diposting dari impor lain, tetapi angkanya berbeda. Pastikan laporannya tidak meliput penjualan yang sama (mis. laporan setengah bulan dan laporan sebulan penuh).',
+    );
+    expect(screen.getByRole('button', { name: 'Ajukan posting' })).toBeEnabled();
   });
 
   it('asks for posting when every line is readable', async () => {
@@ -432,6 +444,7 @@ describe('approve posting dialog', () => {
     expect(within(eur).getByTestId('total-gross')).toHaveTextContent('—');
     expect(within(eur).getByTestId('total-net')).toHaveTextContent('EUR 5,50');
     expect(within(dialog).getByTestId('approve-counts')).toHaveTextContent('OK 3 · Error 0 · Duplikat 1 · Dilewati 1');
+    expect(within(dialog).queryByTestId('approve-overlap')).not.toBeInTheDocument();
 
     await user.click(within(dialog).getByRole('button', { name: 'Setujui posting' }));
     await screen.findByText('Posting disetujui. Baris royalti dicocokkan ke pengajuan yang diterima.');
@@ -440,6 +453,16 @@ describe('approve posting dialog', () => {
     expect(schemaErrors('RoyaltyPostingApprove', body)).toEqual([]);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(window.location.search).toBe('');
+  });
+
+  it('shows the approver the lines that may report sales already posted', async () => {
+    const user = userEvent.setup();
+    renderWith(finance, <ImportDetail importId={IMPORT_ID} />, pendingRoutes({ [`GET ${IMPORT}`]: () => jsonResponse(pendingImportFixture({ overlapping_lines: 1 })) }));
+
+    await user.click(await screen.findByRole('button', { name: 'Tinjau & setujui posting…' }));
+    expect(within(screen.getByRole('dialog')).getByTestId('approve-overlap')).toHaveTextContent(
+      '1 baris OK punya klip, tanggal dan mata uang yang sama dengan royalti yang sudah diposting dari impor lain, tetapi angkanya berbeda.',
+    );
   });
 
   it('sends the approver to the MFA step-up and back to the dialog', async () => {
@@ -500,26 +523,25 @@ describe('approve posting dialog', () => {
     expect(schemaErrors('RoyaltyPostingReject', body)).toEqual([]);
   });
 
-  it('explains a posting whose duplicates changed and shows the import again', async () => {
+  it('explains a posting whose duplicates changed: the import still waits, to be rejected back to preview', async () => {
     const user = userEvent.setup();
-    let reads = 0;
     renderWith(
       finance,
       <ImportDetail importId={IMPORT_ID} />,
       pendingRoutes({
-        [`GET ${IMPORT}`]: () => {
-          reads += 1;
-          return jsonResponse(reads === 1 ? pendingImportFixture() : importFixture({ line_counts: { OK: 2, ERROR: 0, DUPLICATE: 2, SKIPPED: 1 } }));
-        },
+        // The API leaves the import waiting: duplicates are only recounted in preview.
+        [`GET ${IMPORT}`]: () => jsonResponse(pendingImportFixture()),
         [`POST ${IMPORT}/approve`]: () => jsonResponse({ code: 'DUPLICATES_CHANGED', message: 'x', request_id: 'r-5' }, { status: 409 }),
       }),
     );
 
     await user.click(await screen.findByRole('button', { name: 'Tinjau & setujui posting…' }));
     await user.click(screen.getByRole('button', { name: 'Setujui posting' }));
-    expect(await screen.findByText(/Sebagian baris kini menjadi duplikat/)).toBeInTheDocument();
+    expect(await screen.findByText(/Impor ini masih menunggu persetujuan: tolak posting ini ke pratinjau/)).toBeInTheDocument();
+    expect(screen.queryByText(/dikembalikan ke pratinjau/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tolak posting…' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Batal' }));
-    await waitFor(() => expect(screen.getByTestId('count-DUPLICATE')).toHaveTextContent('2'));
+    expect(await screen.findByText('Menunggu persetujuan')).toBeInTheDocument();
   });
 });
 
@@ -537,6 +559,7 @@ describe('void and manual matching', () => {
     await user.click(await screen.findByRole('button', { name: 'Void impor…' }));
     expect(window.location.search).toBe('?void=1');
     const dialog = screen.getByRole('dialog');
+    expect(within(dialog).queryByTestId('void-dependents')).not.toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Void impor' })).toBeDisabled();
     await user.type(within(dialog).getByLabelText('Alasan void'), 'Laporan salah');
     await user.click(within(dialog).getByRole('button', { name: 'Void impor' }));
@@ -546,6 +569,33 @@ describe('void and manual matching', () => {
     expect(body).toEqual({ reason: 'Laporan salah' });
     expect(schemaErrors('RoyaltyImportVoid', body)).toEqual([]);
     expect(screen.getByTestId('void-reason')).toHaveTextContent('Laporan salah');
+  });
+
+  it('warns before a void that lines of later posted imports flagged as its duplicates will count nowhere', async () => {
+    const user = userEvent.setup();
+    const later = '55555555-5555-4555-8555-555555555559';
+    renderWith(finance, <ImportDetail importId={IMPORT_ID} />, {
+      [`GET ${IMPORT}`]: () =>
+        jsonResponse({
+          ...posted,
+          dependent_duplicates: [
+            { import_id: later, original_filename: `${IMG}${RLO}.csv`, lines: 2 },
+            { import_id: IMPORT_ID.replace(/1$/, '8'), original_filename: null, lines: 1 },
+          ],
+        }),
+      [`GET ${IMPORT}/lines`]: () => linesPage([lineFixture({ match_status: 'MATCHED', submission_id: SUBMISSION_ID })]),
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Void impor…' }));
+    const warning = within(screen.getByRole('dialog')).getByTestId('void-dependents');
+    expect(warning).toHaveTextContent(
+      '3 baris di 2 impor lain yang sudah diposting tercatat sebagai duplikat impor ini. Setelah void, baris itu tidak dihitung di laporan mana pun sampai impor tersebut juga di-void lalu diimpor ulang.',
+    );
+    expect(within(warning).getByRole('link', { name: `${IMG}\u27e6U+202E\u27e7.csv (2 baris)` })).toHaveAttribute(
+      'href',
+      `/stock/royalties/${later}`,
+    );
+    expect(within(warning).getByRole('link', { name: 'Impor tanpa nama file (1 baris)' })).toBeInTheDocument();
   });
 
   it('matches an unmatched line to an accepted submission of the same marketplace', async () => {
@@ -580,5 +630,32 @@ describe('void and manual matching', () => {
         expect.objectContaining({ business_unit_id: BU.stock.id, platform_key: 'adobe_stock', status: 'REMOVED' }),
       ]),
     );
+  });
+
+  it('replaces the match of an already matched line once the person shows every OK line', async () => {
+    const user = userEvent.setup();
+    const other = '88888888-8888-4888-8888-888888888889';
+    const matched = lineFixture({ external_asset_id: 'E-123', match_status: 'MATCHED', submission_id: SUBMISSION_ID });
+    const wrong = submissionFixture({ status: 'ACCEPTED', external_asset_id: 'E-123', item_title: 'Uap kopi' });
+    const right = submissionFixture({ id: other, status: 'REMOVED', external_asset_id: 'E-777', item_title: 'Biji kopi' });
+    const api = renderWith(operator, <ImportDetail importId={IMPORT_ID} />, {
+      [`GET ${IMPORT}`]: () => jsonResponse(posted),
+      [`GET ${IMPORT}/lines`]: ({ url }) => linesPage(url.searchParams.get('match_status') === 'UNMATCHED' ? [] : [matched]),
+      ['GET /api/v1/stock/submissions']: ({ url }) =>
+        jsonResponse({ items: url.searchParams.get('status') === 'ACCEPTED' ? [wrong] : [right], next_cursor: null }),
+      [`POST ${ROYALTIES}/lines/${LINE_ID}/match`]: () => jsonResponse({ ...matched, match_status: 'MANUAL', submission_id: other }),
+    });
+
+    const panel = await screen.findByTestId('unmatched-lines');
+    expect(await within(panel).findByText('Semua baris sudah dicocokkan.')).toBeInTheDocument();
+    await user.selectOptions(within(panel).getByLabelText('Tampilkan baris'), 'Semua baris OK');
+    const row = await within(panel).findByTestId('unmatched-line');
+    expect(row).toHaveTextContent('Cocok otomatis: Uap kopi — E-123');
+    await user.selectOptions(within(row).getByLabelText('Pengajuan untuk baris 2'), other);
+    await user.click(within(row).getByRole('button', { name: 'Ganti kecocokan' }));
+
+    expect(await within(panel).findByText('Baris 2 dicocokkan.')).toBeInTheDocument();
+    expect(within(panel).getByTestId('unmatched-line')).toHaveTextContent('Dicocokkan manual: Biji kopi — E-777');
+    expect(bodyOf(api, 'POST', `${ROYALTIES}/lines/${LINE_ID}/match`)).toEqual({ submission_id: other });
   });
 });

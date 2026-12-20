@@ -1199,6 +1199,22 @@ export interface RoyaltyImport {
   discarded_at: string | null;
   updated_at: string;
   version: number;
+  /**
+   * Only on one POSTED import read on its own (null in lists and other statuses): per later posted import, its
+   * lines flagged DUPLICATE only because of this import's lines — after a void they count nowhere.
+   */
+  dependent_duplicates: RoyaltyDependentDuplicates[] | null;
+  /**
+   * Only on one PREVIEW or PENDING_APPROVAL import read on its own (null elsewhere): its OK lines whose clip, day
+   * and currency already have posted royalty with other amounts — maybe the same sales reported twice.
+   */
+  overlapping_lines: number | null;
+}
+
+export interface RoyaltyDependentDuplicates {
+  import_id: string;
+  original_filename: string | null;
+  lines: number;
 }
 
 export interface RoyaltyLine {

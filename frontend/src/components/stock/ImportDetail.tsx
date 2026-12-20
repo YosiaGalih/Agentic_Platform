@@ -9,7 +9,7 @@ import { label, tone } from '@/lib/assetFormat';
 import { formatDateTime } from '@/lib/format';
 import { useApiResource } from '@/lib/hooks';
 import { canApproveRoyalties, canImportRoyalties, isGlobalOwner } from '@/lib/permissions';
-import { describeRoyaltyError, IMPORT_KIND_LABELS, IMPORT_STATUS_LABELS, IMPORT_STATUS_TONES } from '@/lib/royaltyFormat';
+import { describeRoyaltyError, IMPORT_KIND_LABELS, IMPORT_STATUS_LABELS, IMPORT_STATUS_TONES, overlapText } from '@/lib/royaltyFormat';
 import { isUuid, visibleText } from '@/lib/safeText';
 import { useMe } from '@/lib/session';
 import { platformLabel } from '@/lib/stockFormat';
@@ -184,6 +184,12 @@ export function ImportDetail({ importId }: { importId: string }) {
             Posting ditolak{record.rejected_by ? ` oleh ${visibleText(record.rejected_by.display_name)}` : ''}: {visibleText(record.rejection_note)}
           </p>
         ) : null}
+        {record.overlapping_lines ? (
+          <p className="mt-3 rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100" data-testid="overlap-warning">
+            {overlapText(record.overlapping_lines)} Pastikan laporannya tidak meliput penjualan yang sama (mis. laporan setengah bulan dan laporan sebulan
+            penuh).
+          </p>
+        ) : null}
         {record.status === 'VOIDED' ? (
           <p className="mt-3 rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-100" data-testid="void-reason">
             Di-void{record.voided_by ? ` oleh ${visibleText(record.voided_by.display_name)}` : ''}: {visibleText(record.void_reason)}
@@ -242,7 +248,7 @@ export function ImportDetail({ importId }: { importId: string }) {
       </Panel>
 
       {posted && canImport ? (
-        <Panel title="Baris belum dicocokkan" titleId="import-unmatched-heading">
+        <Panel title="Pencocokan baris" titleId="import-unmatched-heading">
           <UnmatchedLines key={`${record.id}:${record.version}`} record={record} onMatched={() => setLinesVersion((value) => value + 1)} />
         </Panel>
       ) : null}

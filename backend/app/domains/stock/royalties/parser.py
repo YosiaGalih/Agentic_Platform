@@ -2,9 +2,11 @@
 
 The file is untrusted input. It is refused whole (``RoyaltyFileRejected``) when it is larger than 1,000,000
 bytes, not strict UTF-8 (a BOM is allowed; a NUL byte is refused), has no header, has more than 20,000 rows or
-60 columns, or has a cell longer than 2,000 characters. Otherwise every non-blank row after the header becomes
+60 columns, has a cell longer than 2,000 characters, or has an unclosed or misplaced quote (``MALFORMED_CSV``:
+read leniently, it would swallow the lines after it). Otherwise every non-blank row after the header becomes
 a ``ParsedRow``: ``OK``, ``ERROR`` with the first problem found, or ``SKIPPED`` for a summary row (no date and
-no clip reference, such as a total at the end of a report).
+no clip reference, such as a total at the end of a report). A row with a filled cell past the header is
+``EXTRA_CELLS``: its cells are shifted, so reading them by position would give wrong amounts.
 
 Row numbers count the header as row 1 and include blank rows, so they match the spreadsheet in simple files.
 Text cells are refused (``TEXT_REJECTED``), never rewritten, when they hold invisible or bidi characters or
@@ -14,10 +16,12 @@ are longer than their column; they are shown through ``safeText.ts`` and exporte
 from __future__ import annotations
 
 import csv
+import dataclasses
 import hashlib
 import io
 import json
 import re
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -114,9 +118,10 @@ def _digits(text: str) -> bool:
 
 def parse_amount(text: str, decimal_separator: DecimalSeparator) -> Decimal:
     """A money amount from report text: thousands separators (``.``, ``,`` or a space other than the decimal
-    separator) only between consistent groups of three digits, brackets or a leading ``-`` for a negative, at
-    most four decimals (trailing zeros past them are dropped) and |amount| <= 1,000,000. Anything else, a
-    currency symbol included, is refused."""
+    separator) only between consistent groups of three digits, after a first group of one to three digits
+    that does not start with 0; brackets or a leading ``-`` for a negative; at most four decimals (trailing
+    zeros past them are dropped) and |amount| <= 1,000,000. Anything else, a currency symbol included, is
+    refused."""
     value = text.strip()
     negative = False
     if value.startswith("(") and value.endswith(")"):
@@ -133,7 +138,8 @@ def parse_amount(text: str, decimal_separator: DecimalSeparator) -> Decimal:
         if len(separators) != 1 or not separators <= _GROUP_SEPARATORS:
             raise AmountRejected("BAD_AMOUNT")
         groups = whole.split(separators.pop())
-        if not (1 <= len(groups[0]) <= 3 and _digits(groups[0])):
+        # A grouped number never starts with 0: "0,123" is a decimal written with the wrong separator.
+        if not (1 <= len(groups[0]) <= 3 and _digits(groups[0])) or groups[0].startswith("0"):
             raise AmountRejected("BAD_AMOUNT")
         if not all(len(group) == 3 and _digits(group) for group in groups[1:]):
             raise AmountRejected("BAD_AMOUNT")
@@ -161,7 +167,8 @@ def _decode(data: bytes) -> str:
 
 
 def _records(text: str, delimiter: str) -> Iterator[list[str]]:
-    reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)
+    # Strict: an unclosed or misplaced quote refuses the file instead of swallowing the lines after it.
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True)
     try:
         for record in reader:
             if len(record) > MAX_COLUMNS:
@@ -170,7 +177,6 @@ def _records(text: str, delimiter: str) -> Iterator[list[str]]:
                 raise RoyaltyFileRejected("CELL_TOO_LONG")
             yield record
     except csv.Error as error:
-        # Non-strict reading of a string only fails on a cell past the csv module's own field limit.
         code = "CELL_TOO_LONG" if "field larger than field limit" in str(error) else "MALFORMED_CSV"
         raise RoyaltyFileRejected(code) from None
 
@@ -226,8 +232,11 @@ def _canonical(amount: Decimal | None) -> str | None:
     return None if amount is None else str((amount + 0).quantize(_SCALE))
 
 
-def line_hash(row: ParsedRow) -> str:
-    """SHA-256 of the money facts of a row: what makes two report lines the same payment (DESIGN 5.8)."""
+def line_hash(row: ParsedRow, occurrence: int = 1) -> str:
+    """SHA-256 of the money facts of a row and of its place among the rows of its file with the same facts:
+    what makes two report lines the same payment (DESIGN 5.8). Two sales of a clip on one day at one price
+    are two copies of the same facts; the n-th copy hashes the same in every file, so a later report that
+    lists one more copy adds one new line instead of none."""
     facts = {
         "period_date": row.period_date.isoformat() if row.period_date else None,
         "external_asset_id": row.external_asset_id,
@@ -238,6 +247,7 @@ def line_hash(row: ParsedRow) -> str:
         "currency": row.currency,
         "units": row.units,
         "license_type": row.license_type,
+        "occurrence": occurrence,
     }
     canonical = json.dumps(facts, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(canonical.encode()).hexdigest()
@@ -246,9 +256,12 @@ def line_hash(row: ParsedRow) -> str:
 class _Row:
     """Reads the mapped cells of one record; a mapped column past the end of a short row reads as blank."""
 
-    def __init__(self, record: Sequence[str], positions: dict[RoyaltyField, int]) -> None:
+    def __init__(self, record: Sequence[str], positions: dict[RoyaltyField, int], width: int) -> None:
         self._record = record
         self._positions = positions
+        # A filled cell past the header means the cells are shifted (an unquoted "1,234.50", say): read by
+        # position they would give wrong amounts, so the row is an error. Blank trailing cells are not data.
+        self.extra_cells = any(cell.strip() for cell in record[width:])
 
     def __getitem__(self, field: RoyaltyField) -> str:
         position = self._positions.get(field)
@@ -261,6 +274,8 @@ def _parse_row(row_number: int, cells: _Row, spec: MappingSpec) -> ParsedRow:
     F = RoyaltyField  # noqa: N806 - a short alias keeps the field-by-field reading on one line each
     if not cells[F.PERIOD_DATE] and not cells[F.EXTERNAL_ASSET_ID] and not cells[F.FILENAME]:
         return ParsedRow(row_number=row_number, status="SKIPPED", error_code=None)
+    if cells.extra_cells:
+        return ParsedRow(row_number=row_number, status="ERROR", error_code="EXTRA_CELLS")
     values: dict[str, object] = {}
     try:
         values["period_date"] = _date(cells[F.PERIOD_DATE], spec.date_format)
@@ -287,8 +302,21 @@ def _parse_row(row_number: int, cells: _Row, spec: MappingSpec) -> ParsedRow:
         values["title_text"] = _text(cells[F.TITLE], F.TITLE)
     except _RowRejected as rejected:
         return ParsedRow(row_number=row_number, status="ERROR", error_code=rejected.code, **values)  # type: ignore[arg-type]
-    parsed = ParsedRow(row_number=row_number, status="OK", error_code=None, **values)  # type: ignore[arg-type]
-    return ParsedRow(**{**parsed.__dict__, "line_hash": line_hash(parsed)})
+    return ParsedRow(row_number=row_number, status="OK", error_code=None, **values)  # type: ignore[arg-type]
+
+
+def with_line_hashes(rows: Sequence[ParsedRow]) -> list[ParsedRow]:
+    """The rows with the hash of every ``OK`` row, each copy of the same facts numbered in row order."""
+    seen: Counter[str] = Counter()
+    hashed: list[ParsedRow] = []
+    for row in rows:
+        if row.status != "OK":
+            hashed.append(row)
+            continue
+        facts = line_hash(row, occurrence=0)
+        seen[facts] += 1
+        hashed.append(dataclasses.replace(row, line_hash=line_hash(row, occurrence=seen[facts])))
+    return hashed
 
 
 def parse_csv(data: bytes, spec: MappingSpec) -> ParsedImport:
@@ -302,5 +330,5 @@ def parse_csv(data: bytes, spec: MappingSpec) -> ParsedImport:
             continue
         if row_number > MAX_ROWS + 1:
             raise RoyaltyFileRejected("TOO_MANY_ROWS")
-        rows.append(_parse_row(row_number, _Row(record, positions), spec))
-    return ParsedImport(rows=rows, header=header)
+        rows.append(_parse_row(row_number, _Row(record, positions, len(header)), spec))
+    return ParsedImport(rows=with_line_hashes(rows), header=header)

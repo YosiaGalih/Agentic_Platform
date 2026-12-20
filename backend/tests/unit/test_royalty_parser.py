@@ -158,6 +158,32 @@ def test_semicolons_tabs_and_quoted_cells():
     assert tab.rows[0].net == Decimal("7.5")
 
 
+def test_an_unclosed_or_misplaced_quote_rejects_the_file_instead_of_swallowing_rows():
+    # Read leniently, the open quote would swallow the next line into one cell and the row would vanish.
+    unclosed = b'Date,Asset ID,Net,Currency\r\n2026-11-03,"A1,1.50,USD\r\n2026-11-04,A2,2.00,USD\r\n'
+    assert rejected_file(unclosed) == "MALFORMED_CSV"
+    assert rejected_file(b'Date,Asset ID,Net,Currency\r\n2026-11-03,"A1"x,1.50,USD\r\n') == "MALFORMED_CSV"
+    with pytest.raises(RoyaltyFileRejected) as caught:
+        read_header(b'"Date,Asset ID\r\n', ",")
+    assert caught.value.code == "MALFORMED_CSV"
+
+
+def test_a_row_with_more_filled_cells_than_the_header_is_an_error_not_shifted_amounts():
+    header = ["Date", "Asset ID", "Currency", "Net"]
+    columns = {
+        F.PERIOD_DATE: "Date",
+        F.EXTERNAL_ASSET_ID: "Asset ID",
+        F.CURRENCY: "Currency",
+        F.NET_AMOUNT: "Net",
+    }
+    # An unquoted "1,234.50" splits into two cells: read by position, the net would be 1.
+    row = one_row(["2026-11-03", "A1", "USD", "1", "234.50"], spec(columns), header)
+    assert (row.status, row.error_code, row.net) == ("ERROR", "EXTRA_CELLS", None)
+    # Blank cells past the header (a trailing delimiter) are not data, and stay accepted.
+    ok = one_row(["2026-11-03", "A1", "USD", "1.50", "", " "], spec(columns), header)
+    assert (ok.status, ok.net) == ("OK", Decimal("1.50"))
+
+
 def test_short_rows_read_missing_cells_as_blank():
     row = one_row(["2026-11-03", "A1"])
     assert (row.status, row.error_code) == ("ERROR", "MISSING_AMOUNT")
@@ -198,6 +224,9 @@ def test_amounts_are_read_as_decimals(text: str, separator: str, expected: Decim
         ("12,34.5", ".", "BAD_AMOUNT"),
         ("1.234 567,8", ",", "BAD_AMOUNT"),
         ("1.234.56", ".", "BAD_AMOUNT"),
+        ("0,123", ".", "BAD_AMOUNT"),
+        ("01,234", ".", "BAD_AMOUNT"),
+        ("0.123,45", ",", "BAD_AMOUNT"),
         ("$12", ".", "BAD_AMOUNT"),
         ("12 USD", ".", "BAD_AMOUNT"),
         ("1e5", ".", "BAD_AMOUNT"),
@@ -376,6 +405,16 @@ def test_the_line_hash_is_canonical_over_the_money_facts():
     assert first.line_hash != other_currency.line_hash
     assert first.line_hash != other_day.line_hash
     assert one_row(["2026-11-03", "A1", "$1", "USD"]).line_hash is None
+
+
+def test_copies_of_a_line_in_one_file_are_told_apart_by_their_place_among_the_copies():
+    sale = ["2026-11-03", "A1", "0.33", "USD"]
+    first = parse_csv(csv_bytes([HEADER, sale, ["2026-11-03", "A2", "1", "USD"], sale]), spec()).rows
+    later = parse_csv(csv_bytes([HEADER, sale, sale, sale]), spec()).rows
+    assert first[0].line_hash != first[2].line_hash
+    # The n-th copy hashes the same in every file: a later report with one more sale adds one new line.
+    assert [row.line_hash for row in later[:2]] == [first[0].line_hash, first[2].line_hash]
+    assert later[2].line_hash not in {row.line_hash for row in first}
 
 
 def test_the_line_hash_separates_gross_from_net_and_the_title_does_not_count():

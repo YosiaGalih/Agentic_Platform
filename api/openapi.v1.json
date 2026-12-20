@@ -3979,6 +3979,37 @@
         "title": "RosterEntryOut",
         "type": "object"
       },
+      "RoyaltyDependentDuplicatesOut": {
+        "properties": {
+          "import_id": {
+            "format": "uuid",
+            "title": "Import Id",
+            "type": "string"
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "integer"
+          },
+          "original_filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Filename"
+          }
+        },
+        "required": [
+          "import_id",
+          "original_filename",
+          "lines"
+        ],
+        "title": "RoyaltyDependentDuplicatesOut",
+        "type": "object"
+      },
       "RoyaltyHeaderOut": {
         "properties": {
           "header": {
@@ -4043,6 +4074,21 @@
           },
           "created_by": {
             "$ref": "#/components/schemas/UserRef"
+          },
+          "dependent_duplicates": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RoyaltyDependentDuplicatesOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only on GET of one POSTED import: per later posted import, its lines flagged DUPLICATE only because of this import's lines. A void leaves them counted nowhere until that import is voided and imported again. Null in lists and for other statuses.",
+            "title": "Dependent Duplicates"
           },
           "discarded_at": {
             "anyOf": [
@@ -4113,6 +4159,18 @@
               }
             ],
             "title": "Original Filename"
+          },
+          "overlapping_lines": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only on GET of one PREVIEW or PENDING_APPROVAL import: its OK lines whose clip, day and currency already have a posted OK line with other money facts (maybe the same sales reported twice). A warning; null in lists and for other statuses.",
+            "title": "Overlapping Lines"
           },
           "platform_key": {
             "title": "Platform Key",

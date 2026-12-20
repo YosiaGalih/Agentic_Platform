@@ -565,6 +565,12 @@ class RoyaltyTotalOut(BaseModel):
     net: str | None
 
 
+class RoyaltyDependentDuplicatesOut(BaseModel):
+    import_id: uuid.UUID
+    original_filename: str | None
+    lines: int
+
+
 class RoyaltyImportOut(BaseModel):
     id: uuid.UUID
     business_unit_id: uuid.UUID
@@ -595,6 +601,18 @@ class RoyaltyImportOut(BaseModel):
     discarded_at: datetime | None
     updated_at: datetime
     version: int
+    dependent_duplicates: list[RoyaltyDependentDuplicatesOut] | None = Field(
+        default=None,
+        description="Only on GET of one POSTED import: per later posted import, its lines flagged DUPLICATE "
+        "only because of this import's lines. A void leaves them counted nowhere until that import is voided "
+        "and imported again. Null in lists and for other statuses.",
+    )
+    overlapping_lines: int | None = Field(
+        default=None,
+        description="Only on GET of one PREVIEW or PENDING_APPROVAL import: its OK lines whose clip, day "
+        "and currency already have a posted OK line with other money facts (maybe the same sales reported "
+        "twice). A warning; null in lists and for other statuses.",
+    )
 
 
 class RoyaltyImportPageOut(BaseModel):
