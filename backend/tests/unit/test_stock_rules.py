@@ -122,6 +122,48 @@ def test_unconfirmed_category_lists_fall_back_as_the_design_says() -> None:
 # --- Adobe Stock --------------------------------------------------------------------------------------------
 
 
+def _limited(rules: RuleSet, limit: str, count: int) -> MetadataFacts:
+    """Metadata at ``count`` of the measure ``limit`` names (characters, keywords or categories)."""
+    if limit.startswith("title"):
+        return meta(title="t" * count)
+    if limit.startswith("description"):
+        return meta(description="d" * count)
+    if limit.startswith("keywords"):
+        return meta(keywords=_keywords(count))
+    return meta(categories=tuple((rules.categories or ())[:count]))
+
+
+LIMIT_CHECKS = {
+    "title_max": "TITLE",
+    "description_max": "DESCRIPTION",
+    "keywords_min": "KEYWORDS",
+    "keywords_max": "KEYWORDS",
+    "categories_min": "CATEGORIES",
+    "categories_max": "CATEGORIES",
+}
+
+
+def test_each_rule_set_states_its_metadata_limits() -> None:
+    # What the agent is told (docs/phase-3/DESIGN.md section 10): the limits of each marketplace.
+    assert dict(ADOBE.metadata_limits) == {"title_max": 70, "keywords_min": 5, "keywords_max": 49}
+    assert dict(SHUTTERSTOCK.metadata_limits) == {
+        "description_max": 150,
+        "keywords_min": 7,
+        "keywords_max": 50,
+        "categories_min": 1,
+        "categories_max": 2,
+    }
+
+
+@pytest.mark.parametrize("rules", [ADOBE, SHUTTERSTOCK_WITH_LIST], ids=["adobe", "shutterstock"])
+def test_the_stated_limits_are_the_ones_the_checks_enforce(rules: RuleSet) -> None:
+    for limit, value in rules.metadata_limits.items():
+        code = LIMIT_CHECKS[limit]
+        beyond = value + 1 if limit.endswith("_max") else value - 1
+        assert result(rules, code, clip(), _limited(rules, limit, value)) is PASS, limit
+        assert result(rules, code, clip(), _limited(rules, limit, beyond)) is FAIL, limit
+
+
 @pytest.mark.parametrize(
     ("duration", "expected"),
     [("4.999", FAIL), ("5.000", PASS), ("60.000", PASS), ("60.001", FAIL), (None, FAIL)],

@@ -92,6 +92,9 @@ class RuleSet:
     categories: tuple[str, ...] | None  # None: no confirmed official list
     enableable: bool
     checks: tuple[Check, ...]
+    # The limits the checks enforce on metadata, named for the agent's prompt (DESIGN 10): title_max,
+    # description_max, keywords_min/max, categories_min/max. A unit test holds each to its check.
+    metadata_limits: Mapping[str, int]
 
     def stale_on(self, today: date) -> bool:
         """Checked against the official pages over 180 days ago: the rules may have changed (DESIGN 6)."""

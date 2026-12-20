@@ -155,3 +155,68 @@ async def insert_agent_metadata(
         run,
     )
     return version
+
+
+# ---------------------------------------------------------------------- agent tools (Task 13)
+AGENT_IDEA: dict[str, Any] = {
+    "title": "Hujan di jendela kafe",
+    "concept": "Tetes hujan di kaca jendela kafe,\nlampu kota kabur di belakang.",
+    "shot_notes": "Lensa 85 mm, fokus di kaca.",
+    "keywords_seed": ["Hujan", "jendela", "kafe"],
+    "target_platforms": ["adobe_stock"],
+    "priority": "HIGH",
+    "rationale": "Klip suasana hujan umum dicari (pengetahuan umum model, bukan data pasar).",
+}
+AGENT_METADATA: dict[str, Any] = {
+    "title": "Barista menuang susu ke gelas kaca di kafe",
+    "description": "Close-up tangan barista menuang susu, cahaya pagi dari jendela.",
+    "keywords": ["barista", "susu", "latte", "kafe", "kopi", "pagi"],
+    "categories": {"adobe_stock": ["Food"], "shutterstock": []},
+}
+CONTENT_NOTE = "Barista menuang susu ke gelas kaca berisi espresso."
+RELEASE_NAME = "Rilis Barista A"
+
+
+async def linked_item(
+    member: Any,
+    admin_db: asyncpg.Connection,
+    task_id: str,
+    *,
+    attest: bool = True,
+    with_idea: bool = True,
+    with_metadata: bool = True,
+) -> dict[str, Any]:
+    """An item of ``member``'s unit linked to the task: made from an accepted idea, its facts attested (a
+    person in it, with a release) and a person's metadata version, unless told otherwise."""
+    idea = await create_idea(member.client, member.unit) if with_idea else None
+    clip = await insert_clip(admin_db, member.unit, member.user.id)
+    item = await create_item(
+        member.client,
+        clip.version_id,
+        task_id=task_id,
+        **({"idea_id": idea["id"]} if idea else {}),
+    )
+    if attest:
+        response = await member.client.patch(
+            f"{ITEMS}/{item['id']}/facts",
+            json=facts_body(
+                item["version"],
+                has_identifiable_people=True,
+                release_names=[RELEASE_NAME],
+                content_note=CONTENT_NOTE,
+            ),
+        )
+        assert response.status_code == 200, response.text
+        item = dict(response.json())
+    if with_metadata:
+        response = await member.client.post(f"{ITEMS}/{item['id']}/metadata-versions", json=metadata_body())
+        assert response.status_code == 201, response.text
+        item = dict((await member.client.get(f"{ITEMS}/{item['id']}")).json())
+    return item
+
+
+async def metadata_versions(client: httpx.AsyncClient, item_id: str) -> list[dict[str, Any]]:
+    """The item's metadata versions, newest first."""
+    response = await client.get(f"{ITEMS}/{item_id}/metadata-versions")
+    assert response.status_code == 200, response.text
+    return list(response.json()["items"])

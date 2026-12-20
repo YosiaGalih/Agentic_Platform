@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from app.domains.agents.canonical import canonical_json, payload_hash
 from app.domains.agents.registry import AGENTS, ORCHESTRATOR, check_registry, resolve_model
-from app.domains.agents.tools import PROHIBITED_TOOL_NAMES, TOOLS, RiskLevel, ToolArgsInvalid
+from app.domains.agents.tools import (
+    PROHIBITED_TOOL_NAMES,
+    TOOLS,
+    RiskLevel,
+    StockPlatformName,
+    ToolArgsInvalid,
+)
 from app.domains.identity.policy import PERMISSIONS, Permission, PermissionScope
+from app.domains.stock.rules.base import PlatformKey
 
 NOW = datetime(2026, 12, 11, 3, 0, tzinfo=UTC)
 CLIP = "6b0e8c2e-4f5a-4c1e-9d0a-2f3b1c4d5e61"
@@ -77,7 +84,23 @@ VALID: dict[str, dict[str, Any]] = {
         "scenes": [VIDEO_SCENE, IMAGE_SCENE],
         "music": MUSIC,
     },
+    "create_stock_idea_draft": {
+        "title": "Uap kopi pagi",
+        "concept": "Close-up uap naik dari cangkir kopi hitam,\ncahaya pagi dari samping.",
+        "shot_notes": None,
+        "keywords_seed": ["Kopi", "uap", "kopi"],
+        "target_platforms": ["shutterstock", "adobe_stock"],
+        "priority": "MEDIUM",
+        "rationale": "Klip minuman pagi sering dicari (pengetahuan umum model, bukan data pasar).",
+    },
+    "draft_stock_metadata": {
+        "title": "Uap naik dari cangkir kopi hitam di meja kayu",
+        "description": "Close-up uap kopi panas, cahaya pagi dari samping, latar gelap.",
+        "keywords": ["Kopi", "uap", "cangkir", "kopi", "pagi"],
+        "categories": {"adobe_stock": ["Food"], "shutterstock": []},
+    },
 }
+STOCK_TOOLS = ("create_stock_idea_draft", "draft_stock_metadata")
 
 
 def _reason(tool: str, args: Any) -> str:
@@ -104,6 +127,8 @@ def test_risk_decides_approval_and_every_tool_needs_a_unit_permission() -> None:
         "publish_social_post": RiskLevel.HIGH,
         "draft_creative_brief": RiskLevel.LOW,
         "draft_storyboard": RiskLevel.LOW,
+        "create_stock_idea_draft": RiskLevel.LOW,
+        "draft_stock_metadata": RiskLevel.LOW,
     }
     for tool in TOOLS.values():
         assert tool.requires_approval is (tool.risk is not RiskLevel.LOW)
@@ -114,6 +139,9 @@ def test_risk_decides_approval_and_every_tool_needs_a_unit_permission() -> None:
     assert TOOLS["draft_creative_brief"].permissions == (Permission.CREATIVE_EDIT,)
     # A storyboard names assets, so its requester must also be allowed to read them.
     assert TOOLS["draft_storyboard"].permissions == (Permission.CREATIVE_EDIT, Permission.ASSETS_READ)
+    # Stock drafts (docs/phase-3/DESIGN.md section 10): metadata describes an item, so it needs reading it.
+    assert TOOLS["create_stock_idea_draft"].permissions == (Permission.STOCK_EDIT,)
+    assert TOOLS["draft_stock_metadata"].permissions == (Permission.STOCK_EDIT, Permission.STOCK_READ)
 
 
 def test_model_alias_resolves_from_settings_only() -> None:
@@ -133,9 +161,9 @@ def test_schemas_shown_to_the_model_are_strict_and_match_the_validator(name: str
     schema = definition["input_schema"]
     assert schema["additionalProperties"] is False
     assert sorted(schema["required"]) == sorted(schema["properties"]) == sorted(tool.args_model.model_fields)
-    # The model never chooses the business unit, the project, the requester or a raw URL: scope comes from
-    # the run.
-    assert not {"business_unit_id", "project_id", "user_id", "requested_by", "url"} & set(
+    # The model never chooses the business unit, the project, the stock item, the requester or a raw URL:
+    # scope comes from the run.
+    assert not {"business_unit_id", "project_id", "item_id", "user_id", "requested_by", "url"} & set(
         schema["properties"]
     )
     assert 20 <= len(definition["description"]) <= 1024
@@ -184,6 +212,8 @@ def test_every_object_in_a_tool_schema_is_closed_and_fully_required(name: str) -
             assert sorted(node["required"]) == sorted(node["properties"]), path
     if name == "draft_storyboard":  # the nested scene, overlay and music objects were all visited
         assert {"$.scenes[]", "$.music|0"} <= {path for path, _ in nodes}
+    if name == "draft_stock_metadata":  # one list of categories per marketplace, all of them required
+        assert {"$.categories.adobe_stock", "$.categories.shutterstock"} <= {path for path, _ in nodes}
 
 
 # ---------------------------------------------------------------------- argument validation
@@ -240,6 +270,53 @@ def test_creative_tools_need_a_video_project_in_the_snapshot() -> None:
             "publish_social_post",
         )
     )
+
+
+def test_the_stock_tools_name_exactly_the_marketplaces() -> None:
+    assert set(get_args(StockPlatformName)) == {key.value for key in PlatformKey}
+
+
+def test_stock_summaries_are_deterministic() -> None:
+    idea = TOOLS["create_stock_idea_draft"]
+    assert idea.summarize(idea.validate_args(VALID["create_stock_idea_draft"], NOW)) == (
+        "Usulkan ide stock (MEDIUM): Uap kopi pagi"
+    )
+    meta = TOOLS["draft_stock_metadata"]
+    assert meta.summarize(meta.validate_args(VALID["draft_stock_metadata"], NOW)) == (
+        "Susun draf metadata stock (4 kata kunci): Uap naik dari cangkir kopi hitam di meja kayu"
+    )
+
+
+def test_stock_tools_need_a_stock_task_or_its_item_in_the_snapshot() -> None:
+    idea, meta = (TOOLS[name].precondition for name in STOCK_TOOLS)
+    assert idea is not None
+    assert meta is not None
+    item = {"id": CLIP}
+    for snapshot, idea_reason, meta_reason in (
+        ({}, "not_a_stock_task", "no_stock_item"),  # a snapshot frozen before Phase 3
+        ({"stock_unit": False, "stock_item": None}, "not_a_stock_task", "no_stock_item"),
+        ({"stock_unit": True, "stock_item": None}, None, "no_stock_item"),
+        ({"stock_unit": True, "stock_item": item}, None, None),
+    ):
+        assert (idea(snapshot), meta(snapshot)) == (idea_reason, meta_reason)
+
+
+def test_stock_arguments_are_cleaned_like_the_api_cleans_them() -> None:
+    idea = TOOLS["create_stock_idea_draft"].validate_args(
+        VALID["create_stock_idea_draft"] | {"title": "  Uap kopi pagi ", "shot_notes": "   "}, NOW
+    )
+    assert idea.model_dump(mode="json") == VALID["create_stock_idea_draft"] | {
+        "keywords_seed": ["kopi", "uap"],  # lowercase, unique, in first-seen order
+        "target_platforms": ["adobe_stock", "shutterstock"],  # in marketplace order
+    }
+    meta = TOOLS["draft_stock_metadata"].validate_args(
+        VALID["draft_stock_metadata"] | {"categories": {"adobe_stock": ["Food", "Food"], "shutterstock": []}},
+        NOW,
+    )
+    assert meta.model_dump(mode="json") == VALID["draft_stock_metadata"] | {
+        "keywords": ["kopi", "uap", "cangkir", "pagi"],
+        "categories": {"adobe_stock": ["Food"], "shutterstock": []},
+    }
 
 
 def test_normalisation_is_deterministic() -> None:
@@ -351,6 +428,53 @@ def test_normalisation_is_deterministic() -> None:
             "invalid_arguments:bidi_control_characters",
         ),
         ("draft_storyboard", {"music": MUSIC | {"volume": 1.5}}, "invalid_arguments:less_than_equal"),
+        # Stock drafts: the unit and the item come from the run's task; text follows stock/text.py.
+        ("create_stock_idea_draft", {"business_unit_id": "x"}, "invalid_arguments:extra_forbidden"),
+        ("create_stock_idea_draft", {"task_id": CLIP}, "invalid_arguments:extra_forbidden"),
+        ("create_stock_idea_draft", {"title": "x" * 121}, "invalid_arguments:TOO_LONG"),
+        ("create_stock_idea_draft", {"title": "  "}, "invalid_arguments:EMPTY"),
+        ("create_stock_idea_draft", {"title": "Uap\u202ekopi"}, "invalid_arguments:INVISIBLE_CHARACTER"),
+        ("create_stock_idea_draft", {"concept": " \n "}, "invalid_arguments:EMPTY"),
+        ("create_stock_idea_draft", {"concept": "x" * 2001}, "invalid_arguments:TOO_LONG"),
+        ("create_stock_idea_draft", {"shot_notes": "x" * 2001}, "invalid_arguments:TOO_LONG"),
+        (
+            "create_stock_idea_draft",
+            {"keywords_seed": [f"kata{i}" for i in range(21)]},
+            "invalid_arguments:TOO_MANY",
+        ),
+        ("create_stock_idea_draft", {"keywords_seed": ["kopi, susu"]}, "invalid_arguments:COMMA_NOT_ALLOWED"),
+        ("create_stock_idea_draft", {"keywords_seed": ["=1+1"]}, "invalid_arguments:FORMULA_PREFIX"),
+        ("create_stock_idea_draft", {"target_platforms": ["etsy"]}, "invalid_arguments:literal_error"),
+        ("create_stock_idea_draft", {"priority": "URGENT"}, "invalid_arguments:literal_error"),
+        ("create_stock_idea_draft", {"rationale": "x" * 1001}, "invalid_arguments:TOO_LONG"),
+        ("create_stock_idea_draft", {"rationale": " "}, "invalid_arguments:EMPTY"),
+        ("draft_stock_metadata", {"item_id": CLIP}, "invalid_arguments:extra_forbidden"),
+        ("draft_stock_metadata", {"business_unit_id": "x"}, "invalid_arguments:extra_forbidden"),
+        ("draft_stock_metadata", {"title": "=cmd|' /C calc'!A0"}, "invalid_arguments:FORMULA_PREFIX"),
+        ("draft_stock_metadata", {"title": "  @SUM(A1)"}, "invalid_arguments:FORMULA_PREFIX"),
+        ("draft_stock_metadata", {"title": "Kopi, uap"}, "invalid_arguments:COMMA_NOT_ALLOWED"),
+        ("draft_stock_metadata", {"title": "x" * 201}, "invalid_arguments:TOO_LONG"),
+        ("draft_stock_metadata", {"description": "a\u2066b\u2069"}, "invalid_arguments:INVISIBLE_CHARACTER"),
+        ("draft_stock_metadata", {"description": "x" * 201}, "invalid_arguments:TOO_LONG"),
+        ("draft_stock_metadata", {"keywords": []}, "invalid_arguments:EMPTY"),
+        ("draft_stock_metadata", {"keywords": ["kopi, susu"]}, "invalid_arguments:COMMA_NOT_ALLOWED"),
+        ("draft_stock_metadata", {"keywords": [f"kata{i}" for i in range(60)]}, "invalid_arguments:TOO_MANY"),
+        ("draft_stock_metadata", {"keywords": ["k" * 51]}, "invalid_arguments:TOO_LONG"),
+        (
+            "draft_stock_metadata",
+            {"categories": {"adobe_stock": [], "shutterstock": [], "etsy": []}},
+            "invalid_arguments:extra_forbidden",
+        ),
+        (
+            "draft_stock_metadata",
+            {"categories": {"adobe_stock": [f"K{i}" for i in range(6)], "shutterstock": []}},
+            "invalid_arguments:TOO_MANY",
+        ),
+        (
+            "draft_stock_metadata",
+            {"categories": {"adobe_stock": ["Food, Drink"], "shutterstock": []}},
+            "invalid_arguments:COMMA_NOT_ALLOWED",
+        ),
         (
             "draft_storyboard",
             {"music": MUSIC | {"url": "https://x.test/a.mp3"}},

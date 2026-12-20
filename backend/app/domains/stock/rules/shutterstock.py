@@ -9,6 +9,7 @@ is None, ``CATEGORIES`` fails and the marketplace cannot be enabled.
 from __future__ import annotations
 
 from datetime import date
+from types import MappingProxyType
 
 from app.domains.stock.rules.base import (
     Check,
@@ -39,6 +40,7 @@ SOURCES = (
 FILE_SIZE_MAX = 4_000_000_000
 DESCRIPTION_MAX = 150
 CATEGORIES_MIN, CATEGORIES_MAX = 1, 2
+KEYWORDS_MIN, KEYWORDS_MAX = 7, 50
 
 
 def _ai_not_accepted(clip: ClipFacts, _: MetadataFacts | None, __: RuleSet) -> Outcome:
@@ -86,12 +88,21 @@ def _rule_set(categories: tuple[str, ...] | None) -> RuleSet:
             duration(5, 60),
             Check("FILE_SIZE", CheckKind.AUTO, _file_size),
             Check("DESCRIPTION", CheckKind.AUTO, _description, needs_metadata=True),
-            keyword_count(7, 50, text_rules=False),
+            keyword_count(KEYWORDS_MIN, KEYWORDS_MAX, text_rules=False),
             Check("CATEGORIES", CheckKind.AUTO, _categories, needs_metadata=True),
             attest("RELEASES"),
             attest("NOT_UPSCALED"),
             attest("NO_UNRELEASED_MARKS"),
             info("SUBMIT_WINDOW"),
+        ),
+        metadata_limits=MappingProxyType(
+            {
+                "description_max": DESCRIPTION_MAX,
+                "keywords_min": KEYWORDS_MIN,
+                "keywords_max": KEYWORDS_MAX,
+                "categories_min": CATEGORIES_MIN,
+                "categories_max": CATEGORIES_MAX,
+            }
         ),
     )
 

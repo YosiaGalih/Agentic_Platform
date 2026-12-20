@@ -100,6 +100,17 @@ class ItemChecklist:
 
 
 # ---------------------------------------------------------------------- cleaning (shared with the agent tool)
+def clean_category_list(values: Sequence[str]) -> list[str]:
+    """A marketplace's categories: each cleaned, duplicates dropped in first-seen order, at most 5."""
+    names: list[str] = []
+    for name in (clean_category(entry) for entry in values):
+        if name not in names:
+            names.append(name)
+    if len(names) > CATEGORIES_PER_PLATFORM_MAX:
+        raise TextRejected("TOO_MANY")
+    return names
+
+
 def _categories(values: Mapping[str, str | Sequence[str]], errors: list[FieldError]) -> dict[str, Any]:
     known = {key.value for key in PlatformKey}
     if any(key not in known for key in values):
@@ -112,12 +123,7 @@ def _categories(values: Mapping[str, str | Sequence[str]], errors: list[FieldErr
             if isinstance(value, str):
                 cleaned[key] = clean_category(value)
                 continue
-            names: list[str] = []
-            for name in (clean_category(entry) for entry in value):
-                if name not in names:
-                    names.append(name)
-            if len(names) > CATEGORIES_PER_PLATFORM_MAX:
-                raise TextRejected("TOO_MANY")
+            names = clean_category_list(value)
             if names:
                 cleaned[key] = names
         except TextRejected as exc:
@@ -145,6 +151,28 @@ def clean_metadata(meta: MetadataIn) -> dict[str, Any]:
     if errors:
         raise ValidationFailed(field_errors=errors)
     return cleaned
+
+
+def numbering_lock_key(item_id: uuid.UUID) -> str:
+    """The key of the transaction advisory lock that numbers the item's metadata versions."""
+    return f"stock.metadata.numbering:{item_id}"
+
+
+async def lock_numbering(session: AsyncSession, item_id: uuid.UUID) -> None:
+    """Number the item's next version alone. A person's save also locks the item row, but the agent worker
+    may not lock rows (that needs UPDATE): both writers take this lock instead, so neither reads a stale
+    highest number and fails on the unique (item, number) pair. Held until the transaction ends."""
+    await session.execute(
+        select(func.pg_advisory_xact_lock(func.hashtextextended(numbering_lock_key(item_id), 0)))
+    )
+
+
+async def next_version_number(session: AsyncSession, item_id: uuid.UUID) -> int:
+    """The item's next version number; the caller holds ``lock_numbering``."""
+    latest = await session.scalar(
+        select(func.max(StockMetadataVersion.version_number)).where(StockMetadataVersion.item_id == item_id)
+    )
+    return int(latest or 0) + 1
 
 
 def content_hash(fields: Mapping[str, Any]) -> str:
@@ -347,17 +375,14 @@ class MetadataService:
     ) -> StockMetadataVersion:
         """The next version of the (locked) item, by ``principal``, made current."""
         session = uow.session
-        latest = await session.scalar(
-            select(func.max(StockMetadataVersion.version_number)).where(
-                StockMetadataVersion.item_id == item.id
-            )
-        )
+        await lock_numbering(session, item.id)
+        number = await next_version_number(session, item.id)
         now = self._clock.now()
         version = StockMetadataVersion(
             id=uuid.uuid4(),
             business_unit_id=item.business_unit_id,
             item_id=item.id,
-            version_number=int(latest or 0) + 1,
+            version_number=number,
             **fields,
             content_hash=content_hash(fields),
             adopted_from_id=adopted_from,

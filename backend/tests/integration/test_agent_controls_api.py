@@ -53,10 +53,14 @@ async def test_every_role_can_read_the_registry_and_controls(
         "publish_social_post": "HIGH",
         "draft_creative_brief": "LOW",
         "draft_storyboard": "LOW",
+        "create_stock_idea_draft": "LOW",
+        "draft_stock_metadata": "LOW",
     }
     permissions = {t["name"]: t["permission"] for t in orchestrator["tools"]}
     assert permissions["draft_storyboard"] == "creative.edit + assets.read"
     assert permissions["draft_creative_brief"] == "creative.edit"
+    assert permissions["create_stock_idea_draft"] == "stock.edit"
+    assert permissions["draft_stock_metadata"] == "stock.edit + stock.read"
     assert orchestrator["prohibited_actions"]
     single = await viewer.get("/api/v1/agents/orchestrator")
     assert single.json() == orchestrator

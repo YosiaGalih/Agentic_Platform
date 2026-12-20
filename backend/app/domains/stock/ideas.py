@@ -46,6 +46,7 @@ TITLE_MAX = 120
 CONCEPT_MAX = 2000
 SHOT_NOTES_MAX = 2000
 KEYWORD_SEEDS_MAX = 20
+RATIONALE_MAX = 1000  # an agent's reason for proposing the idea
 RESOURCE_TYPE = "stock_idea"
 
 
@@ -168,7 +169,13 @@ _CLEANERS: Mapping[str, Callable[[Any], Any]] = {
     "keywords_seed": _seeds,
     "target_platforms": _platforms,
     "priority": _priority,
+    "rationale": _required_note(RATIONALE_MAX),
 }
+
+
+def clean_idea_field(name: str, value: Any) -> Any:
+    """One idea field cleaned as the API cleans it, or ``TextRejected``: the agent tool's validator."""
+    return _CLEANERS[name](value)
 
 
 def clean_idea_fields(values: Mapping[str, Any]) -> dict[str, Any]:

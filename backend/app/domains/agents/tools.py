@@ -10,6 +10,11 @@ The two risky tools only *simulate* their external side effect in Phase 1 (``sim
 Phase 2 adds two drafting tools for the creative project linked to the run's task (docs/phase-2/DESIGN.md
 section 11): ``draft_creative_brief`` and ``draft_storyboard``. They write drafts a person still approves;
 the project comes from the task, never from the model, and the content rules are the API's.
+
+Phase 3 adds two drafting tools for stock work (docs/phase-3/DESIGN.md section 10):
+``create_stock_idea_draft`` proposes an idea in the stock unit and ``draft_stock_metadata`` writes a metadata
+draft for the one item linked to the task. The item comes from the run's snapshot, never from the model; the
+text rules are ``stock/text.py``'s, so a refused title fails the step instead of being cut.
 """
 
 from __future__ import annotations
@@ -22,7 +27,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Annotated, Any, Literal, Protocol
+from typing import Annotated, Any, Literal, Protocol, get_args
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, field_validator
 from pydantic_core import PydanticCustomError
@@ -38,6 +43,11 @@ from app.domains.creative.storyboard import MAX_SCENES, StoryboardInvalid, Story
 from app.domains.creative.storyboards import storyboard_created_metadata
 from app.domains.identity.policy import Permission
 from app.domains.media.limits import MediaLimits
+from app.domains.stock import drafts as stock_drafts
+from app.domains.stock import ideas as stock_ideas
+from app.domains.stock.metadata import MetadataIn, clean_category_list
+from app.domains.stock.text import TextRejected as StockTextRejected
+from app.domains.stock.text import clean_description, clean_keywords, clean_title
 from app.infrastructure.models import AgentRun, Task
 
 # Never registered, whatever a prompt, a document or a model output asks for (blueprint section 6.4).
@@ -182,6 +192,58 @@ class DraftCreativeBriefArgs(ToolArgs):
 DraftStoryboardArgs = StoryboardSpec
 
 
+def _stock_text(clean: Callable[[Any], Any]) -> AfterValidator:
+    """Stock text is refused, never rewritten (``stock/text.py``): the refusal's code is the error type."""
+
+    def validate(value: Any) -> Any:
+        try:
+            return clean(value)
+        except StockTextRejected as exc:
+            raise PydanticCustomError(exc.code, "text rejected") from exc
+
+    return AfterValidator(validate)
+
+
+def _idea_field(name: str) -> AfterValidator:
+    return _stock_text(lambda value: stock_ideas.clean_idea_field(name, value))
+
+
+# The marketplaces of ``stock.rules.base.PlatformKey`` (a unit test holds the two together).
+StockPlatformName = Literal["adobe_stock", "shutterstock"]
+_RawText = Annotated[str, Field(max_length=1000)]  # bounds the raw input; stock/text.py sets the real limit
+
+
+class CreateStockIdeaDraftArgs(ToolArgs):
+    """A ``PROPOSED`` idea, cleaned as the API cleans a person's (``ideas.clean_idea_fields``)."""
+
+    title: Annotated[str, Field(max_length=1000), _idea_field("title")]
+    concept: Annotated[str, Field(max_length=8000), _idea_field("concept")]
+    shot_notes: Annotated[str | None, Field(max_length=8000), _idea_field("shot_notes")]
+    keywords_seed: Annotated[list[_RawText], Field(max_length=100), _idea_field("keywords_seed")]
+    target_platforms: Annotated[list[StockPlatformName], Field(max_length=4), _idea_field("target_platforms")]
+    priority: Literal["LOW", "MEDIUM", "HIGH"]
+    rationale: Annotated[str, Field(max_length=4000), _idea_field("rationale")]
+
+
+_CategoryList = Annotated[list[_RawText], Field(max_length=20), _stock_text(clean_category_list)]
+
+
+class StockCategoriesArgs(ToolArgs):
+    """One list per marketplace (empty: no category), so the schema stays closed and fully required."""
+
+    adobe_stock: _CategoryList
+    shutterstock: _CategoryList
+
+
+class DraftStockMetadataArgs(ToolArgs):
+    """A metadata draft for the task's item: the API's ``MetadataIn``; ``clean_metadata`` checks it again."""
+
+    title: Annotated[str, Field(max_length=1000), _stock_text(clean_title)]
+    description: Annotated[str, Field(max_length=1000), _stock_text(clean_description)]
+    keywords: Annotated[list[_RawText], Field(max_length=200), _stock_text(clean_keywords)]
+    categories: StockCategoriesArgs
+
+
 # ---------------------------------------------------------------------- execution
 @dataclass(frozen=True)
 class ToolContext:
@@ -303,6 +365,88 @@ async def _draft_storyboard(ctx: ToolContext, args: StoryboardSpec) -> dict[str,
     }
 
 
+async def _create_stock_idea_draft(ctx: ToolContext, args: CreateStockIdeaDraftArgs) -> dict[str, Any]:
+    with _domain_rules():
+        drafted = await stock_drafts.draft_idea(
+            ctx.session, run=ctx.run, fields=args.model_dump(), now=ctx.now
+        )
+    ctx.audit.append(
+        AuditEvent(
+            action="stock.idea.created",
+            resource_type=stock_ideas.RESOURCE_TYPE,
+            resource_id=str(drafted.id),
+            outcome=Outcome.SUCCESS,
+            actor_type=ActorType.AGENT,
+            actor_user_id=ctx.run.requested_by,
+            business_unit_id=ctx.run.business_unit_id,
+            run_id=ctx.run.id,
+            metadata={
+                "status": drafted.status,
+                "source": stock_ideas.IdeaSource.AGENT.value,
+                "task_id": str(drafted.task_id),
+            },
+        )
+    )
+    return {"idea_id": str(drafted.id), "status": drafted.status}
+
+
+def _snapshot_item_id(snapshot: Any) -> uuid.UUID | None:
+    """The item the run was shown: the only one it may describe."""
+    item = snapshot.get("stock_item") if isinstance(snapshot, Mapping) else None
+    try:
+        return uuid.UUID(str(item["id"])) if isinstance(item, Mapping) else None
+    except (KeyError, ValueError):
+        return None
+
+
+async def _draft_stock_metadata(ctx: ToolContext, args: DraftStockMetadataArgs) -> dict[str, Any]:
+    item_id = _snapshot_item_id(ctx.run.input_snapshot)
+    if item_id is None:
+        raise ToolArgsInvalid("business_rule:no_stock_item")
+    meta = MetadataIn(
+        title=args.title,
+        description=args.description,
+        keywords=args.keywords,
+        categories={key: names for key, names in args.categories.model_dump().items() if names},
+    )
+    with _domain_rules():
+        drafted = await stock_drafts.draft_metadata(
+            ctx.session, run=ctx.run, item_id=item_id, meta=meta, now=ctx.now
+        )
+    ctx.audit.append(
+        AuditEvent(
+            action="stock.metadata.version_created",
+            resource_type="stock_item",
+            resource_id=str(drafted.item_id),
+            outcome=Outcome.SUCCESS,
+            actor_type=ActorType.AGENT,
+            actor_user_id=ctx.run.requested_by,
+            business_unit_id=ctx.run.business_unit_id,
+            run_id=ctx.run.id,
+            metadata={
+                "metadata_version_id": str(drafted.id),
+                "version_number": drafted.version_number,
+                "author": "AGENT",
+            },
+        )
+    )
+    return {
+        "item_id": str(drafted.item_id),
+        "metadata_version_id": str(drafted.id),
+        "version_number": drafted.version_number,
+    }
+
+
+def _needs_stock_unit(snapshot: Mapping[str, Any]) -> str | None:
+    """Planning-time check: the task is stock work (the handler checks the unit again)."""
+    return None if snapshot.get("stock_unit") is True else "not_a_stock_task"
+
+
+def _needs_stock_item(snapshot: Mapping[str, Any]) -> str | None:
+    """Planning-time check: the run was shown the task's one item (the handler checks it again)."""
+    return None if isinstance(snapshot.get("stock_item"), Mapping) else "no_stock_item"
+
+
 def _needs_creative_project(snapshot: Mapping[str, Any]) -> str | None:
     """Planning-time check on what the run was given: the handler checks the project again."""
     return None if snapshot.get("creative_project") else "no_creative_project"
@@ -416,6 +560,11 @@ _SCENE: dict[str, Any] = _schema(
         "text": {"anyOf": [_TEXT_OVERLAY, {"type": "null"}], "description": "Text over the scene, or null."},
     }
 )
+_STOCK_PLATFORMS: dict[str, Any] = {"type": "string", "enum": list(get_args(StockPlatformName))}
+_CATEGORY_NAMES: dict[str, Any] = {
+    **_STRING_LIST,
+    "description": "At most 5 names from this marketplace's list in <stock_item>; empty when it has none.",
+}
 _MUSIC: dict[str, Any] = _schema(
     {
         "asset_version_id": {
@@ -669,6 +818,76 @@ _DEFINITIONS = (
             + (", dengan musik" if a.music is not None else "")
         ),
         precondition=_needs_creative_project,
+    ),
+    ToolDefinition(
+        name="create_stock_idea_draft",
+        version=1,
+        description=(
+            "Propose an idea for a stock video clip worth making, in the stock unit, for a person to accept "
+            "or discard. Only for a stock task. title one line of at most 120 characters; concept at most "
+            "2000; shot_notes at most 2000, or null; up to 20 keywords_seed without commas; "
+            "target_platforms; priority; rationale (why, at most 1000 characters) from general knowledge: "
+            "you have no market data. Nothing is produced or submitted."
+        ),
+        risk=RiskLevel.LOW,
+        permission=Permission.STOCK_EDIT,
+        args_model=CreateStockIdeaDraftArgs,
+        input_schema=_schema(
+            {
+                "title": {"type": "string", "description": "Working title, one line (<= 120 chars)."},
+                "concept": {"type": "string", "description": "What the clip shows (<= 2000 chars)."},
+                "shot_notes": {
+                    **_NULLABLE_STRING,
+                    "description": "How to shoot or make it (<= 2000 chars), or null.",
+                },
+                "keywords_seed": {
+                    **_STRING_LIST,
+                    "description": "Up to 20 seed keywords, no commas (stored in lowercase).",
+                },
+                "target_platforms": {
+                    "type": "array",
+                    "items": _STOCK_PLATFORMS,
+                    "description": "Marketplaces it is meant for (may be empty).",
+                },
+                "priority": {"type": "string", "enum": ["LOW", "MEDIUM", "HIGH"]},
+                "rationale": {
+                    "type": "string",
+                    "description": "Why this clip, from general knowledge, no invented data (<= 1000 chars).",
+                },
+            }
+        ),
+        handler=_create_stock_idea_draft,
+        summarize=lambda a: _clip(f"Usulkan ide stock ({a.priority}): {a.title}"),
+        precondition=_needs_stock_unit,
+    ),
+    ToolDefinition(
+        name="draft_stock_metadata",
+        version=1,
+        description=(
+            "Write a metadata DRAFT (title, description, keywords, categories) for the stock item linked to "
+            "this task, shown in <stock_item>; the application chooses the item. A person reviews it and "
+            "saves it as their own version; it never becomes current on its own. title one line of at most "
+            "200 characters, no commas; description at most 200; 1 to 50 keywords of at most 50 characters, "
+            "no commas; per marketplace up to 5 categories from its list, or an empty list."
+        ),
+        risk=RiskLevel.LOW,
+        permission=Permission.STOCK_EDIT,
+        also_requires=(Permission.STOCK_READ,),  # like the API: it describes the item, so it reads it
+        args_model=DraftStockMetadataArgs,
+        input_schema=_schema(
+            {
+                "title": {"type": "string", "description": "Factual title, no commas (<= 200 chars)."},
+                "description": {"type": "string", "description": "What the clip shows (<= 200 chars)."},
+                "keywords": {
+                    **_STRING_LIST,
+                    "description": "1 to 50 keywords, most important first, no commas.",
+                },
+                "categories": _schema({"adobe_stock": _CATEGORY_NAMES, "shutterstock": _CATEGORY_NAMES}),
+            }
+        ),
+        handler=_draft_stock_metadata,
+        summarize=lambda a: _clip(f"Susun draf metadata stock ({len(a.keywords)} kata kunci): {a.title}"),
+        precondition=_needs_stock_item,
     ),
 )
 

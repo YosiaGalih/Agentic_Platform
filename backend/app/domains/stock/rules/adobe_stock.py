@@ -8,6 +8,7 @@ helpx.adobe.com on 2026-12-20), so per the design's fallback the category is cho
 from __future__ import annotations
 
 from datetime import date
+from types import MappingProxyType
 
 from app.domains.stock.rules.base import (
     PACKAGE_NAME_LENGTH,
@@ -44,6 +45,7 @@ LANDSCAPE_MIN = (1920, 1080)
 LANDSCAPE_MAX = (4096, 2304)
 VERTICAL_MIN = (1080, 1920)
 TITLE_MAX = 70
+KEYWORDS_MIN, KEYWORDS_MAX = 5, 49
 FILENAME_MAX = 30
 
 
@@ -142,7 +144,7 @@ def _rule_set(categories: tuple[str, ...] | None) -> RuleSet:
             Check("CODEC", CheckKind.AUTO, _codec),
             Check("RESOLUTION", CheckKind.AUTO, _resolution),
             Check("TITLE", CheckKind.AUTO, _title, needs_metadata=True),
-            keyword_count(5, 49, text_rules=True),
+            keyword_count(KEYWORDS_MIN, KEYWORDS_MAX, text_rules=True),
             Check("FILENAME", CheckKind.AUTO, _filename),
             Check("RELEASES", CheckKind.AUTO, _releases),
             category,
@@ -154,6 +156,9 @@ def _rule_set(categories: tuple[str, ...] | None) -> RuleSet:
             attest("AI_TOOL_TERMS", applies=is_ai),
             info("TOP10_TITLE_TERMS", _top10_title_terms, needs_metadata=True),
             info("HANDLES"),
+        ),
+        metadata_limits=MappingProxyType(
+            {"title_max": TITLE_MAX, "keywords_min": KEYWORDS_MIN, "keywords_max": KEYWORDS_MAX}
         ),
     )
 
