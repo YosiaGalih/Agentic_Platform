@@ -136,3 +136,83 @@ async def test_orm_mappings_match_the_migrated_schema(test_database: TestDatabas
     finally:
         await engine.dispose()
     assert differences == []
+
+
+async def _schema_of(admin_url: str, tables: set[str] | None = None) -> dict[str, Any]:
+    """Columns, constraints, indexes, policies and table privileges of the ``app`` tables (all, or
+    ``tables``)."""
+    conn = await asyncpg.connect(admin_url)
+    try:
+        names = tables or {
+            r[0] for r in await conn.fetch("SELECT tablename FROM pg_tables WHERE schemaname = 'app'")
+        }
+        columns = await conn.fetch(
+            "SELECT table_name, column_name, data_type, is_nullable, column_default "
+            "FROM information_schema.columns "
+            "WHERE table_schema = 'app' AND table_name = ANY($1::text[]) ORDER BY 1, 2",
+            sorted(names),
+        )
+        constraints = await conn.fetch(
+            "SELECT c.conrelid::regclass::text, c.conname, pg_get_constraintdef(c.oid) FROM pg_constraint c "
+            "JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'app' "
+            "AND c.conrelid::regclass::text = ANY($1::text[]) ORDER BY 1, 2",
+            [f"app.{t}" for t in sorted(names)],
+        )
+        indexes = await conn.fetch(
+            "SELECT tablename, indexname, indexdef FROM pg_indexes WHERE schemaname = 'app' "
+            "AND tablename = ANY($1::text[]) ORDER BY 1, 2",
+            sorted(names),
+        )
+        policies = await conn.fetch(
+            "SELECT tablename, policyname, permissive, roles::text, cmd, qual, with_check FROM pg_policies "
+            "WHERE schemaname = 'app' AND tablename = ANY($1::text[]) ORDER BY 1, 2",
+            sorted(names),
+        )
+        privileges = await conn.fetch(
+            "SELECT grantee, table_name, column_name, privilege_type "
+            "FROM information_schema.column_privileges "
+            "WHERE table_schema = 'app' AND table_name = ANY($1::text[]) AND grantee LIKE 'kbt_%' "
+            "ORDER BY 1, 2, 3, 4",
+            sorted(names),
+        )
+    finally:
+        await conn.close()
+    return {
+        "tables": sorted(names),
+        "columns": [tuple(r) for r in columns],
+        "constraints": [tuple(r) for r in constraints],
+        "indexes": [tuple(r) for r in indexes],
+        "policies": [tuple(r) for r in policies],
+        "privileges": [tuple(r) for r in privileges],
+    }
+
+
+async def test_0005_adds_only_stock_objects_and_rolls_back(scratch_database: TestDatabase) -> None:
+    """The stock migration changes no Phase 0-2 table (columns, constraints, indexes, policies, grants), and
+    its downgrade leaves the schema exactly as 0004 left it."""
+    url, admin = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0004_review_after_failed_render")
+    before = await _schema_of(admin)
+    before_objects = await _app_objects(admin)
+
+    await asyncio.to_thread(run_migrations, url, "0005_stock_video")
+    after = await _schema_of(admin, set(before["tables"]))
+    assert after == before
+    added = await _app_objects(admin) - before_objects
+    assert added >= {
+        "stock_platforms",
+        "stock_ideas",
+        "stock_items",
+        "stock_metadata_versions",
+        "stock_submissions",
+        "stock_submission_transitions",
+        "royalty_mappings",
+        "royalty_imports",
+        "royalty_lines",
+        "guard_royalty_line_update",
+    }
+    assert all(name.startswith(("stock_", "royalty_", "guard_royalty_")) for name in added), added
+
+    await asyncio.to_thread(run_migrations, url, "0004_review_after_failed_render", downgrade=True)
+    assert await _app_objects(admin) == before_objects
+    assert await _schema_of(admin) == before

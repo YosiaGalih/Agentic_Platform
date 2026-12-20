@@ -52,6 +52,14 @@ class Permission(StrEnum):
     CREATIVE_EDIT = "creative.edit"
     CREATIVE_APPROVE = "creative.approve"
     DELIVERIES_MANAGE = "deliveries.manage"
+    # Phase 3: stock video business (docs/phase-3/DESIGN.md section 9).
+    STOCK_READ = "stock.read"
+    STOCK_EDIT = "stock.edit"
+    STOCK_APPROVE = "stock.approve"
+    STOCK_PLATFORMS_MANAGE = "stock.platforms.manage"
+    STOCK_ROYALTIES_READ = "stock.royalties.read"
+    STOCK_ROYALTIES_IMPORT = "stock.royalties.import"
+    STOCK_ROYALTIES_APPROVE = "stock.royalties.approve"
 
 
 @dataclass(frozen=True)
@@ -190,6 +198,42 @@ PERMISSIONS: Mapping[Permission, PermissionDefinition] = MappingProxyType(
                 PermissionScope.BUSINESS_UNIT,
                 "Create and revoke client delivery links for approved versions.",
             ),
+            PermissionDefinition(
+                Permission.STOCK_READ,
+                PermissionScope.BUSINESS_UNIT,
+                "View stock ideas, items, metadata, checklists and marketplace submissions.",
+            ),
+            PermissionDefinition(
+                Permission.STOCK_EDIT,
+                PermissionScope.BUSINESS_UNIT,
+                "Manage stock ideas, items and metadata; request approval; download packages; "
+                "record marketplace status.",
+            ),
+            PermissionDefinition(
+                Permission.STOCK_APPROVE,
+                PermissionScope.BUSINESS_UNIT,
+                "Approve or decline marketplace submissions (requires recent MFA).",
+            ),
+            PermissionDefinition(
+                Permission.STOCK_PLATFORMS_MANAGE,
+                PermissionScope.BUSINESS_UNIT,
+                "Enable or disable stock marketplaces for a business unit.",
+            ),
+            PermissionDefinition(
+                Permission.STOCK_ROYALTIES_READ,
+                PermissionScope.BUSINESS_UNIT,
+                "View royalty imports, lines and stock performance reports.",
+            ),
+            PermissionDefinition(
+                Permission.STOCK_ROYALTIES_IMPORT,
+                PermissionScope.BUSINESS_UNIT,
+                "Create royalty mappings, import or enter royalty lines, request posting and match lines.",
+            ),
+            PermissionDefinition(
+                Permission.STOCK_ROYALTIES_APPROVE,
+                PermissionScope.BUSINESS_UNIT,
+                "Approve, reject or void royalty postings (requires recent MFA).",
+            ),
         )
     }
 )
@@ -253,6 +297,17 @@ _MEDIA_PRODUCER = frozenset(
 )
 # Phase 2: those who only look (previews and render outputs, never originals).
 _MEDIA_VIEWER = frozenset({Permission.ASSETS_READ, Permission.CREATIVE_READ})
+# Phase 3: preparing submissions and importing royalties; approving either stays with someone else.
+_STOCK_WORKER = frozenset(
+    {
+        Permission.STOCK_READ,
+        Permission.STOCK_EDIT,
+        Permission.STOCK_ROYALTIES_READ,
+        Permission.STOCK_ROYALTIES_IMPORT,
+    }
+)
+_STOCK_FINANCE = frozenset({Permission.STOCK_ROYALTIES_READ, Permission.STOCK_ROYALTIES_APPROVE})
+_STOCK_VIEWER = frozenset({Permission.STOCK_READ, Permission.STOCK_ROYALTIES_READ})
 
 ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
     {
@@ -292,7 +347,7 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 requires_mfa=False,
                 global_only=False,
                 privileged=False,
-                permissions=_OPERATOR | _MEDIA_PRODUCER,
+                permissions=_OPERATOR | _MEDIA_PRODUCER | _STOCK_WORKER,
             ),
             RoleDefinition(
                 RoleCode.MARKETING_OPERATOR,
@@ -320,7 +375,8 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 global_only=False,
                 privileged=False,
                 permissions=frozenset({Permission.OFFICE_OVERVIEW_READ, Permission.TASKS_READ})
-                | _AGENT_OBSERVER,
+                | _AGENT_OBSERVER
+                | _STOCK_FINANCE,
             ),
             RoleDefinition(
                 RoleCode.VIEWER_AUDITOR,
@@ -333,7 +389,8 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                     {Permission.OFFICE_OVERVIEW_READ, Permission.TASKS_READ, Permission.AUDIT_READ}
                 )
                 | _AGENT_OBSERVER
-                | _MEDIA_VIEWER,
+                | _MEDIA_VIEWER
+                | _STOCK_VIEWER,
             ),
         )
     }

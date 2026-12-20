@@ -33,15 +33,31 @@ MEDIA_PRODUCER = {
     P.CREATIVE_EDIT,
 }
 MEDIA_VIEWER = {P.ASSETS_READ, P.CREATIVE_READ}
+# Phase 3 (docs/phase-3/DESIGN.md section 9).
+STOCK_ALL = {
+    P.STOCK_READ,
+    P.STOCK_EDIT,
+    P.STOCK_APPROVE,
+    P.STOCK_PLATFORMS_MANAGE,
+    P.STOCK_ROYALTIES_READ,
+    P.STOCK_ROYALTIES_IMPORT,
+    P.STOCK_ROYALTIES_APPROVE,
+}
+STOCK_WORKER = {P.STOCK_READ, P.STOCK_EDIT, P.STOCK_ROYALTIES_READ, P.STOCK_ROYALTIES_IMPORT}
+STOCK_FINANCE = {P.STOCK_ROYALTIES_READ, P.STOCK_ROYALTIES_APPROVE}
+STOCK_VIEWER = {P.STOCK_READ, P.STOCK_ROYALTIES_READ}
 EXPECTED = {
     RoleCode.OWNER: set(Permission),
     RoleCode.ADMINISTRATOR: set(Permission) - {P.ROLES_ASSIGN_PRIVILEGED},
     RoleCode.CREATIVE_OPERATOR: OPERATOR | MEDIA_PRODUCER,
-    RoleCode.STOCK_OPERATOR: OPERATOR | MEDIA_PRODUCER,
+    RoleCode.STOCK_OPERATOR: OPERATOR | MEDIA_PRODUCER | STOCK_WORKER,
     RoleCode.MARKETING_OPERATOR: OPERATOR | {P.SOCIAL_POSTS_PUBLISH} | MEDIA_VIEWER,
     RoleCode.SALES_CS: OPERATOR | {P.CLIENT_MESSAGES_SEND},
-    RoleCode.FINANCE: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ} | OBSERVER,
-    RoleCode.VIEWER_AUDITOR: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.AUDIT_READ} | OBSERVER | MEDIA_VIEWER,
+    RoleCode.FINANCE: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ} | OBSERVER | STOCK_FINANCE,
+    RoleCode.VIEWER_AUDITOR: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.AUDIT_READ}
+    | OBSERVER
+    | MEDIA_VIEWER
+    | STOCK_VIEWER,
 }
 UNIT_A, UNIT_B, UNIT_C = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
 NOW = datetime(2026, 12, 11, tzinfo=UTC)
@@ -146,3 +162,44 @@ def test_sales_and_finance_get_no_media_permissions() -> None:
     media = MEDIA_PRODUCER | {P.CREATIVE_APPROVE, P.DELIVERIES_MANAGE}
     for code in (RoleCode.SALES_CS, RoleCode.FINANCE):
         assert not (ROLES[code].permissions & media), code
+
+
+# Phase 3: every cell of the stock matrix (docs/phase-3/DESIGN.md section 9), allowed and denied.
+STOCK_MATRIX = {
+    P.STOCK_READ: {RoleCode.OWNER, RoleCode.ADMINISTRATOR, RoleCode.STOCK_OPERATOR, RoleCode.VIEWER_AUDITOR},
+    P.STOCK_EDIT: {RoleCode.OWNER, RoleCode.ADMINISTRATOR, RoleCode.STOCK_OPERATOR},
+    P.STOCK_APPROVE: {RoleCode.OWNER, RoleCode.ADMINISTRATOR},
+    P.STOCK_PLATFORMS_MANAGE: {RoleCode.OWNER, RoleCode.ADMINISTRATOR},
+    P.STOCK_ROYALTIES_READ: {
+        RoleCode.OWNER,
+        RoleCode.ADMINISTRATOR,
+        RoleCode.STOCK_OPERATOR,
+        RoleCode.FINANCE,
+        RoleCode.VIEWER_AUDITOR,
+    },
+    P.STOCK_ROYALTIES_IMPORT: {RoleCode.OWNER, RoleCode.ADMINISTRATOR, RoleCode.STOCK_OPERATOR},
+    P.STOCK_ROYALTIES_APPROVE: {RoleCode.OWNER, RoleCode.ADMINISTRATOR, RoleCode.FINANCE},
+}
+
+
+@pytest.mark.parametrize("permission", sorted(STOCK_MATRIX))
+@pytest.mark.parametrize("role", sorted(RoleCode))
+def test_stock_permission_cell(permission: Permission, role: RoleCode) -> None:
+    allowed = role in STOCK_MATRIX[permission]
+    assert (permission in ROLES[role].permissions) is allowed, (role, permission)
+
+
+def test_stock_permissions_are_business_unit_scoped() -> None:
+    from app.domains.identity.policy import PermissionScope, permission_scope
+
+    for permission in STOCK_ALL:
+        assert permission_scope(permission) is PermissionScope.BUSINESS_UNIT, permission
+
+
+def test_stock_approval_is_separate_from_editing() -> None:
+    # No non-privileged role can both prepare and approve a submission, or both import and post royalties.
+    for code, role in ROLES.items():
+        if role.privileged:
+            continue
+        assert not {P.STOCK_EDIT, P.STOCK_APPROVE} <= role.permissions, code
+        assert not {P.STOCK_ROYALTIES_IMPORT, P.STOCK_ROYALTIES_APPROVE} <= role.permissions, code
