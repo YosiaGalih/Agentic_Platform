@@ -33,6 +33,7 @@ from app.domains.identity.login import LoginService
 from app.domains.identity.oidc import OidcClient
 from app.domains.identity.sessions import SessionPolicy, SessionService
 from app.domains.office.overview import OfficeOverviewService
+from app.domains.stock.ideas import IdeaService
 from app.domains.tasks.service import TaskService
 from app.infrastructure.db import Database
 from app.infrastructure.storage import ObjectStorage
@@ -71,6 +72,7 @@ class Services:
     creative_review: ReviewService
     deliveries: DeliveryService
     delivery_redeem: RedeemService
+    stock_ideas: IdeaService
 
     @classmethod
     def build(
@@ -179,6 +181,7 @@ class Services:
                 clock=clock,
                 settings=settings,
             ),
+            stock_ideas=IdeaService(authorizer=authorizer, clock=clock),
         )
 
     async def aclose(self) -> None:
