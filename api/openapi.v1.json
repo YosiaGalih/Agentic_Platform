@@ -5764,6 +5764,67 @@
         "title": "StockMetadataVersionPageOut",
         "type": "object"
       },
+      "StockPackageCsvRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "platform_key": {
+            "enum": [
+              "adobe_stock",
+              "shutterstock"
+            ],
+            "title": "Platform Key",
+            "type": "string"
+          },
+          "submission_ids": {
+            "description": "1-500 APPROVED_TO_SUBMIT submissions of one unit for this marketplace, in CSV row order.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Submission Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "platform_key",
+          "submission_ids"
+        ],
+        "title": "StockPackageCsvRequest",
+        "type": "object"
+      },
+      "StockPackageFileOut": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "expires_in_seconds": {
+            "description": "The URL's lifetime from when it was signed. A client counts it from when it asked for the URL, by its own clock, so a clock that differs from the server's does not cut the URL short or outlive it.",
+            "title": "Expires In Seconds",
+            "type": "integer"
+          },
+          "filename": {
+            "description": "The package name the browser saves the file as.",
+            "title": "Filename",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "expires_at",
+          "expires_in_seconds",
+          "filename"
+        ],
+        "title": "StockPackageFileOut",
+        "type": "object"
+      },
       "StockPlatformListOut": {
         "properties": {
           "items": {
@@ -13352,6 +13413,44 @@
         ]
       }
     },
+    "/api/v1/stock/submissions/package/csv": {
+      "post": {
+        "description": "The marketplace CSV of 1-500 ``APPROVED_TO_SUBMIT`` submissions of one unit (``stock.edit``). 409:\n``MIXED_UNITS``, ``MIXED_PLATFORMS``, ``NOT_APPROVED`` and ``RIGHTS_BLOCKED`` (per submission in\n``field_errors``), ``PACKAGE_CSV_TOO_LARGE`` (over 1 MB: choose fewer).",
+        "operationId": "export_package_csv_api_v1_stock_submissions_package_csv_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockPackageCsvRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {}
+            },
+            "description": "The marketplace CSV, as an attachment."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Package Csv",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
     "/api/v1/stock/submissions/{submission_id}": {
       "get": {
         "operationId": "get_submission_api_v1_stock_submissions__submission_id__get",
@@ -13823,6 +13922,50 @@
           }
         },
         "summary": "Mark Under Review",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/submissions/{submission_id}/package/file-url": {
+      "post": {
+        "description": "A 5-minute signed URL of the clip, saved as the package name (``stock.edit``; counts against the\nhourly full-resolution quota: 429 ``RATE_LIMITED``). 409: ``NOT_APPROVED`` (only APPROVED_TO_SUBMIT or\nSUBMITTED), ``RIGHTS_BLOCKED``.",
+        "operationId": "package_file_url_api_v1_stock_submissions__submission_id__package_file_url_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Submission Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockPackageFileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Package File Url",
         "tags": [
           "stock"
         ]

@@ -7,12 +7,15 @@ import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Header, Query, Response
+from fastapi.responses import Response as RawResponse
 
 from app.api.deps import PrincipalDep, ServicesDep, UowDep
 from app.api.v1.schemas import UserRef
 from app.api.v1.stock_schemas import (
     PlatformKeyName,
     StockChecklistItemOut,
+    StockPackageCsvRequest,
+    StockPackageFileOut,
     StockSubmissionApprove,
     StockSubmissionChecklistOut,
     StockSubmissionCreate,
@@ -178,6 +181,32 @@ async def request_submission(
     return _replayed(response, detail)
 
 
+@router.post(
+    "/package/csv",
+    response_class=RawResponse,
+    responses={200: {"content": {"text/csv": {}}, "description": "The marketplace CSV, as an attachment."}},
+)
+async def export_package_csv(
+    body: StockPackageCsvRequest, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+) -> RawResponse:
+    """The marketplace CSV of 1-500 ``APPROVED_TO_SUBMIT`` submissions of one unit (``stock.edit``). 409:
+    ``MIXED_UNITS``, ``MIXED_PLATFORMS``, ``NOT_APPROVED`` and ``RIGHTS_BLOCKED`` (per submission in
+    ``field_errors``), ``PACKAGE_CSV_TOO_LARGE`` (over 1 MB: choose fewer)."""
+    exported = await services.stock_packages.csv(
+        uow, principal, platform_key=PlatformKey(body.platform_key), submission_ids=body.submission_ids
+    )
+    await uow.commit()
+    return RawResponse(
+        content=exported.content,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{exported.filename}"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @router.get("/{submission_id}", response_model=StockSubmissionDetailOut)
 async def get_submission(
     submission_id: uuid.UUID, principal: PrincipalDep, services: ServicesDep, uow: UowDep
@@ -325,3 +354,20 @@ async def mark_removed(
     """ACCEPTED -> REMOVED: the clip was taken down (``stock.edit``)."""
     record = StatusRecord(SubmissionStatus.REMOVED, note=body.note)
     return await _record(services, uow, principal, submission_id, record, idempotency_key, response)
+
+
+@router.post("/{submission_id}/package/file-url", response_model=StockPackageFileOut)
+async def package_file_url(
+    submission_id: uuid.UUID, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+) -> StockPackageFileOut:
+    """A 5-minute signed URL of the clip, saved as the package name (``stock.edit``; counts against the
+    hourly full-resolution quota: 429 ``RATE_LIMITED``). 409: ``NOT_APPROVED`` (only APPROVED_TO_SUBMIT or
+    SUBMITTED), ``RIGHTS_BLOCKED``."""
+    issued = await services.stock_packages.file_url(uow, principal, submission_id)
+    await uow.commit()
+    return StockPackageFileOut(
+        url=issued.signed.url,
+        expires_at=issued.signed.expires_at,
+        expires_in_seconds=issued.signed.expires_in_seconds,
+        filename=issued.filename,
+    )

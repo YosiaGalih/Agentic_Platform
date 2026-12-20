@@ -14,7 +14,7 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, Field
 
-from app.api.v1.schemas import RequestModel, UserRef
+from app.api.v1.schemas import RequestModel, SignedUrlOut, UserRef
 
 PlatformKeyName = Literal["adobe_stock", "shutterstock"]
 PriorityName = Literal["LOW", "MEDIUM", "HIGH"]
@@ -426,3 +426,15 @@ class StockSubmissionDetailOut(StockSubmissionOut):
 class StockSubmissionPageOut(BaseModel):
     items: list[StockSubmissionOut]
     next_cursor: str | None
+
+
+# ---------------------------------------------------------------------- package
+class StockPackageFileOut(SignedUrlOut):
+    filename: str = Field(description="The package name the browser saves the file as.")
+
+
+class StockPackageCsvRequest(RequestModel):
+    platform_key: PlatformKeyName
+    submission_ids: Annotated[list[uuid.UUID], Field(min_length=1, max_length=500)] = Field(
+        description="1-500 APPROVED_TO_SUBMIT submissions of one unit for this marketplace, in CSV row order."
+    )
