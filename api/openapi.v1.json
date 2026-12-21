@@ -2478,6 +2478,18 @@
         "additionalProperties": false,
         "description": "Decide on the latest version of a project in review. APPROVE needs a fresh MFA step-up (401\n``STEP_UP_REQUIRED`` otherwise) and revokes the project's active delivery links to other versions;\nREQUEST_CHANGES sends the project back to editing for the next revision round.",
         "properties": {
+          "client_requested": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "REQUEST_CHANGES of a studio project linked to a client video: whether the client asked for the round (required there; client rounds count against the video's revision allowance, 409 REVISION_ALLOWANCE_EXCEEDED beyond it). Ignored otherwise.",
+            "title": "Client Requested"
+          },
           "decision": {
             "enum": [
               "APPROVE",
@@ -2689,7 +2701,8 @@
                 "enum": [
                   "VERSION_NOT_APPROVED",
                   "FILE_NOT_READY",
-                  "RIGHTS_NOT_CONFIRMED"
+                  "RIGHTS_NOT_CONFIRMED",
+                  "PAYMENT_REQUIRED"
                 ],
                 "type": "string"
               },
@@ -3831,6 +3844,119 @@
           "purpose"
         ],
         "title": "OriginalUrlIn",
+        "type": "object"
+      },
+      "OverrideGrant": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "START_PRODUCTION_BEFORE_DP",
+              "REVISION_BEYOND_ALLOWANCE",
+              "DELIVER_BEFORE_PAYMENT"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "description": "1-500 characters, one line. Shown on the client project.",
+            "maxLength": 1000,
+            "title": "Reason",
+            "type": "string"
+          },
+          "video_id": {
+            "format": "uuid",
+            "title": "Video Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "video_id",
+          "reason"
+        ],
+        "title": "OverrideGrant",
+        "type": "object"
+      },
+      "OverrideListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OverrideOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "OverrideListOut",
+        "type": "object"
+      },
+      "OverrideOut": {
+        "properties": {
+          "client_project_id": {
+            "format": "uuid",
+            "title": "Client Project Id",
+            "type": "string"
+          },
+          "consumed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the gate it opens used it up; null while unused.",
+            "title": "Consumed At"
+          },
+          "granted_at": {
+            "format": "date-time",
+            "title": "Granted At",
+            "type": "string"
+          },
+          "granted_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "START_PRODUCTION_BEFORE_DP",
+              "REVISION_BEYOND_ALLOWANCE",
+              "DELIVER_BEFORE_PAYMENT"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "video_id": {
+            "format": "uuid",
+            "title": "Video Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "client_project_id",
+          "video_id",
+          "kind",
+          "reason",
+          "granted_by",
+          "granted_at",
+          "consumed_at"
+        ],
+        "title": "OverrideOut",
         "type": "object"
       },
       "OverviewTotals": {
@@ -6531,6 +6657,33 @@
           "project"
         ],
         "title": "RenderRequestedOut",
+        "type": "object"
+      },
+      "ReopenIn": {
+        "additionalProperties": false,
+        "properties": {
+          "client_requested": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required when the studio project is linked to a client video: whether the client asked for the round (counted against the video's revision allowance). Ignored otherwise.",
+            "title": "Client Requested"
+          },
+          "reason": {
+            "maxLength": 2000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ReopenIn",
         "type": "object"
       },
       "ReopenedOut": {
@@ -11345,6 +11498,22 @@
         "title": "StoryboardSpec",
         "type": "object"
       },
+      "StudioProjectLink": {
+        "additionalProperties": false,
+        "properties": {
+          "creative_project_id": {
+            "description": "A studio project of the same unit no video has yet.",
+            "format": "uuid",
+            "title": "Creative Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "creative_project_id"
+        ],
+        "title": "StudioProjectLink",
+        "type": "object"
+      },
       "StudioProjectRefOut": {
         "properties": {
           "id": {
@@ -14935,6 +15104,113 @@
         ]
       }
     },
+    "/api/v1/client-projects/{project_id}/overrides": {
+      "get": {
+        "description": "The project's Owner overrides, newest first, used up or not.",
+        "operationId": "list_overrides_api_v1_client_projects__project_id__overrides_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverrideListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Overrides",
+        "tags": [
+          "clients"
+        ]
+      },
+      "post": {
+        "description": "An Owner override of one gate for one video of an ``OPEN`` project (``clients.overrides.grant`` and a\nstep-up). A retry with the same ``Idempotency-Key`` returns the same override.",
+        "operationId": "grant_override_api_v1_client_projects__project_id__overrides_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OverrideGrant"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverrideOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Grant Override",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
     "/api/v1/client-projects/{project_id}/tasks/{task_id}": {
       "delete": {
         "operationId": "unlink_task_api_v1_client_projects__project_id__tasks__task_id__delete",
@@ -15097,6 +15373,124 @@
           }
         },
         "summary": "Rename Video",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-projects/{project_id}/videos/{video_id}/link-studio-project": {
+      "post": {
+        "description": "Link an existing studio project of the unit to the video, under the same gate as a new one.",
+        "operationId": "link_studio_project_api_v1_client_projects__project_id__videos__video_id__link_studio_project_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Video Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioProjectLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Link Studio Project",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-projects/{project_id}/videos/{video_id}/studio-project": {
+      "post": {
+        "description": "Start the video's production with a new studio project (title of the video, DRAFT brief from the\nquote). Needs ``creative.edit``, an ``OPEN`` project and a verified down payment (409 ``DP_NOT_PAID``) or\nan Owner override; a linked video is 409 ``ALREADY_LINKED``.",
+        "operationId": "create_studio_project_api_v1_client_projects__project_id__videos__video_id__studio_project_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Video Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Studio Project",
         "tags": [
           "clients"
         ]
@@ -17439,7 +17833,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RequiredReasonBody"
+                "$ref": "#/components/schemas/ReopenIn"
               }
             }
           },

@@ -20,10 +20,12 @@ from app.domains.assets.media_urls import MediaUrlService
 from app.domains.assets.uploads import UploadService
 from app.domains.audit.service import AuditWriter
 from app.domains.clients.clients import ClientService
+from app.domains.clients.overrides import OverrideService
 from app.domains.clients.profile import ProfileService
 from app.domains.clients.project_service import ClientProjectService
 from app.domains.clients.quotes import QuoteService
 from app.domains.clients.rate_card import RateCardService
+from app.domains.clients.video_service import ClientVideoService
 from app.domains.creative.briefs import BriefService
 from app.domains.creative.projects import ProjectService
 from app.domains.creative.renders import RenderService
@@ -97,6 +99,8 @@ class Services:
     client_profiles: ProfileService
     client_quotes: QuoteService
     client_projects: ClientProjectService
+    client_videos: ClientVideoService
+    client_overrides: OverrideService
 
     @classmethod
     def build(
@@ -144,6 +148,8 @@ class Services:
         )
         asset_library = AssetLibrary(authorizer=authorizer, clock=clock, media_urls=media_urls)
         stock_items = StockItemService(authorizer=authorizer, clock=clock)
+        creative_projects = ProjectService(authorizer=authorizer, clock=clock, asset_library=asset_library)
+        client_projects = ClientProjectService(authorizer=authorizer, clock=clock)
         return cls(
             settings=settings,
             clock=clock,
@@ -182,7 +188,7 @@ class Services:
             ),
             media_urls=media_urls,
             asset_library=asset_library,
-            creative_projects=ProjectService(authorizer=authorizer, clock=clock, asset_library=asset_library),
+            creative_projects=creative_projects,
             creative_briefs=BriefService(authorizer=authorizer, clock=clock),
             creative_storyboards=StoryboardService(
                 authorizer=authorizer, clock=clock, limits=settings.media_limits
@@ -228,7 +234,13 @@ class Services:
             client_quotes=QuoteService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
-            client_projects=ClientProjectService(authorizer=authorizer, clock=clock),
+            client_projects=client_projects,
+            client_videos=ClientVideoService(
+                authorizer=authorizer, clock=clock, projects=client_projects, studio=creative_projects
+            ),
+            client_overrides=OverrideService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
         )
 
     async def aclose(self) -> None:

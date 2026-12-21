@@ -13,11 +13,16 @@ from typing import Annotated, cast
 from fastapi import APIRouter, Query, status
 
 from app.api.deps import PrincipalDep, ServicesDep, UowDep
+from app.api.v1.client_quotes import IdempotencyKey
 from app.api.v1.client_schemas import (
     ClientRef,
     MilestoneCreate,
     MilestoneOut,
     MilestoneUpdate,
+    OverrideGrant,
+    OverrideKindName,
+    OverrideListOut,
+    OverrideOut,
     ProjectCardOut,
     ProjectClientOut,
     ProjectLifecycleName,
@@ -26,12 +31,15 @@ from app.api.v1.client_schemas import (
     ProjectPageOut,
     ProjectVideoOut,
     RevisionUsageOut,
+    StudioProjectLink,
     StudioProjectRefOut,
     TaskRefOut,
     VersionedCommand,
     VideoRename,
 )
 from app.api.v1.schemas import UserRef
+from app.domains.clients.gates import OverrideKind
+from app.domains.clients.overrides import OverrideView
 from app.domains.clients.pricing import rupiah_text
 from app.domains.clients.project_service import MilestoneChange, ProjectView, VideoView
 from app.domains.clients.projects import ProjectLifecycle
@@ -242,3 +250,82 @@ async def unlink_task(
     view = await services.client_projects.unlink_task(uow, principal, project_id, task_id)
     await uow.commit()
     return project_out(view)
+
+
+@router.post(
+    "/{project_id}/videos/{video_id}/studio-project",
+    response_model=ProjectOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_studio_project(
+    project_id: uuid.UUID, video_id: uuid.UUID, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+) -> ProjectOut:
+    """Start the video's production with a new studio project (title of the video, DRAFT brief from the
+    quote). Needs ``creative.edit``, an ``OPEN`` project and a verified down payment (409 ``DP_NOT_PAID``) or
+    an Owner override; a linked video is 409 ``ALREADY_LINKED``."""
+    view = await services.client_videos.create_studio_project(uow, principal, project_id, video_id)
+    await uow.commit()
+    return project_out(view)
+
+
+@router.post("/{project_id}/videos/{video_id}/link-studio-project", response_model=ProjectOut)
+async def link_studio_project(
+    project_id: uuid.UUID,
+    video_id: uuid.UUID,
+    body: StudioProjectLink,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+) -> ProjectOut:
+    """Link an existing studio project of the unit to the video, under the same gate as a new one."""
+    view = await services.client_videos.link_studio_project(
+        uow, principal, project_id, video_id, body.creative_project_id
+    )
+    await uow.commit()
+    return project_out(view)
+
+
+def override_out(view: OverrideView) -> OverrideOut:
+    return OverrideOut(
+        id=view.id,
+        client_project_id=view.client_project_id,
+        video_id=view.video_id,
+        kind=cast(OverrideKindName, view.kind),
+        reason=view.reason,
+        granted_by=UserRef(id=view.granted_by_id, display_name=view.granted_by_name),
+        granted_at=view.granted_at,
+        consumed_at=view.consumed_at,
+    )
+
+
+@router.get("/{project_id}/overrides", response_model=OverrideListOut)
+async def list_overrides(
+    project_id: uuid.UUID, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+) -> OverrideListOut:
+    """The project's Owner overrides, newest first, used up or not."""
+    overrides = await services.client_overrides.list(uow, principal, project_id)
+    return OverrideListOut(items=[override_out(view) for view in overrides])
+
+
+@router.post("/{project_id}/overrides", response_model=OverrideOut, status_code=status.HTTP_201_CREATED)
+async def grant_override(
+    project_id: uuid.UUID,
+    body: OverrideGrant,
+    idempotency_key: IdempotencyKey,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+) -> OverrideOut:
+    """An Owner override of one gate for one video of an ``OPEN`` project (``clients.overrides.grant`` and a
+    step-up). A retry with the same ``Idempotency-Key`` returns the same override."""
+    view = await services.client_overrides.grant(
+        uow,
+        principal,
+        project_id,
+        kind=OverrideKind(body.kind),
+        video_id=body.video_id,
+        reason=body.reason,
+        idempotency_key=idempotency_key,
+    )
+    await uow.commit()
+    return override_out(view)

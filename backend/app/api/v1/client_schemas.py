@@ -547,3 +547,33 @@ class ProjectOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     version: int
+
+
+OverrideKindName = Literal[
+    "START_PRODUCTION_BEFORE_DP", "REVISION_BEYOND_ALLOWANCE", "DELIVER_BEFORE_PAYMENT"
+]
+
+
+class StudioProjectLink(RequestModel):
+    creative_project_id: uuid.UUID = Field(description="A studio project of the same unit no video has yet.")
+
+
+class OverrideGrant(RequestModel):
+    kind: OverrideKindName
+    video_id: uuid.UUID
+    reason: _Line = Field(description="1-500 characters, one line. Shown on the client project.")
+
+
+class OverrideOut(BaseModel):
+    id: uuid.UUID
+    client_project_id: uuid.UUID
+    video_id: uuid.UUID
+    kind: OverrideKindName
+    reason: str
+    granted_by: UserRef
+    granted_at: datetime
+    consumed_at: datetime | None = Field(description="When the gate it opens used it up; null while unused.")
+
+
+class OverrideListOut(BaseModel):
+    items: list[OverrideOut]

@@ -36,9 +36,9 @@ from app.api.v1.schemas import (
     RenderRequestedOut,
     RenderRequestIn,
     ReopenedOut,
+    ReopenIn,
     ReopeningOut,
     ReopeningPageOut,
-    RequiredReasonBody,
     SelectedAssetListOut,
     SelectedAssetOut,
     SignedUrlOut,
@@ -567,7 +567,13 @@ async def decide_version(
     """Decide on the latest version of a project in review (``creative.approve``). 409
     ``PROJECT_NOT_IN_REVIEW`` or ``VERSION_NOT_LATEST`` when there is nothing to decide on that version."""
     decided = await services.creative_review.decide(
-        uow, principal, project_id, version_id, decision=Decision(body.decision), note=body.note
+        uow,
+        principal,
+        project_id,
+        version_id,
+        decision=Decision(body.decision),
+        note=body.note,
+        client_requested=body.client_requested,
     )
     await uow.commit()
     return DecisionResultOut(
@@ -596,14 +602,16 @@ async def list_decisions(
 @router.post("/{project_id}/reopen", response_model=ReopenedOut)
 async def reopen_project(
     project_id: uuid.UUID,
-    body: RequiredReasonBody,
+    body: ReopenIn,
     principal: PrincipalDep,
     services: ServicesDep,
     uow: UowDep,
 ) -> ReopenedOut:
     """Reopen an approved or delivered project for the next revision round (``creative.approve`` and a
     reason; 409 ``PROJECT_NOT_FINALIZED`` otherwise). It still names the version approved before."""
-    reopened = await services.creative_projects.reopen(uow, principal, project_id, reason=body.reason)
+    reopened = await services.creative_projects.reopen(
+        uow, principal, project_id, reason=body.reason, client_requested=body.client_requested
+    )
     await uow.commit()
     return ReopenedOut(project=project_out(reopened.project), reopening=reopening_out(reopened.reopening))
 

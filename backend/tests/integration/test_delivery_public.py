@@ -44,14 +44,16 @@ LOCKED = "delivery.link.locked"
 FILENAME = "Video profil kedai v1.mp4"  # tests.support.creative.create_project's title, version 1
 
 
+# These tests run in KOPI_RETAIL, a unit without client projects: since Phase 4 a studio project of the
+# Client Services unit delivers only through a paid client video (tests/integration/test_client_gates.py).
 @pytest.fixture
 async def creative(harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]) -> Member:
-    return await member(harness, seed_user, business_units, "kreatif", "creative_operator", "CLIENT_SERVICES")
+    return await member(harness, seed_user, business_units, "kreatif", "creative_operator", "KOPI_RETAIL")
 
 
 @pytest.fixture
 async def owner(harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]) -> Member:
-    return await member(harness, seed_user, business_units, "pemilik", "owner", "CLIENT_SERVICES")
+    return await member(harness, seed_user, business_units, "pemilik", "owner", "KOPI_RETAIL")
 
 
 def _unavailable(response: httpx.Response) -> None:

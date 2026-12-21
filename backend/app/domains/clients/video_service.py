@@ -1,0 +1,229 @@
+"""Linking a client video to its Creative Studio project (docs/phase-4/DESIGN.md section 5.5).
+
+A Creative Operator of the Client Services unit (``creative.edit`` and ``clients.summary.read``) starts a
+video's production in one of two ways:
+* ``create_studio_project``: a new studio project in the video's unit, titled like the video, with a DRAFT
+  brief made from the video title and the quote's scope (cut to the brief's field limits; the operator edits
+  it before approving it);
+* ``link_studio_project``: an existing studio project of the same unit that no video has yet.
+Either needs an ``OPEN`` client project and the production gate (``gates.require_production``). A video links
+one studio project and a studio project one video, once (409 ``ALREADY_LINKED``); a studio project of another
+unit, or none, is 404. Audit ``client.video.studio_linked`` names the ids, whether the project was created and
+the override the gate used, if any.
+"""
+
+from __future__ import annotations
+
+import uuid
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.clock import Clock
+from app.core.errors import Conflict, NotFound
+from app.domains.audit.unit_of_work import UnitOfWork
+from app.domains.clients.gates import require_production
+from app.domains.clients.project_service import ClientProjectService, ProjectView, project_event
+from app.domains.clients.projects import PROJECT_RESOURCE_TYPE
+from app.domains.clients.units import require_permission, visible
+from app.domains.creative.briefs import (
+    AUDIENCE_MAX_LENGTH,
+    OBJECTIVE_MAX_LENGTH,
+    BriefContent,
+    add_brief_version,
+    validate_brief,
+)
+from app.domains.creative.profiles import RenderProfile
+from app.domains.creative.projects import NewProject, ProjectService
+from app.domains.identity.authz import Authorizer
+from app.domains.identity.policy import Permission
+from app.domains.identity.principal import Principal
+from app.infrastructure.models import (
+    Client,
+    ClientOverride,
+    ClientProject,
+    ClientProjectVideo,
+    ClientQuoteLine,
+    ClientQuoteVersion,
+    CreativeProject,
+)
+
+BRIEF_DURATION_SECONDS = 30  # a starting point the operator changes in the brief
+
+
+def _already_linked() -> Conflict:
+    return Conflict("The video or the studio project is already linked.", code="ALREADY_LINKED")
+
+
+class ClientVideoService:
+    def __init__(
+        self,
+        *,
+        authorizer: Authorizer,
+        clock: Clock,
+        projects: ClientProjectService,
+        studio: ProjectService,
+    ) -> None:
+        self._authorizer = authorizer
+        self._clock = clock
+        self._projects = projects
+        self._studio = studio
+
+    async def create_studio_project(
+        self, uow: UnitOfWork, principal: Principal, project_id: uuid.UUID, video_id: uuid.UUID
+    ) -> ProjectView:
+        session = uow.session
+        project, video = await self._video(
+            session, principal, project_id, video_id, "client.video.start_production"
+        )
+        if video.creative_project_id is not None:
+            raise _already_linked()
+        override = await require_production(session, video, project, now=self._clock.now())
+        created = await self._studio.create(
+            uow, principal, NewProject(business_unit_id=project.business_unit_id, title=video.title)
+        )
+        studio = await session.get(CreativeProject, created.id)
+        if studio is None:  # pragma: no cover - made in this transaction
+            raise NotFound()
+        content = validate_brief(await _first_brief(session, project, video))
+        await add_brief_version(
+            session, studio, content, author_id=principal.user_id, run_id=None, now=self._clock.now()
+        )
+        await self._link(uow, principal, project, video, studio, created=True, override=override)
+        return await self._projects.view(session, principal, project)
+
+    async def link_studio_project(
+        self,
+        uow: UnitOfWork,
+        principal: Principal,
+        project_id: uuid.UUID,
+        video_id: uuid.UUID,
+        creative_project_id: uuid.UUID,
+    ) -> ProjectView:
+        session = uow.session
+        project, video = await self._video(
+            session, principal, project_id, video_id, "client.video.link_studio"
+        )
+        if video.creative_project_id is not None:
+            raise _already_linked()
+        studio = (
+            await session.execute(
+                select(CreativeProject)
+                .where(
+                    CreativeProject.id == creative_project_id,
+                    CreativeProject.business_unit_id == project.business_unit_id,
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if studio is None:
+            raise NotFound()
+        if await session.scalar(
+            select(ClientProjectVideo.id).where(ClientProjectVideo.creative_project_id == studio.id)
+        ):
+            raise _already_linked()
+        override = await require_production(session, video, project, now=self._clock.now())
+        await self._link(uow, principal, project, video, studio, created=False, override=override)
+        return await self._projects.view(session, principal, project)
+
+    async def _video(
+        self,
+        session: AsyncSession,
+        principal: Principal,
+        project_id: uuid.UUID,
+        video_id: uuid.UUID,
+        action: str,
+    ) -> tuple[ClientProject, ClientProjectVideo]:
+        """The client project and its video, both locked (lock order: the client project, its video, then the
+        studio project), when the principal may start studio work in the project's unit."""
+        project = await visible(
+            session,
+            principal,
+            ClientProject,
+            project_id,
+            Permission.CLIENTS_SUMMARY_READ,
+            authorizer=self._authorizer,
+            action=action,
+            for_update=True,
+        )
+        await require_permission(
+            principal,
+            project,
+            Permission.CREATIVE_EDIT,
+            resource_type=PROJECT_RESOURCE_TYPE,
+            authorizer=self._authorizer,
+            action=action,
+        )
+        video = (
+            await session.execute(
+                select(ClientProjectVideo)
+                .where(ClientProjectVideo.id == video_id, ClientProjectVideo.client_project_id == project.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+        if video is None:
+            raise NotFound()
+        return project, video
+
+    async def _link(
+        self,
+        uow: UnitOfWork,
+        principal: Principal,
+        project: ClientProject,
+        video: ClientProjectVideo,
+        studio: CreativeProject,
+        *,
+        created: bool,
+        override: ClientOverride | None,
+    ) -> None:
+        session = uow.session
+        now = self._clock.now()
+        video.creative_project_id = studio.id
+        video.linked_by = principal.user_id
+        video.linked_at = now
+        video.updated_at = now
+        video.version += 1
+        try:
+            async with session.begin_nested():
+                await session.flush()
+        except IntegrityError:
+            # Another video linked the same studio project at the same time.
+            raise _already_linked() from None
+        uow.record(
+            project_event(
+                principal,
+                project,
+                "client.video.studio_linked",
+                {
+                    "video_id": str(video.id),
+                    "creative_project_id": str(studio.id),
+                    "created": created,
+                    "override_id": None if override is None else str(override.id),
+                },
+            )
+        )
+
+
+async def _first_brief(
+    session: AsyncSession, project: ClientProject, video: ClientProjectVideo
+) -> BriefContent:
+    """The DRAFT brief of a studio project made from the video: the video title and the quote's scope."""
+    scope = await session.scalar(
+        select(ClientQuoteVersion.scope)
+        .join(ClientQuoteLine, ClientQuoteLine.version_id == ClientQuoteVersion.id)
+        .where(ClientQuoteLine.id == video.source_quote_line_id)
+    )
+    client_name = await session.scalar(select(Client.display_name).where(Client.id == project.client_id))
+    objective = video.title if not scope else f"{video.title}\n\n{scope}"
+    return BriefContent(
+        objective=objective[:OBJECTIVE_MAX_LENGTH].rstrip(),
+        audience=(client_name or project.title)[:AUDIENCE_MAX_LENGTH].strip(),
+        key_messages=(video.title,),
+        target_duration_seconds=BRIEF_DURATION_SECONDS,
+        profile=RenderProfile.LANDSCAPE_1080P.value,
+    )
+
+
+__all__ = ["ClientVideoService"]

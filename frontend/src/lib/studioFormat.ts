@@ -128,6 +128,7 @@ export const DELIVERY_BLOCK_LABELS: Record<string, string> = {
   VERSION_NOT_APPROVED: 'proyek tidak lagi menyetujui versi ini',
   FILE_NOT_READY: 'file versi ini tidak tersedia',
   RIGHTS_NOT_CONFIRMED: 'hak pakai salah satu input belum dikonfirmasi',
+  PAYMENT_REQUIRED: 'proyek klien belum lunas',
 };
 
 /** Why a link was revoked: by hand, or because another version was approved. */
@@ -262,6 +263,11 @@ const STUDIO_ERRORS: Record<string, string> = {
   RIGHTS_NOT_CONFIRMED:
     'Hak pakai setiap input versi yang disetujui harus dikonfirmasi lebih dulu. Konfirmasi di Asset Library, lalu buat link lagi.',
   DELIVERY_LINK_LIMIT: 'Proyek ini sudah punya 10 link aktif. Cabut salah satu sebelum membuat yang baru.',
+  // Client gates (Phase 4).
+  PAYMENT_REQUIRED: 'Proyek klien belum lunas: file final menunggu semua invoice dibayar, atau override Owner.',
+  CLIENT_PROJECT_REQUIRED:
+    'Proyek studio di unit Client Services dikirim lewat video klien. Tautkan ke video proyek klien dulu.',
+  PROJECT_NOT_OPEN: 'Proyek klien sudah ditutup atau dibatalkan.',
 };
 
 export function describeStudioError(error: unknown): string {

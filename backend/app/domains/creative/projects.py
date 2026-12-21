@@ -43,6 +43,7 @@ from app.domains.assets.library import AssetLibrary
 from app.domains.assets.views import AssetView, user_names
 from app.domains.audit.service import ActorType, AuditEvent, Outcome
 from app.domains.audit.unit_of_work import UnitOfWork
+from app.domains.clients.gates import check_revision
 from app.domains.creative.status import (
     CONTENT_LOCKED,
     ProjectStatus,
@@ -444,9 +445,16 @@ class ProjectService:
 
     # ------------------------------------------------------------------ reopening
     async def reopen(
-        self, uow: UnitOfWork, principal: Principal, project_id: uuid.UUID, *, reason: str
+        self,
+        uow: UnitOfWork,
+        principal: Principal,
+        project_id: uuid.UUID,
+        *,
+        reason: str,
+        client_requested: bool | None = None,
     ) -> Reopened:
-        """Reopen an approved or delivered project for the next revision round."""
+        """Reopen an approved or delivered project for the next revision round. A project linked to a client
+        video says whether the client asked for it, and client rounds are held to the video's allowance."""
         reason = _clean_reason(reason)
         project = await changeable_project(
             uow.session,
@@ -464,6 +472,7 @@ class ProjectService:
         require_transition(project.status, ProjectStatus.EDITING)
         revision_round = next_revision_round(project.revision_round)
         now = self._clock.now()
+        revision = await check_revision(uow.session, project, client_requested=client_requested, now=now)
         status_from = project.status
         project.status = ProjectStatus.EDITING.value
         project.revision_round = revision_round
@@ -479,6 +488,7 @@ class ProjectService:
             reason=reason,
             reopened_by=principal.user_id,
             created_at=now,
+            client_requested=revision.client_requested,
         )
         uow.session.add(reopening)
         await uow.session.flush()
@@ -493,6 +503,8 @@ class ProjectService:
                     "status_to": project.status,
                     "revision_round": revision_round,
                     "approved_version_id": str(project.approved_version_id),
+                    "client_requested": revision.client_requested,
+                    "override_id": None if revision.override is None else str(revision.override.id),
                 },
             )
         )

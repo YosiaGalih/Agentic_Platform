@@ -32,25 +32,27 @@ from tests.support.media import Factory
 BIDI = "\u202e"  # RIGHT-TO-LEFT OVERRIDE, built from an escape (make unicode-scan)
 
 
+# These tests run in KOPI_RETAIL, a unit without client projects: since Phase 4 a studio project of the
+# Client Services unit delivers only through a paid client video (tests/integration/test_client_gates.py).
 @pytest.fixture
 async def creative(harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]) -> Member:
-    return await member(harness, seed_user, business_units, "kreatif", "creative_operator", "CLIENT_SERVICES")
+    return await member(harness, seed_user, business_units, "kreatif", "creative_operator", "KOPI_RETAIL")
 
 
 @pytest.fixture
 async def owner(harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]) -> Member:
-    return await member(harness, seed_user, business_units, "pemilik", "owner", "CLIENT_SERVICES")
+    return await member(harness, seed_user, business_units, "pemilik", "owner", "KOPI_RETAIL")
 
 
 @pytest.fixture
 async def admin(harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]) -> Member:
     """Manages deliveries in its own unit only (deliveries.manage, unit scope)."""
-    return await member(harness, seed_user, business_units, "admin", "administrator", "CLIENT_SERVICES")
+    return await member(harness, seed_user, business_units, "admin", "administrator", "KOPI_RETAIL")
 
 
 @pytest.fixture
 async def viewer(harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]) -> Member:
-    return await member(harness, seed_user, business_units, "pengamat", "viewer_auditor", "CLIENT_SERVICES")
+    return await member(harness, seed_user, business_units, "pengamat", "viewer_auditor", "KOPI_RETAIL")
 
 
 @pytest.fixture
@@ -133,6 +135,7 @@ async def test_a_link_is_made_for_the_approved_version_and_shown_once(
                 "max_downloads": 5,
                 "status_from": "APPROVED",
                 "status_to": "DELIVERED",
+                "client_override_id": None,  # Phase 4: an Owner override this link used up
             },
         )
     ]

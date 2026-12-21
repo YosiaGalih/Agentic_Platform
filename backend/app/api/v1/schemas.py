@@ -441,6 +441,14 @@ class RequiredReasonBody(RequestModel):
     reason: Annotated[str, Field(max_length=2000), _single_line(500)]
 
 
+class ReopenIn(RequiredReasonBody):
+    client_requested: bool | None = Field(
+        default=None,
+        description="Required when the studio project is linked to a client video: whether the client asked "
+        "for the round (counted against the video's revision allowance). Ignored otherwise.",
+    )
+
+
 class AgentControlsOut(BaseModel):
     all_runs_paused: bool
     reason: str | None
@@ -1073,6 +1081,12 @@ class DecisionIn(RequestModel):
 
     decision: DecisionName
     note: Annotated[str, Field(max_length=4000), _multi_line(1000)] | None = None
+    client_requested: bool | None = Field(
+        default=None,
+        description="REQUEST_CHANGES of a studio project linked to a client video: whether the client asked "
+        "for the round (required there; client rounds count against the video's revision allowance, 409 "
+        "REVISION_ALLOWANCE_EXCEEDED beyond it). Ignored otherwise.",
+    )
 
 
 class DecisionOut(BaseModel):
@@ -1124,7 +1138,9 @@ class ReopenedOut(BaseModel):
 
 # ---------------------------------------------------------------------- delivery (Task 15)
 DeliveryLinkStateName = Literal["ACTIVE", "EXPIRED", "USED_UP", "LOCKED", "REVOKED"]
-DeliveryLinkBlockName = Literal["VERSION_NOT_APPROVED", "FILE_NOT_READY", "RIGHTS_NOT_CONFIRMED"]
+DeliveryLinkBlockName = Literal[
+    "VERSION_NOT_APPROVED", "FILE_NOT_READY", "RIGHTS_NOT_CONFIRMED", "PAYMENT_REQUIRED"
+]
 RevokeReasonName = Literal["MANUAL", "SUPERSEDED"]
 
 

@@ -10,7 +10,9 @@
   - ``APPROVE`` also needs a fresh MFA step-up (the Phase 1 mechanism; 401 ``STEP_UP_REQUIRED``). The project
     becomes ``APPROVED`` naming the version, and its active delivery links to other versions are revoked
     (``SUPERSEDED``, one audit event each).
-  - ``REQUEST_CHANGES``: the project goes back to ``EDITING`` for the next revision round.
+  - ``REQUEST_CHANGES``: the project goes back to ``EDITING`` for the next revision round. For a project
+    linked to a client video (Phase 4) it says whether the client asked for the round
+    (``client_requested``), and client rounds are held to the video's allowance (``clients/gates.py``).
   The project row is locked first, so of two decisions made at once one is made and the other finds the
   project out of review (409). The order of answers: 404, 403, 401 (approval), 404 (version), 409.
 * ``creative.read`` lists the project's decisions, newest first.
@@ -38,6 +40,7 @@ from app.core.pagination import decode_cursor, encode_cursor
 from app.core.text import TextRejected, clean_multi_line
 from app.domains.assets.views import user_names
 from app.domains.audit.unit_of_work import UnitOfWork
+from app.domains.clients.gates import RevisionRound, check_revision
 from app.domains.creative.projects import (
     ProjectView,
     changeable_project,
@@ -259,6 +262,7 @@ class ReviewService:
         *,
         decision: Decision,
         note: str | None,
+        client_requested: bool | None = None,
     ) -> Decided:
         action = "creative.review.decide"
         text = _note(note)
@@ -285,6 +289,12 @@ class ReviewService:
         if await session.scalar(select(ReviewDecision.id).where(ReviewDecision.version_id == version.id)):
             raise Conflict("This version has already been decided.", code="VERSION_ALREADY_DECIDED")
         now = self._clock.now()
+        # A new round of a studio project linked to a client video counts against its allowance (Phase 4).
+        revision = (
+            await check_revision(session, project, client_requested=client_requested, now=now)
+            if decision is Decision.REQUEST_CHANGES
+            else RevisionRound(client_requested=None, override=None)
+        )
         reviewed_round = project.revision_round
         superseded = 0
         if decision is Decision.APPROVE:
@@ -309,6 +319,7 @@ class ReviewService:
             # When the session last proved MFA: within the step-up window for an approval (checked above).
             decision_mfa_at=principal.session.auth_time if principal.session.mfa_authenticated else None,
             created_at=now,
+            client_requested=revision.client_requested,
         )
         session.add(record)
         await session.flush()
@@ -327,6 +338,8 @@ class ReviewService:
                     "status_to": project.status,
                     "step_up": decision is Decision.APPROVE,
                     "superseded_links": superseded,
+                    "client_requested": revision.client_requested,
+                    "override_id": None if revision.override is None else str(revision.override.id),
                 },
             )
         )

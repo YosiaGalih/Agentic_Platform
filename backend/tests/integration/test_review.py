@@ -37,25 +37,27 @@ NOTE = "Logo kurang besar di detik terakhir"
 REASON = "Klien minta warna logo diganti"
 
 
+# These tests run in KOPI_RETAIL, a unit without client projects: since Phase 4 a studio project of the
+# Client Services unit delivers only through a paid client video (tests/integration/test_client_gates.py).
 @pytest.fixture
 async def creative(harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]) -> Member:
-    return await member(harness, seed_user, business_units, "kreatif", "creative_operator", "CLIENT_SERVICES")
+    return await member(harness, seed_user, business_units, "kreatif", "creative_operator", "KOPI_RETAIL")
 
 
 @pytest.fixture
 async def owner(harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]) -> Member:
-    return await member(harness, seed_user, business_units, "pemilik", "owner", "CLIENT_SERVICES")
+    return await member(harness, seed_user, business_units, "pemilik", "owner", "KOPI_RETAIL")
 
 
 @pytest.fixture
 async def admin(harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]) -> Member:
     """Approves in its own unit only (creative.approve, unit scope)."""
-    return await member(harness, seed_user, business_units, "admin", "administrator", "CLIENT_SERVICES")
+    return await member(harness, seed_user, business_units, "admin", "administrator", "KOPI_RETAIL")
 
 
 @pytest.fixture
 async def viewer(harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]) -> Member:
-    return await member(harness, seed_user, business_units, "pengamat", "viewer_auditor", "CLIENT_SERVICES")
+    return await member(harness, seed_user, business_units, "pengamat", "viewer_auditor", "KOPI_RETAIL")
 
 
 @pytest.fixture
@@ -373,6 +375,8 @@ async def test_approving_the_latest_version_needs_a_fresh_step_up(
                 "status_to": "APPROVED",
                 "step_up": True,
                 "superseded_links": 0,
+                "client_requested": None,  # Phase 4: set on a round of a client video's studio project
+                "override_id": None,
             },
         )
     ]
@@ -552,6 +556,8 @@ async def test_reopening_an_approved_project_records_why(
                 "status_to": "EDITING",
                 "revision_round": 1,
                 "approved_version_id": str(version),
+                "client_requested": None,  # Phase 4: set only for a studio project of a client video
+                "override_id": None,
             },
         )
     ]

@@ -217,7 +217,7 @@ class ClientProjectService:
 
     async def get(self, uow: UnitOfWork, principal: Principal, project_id: uuid.UUID) -> ProjectView:
         project = await self._visible(uow.session, principal, project_id, "client.project.get")
-        return await self._view(uow.session, principal, project)
+        return await self.view(uow.session, principal, project)
 
     # ------------------------------------------------------------------ videos
     async def rename_video(
@@ -265,7 +265,7 @@ class ClientProjectService:
             video.version += 1
             video.updated_at = self._clock.now()
             await session.flush()
-        return await self._view(session, principal, project)
+        return await self.view(session, principal, project)
 
     # ------------------------------------------------------------------ milestones
     async def add_milestone(
@@ -309,7 +309,7 @@ class ClientProjectService:
                 {"milestone_id": str(milestone.id), "change": "ADDED"},
             )
         )
-        return await self._view(session, principal, project)
+        return await self.view(session, principal, project)
 
     async def update_milestone(
         self,
@@ -364,7 +364,7 @@ class ClientProjectService:
                     {"milestone_id": str(milestone.id), "change": "UPDATED", "fields": fields},
                 )
             )
-        return await self._view(session, principal, project)
+        return await self.view(session, principal, project)
 
     # ------------------------------------------------------------------ closing
     async def complete(
@@ -375,7 +375,7 @@ class ClientProjectService:
         self._require_open(project)
         if project.version != expected_version:
             raise _version_conflict("client project")
-        view = await self._view(session, principal, project)
+        view = await self.view(session, principal, project)
         if not view.all_paid or not view.videos or any(video.stage not in _FINISHED for video in view.videos):
             raise Conflict(
                 "Every video must be approved and every invoice paid before the project is closed.",
@@ -389,7 +389,7 @@ class ClientProjectService:
         project.version += 1
         await session.flush()
         uow.record(project_event(principal, project, "client.project.completed", {}))
-        return await self._view(session, principal, project)
+        return await self.view(session, principal, project)
 
     # ------------------------------------------------------------------ task links
     async def link_task(
@@ -404,7 +404,7 @@ class ClientProjectService:
         # between two projects (the project row itself is locked, so links to one project come one at a time).
         link = await _link_of(session, task.id)
         if link is not None and link.client_project_id == project.id:
-            return await self._view(session, principal, project)
+            return await self.view(session, principal, project)
         if link is not None and not (link.client_id == project.client_id and link.client_project_id is None):
             raise _task_already_linked()
         if link is not None:  # linked to this project's client only: it now names the project too
@@ -429,10 +429,10 @@ class ClientProjectService:
         except IntegrityError:
             raced = await _link_of(session, task.id)
             if raced is not None and raced.client_project_id == project.id:
-                return await self._view(session, principal, project)
+                return await self.view(session, principal, project)
             raise _task_already_linked() from None
         uow.record(project_event(principal, project, "client.task.linked", {"task_id": str(task.id)}))
-        return await self._view(session, principal, project)
+        return await self.view(session, principal, project)
 
     async def unlink_task(
         self, uow: UnitOfWork, principal: Principal, project_id: uuid.UUID, task_id: uuid.UUID
@@ -449,7 +449,7 @@ class ClientProjectService:
         if removed.scalar_one_or_none() is None:
             raise NotFound()
         uow.record(project_event(principal, project, "client.task.unlinked", {"task_id": str(task.id)}))
-        return await self._view(session, principal, project)
+        return await self.view(session, principal, project)
 
     # ------------------------------------------------------------------ helpers
     async def _visible(
@@ -520,7 +520,8 @@ class ClientProjectService:
         if project.lifecycle != ProjectLifecycle.OPEN.value:
             raise _project_not_open()
 
-    async def _view(self, session: AsyncSession, principal: Principal, project: ClientProject) -> ProjectView:
+    async def view(self, session: AsyncSession, principal: Principal, project: ClientProject) -> ProjectView:
+        """The project page of a project the caller has already read under ``clients.summary.read``."""
         return (await self._views(session, principal, [project], with_tasks=True))[0]
 
     async def _views(

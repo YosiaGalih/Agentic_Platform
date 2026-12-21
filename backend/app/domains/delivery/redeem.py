@@ -44,6 +44,7 @@ from app.domains.assets.media_urls import MediaUrlService
 from app.domains.assets.views import SignedUrl
 from app.domains.audit.service import ActorType, AuditEvent, AuditWriter, Outcome
 from app.domains.audit.unit_of_work import UnitOfWork
+from app.domains.clients.gates import redeem_refusals
 from app.domains.creative.versions import output_filename
 from app.domains.delivery.links import MAX_FAILED_ATTEMPTS, LinkState, input_rights, link_state
 from app.domains.delivery.tokens import secret_matches, truncate_ip
@@ -67,6 +68,7 @@ class DenyReason(StrEnum):
     SUPERSEDED = "superseded"  # the project approves another version now
     NOT_READY = "not_ready"  # the version has no clean file
     RIGHTS_NOT_CONFIRMED = "rights_not_confirmed"
+    PAYMENT_REQUIRED = "payment_required"  # its client project is not paid (Phase 4, clients/gates.py)
 
 
 _STATE_REASON = {
@@ -198,6 +200,8 @@ class RedeemService:
                 raise _Refused(DenyReason.NOT_READY)
             if not (await input_rights(session, version.id)).all_confirmed:
                 raise _Refused(DenyReason.RIGHTS_NOT_CONFIRMED)
+            if link.id in await redeem_refusals(session, [link]):
+                raise _Refused(DenyReason.PAYMENT_REQUIRED)
             link.download_count += 1
             link.last_redeemed_at = now
             link.version += 1

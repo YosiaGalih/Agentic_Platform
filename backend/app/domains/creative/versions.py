@@ -36,6 +36,7 @@ from app.core.pagination import decode_cursor, encode_cursor
 from app.domains.assets.media_urls import MediaUrlService, UrlPurpose
 from app.domains.assets.views import SignedUrl, user_names
 from app.domains.audit.unit_of_work import UnitOfWork
+from app.domains.clients.gates import FinalFilePurpose, require_final_file
 from app.domains.creative.projects import require_permission, visible_project
 from app.domains.creative.renders import input_versions
 from app.domains.creative.storyboard import StoryboardSpec
@@ -211,6 +212,11 @@ class VersionService:
         ).scalar_one_or_none()
         if asset is None or version is None:
             raise NotFound()
+        if purpose is UrlPurpose.DOWNLOAD:
+            # The full-resolution file of a studio project linked to an unpaid client video (Phase 4).
+            await require_final_file(
+                uow, principal, project, purpose=FinalFilePurpose.DOWNLOAD, now=self._clock.now()
+            )
         return await self._media_urls.issue(
             uow,
             principal,
