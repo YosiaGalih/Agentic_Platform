@@ -14,6 +14,7 @@ from app.api.v1 import (
     client_payments,
     client_projects,
     client_quotes,
+    client_refunds,
     client_settings,
     clients,
     creative_projects,
@@ -59,6 +60,7 @@ for module in (
     client_projects,
     client_invoices,
     client_payments,
+    client_refunds,
     client_files,
 ):
     api_router.include_router(module.router)

@@ -28,6 +28,7 @@ from app.api.v1.client_schemas import (
     PreviewOut,
     PreviewRetry,
     PreviewStatusName,
+    ProjectCancel,
     ProjectCardOut,
     ProjectClientOut,
     ProjectLifecycleName,
@@ -235,6 +236,26 @@ async def complete_project(
 ) -> ProjectOut:
     view = await services.client_projects.complete(
         uow, principal, project_id, expected_version=body.expected_version
+    )
+    await uow.commit()
+    return project_out(view)
+
+
+@router.post("/{project_id}/cancel", response_model=ProjectOut)
+async def cancel_project(
+    project_id: uuid.UUID,
+    body: ProjectCancel,
+    idempotency_key: IdempotencyKey,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+) -> ProjectOut:
+    """The Owner with a recent step-up (401 ``STEP_UP_REQUIRED``); refused while a payment waits for
+    verification (409 ``PAYMENT_PENDING``). Unpaid invoices become ``VOID``, partly paid ones ``CLOSED``; the
+    delivery links of its videos are revoked; the down payment stays with the business and refunds go through
+    ``/client-refunds``. A retry with the same key returns the cancelled project."""
+    view = await services.client_cancellation.cancel(
+        uow, principal, project_id, reason=body.reason, idempotency_key=idempotency_key
     )
     await uow.commit()
     return project_out(view)

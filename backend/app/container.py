@@ -19,6 +19,7 @@ from app.domains.assets.library import AssetLibrary
 from app.domains.assets.media_urls import MediaUrlService
 from app.domains.assets.uploads import UploadService
 from app.domains.audit.service import AuditWriter
+from app.domains.clients.cancellation import CancellationService
 from app.domains.clients.clients import ClientService
 from app.domains.clients.invoices import InvoiceService
 from app.domains.clients.overrides import OverrideService
@@ -30,6 +31,7 @@ from app.domains.clients.proofs import ProofService
 from app.domains.clients.quotes import QuoteService
 from app.domains.clients.rate_card import RateCardService
 from app.domains.clients.receipts import ReceiptService
+from app.domains.clients.refunds import RefundService
 from app.domains.clients.video_service import ClientVideoService
 from app.domains.creative.briefs import BriefService
 from app.domains.creative.projects import ProjectService
@@ -111,6 +113,8 @@ class Services:
     client_files: ProofService
     client_payments: PaymentService
     client_receipts: ReceiptService
+    client_cancellation: CancellationService
+    client_refunds: RefundService
 
     @classmethod
     def build(
@@ -260,6 +264,15 @@ class Services:
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
             client_receipts=ReceiptService(authorizer=authorizer, clock=clock),
+            client_cancellation=CancellationService(
+                authorizer=authorizer,
+                clock=clock,
+                has_fresh_mfa=sessions.has_fresh_mfa,
+                projects=client_projects,
+            ),
+            client_refunds=RefundService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
         )
 
     async def aclose(self) -> None:

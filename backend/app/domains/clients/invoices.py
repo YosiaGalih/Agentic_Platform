@@ -1,8 +1,7 @@
 """Client invoices (docs/phase-4/DESIGN.md sections 5.7, 6, 11 and 13).
 
 * Issued by a holder of ``clients.invoices.issue`` (Sales/CS, Finance, the Owner) from an ``ACCEPTED`` quote
-of
-  an ``OPEN`` client project: a base quote is invoiced as ``DP`` and ``FINAL``, an additional quote as one
+  of an ``OPEN`` client project: a base quote is invoiced as ``DP`` and ``FINAL``, an additional quote as one
   ``ADDITIONAL`` invoice. The amount is never typed: the accepted version's ``dp_amount``, ``final_amount`` or
   ``total`` (computed by ``pricing.py`` when the version was priced). A zero amount is 409
   ``NOTHING_TO_INVOICE``; a kind that already has an invoice that is not ``VOID`` is 409 ``INVOICE_EXISTS``.

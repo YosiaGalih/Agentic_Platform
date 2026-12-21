@@ -48,6 +48,9 @@ CONFIRMED = "CONFIRMED"
 class RevokeReason(StrEnum):
     MANUAL = "MANUAL"  # someone holding deliveries.manage revoked it (Task 15)
     SUPERSEDED = "SUPERSEDED"  # another version of the project was approved
+    PROJECT_CANCELLED = (
+        "PROJECT_CANCELLED"  # its client project was cancelled (Phase 4, clients/cancellation.py)
+    )
 
 
 class LinkState(StrEnum):
@@ -67,6 +70,7 @@ class LinkBlock(StrEnum):
     FILE_NOT_READY = "FILE_NOT_READY"  # the version has no clean file
     RIGHTS_NOT_CONFIRMED = "RIGHTS_NOT_CONFIRMED"  # an input's rights are not CONFIRMED now
     PAYMENT_REQUIRED = "PAYMENT_REQUIRED"  # its client project is not paid (Phase 4, clients/gates.py)
+    PROJECT_CANCELLED = "PROJECT_CANCELLED"  # its client project was cancelled (Phase 4, clients/gates.py)
 
 
 READY_SCAN_STATUS = "CLEAN"
@@ -164,7 +168,7 @@ async def blocked_links(
         if scan_status == READY_SCAN_STATUS and storage_key is not None
     }
     rights = await versions_input_rights(session, version_ids)
-    unpaid = await redeem_refusals(session, active)
+    refusals = await redeem_refusals(session, active)
     blocked: dict[uuid.UUID, LinkBlock] = {}
     for link in active:
         if approved.get(link.project_id) != link.version_id:
@@ -173,8 +177,8 @@ async def blocked_links(
             blocked[link.id] = LinkBlock.FILE_NOT_READY
         elif not rights[link.version_id].all_confirmed:
             blocked[link.id] = LinkBlock.RIGHTS_NOT_CONFIRMED
-        elif link.id in unpaid:
-            blocked[link.id] = LinkBlock.PAYMENT_REQUIRED
+        elif link.id in refusals:
+            blocked[link.id] = LinkBlock(refusals[link.id].value)
     return blocked
 
 

@@ -836,3 +836,61 @@ class ReceiptOut(BaseModel):
 class ReceiptPageOut(BaseModel):
     items: list[ReceiptOut]
     next_cursor: str | None
+
+
+# ---------------------------------------------------------------------- cancellation and refunds
+RefundStatusName = Literal["REQUESTED", "APPROVED", "COMPLETED", "REJECTED", "CANCELLED"]
+
+
+class ProjectCancel(RequestModel):
+    reason: _Line = Field(description="1-500 characters, one line.")
+
+
+class RefundCreate(RequestModel):
+    client_project_id: uuid.UUID = Field(description="A CANCELLED client project.")
+    amount: Money = Field(
+        description="More than 0 and at most the cash verified on the project less its refunds REQUESTED, "
+        "APPROVED or COMPLETED."
+    )
+    reason: _Line = Field(description="1-500 characters, one line.")
+
+
+class RefundReason(RequestModel):
+    reason: _Line = Field(description="1-500 characters, one line.")
+
+
+class RefundComplete(RequestModel):
+    paid_on: date = Field(
+        description="The day the transfer was made (Jakarta); not after today nor before the approval."
+    )
+    bank_reference: _Line = Field(description="1-100 characters: the bank's reference of the transfer.")
+
+
+class RefundOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    project: ProjectRefOut
+    client: ClientRef
+    amount: Money
+    currency_code: Literal["IDR"]
+    reason: str
+    status: RefundStatusName
+    requested_by: UserRef
+    requested_at: datetime
+    decided_by: UserRef | None = Field(description="Who approved or rejected it (the Owner, with a step-up).")
+    decided_at: datetime | None
+    reject_reason: str | None
+    completed_by: UserRef | None
+    completed_at: datetime | None
+    paid_on: date | None
+    bank_reference: str | None
+    cancelled_by: UserRef | None
+    cancelled_at: datetime | None
+    cancel_reason: str | None
+    updated_at: datetime
+    version: int
+
+
+class RefundPageOut(BaseModel):
+    items: list[RefundOut]
+    next_cursor: str | None

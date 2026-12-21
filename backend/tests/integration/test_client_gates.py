@@ -628,7 +628,8 @@ async def test_a_completed_project_still_delivers_and_a_cancelled_one_never(
         uuid.UUID(project["id"]),
         sales.user.id,
     )
-    assert (await create_link(owner.client, studio["id"])).status_code == 201
+    created = await create_link(owner.client, studio["id"])
+    assert created.status_code == 201
 
     await admin_db.execute(
         "UPDATE app.client_projects SET lifecycle = 'CANCELLED', completed_by = NULL, completed_at = NULL, "
@@ -639,6 +640,14 @@ async def test_a_completed_project_still_delivers_and_a_cancelled_one_never(
     )
     assert error_of(await create_link(owner.client, studio["id"])) == (409, "PROJECT_NOT_OPEN")
     assert error_of(await download(owner, studio, version, "DOWNLOAD")) == (409, "PROJECT_NOT_OPEN")
+    listed = (await owner.client.get(f"{PROJECTS}/{studio['id']}/deliveries")).json()["items"]
+    assert [(item["id"], item["state"], item["blocked_reason"]) for item in listed] == [
+        (
+            created.json()["link"]["id"],
+            "ACTIVE",
+            "PROJECT_CANCELLED",
+        )  # not "payment required": nothing is owed
+    ]
     assert [denial[:3] for denial in await gate_denials(admin_db, owner)] == [
         ("PROJECT_NOT_OPEN", "FINAL_FILE", "LINK"),
         ("PROJECT_NOT_OPEN", "FINAL_FILE", "DOWNLOAD"),

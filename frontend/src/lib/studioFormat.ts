@@ -129,12 +129,14 @@ export const DELIVERY_BLOCK_LABELS: Record<string, string> = {
   FILE_NOT_READY: 'file versi ini tidak tersedia',
   RIGHTS_NOT_CONFIRMED: 'hak pakai salah satu input belum dikonfirmasi',
   PAYMENT_REQUIRED: 'proyek klien belum lunas',
+  PROJECT_CANCELLED: 'proyek klien dibatalkan',
 };
 
-/** Why a link was revoked: by hand, or because another version was approved. */
+/** Why a link was revoked: by hand, because another version was approved, or its client project was cancelled. */
 export const REVOKE_REASON_LABELS: Record<string, string> = {
   MANUAL: 'dicabut manual',
   SUPERSEDED: 'digantikan oleh versi yang baru disetujui',
+  PROJECT_CANCELLED: 'proyek klien dibatalkan',
 };
 
 /** Where a delivery link may be made (the approved version; the API checks again). */

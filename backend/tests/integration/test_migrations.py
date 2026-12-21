@@ -232,7 +232,8 @@ def _removed(after: dict[str, Any], before: dict[str, Any], key: str) -> set[tup
 async def test_0006_adds_client_objects_and_rolls_back(scratch_database: TestDatabase) -> None:
     """The client migration leaves every Phase 0-3 table as it was, except four Phase 2 tables that gain
     exactly the columns and constraints of section 8 (who asked for a revision, the override of a delivery
-    link, the new media job kinds), and its downgrade leaves the schema exactly as 0005 left it."""
+    link and its revoke reason PROJECT_CANCELLED, the new media job kinds), and its downgrade leaves the
+    schema exactly as 0005 left it."""
     url, admin = scratch_database.migrator_url, scratch_database.admin_url
     await asyncio.to_thread(run_migrations, url, "0005_stock_video")
     before = await _schema_of(admin)
@@ -250,9 +251,13 @@ async def test_0006_adds_client_objects_and_rolls_back(scratch_database: TestDat
         ("review_decisions", "client_requested"),
     }
     assert _removed(extended, before_extended, "columns") == set()
-    assert _removed(extended, before_extended, "constraints") == {("app.media_jobs", "media_jobs_kind_check")}
+    assert _removed(extended, before_extended, "constraints") == {
+        ("app.media_jobs", "media_jobs_kind_check"),
+        ("app.delivery_links", "delivery_links_revoke_reason_check"),
+    }
     assert _added(extended, before_extended, "constraints") == {
         ("app.media_jobs", "media_jobs_kind_check"),
+        ("app.delivery_links", "delivery_links_revoke_reason_check"),  # + PROJECT_CANCELLED
         ("app.delivery_links", "uq_delivery_links_client_override"),
         ("app.delivery_links", "fk_delivery_links_client_override_same_unit"),
     }

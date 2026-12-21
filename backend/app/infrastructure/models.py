@@ -1133,6 +1133,8 @@ class ClientProject(Base):
     cancelled_at: Mapped[datetime | None] = _ts()
     cancel_reason: Mapped[str | None] = mapped_column(String(500))
     cancel_step_up_at: Mapped[datetime | None] = _ts()
+    cancel_idempotency_key: Mapped[str | None] = mapped_column(String(100))
+    cancel_request_fingerprint: Mapped[str | None] = mapped_column(CHAR(64))
     created_by: Mapped[uuid.UUID] = _uuid()
     created_at: Mapped[datetime] = _ts()
     updated_at: Mapped[datetime] = _ts()

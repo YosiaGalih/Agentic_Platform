@@ -816,14 +816,21 @@ export interface DeliveryLink {
   label: string | null;
   state: DeliveryLinkState | string;
   /** For an ACTIVE link, what refuses every download now beyond the link itself (the redeem's own checks). */
-  blocked_reason: 'VERSION_NOT_APPROVED' | 'FILE_NOT_READY' | 'RIGHTS_NOT_CONFIRMED' | 'PAYMENT_REQUIRED' | string | null;
+  blocked_reason:
+    | 'VERSION_NOT_APPROVED'
+    | 'FILE_NOT_READY'
+    | 'RIGHTS_NOT_CONFIRMED'
+    | 'PAYMENT_REQUIRED'
+    | 'PROJECT_CANCELLED'
+    | string
+    | null;
   expires_at: string;
   max_downloads: number;
   download_count: number;
   failed_attempts: number;
   locked_at: string | null;
   revoked_at: string | null;
-  revoke_reason: 'MANUAL' | 'SUPERSEDED' | string | null;
+  revoke_reason: 'MANUAL' | 'SUPERSEDED' | 'PROJECT_CANCELLED' | string | null;
   revoked_by: UserRef | null;
   last_redeemed_at: string | null;
   created_by: UserRef;

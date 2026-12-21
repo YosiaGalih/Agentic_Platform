@@ -2702,7 +2702,8 @@
                   "VERSION_NOT_APPROVED",
                   "FILE_NOT_READY",
                   "RIGHTS_NOT_CONFIRMED",
-                  "PAYMENT_REQUIRED"
+                  "PAYMENT_REQUIRED",
+                  "PROJECT_CANCELLED"
                 ],
                 "type": "string"
               },
@@ -2788,7 +2789,8 @@
               {
                 "enum": [
                   "MANUAL",
-                  "SUPERSEDED"
+                  "SUPERSEDED",
+                  "PROJECT_CANCELLED"
                 ],
                 "type": "string"
               },
@@ -4963,6 +4965,22 @@
           "asset_version_id"
         ],
         "title": "PreviewRetry",
+        "type": "object"
+      },
+      "ProjectCancel": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "description": "1-500 characters, one line.",
+            "maxLength": 1000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ProjectCancel",
         "type": "object"
       },
       "ProjectCardOut": {
@@ -7636,6 +7654,304 @@
           "expires_in_seconds"
         ],
         "title": "RedeemOut",
+        "type": "object"
+      },
+      "RefundComplete": {
+        "additionalProperties": false,
+        "properties": {
+          "bank_reference": {
+            "description": "1-100 characters: the bank's reference of the transfer.",
+            "maxLength": 1000,
+            "title": "Bank Reference",
+            "type": "string"
+          },
+          "paid_on": {
+            "description": "The day the transfer was made (Jakarta); not after today nor before the approval.",
+            "format": "date",
+            "title": "Paid On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "paid_on",
+          "bank_reference"
+        ],
+        "title": "RefundComplete",
+        "type": "object"
+      },
+      "RefundCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "description": "More than 0 and at most the cash verified on the project less its refunds REQUESTED, APPROVED or COMPLETED.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "client_project_id": {
+            "description": "A CANCELLED client project.",
+            "format": "uuid",
+            "title": "Client Project Id",
+            "type": "string"
+          },
+          "reason": {
+            "description": "1-500 characters, one line.",
+            "maxLength": 1000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_project_id",
+          "amount",
+          "reason"
+        ],
+        "title": "RefundCreate",
+        "type": "object"
+      },
+      "RefundOut": {
+        "properties": {
+          "amount": {
+            "description": "Whole rupiah as a string, e.g. \"1500000\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "bank_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Reference"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "cancel_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Reason"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
+          "cancelled_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "client": {
+            "$ref": "#/components/schemas/ClientRef"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "completed_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "currency_code": {
+            "const": "IDR",
+            "title": "Currency Code",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who approved or rejected it (the Owner, with a step-up)."
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "paid_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid On"
+          },
+          "project": {
+            "$ref": "#/components/schemas/ProjectRefOut"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "reject_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reject Reason"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "status": {
+            "enum": [
+              "REQUESTED",
+              "APPROVED",
+              "COMPLETED",
+              "REJECTED",
+              "CANCELLED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "project",
+          "client",
+          "amount",
+          "currency_code",
+          "reason",
+          "status",
+          "requested_by",
+          "requested_at",
+          "decided_by",
+          "decided_at",
+          "reject_reason",
+          "completed_by",
+          "completed_at",
+          "paid_on",
+          "bank_reference",
+          "cancelled_by",
+          "cancelled_at",
+          "cancel_reason",
+          "updated_at",
+          "version"
+        ],
+        "title": "RefundOut",
+        "type": "object"
+      },
+      "RefundPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RefundOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "RefundPageOut",
+        "type": "object"
+      },
+      "RefundReason": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "description": "1-500 characters, one line.",
+            "maxLength": 1000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "RefundReason",
         "type": "object"
       },
       "RenderJobOut": {
@@ -17146,6 +17462,71 @@
         ]
       }
     },
+    "/api/v1/client-projects/{project_id}/cancel": {
+      "post": {
+        "description": "The Owner with a recent step-up (401 ``STEP_UP_REQUIRED``); refused while a payment waits for\nverification (409 ``PAYMENT_PENDING``). Unpaid invoices become ``VOID``, partly paid ones ``CLOSED``; the\ndelivery links of its videos are revoked; the down payment stays with the business and refunds go through\n``/client-refunds``. A retry with the same key returns the cancelled project.",
+        "operationId": "cancel_project_api_v1_client_projects__project_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectCancel"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Project",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
     "/api/v1/client-projects/{project_id}/complete": {
       "post": {
         "operationId": "complete_project_api_v1_client_projects__project_id__complete_post",
@@ -19106,6 +19487,427 @@
           }
         },
         "summary": "Receipt Pdf",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-refunds": {
+      "get": {
+        "description": "Newest first.",
+        "operationId": "list_refunds_api_v1_client_refunds_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "client_project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Client Project Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "REQUESTED",
+                    "APPROVED",
+                    "COMPLETED",
+                    "REJECTED",
+                    "CANCELLED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Refunds",
+        "tags": [
+          "clients"
+        ]
+      },
+      "post": {
+        "description": "Waits for the Owner's approval; a retry with the same key returns the same refund.",
+        "operationId": "request_refund_api_v1_client_refunds_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Request Refund",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-refunds/{refund_id}": {
+      "get": {
+        "operationId": "get_refund_api_v1_client_refunds__refund_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "refund_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Refund Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Refund",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-refunds/{refund_id}/approve": {
+      "post": {
+        "description": "The Owner, not the requester (the global Owner excepted), with a recent step-up.",
+        "operationId": "approve_refund_api_v1_client_refunds__refund_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "refund_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Refund Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Refund",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-refunds/{refund_id}/cancel": {
+      "post": {
+        "description": "An approved refund that was not transferred after all.",
+        "operationId": "cancel_refund_api_v1_client_refunds__refund_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "refund_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Refund Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundReason"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Refund",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-refunds/{refund_id}/complete": {
+      "post": {
+        "description": "Records a transfer made outside the application; the application never sends money.",
+        "operationId": "complete_refund_api_v1_client_refunds__refund_id__complete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "refund_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Refund Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundComplete"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Complete Refund",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-refunds/{refund_id}/reject": {
+      "post": {
+        "operationId": "reject_refund_api_v1_client_refunds__refund_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "refund_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Refund Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundReason"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject Refund",
         "tags": [
           "clients"
         ]

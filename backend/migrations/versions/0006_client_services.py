@@ -55,6 +55,8 @@ OVERRIDE_KINDS = "'START_PRODUCTION_BEFORE_DP','REVISION_BEYOND_ALLOWANCE','DELI
 MESSAGE_KINDS = "'QUOTE_COVER','INVOICE_REMINDER','PROJECT_UPDATE','PREVIEW_COVER','CLARIFICATION'"
 OLD_MEDIA_JOB_KINDS = "'INGEST', 'RENDER', 'PURGE'"
 MEDIA_JOB_KINDS = "'INGEST', 'RENDER', 'PURGE', 'SCAN_DOCUMENT', 'RENDER_PREVIEW'"
+OLD_REVOKE_REASONS = "'MANUAL', 'SUPERSEDED'"
+REVOKE_REASONS = "'MANUAL', 'SUPERSEDED', 'PROJECT_CANCELLED'"
 
 
 def _text(column: str, low: int, high: int) -> str:
@@ -581,6 +583,8 @@ def _create_project_tables() -> None:
             cancelled_at timestamptz,
             cancel_reason varchar(500) CHECK ({_optional("cancel_reason", 500)}),
             cancel_step_up_at timestamptz,
+            cancel_idempotency_key varchar(100) CHECK (cancel_idempotency_key {IDEMPOTENCY_KEY}),
+            cancel_request_fingerprint char(64) CHECK (cancel_request_fingerprint {SHA256}),
             created_by uuid NOT NULL REFERENCES app.users (id) ON DELETE RESTRICT,
             created_at timestamptz NOT NULL,
             updated_at timestamptz NOT NULL,
@@ -601,6 +605,11 @@ def _create_project_tables() -> None:
                 AND (cancelled_at IS NULL) = (cancelled_by IS NULL)
                 AND (cancelled_at IS NULL) = (cancel_reason IS NULL)
                 AND (cancelled_at IS NULL) = (cancel_step_up_at IS NULL)
+            ),
+            -- A cancellation through the API keeps its Idempotency-Key, so a retry gets the same answer.
+            CONSTRAINT ck_client_projects_cancel_key CHECK (
+                (cancel_idempotency_key IS NULL) = (cancel_request_fingerprint IS NULL)
+                AND (cancel_idempotency_key IS NULL OR cancelled_at IS NOT NULL)
             )
         )
         """
@@ -1101,6 +1110,12 @@ def _alter_phase2_tables() -> None:
         "FOREIGN KEY (client_override_id, business_unit_id) "
         "REFERENCES app.client_overrides (id, business_unit_id) ON DELETE RESTRICT"
     )
+    # Cancelling a client project revokes the active links of its videos (section 5.13), with its own reason.
+    op.execute("ALTER TABLE app.delivery_links DROP CONSTRAINT delivery_links_revoke_reason_check")
+    op.execute(
+        "ALTER TABLE app.delivery_links ADD CONSTRAINT delivery_links_revoke_reason_check "
+        f"CHECK (revoke_reason IN ({REVOKE_REASONS}))"
+    )
     # Two media jobs: scan an uploaded proof, render a watermarked preview. Both name a target and a unit.
     op.execute("ALTER TABLE app.media_jobs DROP CONSTRAINT media_jobs_kind_check")
     op.execute(
@@ -1498,7 +1513,8 @@ def _runtime_grants(role: str) -> list[str]:
         f"GRANT SELECT, INSERT ON app.client_quote_transitions TO {r}",
         f"GRANT SELECT, INSERT ON app.client_projects TO {r}",
         "GRANT UPDATE (lifecycle, completed_by, completed_at, cancelled_by, cancelled_at, cancel_reason, "
-        f"cancel_step_up_at, updated_at, version) ON app.client_projects TO {r}",
+        "cancel_step_up_at, cancel_idempotency_key, cancel_request_fingerprint, updated_at, version) "
+        f"ON app.client_projects TO {r}",
         f"GRANT SELECT, INSERT ON app.client_project_videos TO {r}",
         "GRANT UPDATE (title, creative_project_id, linked_by, linked_at, updated_at, version) "
         f"ON app.client_project_videos TO {r}",
@@ -1576,6 +1592,12 @@ def downgrade() -> None:
     op.execute("ALTER TABLE app.media_jobs DROP CONSTRAINT media_jobs_kind_check")
     op.execute(
         f"ALTER TABLE app.media_jobs ADD CONSTRAINT media_jobs_kind_check CHECK (kind IN ({OLD_MEDIA_JOB_KINDS}))"
+    )
+    op.execute("UPDATE app.delivery_links SET revoke_reason = 'MANUAL' WHERE revoke_reason = 'PROJECT_CANCELLED'")
+    op.execute("ALTER TABLE app.delivery_links DROP CONSTRAINT delivery_links_revoke_reason_check")
+    op.execute(
+        "ALTER TABLE app.delivery_links ADD CONSTRAINT delivery_links_revoke_reason_check "
+        f"CHECK (revoke_reason IN ({OLD_REVOKE_REASONS}))"
     )
     op.execute(
         "ALTER TABLE app.delivery_links DROP CONSTRAINT IF EXISTS fk_delivery_links_client_override_same_unit"

@@ -17,7 +17,9 @@
   can be sent a new link.
 * Redeem (``redeem_refusals``): the public redeem checks the final-file gate again, except for links of
   unlinked studio projects (made before Phase 4) and links made with an override; a cancelled project
-  refuses every link.
+  refuses every link (``PROJECT_CANCELLED``, which the link list shows staff apart from ``PAYMENT_REQUIRED``).
+* A cancelled project takes no client-requested revision round (409 ``PROJECT_NOT_OPEN``); internal rounds
+  are still recorded.
 
 An override row is locked (``FOR UPDATE``) before it is used up, so two requests never use one override.
 Every refused gate is audited ``client.gate.denied`` in its own transaction, because the refused request
@@ -69,6 +71,14 @@ class Gate(StrEnum):
     PRODUCTION = "PRODUCTION"
     REVISION = "REVISION"
     FINAL_FILE = "FINAL_FILE"
+
+
+class RedeemRefusal(StrEnum):
+    """Why the final-file gate refuses a link's redeem (``redeem_refusals``); delivery/links.py shows staff
+    the same value as the link's ``LinkBlock``."""
+
+    PAYMENT_REQUIRED = "PAYMENT_REQUIRED"
+    PROJECT_CANCELLED = "PROJECT_CANCELLED"
 
 
 GATE_DENIED_ACTION = "client.gate.denied"
@@ -232,6 +242,18 @@ async def check_revision(
         raise ValidationFailed(field_errors=[FieldError(field="client_requested", code="required")])
     if not client_requested:
         return RevisionRound(client_requested=False, override=None)
+    if linked.project.lifecycle == ProjectLifecycle.CANCELLED.value:
+        # The client cancelled: no round is theirs any more (an internal round is still recorded above).
+        raise await _refused(
+            uow,
+            principal,
+            project_not_open(),
+            gate=Gate.REVISION,
+            business_unit_id=linked.project.business_unit_id,
+            project=linked.project,
+            video=linked.video,
+            creative_project=creative_project,
+        )
     usage = await revision_usage(session, linked.video.id)
     if usage.used + 1 <= usage.allowance:
         return RevisionRound(client_requested=True, override=None)
@@ -323,10 +345,13 @@ async def require_final_file(
     return override
 
 
-async def redeem_refusals(session: AsyncSession, links: Sequence[DeliveryLink]) -> set[uuid.UUID]:
-    """The links among ``links`` whose redeem the final-file gate refuses now. Two queries for any number."""
+async def redeem_refusals(
+    session: AsyncSession, links: Sequence[DeliveryLink]
+) -> dict[uuid.UUID, RedeemRefusal]:
+    """The links among ``links`` whose redeem the final-file gate refuses now, and why. Two queries for any
+    number."""
     if not links:
-        return set()
+        return {}
     rows = (
         await session.execute(
             select(ClientProjectVideo.creative_project_id, ClientProject.id, ClientProject.lifecycle)
@@ -336,20 +361,20 @@ async def redeem_refusals(session: AsyncSession, links: Sequence[DeliveryLink]) 
     ).all()
     clients = {studio_id: (project_id, lifecycle) for studio_id, project_id, lifecycle in rows}
     money = await money_states(session, {project_id for project_id, _ in clients.values()})
-    refused: set[uuid.UUID] = set()
+    refused: dict[uuid.UUID, RedeemRefusal] = {}
     for link in links:
         client = clients.get(link.project_id)
         if client is None:
             continue  # an unlinked studio project's links keep working
         project_id, lifecycle = client
         if lifecycle == ProjectLifecycle.CANCELLED.value:
-            refused.add(link.id)
+            refused[link.id] = RedeemRefusal.PROJECT_CANCELLED
         elif link.client_override_id is not None:
             continue
         else:
             state = money.get(project_id)
             if state is None or not state.all_paid:
-                refused.add(link.id)
+                refused[link.id] = RedeemRefusal.PAYMENT_REQUIRED
     return refused
 
 
@@ -384,6 +409,7 @@ __all__ = [
     "Gate",
     "LinkedVideo",
     "OverrideKind",
+    "RedeemRefusal",
     "RevisionRound",
     "check_revision",
     "open_override",

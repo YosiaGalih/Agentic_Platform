@@ -1139,9 +1139,9 @@ class ReopenedOut(BaseModel):
 # ---------------------------------------------------------------------- delivery (Task 15)
 DeliveryLinkStateName = Literal["ACTIVE", "EXPIRED", "USED_UP", "LOCKED", "REVOKED"]
 DeliveryLinkBlockName = Literal[
-    "VERSION_NOT_APPROVED", "FILE_NOT_READY", "RIGHTS_NOT_CONFIRMED", "PAYMENT_REQUIRED"
+    "VERSION_NOT_APPROVED", "FILE_NOT_READY", "RIGHTS_NOT_CONFIRMED", "PAYMENT_REQUIRED", "PROJECT_CANCELLED"
 ]
-RevokeReasonName = Literal["MANUAL", "SUPERSEDED"]
+RevokeReasonName = Literal["MANUAL", "SUPERSEDED", "PROJECT_CANCELLED"]
 
 
 class DeliveryIn(RequestModel):

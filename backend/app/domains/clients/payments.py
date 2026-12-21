@@ -19,7 +19,9 @@
   hold verification up: it rests on the bank statement.
 * Rejected by a verifier with a reason (no money moves, so the recording person may reject their own entry).
 * Reversed by a verifier other than the one who verified it (the Owner excepted), with a reason and a step-up;
-  its receipt becomes ``VOID`` and keeps its number. A verified payment is never edited.
+  its receipt becomes ``VOID`` and keeps its number. A verified payment is never edited. On a cancelled
+  project (its invoice ``ISSUED`` or ``CLOSED``) the reversal is refused while the refunds asked for would be
+  more than the cash left (409 ``REFUND_EXCEEDS_PAID``, ``refunds.py``).
 * The withholding slip number (and its file) may come later: added once by a verifier (409
   ``WITHHOLDING_REF_SET``).
 * Read with ``clients.invoices.read``. Audit ``client.payment.recorded|verified|rejected|reversed|
@@ -55,6 +57,7 @@ from app.domains.audit.unit_of_work import UnitOfWork
 from app.domains.clients.invoices import InvoiceState
 from app.domains.clients.numbering import jakarta_today
 from app.domains.clients.pricing import applied, rupiah_text, withholding_reference
+from app.domains.clients.projects import ProjectLifecycle
 from app.domains.clients.proofs import ProofPurpose, ScanStatus
 from app.domains.clients.receipts import (
     ReceiptStatus,
@@ -63,6 +66,7 @@ from app.domains.clients.receipts import (
     receipt_issued_event,
     receipt_of,
 )
+from app.domains.clients.refunds import exceeds_paid, refundable
 from app.domains.clients.text import CLIENT_NOTE_MAX, clean_line, clean_note, clean_reason
 from app.domains.clients.units import require_permission, visible
 from app.domains.identity.authz import Authorizer
@@ -671,8 +675,9 @@ class PaymentService:
         if not self._has_fresh_mfa(principal):
             log.info("step_up_required", action=action)
             raise StepUpRequired()
-        if invoice.state != InvoiceState.ISSUED.value:
-            raise _not_open()  # a cancelled project's payments are settled by its refund
+        if invoice.state not in (InvoiceState.ISSUED.value, InvoiceState.CLOSED.value):
+            raise _not_open()
+        await self._keep_refunds_covered(session, invoice, payment)
         now = self._clock.now()
         payment.status = PaymentState.REVERSED.value
         payment.reversed_by = principal.user_id
@@ -713,6 +718,28 @@ class PaymentService:
                 )
             )
         return (await payment_views(session, [payment]))[0]
+
+    @staticmethod
+    async def _keep_refunds_covered(
+        session: AsyncSession, invoice: ClientInvoice, payment: ClientPayment
+    ) -> None:
+        """On a cancelled project, the refunds asked for stay within the cash still received once ``payment``
+        is reversed (409 ``REFUND_EXCEEDS_PAID``). The project row is locked only then, after the invoice and
+        the payment: a cancellation takes the project first but stops before the invoices of a project already
+        cancelled, and a refund request takes only the project, so the orders never cross."""
+        lifecycle = await session.scalar(
+            select(ClientProject.lifecycle).where(ClientProject.id == invoice.client_project_id)
+        )
+        if lifecycle != ProjectLifecycle.CANCELLED.value:
+            return
+        await session.execute(
+            select(ClientProject.id)
+            .where(ClientProject.id == invoice.client_project_id)
+            .with_for_update(key_share=True)
+        )
+        left = await refundable(session, invoice.client_project_id, without_payment=payment.id)
+        if left < 0:
+            raise exceeds_paid(left)
 
     # ------------------------------------------------------------------ withholding slip
     async def add_withholding_ref(
