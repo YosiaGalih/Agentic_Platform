@@ -176,12 +176,38 @@ class BusinessUnitList(BaseModel):
 
 
 # ---------------------------------------------------------------------- office
+class ClientCardsOut(BaseModel):
+    """Client Services counts; a card is null for a reader without the permission that acts on it."""
+
+    quotes_pending_approval: int | None = Field(
+        description="Quotes waiting for approval (clients.quotes.approve)."
+    )
+    payments_pending_verification: int | None = Field(
+        description="Payments to verify (clients.payments.verify)."
+    )
+    refunds_pending_approval: int | None = Field(description="Refunds to decide (clients.refunds.approve).")
+    withholding_refs_missing: int | None = Field(
+        description=(
+            "Verified payments with PPh 23 withheld and no bukti potong number (clients.payments.verify)."
+        )
+    )
+    receivables_overdue: int | None = Field(
+        description="Issued invoices past their due date that still ask for money (clients.reports.read)."
+    )
+    milestones_overdue: int | None = Field(
+        description="Open milestones of open projects past their date (clients.summary.read)."
+    )
+
+
 class UnitOverviewOut(BaseModel):
     id: uuid.UUID
     code: str
     name: str
     task_counts: dict[str, int]
     open_task_count: int
+    client_cards: ClientCardsOut | None = Field(
+        default=None, description="Client Services units only, when the reader holds a permission for a card."
+    )
 
 
 class OverviewTotals(BaseModel):

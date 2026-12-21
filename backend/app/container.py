@@ -32,6 +32,7 @@ from app.domains.clients.quotes import QuoteService
 from app.domains.clients.rate_card import RateCardService
 from app.domains.clients.receipts import ReceiptService
 from app.domains.clients.refunds import RefundService
+from app.domains.clients.reports import ReportService as ClientReportService
 from app.domains.clients.video_service import ClientVideoService
 from app.domains.creative.briefs import BriefService
 from app.domains.creative.projects import ProjectService
@@ -115,6 +116,7 @@ class Services:
     client_receipts: ReceiptService
     client_cancellation: CancellationService
     client_refunds: RefundService
+    client_reports: ClientReportService
 
     @classmethod
     def build(
@@ -273,6 +275,7 @@ class Services:
             client_refunds=RefundService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
+            client_reports=ClientReportService(authorizer=authorizer, clock=clock),
         )
 
     async def aclose(self) -> None:

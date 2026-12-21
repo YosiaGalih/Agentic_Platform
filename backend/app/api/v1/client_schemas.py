@@ -894,3 +894,79 @@ class RefundOut(BaseModel):
 class RefundPageOut(BaseModel):
     items: list[RefundOut]
     next_cursor: str | None
+
+
+# ---------------------------------------------------------------------- reports (Task 14)
+SignedMoney = Annotated[
+    str,
+    Field(pattern=r"^(0|-?[1-9][0-9]{0,10})$", description='Whole rupiah, may be negative, e.g. "-200000".'),
+]
+AgeBucketName = Literal["NOT_DUE", "D1_30", "D31_60", "D61_90", "D90_PLUS"]
+ReportMonth = Annotated[str, Field(pattern=r"^20[0-9]{2}-(0[1-9]|1[0-2])$", description="YYYY-MM")]
+
+
+class ReceivableRowOut(BaseModel):
+    invoice_id: uuid.UUID
+    client: ClientRef
+    number: str
+    due_on: date
+    days_overdue: int = Field(description="Days from the due date to as_of; 0 until the due day has passed.")
+    bucket: AgeBucketName
+    outstanding: Money = Field(description="The amount less cash and PPh 23 of the VERIFIED payments.")
+
+
+class ReceivableTotalsOut(BaseModel):
+    NOT_DUE: Money
+    D1_30: Money
+    D31_60: Money
+    D61_90: Money
+    D90_PLUS: Money
+    ALL: Money
+
+
+class ReceivableClientOut(BaseModel):
+    id: uuid.UUID
+    display_name: str
+    outstanding: Money
+
+
+class ReceivablesOut(BaseModel):
+    business_unit_id: uuid.UUID
+    as_of: date
+    rows: list[ReceivableRowOut] = Field(description="By client name, then due date.")
+    totals: ReceivableTotalsOut
+    clients: list[ReceivableClientOut]
+
+
+class CashFlowTotalsOut(BaseModel):
+    cash_in: Money = Field(description="Cash of VERIFIED payments, by the day it was received.")
+    withholding: Money = Field(description="PPh 23 the clients withheld on those payments.")
+    withholding_without_ref: Money = Field(description="The part of it without a bukti potong number yet.")
+    refunds: Money = Field(description="COMPLETED refunds, by the day they were paid.")
+    net: SignedMoney = Field(description="cash_in less refunds; withheld tax is not cash.")
+
+
+class CashFlowRowOut(CashFlowTotalsOut):
+    month: ReportMonth
+
+
+class CashFlowOut(BaseModel):
+    business_unit_id: uuid.UUID
+    from_month: ReportMonth
+    to_month: ReportMonth
+    rows: list[CashFlowRowOut] = Field(description="Every month of the range, in order.")
+    totals: CashFlowTotalsOut
+
+
+class PipelineRowOut(BaseModel):
+    month: ReportMonth = Field(description="The month the quote was created, in Jakarta.")
+    status: QuoteStatusName
+    count: int
+    total: Money = Field(description="The sum of the quotes' current version totals.")
+
+
+class PipelineOut(BaseModel):
+    business_unit_id: uuid.UUID
+    from_month: ReportMonth
+    to_month: ReportMonth
+    rows: list[PipelineRowOut] = Field(description="Only months and statuses that have quotes.")

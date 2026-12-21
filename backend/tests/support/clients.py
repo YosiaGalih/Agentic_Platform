@@ -6,7 +6,7 @@ import hashlib
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -327,9 +327,11 @@ async def seed_invoice(
     amount: Decimal | str,
     issued_by: uuid.UUID,
     state: str = "ISSUED",
+    due_on: date | None = None,
 ) -> uuid.UUID:
     """An invoice of ``quote_id``'s project as Task 11 will issue it (number, PDF file row), inserted
-    directly: ``state`` ISSUED, VOID (with its reason and step-up) or CLOSED."""
+    directly: ``state`` ISSUED, VOID (with its reason and step-up) or CLOSED. ``due_on`` (default today)
+    is fixed at insert, as the guard trigger keeps an issued invoice's dates; it is issued 14 days before."""
     quote = await admin_db.fetchrow(
         "SELECT q.business_unit_id, q.current_version_id, v.profile_id, COALESCE(q.client_project_id, "
         "(SELECT p.id FROM app.client_projects p WHERE p.base_quote_id = q.id)) AS client_project_id "
@@ -359,8 +361,9 @@ async def seed_invoice(
         "quote_version_id, amount, currency_code, issued_on, due_on, state, profile_id, pdf_file_id, "
         "issued_by, issued_at, voided_by, voided_at, void_reason, void_step_up_at, closed_at, "
         "idempotency_key, request_fingerprint, updated_at) "
-        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'IDR', current_date, current_date, $9, $10, $11, $12, "
-        "now(), $13, $14, $15, $14, $16, $17, $18, now())",
+        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'IDR', COALESCE($19::date - 14, current_date), "
+        "COALESCE($19::date, current_date), $9, $10, $11, $12, now(), $13, $14, $15, $14, $16, $17, $18, "
+        "now())",
         invoice_id,
         unit,
         f"INV/2026/{count + 1:04d}",
@@ -379,6 +382,7 @@ async def seed_invoice(
         None if state != "CLOSED" else now,
         f"invoice-{invoice_id}",
         hashlib.sha256(invoice_id.bytes).hexdigest(),
+        due_on,
     )
     return invoice_id
 
@@ -392,9 +396,12 @@ async def seed_payment(
     status: str = "VERIFIED",
     recorded_by: uuid.UUID,
     verified_by: uuid.UUID | None = None,
+    received_on: date | None = None,
+    withholding_ref: str | None = None,
 ) -> uuid.UUID:
     """A payment as Task 12 will record it, inserted directly: PENDING_VERIFICATION, VERIFIED (by
-    ``verified_by``, with a bank reference), REJECTED or REVERSED (verified first)."""
+    ``verified_by``, with a bank reference), REJECTED or REVERSED (verified first). ``received_on`` defaults
+    to today; ``withholding_ref`` is the bukti potong number, added by the checker."""
     unit = await admin_db.fetchval(
         "SELECT business_unit_id FROM app.client_invoices WHERE id = $1", invoice_id
     )
@@ -405,9 +412,12 @@ async def seed_payment(
         "INSERT INTO app.client_payments (id, business_unit_id, invoice_id, cash_amount, withholding_amount, "
         "currency_code, received_on, method, status, recorded_by, recorded_at, verified_by, verified_at, "
         "verify_step_up_at, bank_reference, rejected_by, rejected_at, reject_reason, reversed_by, "
-        "reversed_at, reverse_reason, reverse_step_up_at, idempotency_key, request_fingerprint, updated_at) "
-        "VALUES ($1, $2, $3, $4, $5, 'IDR', current_date, 'BANK_TRANSFER', $6, $7, now(), "
-        "$8, $9, $9, $10, $11, $12, $13, $14, $15, $16, $15, $17, $18, now())",
+        "reversed_at, reverse_reason, reverse_step_up_at, idempotency_key, request_fingerprint, updated_at, "
+        "withholding_ref, withholding_ref_added_by, withholding_ref_added_at) "
+        "VALUES ($1, $2, $3, $4, $5, 'IDR', COALESCE($19::date, current_date), 'BANK_TRANSFER', $6, $7, "
+        "now(), $8, $9, $9, $10, $11, $12, $13, $14, $15, $16, $15, $17, $18, now(), "
+        "$20::varchar, CASE WHEN $20::varchar IS NULL THEN NULL ELSE $21::uuid END, "
+        "CASE WHEN $20::varchar IS NULL THEN NULL ELSE now() END)",
         payment_id,
         unit,
         invoice_id,
@@ -426,8 +436,58 @@ async def seed_payment(
         "Dana ditarik bank" if status == "REVERSED" else None,
         f"payment-{payment_id}",
         hashlib.sha256(payment_id.bytes).hexdigest(),
+        received_on,
+        withholding_ref,
+        checker,
     )
     return payment_id
+
+
+async def seed_refund(
+    admin_db: asyncpg.Connection,
+    client_project_id: str | uuid.UUID,
+    *,
+    amount: Decimal | str,
+    status: str,
+    requested_by: uuid.UUID,
+    decided_by: uuid.UUID,
+    paid_on: date | None = None,
+) -> uuid.UUID:
+    """A refund as Task 13 records it, inserted directly: REQUESTED, APPROVED, REJECTED, COMPLETED (paid on
+    ``paid_on``) or CANCELLED."""
+    project_id = uuid.UUID(str(client_project_id))
+    unit = await admin_db.fetchval(
+        "SELECT business_unit_id FROM app.client_projects WHERE id = $1", project_id
+    )
+    refund_id, now = uuid.uuid4(), datetime.now(UTC)
+    decided, completed = status != "REQUESTED", status == "COMPLETED"
+    await admin_db.execute(
+        "INSERT INTO app.client_refunds (id, business_unit_id, client_project_id, amount, currency_code, "
+        "reason, status, requested_by, requested_at, decided_by, decided_at, step_up_at, reject_reason, "
+        "completed_by, completed_at, paid_on, bank_reference, cancelled_by, cancelled_at, cancel_reason, "
+        "idempotency_key, request_fingerprint, updated_at) "
+        "VALUES ($1, $2, $3, $4, 'IDR', 'DP dikembalikan', $5, $6, now(), $7, $8, $8, $9, $10, $11, $12, "
+        "$13, $14, $15, $16, $17, $18, now())",
+        refund_id,
+        unit,
+        project_id,
+        Decimal(amount),
+        status,
+        requested_by,
+        decided_by if decided else None,
+        now if decided else None,
+        "Tidak disetujui" if status == "REJECTED" else None,
+        decided_by if completed else None,
+        now if completed else None,
+        (paid_on or now.date()) if completed else None,
+        f"RF-{refund_id.hex[:12]}" if completed else None,
+        decided_by if status == "CANCELLED" else None,
+        now if status == "CANCELLED" else None,
+        "Transfer batal" if status == "CANCELLED" else None,
+        f"refund-{refund_id}",
+        hashlib.sha256(refund_id.bytes).hexdigest(),
+    )
+    return refund_id
 
 
 @asynccontextmanager

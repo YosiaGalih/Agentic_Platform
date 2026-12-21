@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import asdict
 from typing import Annotated
 
 from fastapi import APIRouter, Query
@@ -12,6 +13,7 @@ from app.api.v1.schemas import (
     ActivityItemOut,
     ActivityPageOut,
     AgentsOverviewOut,
+    ClientCardsOut,
     OfficeOverviewOut,
     OverviewTotals,
     RosterEntryOut,
@@ -37,6 +39,7 @@ async def overview(
                 name=u.unit.name,
                 task_counts=u.task_counts,
                 open_task_count=u.open_task_count,
+                client_cards=(None if u.client_cards is None else ClientCardsOut(**asdict(u.client_cards))),
             )
             for u in result.units
         ],

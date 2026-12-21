@@ -1729,6 +1729,227 @@
         "title": "BusinessUnitOut",
         "type": "object"
       },
+      "CashFlowOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "from_month": {
+            "description": "YYYY-MM",
+            "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+            "title": "From Month",
+            "type": "string"
+          },
+          "rows": {
+            "description": "Every month of the range, in order.",
+            "items": {
+              "$ref": "#/components/schemas/CashFlowRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "to_month": {
+            "description": "YYYY-MM",
+            "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+            "title": "To Month",
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/CashFlowTotalsOut"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "from_month",
+          "to_month",
+          "rows",
+          "totals"
+        ],
+        "title": "CashFlowOut",
+        "type": "object"
+      },
+      "CashFlowRowOut": {
+        "properties": {
+          "cash_in": {
+            "description": "Cash of VERIFIED payments, by the day it was received.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Cash In",
+            "type": "string"
+          },
+          "month": {
+            "description": "YYYY-MM",
+            "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+            "title": "Month",
+            "type": "string"
+          },
+          "net": {
+            "description": "cash_in less refunds; withheld tax is not cash.",
+            "pattern": "^(0|-?[1-9][0-9]{0,10})$",
+            "title": "Net",
+            "type": "string"
+          },
+          "refunds": {
+            "description": "COMPLETED refunds, by the day they were paid.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Refunds",
+            "type": "string"
+          },
+          "withholding": {
+            "description": "PPh 23 the clients withheld on those payments.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Withholding",
+            "type": "string"
+          },
+          "withholding_without_ref": {
+            "description": "The part of it without a bukti potong number yet.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Withholding Without Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cash_in",
+          "withholding",
+          "withholding_without_ref",
+          "refunds",
+          "net",
+          "month"
+        ],
+        "title": "CashFlowRowOut",
+        "type": "object"
+      },
+      "CashFlowTotalsOut": {
+        "properties": {
+          "cash_in": {
+            "description": "Cash of VERIFIED payments, by the day it was received.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Cash In",
+            "type": "string"
+          },
+          "net": {
+            "description": "cash_in less refunds; withheld tax is not cash.",
+            "pattern": "^(0|-?[1-9][0-9]{0,10})$",
+            "title": "Net",
+            "type": "string"
+          },
+          "refunds": {
+            "description": "COMPLETED refunds, by the day they were paid.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Refunds",
+            "type": "string"
+          },
+          "withholding": {
+            "description": "PPh 23 the clients withheld on those payments.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Withholding",
+            "type": "string"
+          },
+          "withholding_without_ref": {
+            "description": "The part of it without a bukti potong number yet.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Withholding Without Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cash_in",
+          "withholding",
+          "withholding_without_ref",
+          "refunds",
+          "net"
+        ],
+        "title": "CashFlowTotalsOut",
+        "type": "object"
+      },
+      "ClientCardsOut": {
+        "description": "Client Services counts; a card is null for a reader without the permission that acts on it.",
+        "properties": {
+          "milestones_overdue": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Open milestones of open projects past their date (clients.summary.read).",
+            "title": "Milestones Overdue"
+          },
+          "payments_pending_verification": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Payments to verify (clients.payments.verify).",
+            "title": "Payments Pending Verification"
+          },
+          "quotes_pending_approval": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Quotes waiting for approval (clients.quotes.approve).",
+            "title": "Quotes Pending Approval"
+          },
+          "receivables_overdue": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Issued invoices past their due date that still ask for money (clients.reports.read).",
+            "title": "Receivables Overdue"
+          },
+          "refunds_pending_approval": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Refunds to decide (clients.refunds.approve).",
+            "title": "Refunds Pending Approval"
+          },
+          "withholding_refs_missing": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Verified payments with PPh 23 withheld and no bukti potong number (clients.payments.verify).",
+            "title": "Withholding Refs Missing"
+          }
+        },
+        "required": [
+          "quotes_pending_approval",
+          "payments_pending_verification",
+          "refunds_pending_approval",
+          "withholding_refs_missing",
+          "receivables_overdue",
+          "milestones_overdue"
+        ],
+        "title": "ClientCardsOut",
+        "type": "object"
+      },
       "ClientCreate": {
         "additionalProperties": false,
         "properties": {
@@ -4842,6 +5063,85 @@
         "title": "PaymentVerify",
         "type": "object"
       },
+      "PipelineOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "from_month": {
+            "description": "YYYY-MM",
+            "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+            "title": "From Month",
+            "type": "string"
+          },
+          "rows": {
+            "description": "Only months and statuses that have quotes.",
+            "items": {
+              "$ref": "#/components/schemas/PipelineRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "to_month": {
+            "description": "YYYY-MM",
+            "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+            "title": "To Month",
+            "type": "string"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "from_month",
+          "to_month",
+          "rows"
+        ],
+        "title": "PipelineOut",
+        "type": "object"
+      },
+      "PipelineRowOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "month": {
+            "description": "The month the quote was created, in Jakarta.",
+            "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+            "title": "Month",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "PENDING_APPROVAL",
+              "APPROVED",
+              "SENT",
+              "ACCEPTED",
+              "DECLINED",
+              "REJECTED",
+              "WITHDRAWN"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total": {
+            "description": "The sum of the quotes' current version totals.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "status",
+          "count",
+          "total"
+        ],
+        "title": "PipelineRowOut",
+        "type": "object"
+      },
       "PreviewListOut": {
         "properties": {
           "items": {
@@ -7605,6 +7905,177 @@
           "status"
         ],
         "title": "ReceiptRefOut",
+        "type": "object"
+      },
+      "ReceivableClientOut": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "outstanding": {
+            "description": "Whole rupiah as a string, e.g. \"1500000\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Outstanding",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "outstanding"
+        ],
+        "title": "ReceivableClientOut",
+        "type": "object"
+      },
+      "ReceivableRowOut": {
+        "properties": {
+          "bucket": {
+            "enum": [
+              "NOT_DUE",
+              "D1_30",
+              "D31_60",
+              "D61_90",
+              "D90_PLUS"
+            ],
+            "title": "Bucket",
+            "type": "string"
+          },
+          "client": {
+            "$ref": "#/components/schemas/ClientRef"
+          },
+          "days_overdue": {
+            "description": "Days from the due date to as_of; 0 until the due day has passed.",
+            "title": "Days Overdue",
+            "type": "integer"
+          },
+          "due_on": {
+            "format": "date",
+            "title": "Due On",
+            "type": "string"
+          },
+          "invoice_id": {
+            "format": "uuid",
+            "title": "Invoice Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "outstanding": {
+            "description": "The amount less cash and PPh 23 of the VERIFIED payments.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Outstanding",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invoice_id",
+          "client",
+          "number",
+          "due_on",
+          "days_overdue",
+          "bucket",
+          "outstanding"
+        ],
+        "title": "ReceivableRowOut",
+        "type": "object"
+      },
+      "ReceivableTotalsOut": {
+        "properties": {
+          "ALL": {
+            "description": "Whole rupiah as a string, e.g. \"1500000\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "All",
+            "type": "string"
+          },
+          "D1_30": {
+            "description": "Whole rupiah as a string, e.g. \"1500000\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "D1 30",
+            "type": "string"
+          },
+          "D31_60": {
+            "description": "Whole rupiah as a string, e.g. \"1500000\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "D31 60",
+            "type": "string"
+          },
+          "D61_90": {
+            "description": "Whole rupiah as a string, e.g. \"1500000\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "D61 90",
+            "type": "string"
+          },
+          "D90_PLUS": {
+            "description": "Whole rupiah as a string, e.g. \"1500000\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "D90 Plus",
+            "type": "string"
+          },
+          "NOT_DUE": {
+            "description": "Whole rupiah as a string, e.g. \"1500000\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Not Due",
+            "type": "string"
+          }
+        },
+        "required": [
+          "NOT_DUE",
+          "D1_30",
+          "D31_60",
+          "D61_90",
+          "D90_PLUS",
+          "ALL"
+        ],
+        "title": "ReceivableTotalsOut",
+        "type": "object"
+      },
+      "ReceivablesOut": {
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "clients": {
+            "items": {
+              "$ref": "#/components/schemas/ReceivableClientOut"
+            },
+            "title": "Clients",
+            "type": "array"
+          },
+          "rows": {
+            "description": "By client name, then due date.",
+            "items": {
+              "$ref": "#/components/schemas/ReceivableRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/ReceivableTotalsOut"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "as_of",
+          "rows",
+          "totals",
+          "clients"
+        ],
+        "title": "ReceivablesOut",
         "type": "object"
       },
       "RedeemIn": {
@@ -13484,6 +13955,17 @@
       },
       "UnitOverviewOut": {
         "properties": {
+          "client_cards": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClientCardsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Client Services units only, when the reader holds a permission for a card."
+          },
           "code": {
             "title": "Code",
             "type": "string"
@@ -19908,6 +20390,248 @@
           }
         },
         "summary": "Reject Refund",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-reports/cash-flow": {
+      "get": {
+        "description": "Per month from ``from`` to ``to`` (YYYY-MM, both included, at most 36; every month listed): cash and\nPPh 23 of ``VERIFIED`` payments by the day received (withholding without a bukti potong number apart),\n``COMPLETED`` refunds by the day paid, and net = cash - refunds. 400: ``to`` ``BEFORE_FROM`` or\n``RANGE_TOO_LONG``.",
+        "operationId": "cash_flow_api_v1_client_reports_cash_flow_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Unit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "maxLength": 7,
+              "minLength": 7,
+              "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "maxLength": 7,
+              "minLength": 7,
+              "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+              "title": "To",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CashFlowOut"
+                }
+              },
+              "text/csv": {}
+            },
+            "description": "With format=csv, the report as an attachment."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cash Flow",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-reports/quote-pipeline": {
+      "get": {
+        "description": "The number and total of quotes per month of creation (Jakarta) and status, from ``from`` to ``to``\n(YYYY-MM, at most 36 months); only groups that have quotes. 400: ``to`` ``BEFORE_FROM`` or\n``RANGE_TOO_LONG``.",
+        "operationId": "quote_pipeline_api_v1_client_reports_quote_pipeline_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Unit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "maxLength": 7,
+              "minLength": 7,
+              "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "maxLength": 7,
+              "minLength": 7,
+              "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+              "title": "To",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelineOut"
+                }
+              },
+              "text/csv": {}
+            },
+            "description": "With format=csv, the report as an attachment."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Quote Pipeline",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-reports/receivables": {
+      "get": {
+        "description": "``ISSUED`` invoices that still ask for money, aged from the due date to ``as_of`` (Jakarta days; today\nby default, never earlier: 400 ``as_of`` ``BEFORE_TODAY``), with totals per age, per client and overall.\n``VOID`` and ``CLOSED`` invoices are not receivables.",
+        "operationId": "receivables_api_v1_client_reports_receivables_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Unit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceivablesOut"
+                }
+              },
+              "text/csv": {}
+            },
+            "description": "With format=csv, the report as an attachment."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Receivables",
         "tags": [
           "clients"
         ]
