@@ -49,6 +49,14 @@ export const PERMISSIONS = {
   clientsRateCardManage: 'clients.rate_card.manage',
   clientsPreviewsDownload: 'clients.previews.download',
   clientsInvoicesRead: 'clients.invoices.read',
+  clientsInvoicesIssue: 'clients.invoices.issue',
+  clientsInvoicesVoid: 'clients.invoices.void',
+  clientsPaymentsRecord: 'clients.payments.record',
+  clientsPaymentsVerify: 'clients.payments.verify',
+  clientsRefundsRequest: 'clients.refunds.request',
+  clientsRefundsApprove: 'clients.refunds.approve',
+  clientsProjectsCancel: 'clients.projects.cancel',
+  clientsReportsRead: 'clients.reports.read',
   clientsOverridesGrant: 'clients.overrides.grant',
 } as const;
 
@@ -186,6 +194,44 @@ export function canDownloadPreviews(me: Me | null | undefined, businessUnitId?: 
 /** The Owner's exceptions to the production, revision and final-file gates (step-up and a reason). */
 export function canGrantOverrides(me: Me | null | undefined, businessUnitId?: string): boolean {
   return clientCan(me, PERMISSIONS.clientsOverridesGrant, businessUnitId);
+}
+
+/** Invoices, payments, receipts and refunds of the unit (Sales/CS, Finance, Owner). */
+export function canReadInvoices(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsInvoicesRead, businessUnitId);
+}
+
+export function canIssueInvoices(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsInvoicesIssue, businessUnitId);
+}
+
+export function canVoidInvoices(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsInvoicesVoid, businessUnitId);
+}
+
+export function canRecordPayments(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsPaymentsRecord, businessUnitId);
+}
+
+/** Verifying, rejecting and reversing payments and adding withholding slips (Finance, Owner). */
+export function canVerifyPayments(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsPaymentsVerify, businessUnitId);
+}
+
+export function canRequestRefunds(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsRefundsRequest, businessUnitId);
+}
+
+export function canApproveRefunds(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsRefundsApprove, businessUnitId);
+}
+
+export function canCancelProjects(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsProjectsCancel, businessUnitId);
+}
+
+export function canReadClientReports(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsReportsRead, businessUnitId);
 }
 
 /** Starting a video's studio work and asking again for a failed preview need creative.edit in the unit. */

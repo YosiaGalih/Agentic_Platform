@@ -32,7 +32,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import delete, func, select, tuple_
+from sqlalchemy import delete, func, or_, select, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1130,7 +1130,11 @@ class QuoteService:
         if client_id is not None:
             statement = statement.where(ClientQuote.client_id == client_id)
         if client_project_id is not None:
-            statement = statement.where(ClientQuote.client_project_id == client_project_id)
+            # The project's quotes: its additional quotes and the base quote it was made from.
+            base_quote = select(ClientProject.base_quote_id).where(ClientProject.id == client_project_id)
+            statement = statement.where(
+                or_(ClientQuote.client_project_id == client_project_id, ClientQuote.id.in_(base_quote))
+            )
         if status is not None:
             statement = statement.where(ClientQuote.status == status.value)
         if cursor:

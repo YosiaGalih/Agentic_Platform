@@ -4,16 +4,25 @@ import type { Tone } from './format';
 import { visibleText } from './safeText';
 import { describeStudioError, own } from './studioFormat';
 import type {
+  AgeBucket,
+  ClientPaymentStatus,
   ClientStatus,
+  DocumentScanStatus,
+  InvoiceKind,
+  InvoicePaymentStatus,
+  InvoiceState,
   ItemKind,
   LineUnit,
   OverrideKind,
+  PaymentMethod,
   PreviewStatus,
   ProjectLifecycle,
   ProjectStage,
   QuoteChannel,
   QuoteDisplayStatus,
   QuoteKind,
+  ReceiptStatus,
+  RefundStatus,
   RevisionUsage,
   SettingsStatus,
   VideoStage,
@@ -44,6 +53,10 @@ function groupThousands(digits: string): string {
 export function formatRupiah(amount: string | null | undefined): string {
   if (amount === null || amount === undefined) {
     return '—';
+  }
+  // A report's net amount can be negative (refunds above the month's cash in).
+  if (amount.startsWith('-') && WHOLE_RUPIAH.test(amount.slice(1))) {
+    return `-${formatRupiah(amount.slice(1))}`;
   }
   if (!WHOLE_RUPIAH.test(amount)) {
     return `Rp ${visibleText(amount)}`;
@@ -90,6 +103,20 @@ export function formatDate(value: string | null | undefined): string {
     return visibleText(value);
   }
   return `${(match[3] ?? '').replace(/^0/, '')} ${month} ${match[1]}`;
+}
+
+/** A report month of the API (YYYY-MM) as `Des 2026`; anything else as visible text. */
+export function formatMonth(value: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(value);
+  const month = match ? own(MONTHS, match[2] ?? '') : undefined;
+  return match && month !== undefined ? `${month} ${match[1]}` : visibleText(value);
+}
+
+/** The month `count` months before `month` (both YYYY-MM): a report's default range ends in this month. */
+export function monthsBefore(month: string, count: number): string {
+  const [year, number] = month.split('-').map(Number);
+  const index = (year ?? 0) * 12 + ((number ?? 1) - 1) - count;
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
 }
 
 export function quoteNumberText(number: string | null): string {
@@ -201,13 +228,48 @@ const CLIENT_ERRORS: Record<string, string> = {
   PROJECT_NOT_FINISHED: 'Proyek baru bisa ditutup setelah semua video disetujui dan semua invoice lunas.',
   TOO_MANY_MILESTONES: 'Satu proyek klien paling banyak 50 milestone.',
   TASK_ALREADY_LINKED: 'Task ini sudah tertaut ke proyek klien lain.',
+  // Invoices, payments, cancellation, refunds and reports (Tasks 11 to 14).
+  QUOTE_NOT_ACCEPTED: 'Invoice hanya diterbitkan dari penawaran yang sudah diterima klien.',
+  INVOICE_EXISTS: 'Penawaran ini sudah punya invoice jenis itu. Muat ulang halaman.',
+  NOTHING_TO_INVOICE: 'Penawaran yang diterima tidak menagih apa pun untuk invoice ini (misalnya DP 100 % atau tanpa DP).',
+  INVOICE_HAS_PAYMENTS: 'Invoice yang sudah punya pembayaran terverifikasi tidak bisa di-void.',
+  INVOICE_NOT_ISSUED: 'Invoice ini sudah di-void atau ditutup.',
+  INVOICE_NOT_OPEN: 'Invoice ini sudah di-void atau ditutup, jadi tidak menerima pembayaran.',
+  OVERPAYMENT: 'Jumlah yang dilunasi (uang + PPh 23) melebihi sisa tagihan invoice.',
+  PAYMENT_NOT_PENDING: 'Pembayaran ini sudah diverifikasi atau ditolak. Muat ulang halaman.',
+  PAYMENT_NOT_VERIFIED: 'Hanya pembayaran terverifikasi yang bisa dibatalkan.',
+  PAYMENT_NOT_OPEN: 'Pembayaran ini sudah ditolak atau dibatalkan.',
+  PAYMENT_PENDING: 'Masih ada pembayaran yang menunggu verifikasi. Finance memverifikasi atau menolaknya dulu.',
+  DUPLICATE_BANK_REFERENCE: 'Referensi mutasi ini sudah dipakai untuk pembayaran lain.',
+  NO_WITHHOLDING: 'Pembayaran ini tidak dipotong PPh 23.',
+  WITHHOLDING_REF_SET: 'Nomor bukti potong pembayaran ini sudah tercatat.',
+  REFUND_EXCEEDS_PAID: 'Jumlah refund melebihi uang yang diterima.',
+  REFUND_NOT_REQUESTED: 'Refund ini sudah diputuskan. Muat ulang halaman.',
+  REFUND_NOT_APPROVED: 'Refund ini belum disetujui atau sudah selesai.',
+  PROJECT_NOT_CANCELLED: 'Refund hanya untuk proyek yang dibatalkan.',
+  IDEMPOTENCY_KEY_REUSED: 'Permintaan ini bentrok dengan permintaan sebelumnya. Muat ulang halaman lalu ulangi.',
+  PAYLOAD_TOO_LARGE: 'File bukti paling besar 5 MB.',
+  UNSUPPORTED_MEDIA_TYPE: 'File bukti harus JPEG, PNG, atau PDF.',
 };
 
-/** Fixed Indonesian message for an error of the client module; never echoes server-provided text. */
-export function describeClientError(error: unknown): string {
+/** Facts the API sends with some refusals, added to the fixed message (never the server's own text). */
+function clientErrorFacts(error: ApiError): string {
+  if (error.code === 'REFUND_EXCEEDS_PAID') {
+    const refundable = error.details.refundable?.[0];
+    return refundable ? ` Paling banyak ${formatRupiah(refundable)}.` : '';
+  }
+  return '';
+}
+
+/**
+ * Fixed Indonesian message for an error of the client module; never echoes server-provided text. `overrides`
+ * lets a screen say what a shared code means there (SELF_APPROVAL of a payment is not that of a quote).
+ */
+export function describeClientError(error: unknown, overrides: Readonly<Record<string, string>> = {}): string {
   if (error instanceof ApiError) {
-    const base = own(CLIENT_ERRORS, error.code);
-    if (base !== undefined) {
+    const known = own(overrides, error.code) ?? own(CLIENT_ERRORS, error.code);
+    if (known !== undefined) {
+      const base = `${known}${clientErrorFacts(error)}`;
       return error.requestId ? `${base} (ID permintaan: ${error.requestId})` : base;
     }
   }
@@ -238,6 +300,17 @@ const CLIENT_FIELD_ERRORS: Record<string, string> = {
   no_package: 'Rate card perlu minimal satu paket.',
   duplicate: 'Kode item sudah dipakai di rate card ini.',
   empty: 'Wajib diisi.',
+  nothing_paid: 'Isi uang diterima atau PPh 23 yang dipotong (lebih dari 0).',
+  no_withholding: 'Hanya untuk pembayaran yang dipotong PPh 23.',
+  in_future: 'Tanggal tidak boleh setelah hari ini.',
+  before_approval: 'Tanggal tidak boleh sebelum refund disetujui.',
+  not_positive: 'Jumlah harus lebih dari 0.',
+  not_found: 'File bukti tidak ditemukan. Unggah ulang.',
+  wrong_purpose: 'File ini diunggah untuk keperluan lain. Unggah ulang di kolom ini.',
+  out_of_range: 'Di luar rentang yang diizinkan.',
+  BEFORE_TODAY: 'Piutang dihitung per hari ini atau sesudahnya.',
+  BEFORE_FROM: 'Bulan akhir tidak boleh sebelum bulan awal.',
+  RANGE_TOO_LONG: 'Rentang paling lama 36 bulan.',
 };
 
 /** Indonesian text of a field error code; codes of the shared table keep their text. */
@@ -376,3 +449,95 @@ export function previewFailureText(code: string | null | undefined): string {
   const reason = code ? own(PREVIEW_FAILURES, code) : undefined;
   return reason ? `${reason} Coba buat ulang.` : 'Preview gagal dibuat. Coba buat ulang.';
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Money (Task 15): statuses come from the API; these are only their names.
+
+export const INVOICE_KIND_LABELS: Record<InvoiceKind, string> = {
+  DP: 'DP',
+  FINAL: 'Pelunasan',
+  ADDITIONAL: 'Tambahan',
+};
+
+export const INVOICE_STATE_LABELS: Record<InvoiceState, string> = {
+  ISSUED: 'Terbit',
+  VOID: 'Void',
+  CLOSED: 'Ditutup (proyek dibatalkan)',
+};
+
+export const INVOICE_PAYMENT_STATUS_LABELS: Record<InvoicePaymentStatus, string> = {
+  UNPAID: 'Belum dibayar',
+  PARTIALLY_PAID: 'Dibayar sebagian',
+  PAID: 'Lunas',
+};
+
+export const INVOICE_PAYMENT_STATUS_TONES: Record<InvoicePaymentStatus, Tone> = {
+  UNPAID: 'warning',
+  PARTIALLY_PAID: 'info',
+  PAID: 'success',
+};
+
+export const PAYMENT_STATUS_LABELS: Record<ClientPaymentStatus, string> = {
+  PENDING_VERIFICATION: 'Menunggu verifikasi',
+  VERIFIED: 'Terverifikasi',
+  REJECTED: 'Ditolak',
+  REVERSED: 'Dibatalkan',
+};
+
+export const PAYMENT_STATUS_TONES: Record<ClientPaymentStatus, Tone> = {
+  PENDING_VERIFICATION: 'warning',
+  VERIFIED: 'success',
+  REJECTED: 'danger',
+  REVERSED: 'neutral',
+};
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  BANK_TRANSFER: 'Transfer bank',
+  CASH: 'Tunai',
+  LAINNYA: 'Lainnya',
+};
+
+export const RECEIPT_STATUS_LABELS: Record<ReceiptStatus, string> = {
+  ISSUED: 'Terbit',
+  VOID: 'Void',
+};
+
+export const SCAN_STATUS_LABELS: Record<DocumentScanStatus, string> = {
+  SCANNING: 'Sedang dipindai',
+  CLEAN: 'Bersih',
+  INFECTED: 'Terinfeksi',
+  REJECTED: 'Ditolak',
+};
+
+export const SCAN_STATUS_TONES: Record<DocumentScanStatus, Tone> = {
+  SCANNING: 'info',
+  CLEAN: 'success',
+  INFECTED: 'danger',
+  REJECTED: 'danger',
+};
+
+export const REFUND_STATUS_LABELS: Record<RefundStatus, string> = {
+  REQUESTED: 'Menunggu persetujuan',
+  APPROVED: 'Disetujui, belum ditransfer',
+  COMPLETED: 'Selesai ditransfer',
+  REJECTED: 'Ditolak',
+  CANCELLED: 'Tidak jadi',
+};
+
+export const REFUND_STATUS_TONES: Record<RefundStatus, Tone> = {
+  REQUESTED: 'warning',
+  APPROVED: 'info',
+  COMPLETED: 'success',
+  REJECTED: 'danger',
+  CANCELLED: 'neutral',
+};
+
+export const AGE_BUCKET_LABELS: Record<AgeBucket, string> = {
+  NOT_DUE: 'Belum jatuh tempo',
+  D1_30: '1–30 hari',
+  D31_60: '31–60 hari',
+  D61_90: '61–90 hari',
+  D90_PLUS: '> 90 hari',
+};
+
+export const AGE_BUCKETS: readonly AgeBucket[] = ['NOT_DUE', 'D1_30', 'D31_60', 'D61_90', 'D90_PLUS'];

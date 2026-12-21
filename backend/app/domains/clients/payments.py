@@ -799,8 +799,10 @@ class PaymentService:
         status: PaymentState | None,
         limit: int,
         cursor: str | None,
+        withholding_ref_missing: bool = False,
     ) -> PaymentPage:
-        """Newest first (``recorded_at``, then id)."""
+        """Newest first (``recorded_at``, then id). ``withholding_ref_missing`` keeps the entries with tax
+        withheld and no slip number yet (the office card counts the verified ones)."""
         units = await self._authorizer.units_for(
             principal, Permission.CLIENTS_INVOICES_READ, business_unit_id, action="client.payment.list"
         )
@@ -816,6 +818,10 @@ class PaymentService:
             )
         if status is not None:
             statement = statement.where(ClientPayment.status == status.value)
+        if withholding_ref_missing:
+            statement = statement.where(
+                ClientPayment.withholding_amount > 0, ClientPayment.withholding_ref.is_(None)
+            )
         if cursor:
             recorded_at, last_id = decode_cursor(cursor)
             statement = statement.where(

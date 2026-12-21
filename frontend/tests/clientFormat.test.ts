@@ -5,11 +5,19 @@ import { describe, expect, it } from 'vitest';
 
 import { ApiError } from '@/lib/api';
 import {
+  AGE_BUCKET_LABELS,
   CHANNEL_LABELS,
   clientFieldErrorText,
   describeClientError,
   formatDate,
+  formatMonth,
   formatRupiah,
+  INVOICE_KIND_LABELS,
+  INVOICE_PAYMENT_STATUS_LABELS,
+  monthsBefore,
+  PAYMENT_METHOD_LABELS,
+  PAYMENT_STATUS_LABELS,
+  REFUND_STATUS_LABELS,
   jakartaToday,
   LINE_UNIT_LABELS,
   QUOTE_STATUS_LABELS,
@@ -106,6 +114,79 @@ describe('labels and errors', () => {
     expect(clientFieldErrorText('something_new')).toBe('Nilai tidak valid.');
     expect(clientFieldErrorText('missing')).toBe('Wajib diisi.');
     expect(clientFieldErrorText(undefined)).toBeUndefined();
+  });
+});
+
+describe('money labels and errors', () => {
+  it('labels invoices, payments, refunds and ageing buckets in Indonesian', () => {
+    expect(INVOICE_KIND_LABELS.FINAL).toBe('Pelunasan');
+    expect(INVOICE_PAYMENT_STATUS_LABELS.PARTIALLY_PAID).toBe('Dibayar sebagian');
+    expect(PAYMENT_STATUS_LABELS.PENDING_VERIFICATION).toBe('Menunggu verifikasi');
+    expect(PAYMENT_METHOD_LABELS.BANK_TRANSFER).toBe('Transfer bank');
+    expect(REFUND_STATUS_LABELS.COMPLETED).toBe('Selesai ditransfer');
+    expect(AGE_BUCKET_LABELS.D90_PLUS).toBe('> 90 hari');
+  });
+
+  it('explains every money error code in fixed Indonesian text', () => {
+    for (const code of [
+      'OVERPAYMENT',
+      'INVOICE_NOT_OPEN',
+      'INVOICE_NOT_ISSUED',
+      'INVOICE_EXISTS',
+      'INVOICE_HAS_PAYMENTS',
+      'NOTHING_TO_INVOICE',
+      'QUOTE_NOT_ACCEPTED',
+      'PAYMENT_NOT_PENDING',
+      'PAYMENT_NOT_VERIFIED',
+      'PAYMENT_NOT_OPEN',
+      'PAYMENT_PENDING',
+      'DUPLICATE_BANK_REFERENCE',
+      'NO_WITHHOLDING',
+      'WITHHOLDING_REF_SET',
+      'REFUND_EXCEEDS_PAID',
+      'REFUND_NOT_REQUESTED',
+      'REFUND_NOT_APPROVED',
+      'PROJECT_NOT_CANCELLED',
+      'IDEMPOTENCY_KEY_REUSED',
+    ]) {
+      const text = describeClientError(new ApiError(409, code, 'server text', null, []));
+      expect(text, code).not.toContain('server text');
+      expect(text, code).not.toBe('Terjadi kesalahan yang tidak terduga.');
+    }
+  });
+
+  it('lets a screen say what SELF_APPROVAL means there', () => {
+    const error = new ApiError(409, 'SELF_APPROVAL', 'x', 'req-9', []);
+    expect(describeClientError(error, { SELF_APPROVAL: 'Pembayaran yang Anda catat diverifikasi orang lain.' })).toBe(
+      'Pembayaran yang Anda catat diverifikasi orang lain. (ID permintaan: req-9)',
+    );
+  });
+
+  it('names the refundable amount the API sent with REFUND_EXCEEDS_PAID', () => {
+    const error = new ApiError(409, 'REFUND_EXCEEDS_PAID', 'x', null, [], { refundable: ['1500000'] });
+    expect(describeClientError(error)).toBe('Jumlah refund melebihi uang yang diterima. Paling banyak Rp 1.500.000.');
+  });
+
+  it('explains the field codes of payments, refunds and reports', () => {
+    expect(clientFieldErrorText('nothing_paid')).toBe('Isi uang diterima atau PPh 23 yang dipotong (lebih dari 0).');
+    expect(clientFieldErrorText('no_withholding')).toBe('Hanya untuk pembayaran yang dipotong PPh 23.');
+    expect(clientFieldErrorText('in_future')).toBe('Tanggal tidak boleh setelah hari ini.');
+    expect(clientFieldErrorText('before_approval')).toBe('Tanggal tidak boleh sebelum refund disetujui.');
+    expect(clientFieldErrorText('BEFORE_TODAY')).toBe('Piutang dihitung per hari ini atau sesudahnya.');
+    expect(clientFieldErrorText('RANGE_TOO_LONG')).toBe('Rentang paling lama 36 bulan.');
+  });
+});
+
+describe('months', () => {
+  it('names an API month and counts months back for the default range', () => {
+    expect(formatMonth('2026-12')).toBe('Des 2026');
+    expect(formatMonth('bogus')).toBe('bogus');
+    expect(monthsBefore('2026-03', 11)).toBe('2025-04');
+    expect(monthsBefore('2026-12', 0)).toBe('2026-12');
+  });
+
+  it('shows a negative net amount with its sign', () => {
+    expect(formatRupiah('-500000')).toBe('-Rp 500.000');
   });
 });
 

@@ -471,6 +471,41 @@ async def test_the_withholding_slip_is_added_once_by_finance(
     ) == [("client.payment.withholding_ref_added", finance.user.id, {"with_proof": True})]
 
 
+async def test_finance_lists_the_withholding_slips_still_missing(
+    harness: Harness,
+    sales: Member,
+    owner: Member,
+    finance: Member,
+    client: dict[str, Any],
+    admin_db: asyncpg.Connection,
+) -> None:
+    slip_later = await recorded(
+        sales, await big_invoice(harness, sales, owner, client, admin_db), "9800000", "200000"
+    )
+    no_tax = await recorded(sales, await big_invoice(harness, sales, owner, client, admin_db), "1000")
+    with_slip = await recorded(
+        sales,
+        await big_invoice(harness, sales, owner, client, admin_db),
+        "9800000",
+        "200000",
+        withholding_ref="BP-1",
+    )
+    for number, payment in enumerate((slip_later, no_tax, with_slip)):
+        await verified(finance.client, payment, f"TRF-{number}")
+
+    async def missing() -> list[str]:
+        response = await finance.client.get(
+            "/api/v1/client-payments", params={"status": "VERIFIED", "withholding_ref_missing": "true"}
+        )
+        assert response.status_code == 200, response.text
+        return [item["id"] for item in response.json()["items"]]
+
+    assert await missing() == [slip_later["id"]]
+    response = await act(finance.client, slip_later, "withholding-ref", withholding_ref="BP-9")
+    assert response.status_code == 200, response.text
+    assert await missing() == []
+
+
 # ---------------------------------------------------------------------- verification
 async def test_another_person_verifies_with_a_step_up(
     harness: Harness,

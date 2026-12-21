@@ -16,14 +16,25 @@ import {
 } from '@/lib/clientFormat';
 import { formatDateTime } from '@/lib/format';
 import { useApiResource } from '@/lib/hooks';
-import { canDownloadPreviews, canEditClients, canEditCreativeIn, canGrantOverrides } from '@/lib/permissions';
+import {
+  canCancelProjects,
+  canDownloadPreviews,
+  canEditClients,
+  canEditCreativeIn,
+  canGrantOverrides,
+  canReadInvoices,
+} from '@/lib/permissions';
 import { isUuid, visibleText } from '@/lib/safeText';
 import { useMe } from '@/lib/session';
 import type { ClientOverride, ClientProject } from '@/lib/types';
 
 import { buttonClass, Chip, EmptyState, ErrorBanner, LoadingState, PageHeader, Panel, SuccessBanner } from '../ui';
+import { CancelProjectDialog } from './CancelProjectDialog';
 import { MilestoneList } from './MilestoneList';
 import { isOverrideKind, OverrideDialog } from './OverrideDialog';
+import { ProjectMoneyPanel } from './ProjectMoneyPanel';
+import { RefundPanel } from './RefundPanel';
+import { rememberInAddress } from './useAddressItem';
 import { VideoList } from './VideoList';
 
 function Fact({ term, children }: { term: string; children: ReactNode }) {
@@ -76,12 +87,18 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
   const [message, setMessage] = useState<string | null>(null);
   const requestedKind = searchParams.get('override');
   const [dialog, setDialog] = useState(() => isOverrideKind(requestedKind));
+  const [cancelling, setCancelling] = useState(() => searchParams.get('cancel') === '1');
   const loaded = resource.data;
   const project = saved && loaded && saved.id === loaded.id && saved.version >= loaded.version ? saved : (loaded ?? saved);
 
   const apply = useCallback((result: ClientProject) => {
     setSaved(result);
     setMessage(null);
+  }, []);
+
+  const openCancel = useCallback((open: boolean) => {
+    setCancelling(open);
+    rememberInAddress('cancel', open ? '1' : null);
   }, []);
 
   if (!valid) {
@@ -97,6 +114,8 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
   const unitId = project.business_unit_id;
   const open = project.lifecycle === 'OPEN';
   const mayGrant = canGrantOverrides(me, unitId) && open;
+  const mayCancel = canCancelProjects(me, unitId) && open;
+  const readsMoney = canReadInvoices(me, unitId);
   const money = project.money;
   return (
     <div className="space-y-6">
@@ -114,6 +133,11 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
           <div className="flex flex-wrap gap-2">
             <Chip tone={tone(PROJECT_STAGE_TONES, project.stage)}>{visibleText(label(PROJECT_STAGE_LABELS, project.stage))}</Chip>
             {!open ? <Chip>{visibleText(label(PROJECT_LIFECYCLE_LABELS, project.lifecycle))}</Chip> : null}
+            {mayCancel ? (
+              <button type="button" className={buttonClass.danger} onClick={() => openCancel(true)}>
+                Batalkan proyek…
+              </button>
+            ) : null}
           </div>
         }
       />
@@ -137,6 +161,9 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
           {project.cancelled_at ? <Fact term="Dibatalkan">{formatDateTime(project.cancelled_at)}</Fact> : null}
         </dl>
       </Panel>
+
+      {readsMoney ? <ProjectMoneyPanel project={project} /> : null}
+      {readsMoney && project.lifecycle === 'CANCELLED' ? <RefundPanel project={project} /> : null}
 
       <Panel title="Video">
         <VideoList
@@ -183,6 +210,17 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
         </Panel>
       ) : null}
 
+      {cancelling && mayCancel ? (
+        <CancelProjectDialog
+          project={project}
+          onCancel={() => openCancel(false)}
+          onCancelled={(result) => {
+            openCancel(false);
+            setSaved(result);
+            setMessage('Proyek dibatalkan. Invoice yang belum dibayar di-void, yang dibayar sebagian ditutup, dan link pengiriman dicabut.');
+          }}
+        />
+      ) : null}
       {dialog && mayGrant ? (
         <OverrideDialog
           project={project}

@@ -1593,7 +1593,9 @@ def downgrade() -> None:
     op.execute(
         f"ALTER TABLE app.media_jobs ADD CONSTRAINT media_jobs_kind_check CHECK (kind IN ({OLD_MEDIA_JOB_KINDS}))"
     )
-    op.execute("UPDATE app.delivery_links SET revoke_reason = 'MANUAL' WHERE revoke_reason = 'PROJECT_CANCELLED'")
+    op.execute(
+        "UPDATE app.delivery_links SET revoke_reason = 'MANUAL' WHERE revoke_reason = 'PROJECT_CANCELLED'"
+    )
     op.execute("ALTER TABLE app.delivery_links DROP CONSTRAINT delivery_links_revoke_reason_check")
     op.execute(
         "ALTER TABLE app.delivery_links ADD CONSTRAINT delivery_links_revoke_reason_check "

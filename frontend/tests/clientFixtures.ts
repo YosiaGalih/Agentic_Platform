@@ -1,4 +1,8 @@
 import type {
+  ClientInvoice,
+  ClientPayment,
+  ClientReceipt,
+  ClientRefund,
   Client,
   ClientOverride,
   ClientPreview,
@@ -48,6 +52,10 @@ export const OWNER_CLIENT_PERMISSIONS = [
   'clients.rate_card.manage',
   'clients.invoices.void',
   'clients.payments.verify',
+  'clients.refunds.request',
+  'clients.refunds.approve',
+  'clients.projects.cancel',
+  'clients.reports.read',
 ];
 
 export const sales: Me = makeMe({
@@ -325,8 +333,11 @@ export const FINANCE_PERMISSIONS = [
   'clients.read',
   'clients.invoices.read',
   'clients.invoices.issue',
+  'clients.invoices.void',
   'clients.payments.record',
   'clients.payments.verify',
+  'clients.refunds.request',
+  'clients.reports.read',
 ];
 
 export const creativeOperator: Me = makeMe({
@@ -443,6 +454,132 @@ export function overrideFixture(overrides: Partial<ClientOverride> = {}): Client
     granted_by: OWNER_REF,
     granted_at: '2026-01-02T05:00:00Z',
     consumed_at: null,
+    ...overrides,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Money (Task 15)
+
+export const INVOICE_ID = '88888888-8888-4888-8888-88888888888d';
+export const PAYMENT_ID = '88888888-8888-4888-8888-88888888888e';
+export const RECEIPT_ID = '88888888-8888-4888-8888-88888888888f';
+export const REFUND_ID = '88888888-8888-4888-8888-888888888890';
+export const FILE_ID = '88888888-8888-4888-8888-888888888891';
+export const FINANCE_REF = { id: '99999999-9999-4999-8999-999999999999', display_name: 'Finance Demo' };
+
+export function invoiceFixture(overrides: Partial<ClientInvoice> = {}): ClientInvoice {
+  return {
+    id: INVOICE_ID,
+    business_unit_id: BU.client.id,
+    number: 'INV/2026/0001',
+    kind: 'DP',
+    state: 'ISSUED',
+    payment_status: 'UNPAID',
+    amount: '1500000',
+    paid_amount: '0',
+    outstanding: '1500000',
+    currency_code: 'IDR',
+    issued_on: '2026-01-02',
+    due_on: '2026-01-02',
+    quote: { id: QUOTE_ID, number: 'PNW/2026/0001', version_no: 1 },
+    project: PROJECT_REF,
+    client: { id: CLIENT_ID, display_name: 'PT Nusantara Wisata' },
+    issued_by: SALES_REF,
+    issued_at: '2026-01-02T03:00:00Z',
+    voided_by: null,
+    voided_at: null,
+    void_reason: null,
+    updated_at: '2026-01-02T03:00:00Z',
+    version: 1,
+    ...overrides,
+  };
+}
+
+export function paymentFixture(overrides: Partial<ClientPayment> = {}): ClientPayment {
+  return {
+    id: PAYMENT_ID,
+    business_unit_id: BU.client.id,
+    invoice: { id: INVOICE_ID, number: 'INV/2026/0001', kind: 'DP' },
+    project: PROJECT_REF,
+    client: { id: CLIENT_ID, display_name: 'PT Nusantara Wisata' },
+    cash_amount: '1500000',
+    withholding_amount: '0',
+    applied_amount: '1500000',
+    currency_code: 'IDR',
+    received_on: '2026-01-03',
+    method: 'BANK_TRANSFER',
+    note: null,
+    withholding_ref: null,
+    withholding_ref_added_by: null,
+    withholding_ref_added_at: null,
+    withholding_reference: { two_percent: '30000', four_percent: '60000', matches: null },
+    payment_proof: null,
+    withholding_proof: null,
+    status: 'PENDING_VERIFICATION',
+    recorded_by: SALES_REF,
+    recorded_at: '2026-01-03T03:00:00Z',
+    verified_by: null,
+    verified_at: null,
+    bank_reference: null,
+    duplicate_reference_acknowledged: false,
+    rejected_by: null,
+    rejected_at: null,
+    reject_reason: null,
+    reversed_by: null,
+    reversed_at: null,
+    reverse_reason: null,
+    receipt: null,
+    updated_at: '2026-01-03T03:00:00Z',
+    version: 1,
+    ...overrides,
+  };
+}
+
+export function receiptFixture(overrides: Partial<ClientReceipt> = {}): ClientReceipt {
+  return {
+    id: RECEIPT_ID,
+    business_unit_id: BU.client.id,
+    number: 'KWT/2026/0001',
+    payment_id: PAYMENT_ID,
+    invoice: { id: INVOICE_ID, number: 'INV/2026/0001', kind: 'DP' },
+    client: { id: CLIENT_ID, display_name: 'PT Nusantara Wisata' },
+    amount: '1500000',
+    currency_code: 'IDR',
+    issued_on: '2026-01-04',
+    status: 'ISSUED',
+    issued_by: FINANCE_REF,
+    issued_at: '2026-01-04T03:00:00Z',
+    voided_by: null,
+    voided_at: null,
+    ...overrides,
+  };
+}
+
+export function refundFixture(overrides: Partial<ClientRefund> = {}): ClientRefund {
+  return {
+    id: REFUND_ID,
+    business_unit_id: BU.client.id,
+    project: PROJECT_REF,
+    client: { id: CLIENT_ID, display_name: 'PT Nusantara Wisata' },
+    amount: '500000',
+    currency_code: 'IDR',
+    reason: 'Proyek batal; sebagian DP dikembalikan.',
+    status: 'REQUESTED',
+    requested_by: FINANCE_REF,
+    requested_at: '2026-01-05T03:00:00Z',
+    decided_by: null,
+    decided_at: null,
+    reject_reason: null,
+    completed_by: null,
+    completed_at: null,
+    paid_on: null,
+    bank_reference: null,
+    cancelled_by: null,
+    cancelled_at: null,
+    cancel_reason: null,
+    updated_at: '2026-01-05T03:00:00Z',
+    version: 1,
     ...overrides,
   };
 }

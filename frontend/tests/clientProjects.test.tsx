@@ -51,6 +51,10 @@ function renderWith(me: Me, view: ReactNode, routes: Routes) {
   const api = stubApi({
     'GET /api/v1/me': () => jsonResponse(me),
     'GET /api/v1/notifications/summary': () => jsonResponse(NO_NOTIFICATIONS),
+    // The money panel of a project page (Task 15) for readers of clients.invoices.read.
+    'GET /api/v1/client-invoices': () => jsonResponse({ items: [], next_cursor: null }),
+    'GET /api/v1/client-payments': () => jsonResponse({ items: [], next_cursor: null }),
+    'GET /api/v1/client-quotes': () => jsonResponse({ items: [], next_cursor: null }),
     ...routes,
   });
   render(

@@ -212,6 +212,58 @@ describe('Office dashboard', () => {
     expect(within(card).getAllByTestId('kpi-count').map((node) => node.textContent)).toEqual(['3', '2', '1']);
   });
 
+  it('shows the client service cards with links and hides the counts the API withholds', async () => {
+    const client: OfficeOverviewUnit = {
+      ...overviewUnit(BU.client),
+      client_cards: {
+        quotes_pending_approval: 2,
+        payments_pending_verification: 3,
+        refunds_pending_approval: 1,
+        withholding_refs_missing: 0,
+        receivables_overdue: 4,
+        milestones_overdue: null,
+      },
+    };
+    renderOffice(overview([client]));
+
+    const card = await screen.findByTestId('unit-card');
+    const items = within(card).getAllByTestId('client-card');
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Penawaran menunggu persetujuan2',
+      'Pembayaran menunggu verifikasi3',
+      'Refund menunggu persetujuan1',
+      'Bukti potong PPh 23 belum dicatat0',
+      'Invoice lewat jatuh tempo4',
+    ]);
+    expect(within(card).getByRole('link', { name: /Penawaran menunggu persetujuan/ })).toHaveAttribute('href', '/clients/quotes');
+    expect(within(card).getByRole('link', { name: /Pembayaran menunggu verifikasi/ })).toHaveAttribute('href', '/clients/payments');
+    expect(within(card).getByRole('link', { name: /Refund menunggu persetujuan/ })).toHaveAttribute('href', '/clients/refunds');
+    expect(within(card).getByRole('link', { name: /Bukti potong PPh 23/ })).toHaveAttribute('href', '/clients/payments');
+    expect(within(card).getByRole('link', { name: /Invoice lewat jatuh tempo/ })).toHaveAttribute('href', '/clients/reports');
+    expect(within(card).queryByText(/Milestone lewat tenggat/)).not.toBeInTheDocument();
+  });
+
+  it('links overdue milestones to the project board and shows no client cards without them', async () => {
+    const client: OfficeOverviewUnit = {
+      ...overviewUnit(BU.client),
+      client_cards: {
+        quotes_pending_approval: null,
+        payments_pending_verification: null,
+        refunds_pending_approval: null,
+        withholding_refs_missing: null,
+        receivables_overdue: null,
+        milestones_overdue: 5,
+      },
+    };
+    renderOffice(overview([client, overviewUnit(BU.kopi)]));
+
+    const [clientCard, kopiCard] = await screen.findAllByTestId('unit-card');
+    if (!clientCard || !kopiCard) throw new Error('expected two unit cards');
+    expect(within(clientCard).getByRole('link', { name: /Milestone lewat tenggat/ })).toHaveAttribute('href', '/clients/projects');
+    expect(within(clientCard).getAllByTestId('client-card')).toHaveLength(1);
+    expect(within(kopiCard).queryAllByTestId('client-card')).toHaveLength(0);
+  });
+
   it('greets the signed-in user and only enables the task draft quick action', async () => {
     renderOffice(overview([]));
 

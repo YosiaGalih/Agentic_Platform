@@ -35,6 +35,7 @@ export interface ErrorResponse {
   message: string;
   request_id: string;
   field_errors?: FieldError[];
+  details?: Record<string, string[]>;
 }
 
 export interface RoleGrant {
@@ -85,6 +86,8 @@ export interface OfficeOverviewUnit {
   name: string;
   task_counts: TaskCounts;
   open_task_count: number;
+  /** Only for a CLIENT_SERVICES unit where the reader may see at least one card. */
+  client_cards?: ClientCards | null;
 }
 
 export interface OfficeOverview {
@@ -1686,4 +1689,194 @@ export interface StudioClientLink {
   video_id: string | null;
   code: string | null;
   revisions: RevisionUsage | null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Client money (Phase 4 Tasks 11 to 14): every amount is a string of whole rupiah computed by the API.
+
+export type InvoiceKind = 'DP' | 'FINAL' | 'ADDITIONAL';
+export type InvoiceState = 'ISSUED' | 'VOID' | 'CLOSED';
+export type InvoicePaymentStatus = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
+
+export interface ClientInvoice {
+  id: string;
+  business_unit_id: string;
+  number: string;
+  kind: InvoiceKind;
+  state: InvoiceState;
+  payment_status: InvoicePaymentStatus;
+  amount: string;
+  paid_amount: string;
+  outstanding: string;
+  currency_code: string;
+  issued_on: string;
+  due_on: string;
+  quote: { id: string; number: string; version_no: number };
+  project: ProjectRef;
+  client: ClientRef;
+  issued_by: UserRef;
+  issued_at: string;
+  voided_by: UserRef | null;
+  voided_at: string | null;
+  void_reason: string | null;
+  updated_at: string;
+  version: number;
+}
+
+export type PaymentMethod = 'BANK_TRANSFER' | 'CASH' | 'LAINNYA';
+export type ClientPaymentStatus = 'PENDING_VERIFICATION' | 'VERIFIED' | 'REJECTED' | 'REVERSED';
+export type DocumentPurpose = 'PAYMENT_PROOF' | 'WITHHOLDING_PROOF' | 'ACCEPTANCE_PROOF';
+export type DocumentScanStatus = 'SCANNING' | 'CLEAN' | 'INFECTED' | 'REJECTED';
+export type DocumentMime = 'image/jpeg' | 'image/png' | 'application/pdf';
+
+export interface ProofRef {
+  id: string;
+  purpose: DocumentPurpose;
+  mime_type: DocumentMime;
+  scan_status: DocumentScanStatus;
+}
+
+export interface DocumentFile extends ProofRef {
+  business_unit_id: string;
+  size_bytes: number;
+  sha256: string;
+  uploaded_by: UserRef;
+  created_at: string;
+  scanned_at: string | null;
+}
+
+export type ReceiptStatus = 'ISSUED' | 'VOID';
+
+export interface ClientPayment {
+  id: string;
+  business_unit_id: string;
+  invoice: { id: string; number: string; kind: InvoiceKind };
+  project: ProjectRef;
+  client: ClientRef;
+  cash_amount: string;
+  withholding_amount: string;
+  applied_amount: string;
+  currency_code: string;
+  received_on: string;
+  method: PaymentMethod;
+  note: string | null;
+  withholding_ref: string | null;
+  withholding_ref_added_by: UserRef | null;
+  withholding_ref_added_at: string | null;
+  /** 2 % and 4 % of the applied amount; `matches` is null when nothing was withheld. */
+  withholding_reference: { two_percent: string; four_percent: string; matches: boolean | null };
+  payment_proof: ProofRef | null;
+  withholding_proof: ProofRef | null;
+  status: ClientPaymentStatus;
+  recorded_by: UserRef;
+  recorded_at: string;
+  verified_by: UserRef | null;
+  verified_at: string | null;
+  bank_reference: string | null;
+  duplicate_reference_acknowledged: boolean;
+  rejected_by: UserRef | null;
+  rejected_at: string | null;
+  reject_reason: string | null;
+  reversed_by: UserRef | null;
+  reversed_at: string | null;
+  reverse_reason: string | null;
+  receipt: { id: string; number: string; status: ReceiptStatus } | null;
+  updated_at: string;
+  version: number;
+}
+
+export interface ClientReceipt {
+  id: string;
+  business_unit_id: string;
+  number: string;
+  payment_id: string;
+  invoice: { id: string; number: string; kind: InvoiceKind };
+  client: ClientRef;
+  amount: string;
+  currency_code: string;
+  issued_on: string;
+  status: ReceiptStatus;
+  issued_by: UserRef;
+  issued_at: string;
+  voided_by: UserRef | null;
+  voided_at: string | null;
+}
+
+export type RefundStatus = 'REQUESTED' | 'APPROVED' | 'COMPLETED' | 'REJECTED' | 'CANCELLED';
+
+export interface ClientRefund {
+  id: string;
+  business_unit_id: string;
+  project: ProjectRef;
+  client: ClientRef;
+  amount: string;
+  currency_code: string;
+  reason: string;
+  status: RefundStatus;
+  requested_by: UserRef;
+  requested_at: string;
+  decided_by: UserRef | null;
+  decided_at: string | null;
+  reject_reason: string | null;
+  completed_by: UserRef | null;
+  completed_at: string | null;
+  paid_on: string | null;
+  bank_reference: string | null;
+  cancelled_by: UserRef | null;
+  cancelled_at: string | null;
+  cancel_reason: string | null;
+  updated_at: string;
+  version: number;
+}
+
+export type AgeBucket = 'NOT_DUE' | 'D1_30' | 'D31_60' | 'D61_90' | 'D90_PLUS';
+
+export interface ReceivablesReport {
+  business_unit_id: string;
+  as_of: string;
+  rows: {
+    invoice_id: string;
+    number: string;
+    client: ClientRef;
+    due_on: string;
+    days_overdue: number;
+    bucket: AgeBucket;
+    outstanding: string;
+  }[];
+  totals: Record<AgeBucket | 'ALL', string>;
+  clients: { id: string; display_name: string; outstanding: string }[];
+}
+
+export interface CashFlowFigures {
+  cash_in: string;
+  withholding: string;
+  withholding_without_ref: string;
+  refunds: string;
+  /** Cash in minus completed refunds; may be negative (`"-500000"`). */
+  net: string;
+}
+
+export interface CashFlowReport {
+  business_unit_id: string;
+  from_month: string;
+  to_month: string;
+  rows: (CashFlowFigures & { month: string })[];
+  totals: CashFlowFigures;
+}
+
+export interface PipelineReport {
+  business_unit_id: string;
+  from_month: string;
+  to_month: string;
+  rows: { month: string; status: QuoteStatus; count: number; total: string }[];
+}
+
+/** The client cards of the office view; a count is null when the reader may not see it. */
+export interface ClientCards {
+  quotes_pending_approval: number | null;
+  payments_pending_verification: number | null;
+  refunds_pending_approval: number | null;
+  withholding_refs_missing: number | null;
+  receivables_overdue: number | null;
+  milestones_overdue: number | null;
 }

@@ -206,6 +206,33 @@ describe('navigationFor', () => {
     expect(client(null)).toBe('locked');
   });
 
+  it('links invoices, payments and refunds for clients.invoices.read and reports for clients.reports.read', () => {
+    const client = (me: Me | null) =>
+      (navigationFor(me).find((module) => module.key === 'client')?.children ?? []).map((child) => child.href);
+    const sales = makeMe({
+      global_permissions: [],
+      business_units: [unit(BU.client, ['clients.summary.read', 'clients.read', 'clients.invoices.read', 'clients.payments.record'])],
+    });
+    expect(client(sales)).toEqual(['/clients/projects', '/clients/quotes', '/clients/invoices', '/clients/payments', '/clients/refunds']);
+    const finance = makeMe({
+      global_permissions: [],
+      business_units: [unit(BU.client, ['clients.summary.read', 'clients.read', 'clients.invoices.read', 'clients.reports.read'])],
+    });
+    expect(client(finance)).toEqual([
+      '/clients/projects',
+      '/clients/quotes',
+      '/clients/invoices',
+      '/clients/payments',
+      '/clients/refunds',
+      '/clients/reports',
+    ]);
+    const elsewhere = makeMe({
+      global_permissions: [],
+      business_units: [unit(BU.client, ['clients.summary.read']), unit(BU.stock, ['clients.invoices.read', 'clients.reports.read'])],
+    });
+    expect(client(elsewhere)).toEqual(['/clients/projects']);
+  });
+
   it('lists the client settings only for clients.rate_card.manage in a CLIENT_SERVICES unit', () => {
     const owner = makeMe({ global_permissions: [], business_units: [unit(BU.client, ['clients.read', 'clients.rate_card.manage'])] });
     expect(childHrefs(owner)).toContain('/clients/settings');

@@ -145,10 +145,11 @@ async def list_payments(
     invoice_id: uuid.UUID | None = None,
     client_project_id: uuid.UUID | None = None,
     status: PaymentStateName | None = None,
+    withholding_ref_missing: bool = False,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     cursor: Annotated[str | None, Query(max_length=200)] = None,
 ) -> PaymentPageOut:
-    """Newest first."""
+    """Newest first. ``withholding_ref_missing=true``: PPh 23 withheld and no slip number recorded yet."""
     page = await services.client_payments.list(
         uow,
         principal,
@@ -158,6 +159,7 @@ async def list_payments(
         status=None if status is None else PaymentState(status),
         limit=limit,
         cursor=cursor,
+        withholding_ref_missing=withholding_ref_missing,
     )
     return PaymentPageOut(items=[payment_out(view) for view in page.items], next_cursor=page.next_cursor)
 

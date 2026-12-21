@@ -120,6 +120,31 @@ export const NAV_MODULES: readonly NavModule[] = [
         href: '/clients/quotes',
         requires: { clientUnitAnyOf: [PERMISSIONS.clientsRead] },
       },
+      // Money (DESIGN section 12): invoices, payments and refunds for every invoice reader; reports for Finance.
+      {
+        key: 'client-invoices',
+        label: 'Invoice',
+        href: '/clients/invoices',
+        requires: { clientUnitAnyOf: [PERMISSIONS.clientsInvoicesRead] },
+      },
+      {
+        key: 'client-payments',
+        label: 'Pembayaran',
+        href: '/clients/payments',
+        requires: { clientUnitAnyOf: [PERMISSIONS.clientsInvoicesRead] },
+      },
+      {
+        key: 'client-refunds',
+        label: 'Refund',
+        href: '/clients/refunds',
+        requires: { clientUnitAnyOf: [PERMISSIONS.clientsInvoicesRead] },
+      },
+      {
+        key: 'client-reports',
+        label: 'Laporan',
+        href: '/clients/reports',
+        requires: { clientUnitAnyOf: [PERMISSIONS.clientsReportsRead] },
+      },
     ],
   },
   { key: 'kopi', label: 'KOPI BUKA TUTUP', phase: 5 },

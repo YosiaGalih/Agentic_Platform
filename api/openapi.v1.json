@@ -17339,7 +17339,7 @@
     },
     "/api/v1/client-payments": {
       "get": {
-        "description": "Newest first.",
+        "description": "Newest first. ``withholding_ref_missing=true``: PPh 23 withheld and no slip number recorded yet.",
         "operationId": "list_payments_api_v1_client_payments_get",
         "parameters": [
           {
@@ -17413,6 +17413,16 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "withholding_ref_missing",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Withholding Ref Missing",
+              "type": "boolean"
             }
           },
           {

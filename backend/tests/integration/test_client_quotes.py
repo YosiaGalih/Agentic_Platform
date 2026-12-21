@@ -765,6 +765,24 @@ async def test_an_additional_quote_adds_videos_and_revisions(
     assert await admin_db.fetchval("SELECT count(*) FROM app.client_projects") == 1
 
 
+async def test_the_quotes_of_a_project_include_the_base_quote(
+    harness: Harness, sales: Member, owner: Member, client: dict[str, Any]
+) -> None:
+    base, project = await accepted_project(harness, sales, owner, client)
+    _, other = await accepted_project(harness, sales, owner, client)
+    extra = await create_quote(
+        sales.client, project_id=project["id"], lines=[{"item_code": "VIDEO_30S", "quantity": 1}]
+    )
+
+    response = await sales.client.get("/api/v1/client-quotes", params={"client_project_id": project["id"]})
+    assert response.status_code == 200, response.text
+    assert {(item["id"], item["kind"]) for item in response.json()["items"]} == {
+        (base["id"], "BASE"),
+        (extra["id"], "ADDITIONAL"),
+    }
+    assert other["id"] != project["id"]
+
+
 async def test_a_revision_targets_a_video_of_the_same_project(
     harness: Harness, sales: Member, owner: Member, client: dict[str, Any], admin_db: asyncpg.Connection
 ) -> None:
