@@ -67,17 +67,19 @@ async def list_invoices(
     services: ServicesDep,
     uow: UowDep,
     business_unit_id: uuid.UUID | None = None,
+    client_id: uuid.UUID | None = None,
     client_project_id: uuid.UUID | None = None,
     quote_id: uuid.UUID | None = None,
     state: InvoiceStateName | None = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     cursor: Annotated[str | None, Query(max_length=200)] = None,
 ) -> InvoicePageOut:
-    """Newest first, with the payment status of each invoice."""
+    """Newest first, with the payment status of each invoice; ``client_id`` keeps one client's invoices."""
     page = await services.client_invoices.list(
         uow,
         principal,
         business_unit_id=business_unit_id,
+        client_id=client_id,
         client_project_id=client_project_id,
         quote_id=quote_id,
         state=None if state is None else InvoiceState(state),

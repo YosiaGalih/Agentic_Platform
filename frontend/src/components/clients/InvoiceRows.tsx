@@ -15,7 +15,7 @@ import { downloadPdf } from '@/lib/clientMoney';
 import { visibleText } from '@/lib/safeText';
 import type { ClientInvoice } from '@/lib/types';
 
-import { buttonClass, Chip, ErrorBanner } from '../ui';
+import { buttonClass, Chip, ErrorBanner, UntrustedText } from '../ui';
 
 /** `INV/2026/0001` → `INV-2026-0001.pdf`, the name used when the server sends none. */
 export function pdfName(number: string): string {
@@ -59,6 +59,8 @@ export function InvoiceRows({
       <ul className="space-y-2">
         {invoices.map((invoice) => {
           const issued = invoice.state === 'ISSUED';
+          // A CLOSED invoice (cancelled project) is not billed any more, but money that still arrives is recorded.
+          const takesMoney = (issued || invoice.state === 'CLOSED') && invoice.payment_status !== 'PAID';
           return (
             <li
               key={invoice.id}
@@ -77,6 +79,7 @@ export function InvoiceRows({
                 <p className="mt-1 text-xs text-slate-300">
                   {`Tagihan ${formatRupiah(invoice.amount)} · dibayar ${formatRupiah(invoice.paid_amount)} · sisa ${formatRupiah(invoice.outstanding)}`}
                 </p>
+                {invoice.void_reason ? <UntrustedText text={`Alasan void: ${invoice.void_reason}`} /> : null}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {issued ? (
@@ -89,7 +92,7 @@ export function InvoiceRows({
                 <button type="button" className={buttonClass.secondary} onClick={() => void download(invoice)}>
                   Unduh PDF
                 </button>
-                {mayRecord && issued && invoice.payment_status !== 'PAID' ? (
+                {mayRecord && takesMoney ? (
                   <button type="button" className={buttonClass.primary} onClick={() => onRecord(invoice)}>
                     Catat pembayaran
                   </button>

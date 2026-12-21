@@ -15,10 +15,13 @@ import {
   administrator,
   CARD_ID,
   CLIENT_ID,
+  CLIENT_PROJECT_ID,
   clientFixture,
+  invoiceFixture,
   owner,
   profileFixture,
   PROFILE_ID,
+  projectCardFixture,
   quoteFixture,
   quoteSummary,
   rateCardFixture,
@@ -150,7 +153,35 @@ describe('client list', () => {
   });
 });
 
+const NO_CLIENT_MONEY = {
+  'GET /api/v1/client-projects': () => page([]),
+  'GET /api/v1/client-invoices': () => page([]),
+};
+
 describe('client detail', () => {
+  it('shows Sales the projects of the client and what it still owes, per invoice', async () => {
+    const api = renderWith(sales, <ClientDetail clientId={CLIENT_ID} />, {
+      [`GET ${CLIENT}`]: () => jsonResponse(clientFixture()),
+      'GET /api/v1/client-quotes': () => page([]),
+      'GET /api/v1/client-projects': () => page([projectCardFixture({ title: 'Video Lebaran' })]),
+      'GET /api/v1/client-invoices': () =>
+        page([invoiceFixture({ number: 'INV/2026/0007', payment_status: 'PARTIALLY_PAID', paid_amount: '500000', outstanding: '1000000' })]),
+    });
+
+    const projects = (await screen.findByRole('heading', { name: 'Proyek' })).closest('section') as HTMLElement;
+    expect(await within(projects).findByRole('link', { name: 'Video Lebaran' })).toHaveAttribute('href', `/clients/projects/${CLIENT_PROJECT_ID}`);
+    const owed = (screen.getByRole('heading', { name: 'Piutang' })).closest('section') as HTMLElement;
+    const row = await within(owed).findByTestId('invoice-row');
+    expect(row).toHaveTextContent('INV/2026/0007');
+    expect(row).toHaveTextContent('sisa Rp 1.000.000');
+    expect(within(row).queryByRole('button', { name: 'Catat pembayaran' })).not.toBeInTheDocument();
+    const projectCall = api.calls.find((call) => call.url.pathname === '/api/v1/client-projects');
+    expect(projectCall?.url.searchParams.get('client_id')).toBe(CLIENT_ID);
+    const invoiceCall = api.calls.find((call) => call.url.pathname === '/api/v1/client-invoices');
+    expect(invoiceCall?.url.searchParams.get('client_id')).toBe(CLIENT_ID);
+    expect(invoiceCall?.url.searchParams.get('state')).toBe('ISSUED');
+  });
+
   it('shows the Administrator the name only and never asks for quotes', async () => {
     renderWith(administrator, <ClientDetail clientId={CLIENT_ID} />, {
       [`GET ${CLIENT}`]: () => jsonResponse(clientFixture({ details: null })),
@@ -167,6 +198,7 @@ describe('client detail', () => {
     const api = renderWith(sales, <ClientDetail clientId={CLIENT_ID} />, {
       [`GET ${CLIENT}`]: () => jsonResponse(clientFixture()),
       'GET /api/v1/client-quotes': () => page([quoteSummary(quote)]),
+      ...NO_CLIENT_MONEY,
     });
 
     expect(await screen.findByText('budi@contoh.co.id')).toBeInTheDocument();
@@ -187,6 +219,7 @@ describe('client detail', () => {
     const api = renderWith(sales, <ClientDetail clientId={CLIENT_ID} />, {
       [`GET ${CLIENT}`]: () => jsonResponse(clientFixture({ version: 3 })),
       'GET /api/v1/client-quotes': () => page([]),
+      ...NO_CLIENT_MONEY,
       [`PATCH ${CLIENT}`]: () => jsonResponse(clientFixture({ version: 4, details: { ...clientFixture().details!, phone: null } })),
     });
 
@@ -267,6 +300,21 @@ describe('client settings', () => {
 
     await user.click(screen.getByRole('button', { name: 'Aktifkan versi 2' }));
     await waitFor(() => expect(bodyOf(api, 'POST', `${CARDS}/${CARD_ID}/activate`)).toEqual({ expected_version: 1 }));
+  });
+
+  it('refuses a price with decimals instead of saving a hundred times more', async () => {
+    const user = userEvent.setup();
+    const api = renderWith(owner, <ClientSettings />, settingsRoutes({ [`GET ${CARDS}`]: () => page([]) }));
+
+    await user.click(await screen.findByRole('button', { name: 'Buat rate card' }));
+    const item = screen.getByTestId('rate-card-item');
+    await user.type(within(item).getByLabelText('Kode'), 'VIDEO_30S');
+    await user.type(within(item).getByLabelText('Nama'), 'Video promosi 30 detik');
+    await user.type(within(item).getByLabelText('Harga (Rp)'), '1500000.00');
+    await user.click(screen.getByRole('button', { name: 'Simpan draf rate card' }));
+
+    expect(await within(item).findByText('Tulis rupiah utuh tanpa desimal, misalnya 1500000 atau 1.500.000.')).toBeInTheDocument();
+    expect(api.calls.some((call) => call.method === 'POST' && call.url.pathname === CARDS)).toBe(false);
   });
 
   it('creates a document profile draft with the bank account to print', async () => {

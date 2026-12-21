@@ -81,7 +81,8 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
   const searchParams = useSearchParams();
   const valid = isUuid(projectId);
   const path = `/api/v1/client-projects/${projectId}`;
-  const resource = useApiResource<ClientProject>(valid ? path : null);
+  // Kept while it reloads, so a refresh after a money change does not blank the page.
+  const resource = useApiResource<ClientProject>(valid ? path : null, undefined, { keepPreviousData: true });
   const overrides = useApiResource<{ items: ClientOverride[] }>(valid ? `${path}/overrides` : null);
   const [saved, setSaved] = useState<ClientProject | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -95,6 +96,14 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
     setSaved(result);
     setMessage(null);
   }, []);
+
+  // An invoice issued or voided, or a payment recorded, changes the figures and gates the API derives: read the
+  // project again (its version does not move, so the copy a dialog returned must not win).
+  const { reload: reloadProject } = resource;
+  const moneyChanged = useCallback(() => {
+    setSaved(null);
+    reloadProject();
+  }, [reloadProject]);
 
   const openCancel = useCallback((open: boolean) => {
     setCancelling(open);
@@ -162,7 +171,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
         </dl>
       </Panel>
 
-      {readsMoney ? <ProjectMoneyPanel project={project} /> : null}
+      {readsMoney ? <ProjectMoneyPanel key={project.lifecycle} project={project} onChanged={moneyChanged} /> : null}
       {readsMoney && project.lifecycle === 'CANCELLED' ? <RefundPanel project={project} /> : null}
 
       <Panel title="Video">

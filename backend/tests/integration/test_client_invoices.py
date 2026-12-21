@@ -472,6 +472,23 @@ async def test_the_list_pages_newest_first_and_filters(
     assert (await sales.client.get(INVOICES, params={"state": "VOID"})).json()["items"] == []
 
 
+async def test_the_list_filters_by_client(
+    harness: Harness, sales: Member, owner: Member, client: dict[str, Any]
+) -> None:
+    """The client page lists what one client was billed (DESIGN section 12: "piutang")."""
+    other = await create_client(sales.client, sales.unit, display_name="CV Lain")
+    quote, _ = await accepted_project(harness, sales, owner, client)
+    other_quote, _ = await accepted_project(harness, sales, owner, other)
+    dp = await issue(sales.client, quote, "DP")
+    await issue(sales.client, other_quote, "DP")
+
+    mine = (await sales.client.get(INVOICES, params={"client_id": client["id"], "state": "ISSUED"})).json()
+    assert [item["id"] for item in mine["items"]] == [dp["id"]]
+    assert mine["items"][0]["client"]["id"] == client["id"]
+    nobody = (await sales.client.get(INVOICES, params={"client_id": str(uuid.uuid4())})).json()
+    assert nobody["items"] == []
+
+
 async def test_the_pdf_is_served_to_invoice_readers(
     harness: Harness,
     sales: Member,

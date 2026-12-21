@@ -15,6 +15,7 @@ import {
   INVOICE_KIND_LABELS,
   INVOICE_PAYMENT_STATUS_LABELS,
   monthsBefore,
+  parseRupiahInput,
   PAYMENT_METHOD_LABELS,
   PAYMENT_STATUS_LABELS,
   REFUND_STATUS_LABELS,
@@ -26,6 +27,25 @@ import {
 
 // Built from escapes: `make unicode-scan` refuses these characters in tracked files.
 const RLO = String.fromCharCode(0x202e);
+
+describe('parseRupiahInput', () => {
+  it('reads whole rupiah written with or without thousands separators', () => {
+    expect(parseRupiahInput('1500000')).toBe('1500000');
+    expect(parseRupiahInput('1.500.000')).toBe('1500000');
+    expect(parseRupiahInput(' 1 500 000 ')).toBe('1500000');
+    expect(parseRupiahInput('Rp 1.500.000')).toBe('1500000');
+    expect(parseRupiahInput('rp1500000')).toBe('1500000');
+    expect(parseRupiahInput('0')).toBe('0');
+    expect(parseRupiahInput('007')).toBe('7');
+    expect(parseRupiahInput('   ')).toBe('');
+  });
+
+  it('refuses decimals and ambiguous separators instead of rescaling them', () => {
+    for (const text of ['1500000.00', '1.500.000.00', '1.500.000,00', '1.5', '1,5 jt', '1500.000', '1.50.000', '-500', '1e6', '1,500,000', '15 00', 'Rp']) {
+      expect(parseRupiahInput(text), text).toBeNull();
+    }
+  });
+});
 
 describe('formatRupiah', () => {
   it('formats the API string of whole rupiah with Indonesian thousands separators', () => {

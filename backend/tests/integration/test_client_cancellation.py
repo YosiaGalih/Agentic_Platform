@@ -295,7 +295,55 @@ async def test_cancelling_voids_unpaid_invoices_closes_partly_paid_ones_and_keep
     )
     assert error_of(response) == (409, "PROJECT_NOT_OPEN")
     assert error_of(await record(sales, dp, "1000")) == (409, "OVERPAYMENT")  # paid in full already
-    assert error_of(await record(sales, extra["id"], "1000")) == (409, "INVOICE_NOT_OPEN")
+    # Money that does arrive on a closed invoice is still recorded (e.g. a correction); it is not billed.
+    assert (await record(sales, extra["id"], "1000")).status_code == 201
+
+
+async def test_a_reversal_after_cancelling_closes_the_invoice_and_the_correct_entry_is_still_recorded(
+    harness: Harness,
+    sales: Member,
+    owner: Member,
+    finance: Member,
+    client: dict[str, Any],
+    admin_db: asyncpg.Connection,
+) -> None:
+    quote, project = await accepted_project(harness, sales, owner, client)
+    dp_invoice = await issue(finance.client, quote, "DP")
+    dp = uuid.UUID(dp_invoice["id"])
+    wrong = await seed_payment(
+        admin_db, dp, cash=dp_invoice["amount"], recorded_by=sales.user.id, verified_by=finance.user.id
+    )
+    assert (await cancel(owner, project)).status_code == 200
+    assert (await invoice_of(finance.client, dp))["state"] == "ISSUED"  # paid in full: kept
+
+    # The verified entry was a mistake (the transfer bounced): reversing it must not leave a receivable
+    # on a project that bills nothing more.
+    reversed_ = await owner.client.post(f"{PAYMENTS}/{wrong}/reverse", json={"reason": "Dana ditarik bank"})
+    assert reversed_.status_code == 200, reversed_.text
+    closed = await invoice_of(finance.client, dp)
+    assert (closed["state"], closed["payment_status"], closed["outstanding"]) == ("CLOSED", "UNPAID", "0")
+    receivables = await finance.client.get(
+        "/api/v1/client-reports/receivables", params={"business_unit_id": str(sales.unit)}
+    )
+    assert receivables.status_code == 200, receivables.text
+    assert dp_invoice["number"] not in [row["number"] for row in receivables.json()["rows"]]
+    assert [
+        meta for _, _, meta in await client_events(admin_db, "client_invoice", dp, "client.invoice.closed")
+    ] == [{"number": dp_invoice["number"], "kind": "DP", "paid_amount": "0", "reversal": True}]
+
+    # The client's real transfer is then recorded and verified against the closed invoice.
+    correct = await record(sales, dp, dp_invoice["amount"])
+    assert correct.status_code == 201, correct.text
+    verified = await finance.client.post(
+        f"{PAYMENTS}/{correct.json()['id']}/verify", json={"bank_reference": "TRF-KOREKSI-1"}
+    )
+    assert verified.status_code == 200, verified.text
+    after = await invoice_of(finance.client, dp)
+    assert (after["state"], after["payment_status"], after["paid_amount"]) == (
+        "CLOSED",
+        "PAID",
+        dp_invoice["amount"],
+    )
 
 
 async def test_cancelling_revokes_the_delivery_links_of_its_videos(

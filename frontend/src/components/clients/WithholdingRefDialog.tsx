@@ -64,7 +64,11 @@ export function WithholdingRefDialog({
             {`${visibleText(payment.client.display_name)} memotong PPh 23 ${formatRupiah(payment.withholding_amount)}. Nomor bukti potong dicatat sekali dan tidak bisa diubah.`}
           </p>
           <TextField id={refId} label="Nomor bukti potong" value={ref} onChange={setRef} maxLength={REF_MAX} error={refError} />
-          <ProofField id={fileId} label="Bukti potong (opsional)" picked={slip.picked} onPick={slip.pick} error={proofError} />
+          {payment.withholding_proof ? (
+            <p className="text-xs text-slate-400">File bukti potong sudah tercatat bersama pembayaran ini.</p>
+          ) : (
+            <ProofField id={fileId} label="Bukti potong (opsional)" picked={slip.picked} onPick={slip.pick} error={proofError} />
+          )}
           {error && !refError && !fieldText(error, 'withholding_proof_file_id') ? <ErrorBanner message={describeClientError(error)} /> : null}
           <div className="flex flex-wrap justify-end gap-2">
             <button ref={cancelButton} type="button" className={buttonClass.secondary} onClick={onCancel} disabled={busy}>

@@ -19,6 +19,7 @@ import {
   clientProjectFixture,
   finance,
   INVOICE_ID,
+  invoiceFixture,
   OWNER_REF,
   projectOwner,
   REFUND_ID,
@@ -130,6 +131,29 @@ describe('Cancelling a project', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Proyek dibatalkan.');
   });
 
+  it('shows the invoices as the cancellation left them', async () => {
+    let cancelled = false;
+    renderWith(projectOwner, <ProjectDetail projectId={CLIENT_PROJECT_ID} />, {
+      [`GET ${PROJECT}`]: () => jsonResponse(clientProjectFixture({ videos: [] })),
+      ...projectLists({
+        'GET /api/v1/client-invoices': () => page([cancelled ? invoiceFixture({ state: 'VOID', void_reason: 'proyek dibatalkan' }) : invoiceFixture()]),
+      }),
+      [`POST ${PROJECT}/cancel`]: () => {
+        cancelled = true;
+        return jsonResponse(clientProjectFixture({ videos: [], lifecycle: 'CANCELLED', cancelled_at: '2026-12-21T03:00:00Z' }));
+      },
+    });
+    const user = userEvent.setup();
+
+    expect(within(await screen.findByTestId('invoice-row')).getByText('Belum dibayar')).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Batalkan proyek…' }));
+    const dialog = await screen.findByTestId('cancel-project-dialog');
+    await user.type(within(dialog).getByLabelText('Alasan pembatalan'), 'Klien membatalkan kampanye.');
+    await user.click(within(dialog).getByRole('button', { name: 'Batalkan proyek' }));
+
+    await waitFor(() => expect(within(screen.getByTestId('invoice-row')).getByText('Void')).toBeInTheDocument());
+  });
+
   it('says a payment still waits for verification', async () => {
     renderWith(projectOwner, <ProjectDetail projectId={CLIENT_PROJECT_ID} />, {
       [`GET ${PROJECT}`]: () => jsonResponse(clientProjectFixture({ videos: [] })),
@@ -188,7 +212,25 @@ describe('Refunds of a cancelled project', () => {
     expect(body).toEqual({ client_project_id: CLIENT_PROJECT_ID, amount: '500000', reason: 'Sebagian DP dikembalikan.' });
     expect(schemaErrors('RefundCreate', body)).toEqual([]);
     expect(headerOf(api, 'POST', REFUNDS, 'Idempotency-Key', 1)).toMatch(/^[0-9a-f-]{36}$/);
+    expect(headerOf(api, 'POST', REFUNDS, 'Idempotency-Key', 1)).toBe(headerOf(api, 'POST', REFUNDS, 'Idempotency-Key', 0));
     expect(await screen.findByRole('status')).toHaveTextContent('Refund Rp 500.000 diajukan dan menunggu persetujuan Owner.');
+  });
+
+  it('refuses a refund amount with decimals instead of asking for a hundred times more', async () => {
+    const api = renderWith(finance, <ProjectDetail projectId={CLIENT_PROJECT_ID} />, {
+      [`GET ${PROJECT}`]: () => jsonResponse(cancelled()),
+      ...projectLists(),
+    });
+    const user = userEvent.setup();
+
+    await user.click(within(await screen.findByTestId('refund-panel')).getByRole('button', { name: 'Minta refund…' }));
+    const dialog = await screen.findByTestId('refund-request-dialog');
+    await user.type(within(dialog).getByLabelText('Jumlah refund (Rp)'), '500000.00');
+    await user.type(within(dialog).getByLabelText('Alasan refund'), 'Sebagian DP dikembalikan.');
+    await user.click(within(dialog).getByRole('button', { name: 'Ajukan refund' }));
+
+    expect(await within(dialog).findByText('Tulis rupiah utuh tanpa desimal, misalnya 1500000 atau 1.500.000.')).toBeInTheDocument();
+    expect(callsOf(api, 'POST', REFUNDS)).toHaveLength(0);
   });
 
   it('lists the refunds of a cancelled project and offers Sales no request', async () => {

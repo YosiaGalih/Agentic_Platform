@@ -1,7 +1,7 @@
 'use client';
 
 import { ApiError } from '@/lib/api';
-import { clientFieldErrorText } from '@/lib/clientFormat';
+import { clientFieldErrorText, parseRupiahInput } from '@/lib/clientFormat';
 import { visibleText } from '@/lib/safeText';
 
 import { FieldHint, inputClass, labelClass } from '../ui';
@@ -13,6 +13,34 @@ export function fieldCode(error: unknown, name: string): string | undefined {
   }
   const normalized = (field: string) => field.replace(/^body\./, '').replace(/\[(\d+)\]/g, '.$1');
   return error.fieldErrors.find((item) => normalized(item.field) === name)?.code;
+}
+
+/**
+ * The typed amounts of a form read as whole rupiah (see `parseRupiahInput`). An amount that cannot be read
+ * becomes a local field error shaped like the API's, so the form shows it next to its input and sends nothing.
+ */
+export function readRupiahFields<K extends string>(
+  values: Record<K, string>,
+): { amounts: Record<K, string>; error?: undefined } | { amounts?: undefined; error: ApiError } {
+  const amounts = {} as Record<K, string>;
+  const refused: string[] = [];
+  for (const [field, value] of Object.entries(values) as [K, string][]) {
+    const digits = parseRupiahInput(value);
+    if (digits === null) {
+      refused.push(field);
+    } else {
+      amounts[field] = digits;
+    }
+  }
+  if (refused.length > 0) {
+    return { error: new ApiError(400, 'VALIDATION_FAILED', 'Periksa isian.', null, refused.map((field) => ({ field, code: 'rupiah_format' }))) };
+  }
+  return { amounts };
+}
+
+/** True for the local error of `readRupiahFields`, which editing an amount clears (a server refusal stays). */
+export function isRupiahFormatError(error: unknown): boolean {
+  return error instanceof ApiError && error.fieldErrors.length > 0 && error.fieldErrors.every((item) => item.code === 'rupiah_format');
 }
 
 /** Indonesian text of the field error for `name`, if any. */

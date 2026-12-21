@@ -145,6 +145,58 @@ describe('InvoiceList and the payment form', () => {
     expect((upload?.init?.headers as Record<string, string>)['Content-Type']).toBe('application/octet-stream');
   });
 
+  it('refuses an amount with decimals instead of sending a hundred times more', async () => {
+    const invoice = invoiceFixture({ kind: 'FINAL', amount: '100000000', outstanding: '100000000' });
+    const api = renderWith(sales, <InvoiceList />, { [`GET ${INVOICES}`]: () => page([invoice]) });
+    const user = userEvent.setup();
+
+    await user.click(within(await screen.findByTestId('invoice-row')).getByRole('button', { name: 'Catat pembayaran' }));
+    const dialog = await screen.findByTestId('record-payment-dialog');
+    const cash = within(dialog).getByLabelText('Uang diterima (Rp)');
+    await user.type(cash, '500000.00');
+    await user.click(within(dialog).getByRole('button', { name: 'Simpan pembayaran' }));
+
+    expect(await within(dialog).findByText('Tulis rupiah utuh tanpa desimal, misalnya 1500000 atau 1.500.000.')).toBeInTheDocument();
+    expect(cash).toHaveAttribute('aria-invalid', 'true');
+    expect(callsOf(api, 'POST', PAYMENTS)).toHaveLength(0);
+    await user.clear(cash);
+    await user.type(cash, '500.000');
+    expect(within(dialog).getByText('= Rp 500.000')).toBeInTheDocument();
+  });
+
+  it('records the money that still arrives on a closed invoice of a cancelled project', async () => {
+    const closed = invoiceFixture({ state: 'CLOSED', payment_status: 'PARTIALLY_PAID', amount: '1500000', paid_amount: '500000', outstanding: '0' });
+    const api = renderWith(sales, <InvoiceList />, {
+      [`GET ${INVOICES}`]: () => page([closed]),
+      [`POST ${PAYMENTS}`]: () => jsonResponse(paymentFixture({ cash_amount: '1000000', applied_amount: '1000000' }), { status: 201 }),
+    });
+    const user = userEvent.setup();
+
+    await user.click(within(await screen.findByTestId('invoice-row')).getByRole('button', { name: 'Catat pembayaran' }));
+    const dialog = await screen.findByTestId('record-payment-dialog');
+    expect(within(dialog).getByText(/tidak ditagih lagi \(proyek batal\); uang yang masuk bisa dicatat hingga Rp 1\.000\.000/)).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText('Uang diterima (Rp)'), '1000000');
+    await user.click(within(dialog).getByRole('button', { name: 'Simpan pembayaran' }));
+
+    await waitFor(() => expect(callsOf(api, 'POST', PAYMENTS)).toHaveLength(1));
+    expect(bodyOf(api, 'POST', PAYMENTS)).toMatchObject({ invoice_id: INVOICE_ID, cash_amount: '1000000' });
+  });
+
+  it('offers no payment on a closed invoice that was paid in full', async () => {
+    renderWith(sales, <InvoiceList />, {
+      [`GET ${INVOICES}`]: () => page([invoiceFixture({ state: 'CLOSED', payment_status: 'PAID', paid_amount: '1500000', outstanding: '0' })]),
+    });
+    const row = await screen.findByTestId('invoice-row');
+    expect(within(row).queryByRole('button', { name: 'Catat pembayaran' })).not.toBeInTheDocument();
+  });
+
+  it('shows why an invoice was voided, as text', async () => {
+    renderWith(sales, <InvoiceList />, {
+      [`GET ${INVOICES}`]: () => page([invoiceFixture({ state: 'VOID', void_reason: 'Nominal salah, terbit ulang.' })]),
+    });
+    expect(await screen.findByTestId('invoice-row')).toHaveTextContent('Alasan void: Nominal salah, terbit ulang.');
+  });
+
   it('offers no payment on a paid or void invoice', async () => {
     renderWith(sales, <InvoiceList />, {
       [`GET ${INVOICES}`]: () => page([invoiceFixture({ payment_status: 'PAID', outstanding: '0', paid_amount: '1500000' })]),
@@ -271,6 +323,91 @@ describe('PaymentsPage', () => {
     expect(bodyOf(api, 'POST', `${PAYMENTS}/${PAYMENT_ID}/withholding-ref`)).toEqual({ withholding_ref: 'BP-9' });
   });
 
+  it('asks only for the slip number when the slip file came with the payment', async () => {
+    const missing = paymentFixture({
+      status: 'VERIFIED',
+      withholding_amount: '200000',
+      withholding_proof: { id: FILE_ID, purpose: 'WITHHOLDING_PROOF', mime_type: 'application/pdf', scan_status: 'CLEAN' },
+    });
+    const api = renderWith(finance, <PaymentsPage />, {
+      [`GET ${PAYMENTS}`]: paymentLists({ missing: [missing] }),
+      [`GET ${RECEIPTS}`]: () => page([]),
+      [`POST ${PAYMENTS}/${PAYMENT_ID}/withholding-ref`]: () => jsonResponse({ ...missing, withholding_ref: 'BP-9' }),
+    });
+    const user = userEvent.setup();
+
+    await user.click(within(await screen.findByTestId('missing-slip-row')).getByRole('button', { name: 'Tambah nomor bukti potong' }));
+    const dialog = await screen.findByTestId('withholding-ref-dialog');
+    expect(within(dialog).getByText('File bukti potong sudah tercatat bersama pembayaran ini.')).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText('Bukti potong (opsional)')).not.toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText('Nomor bukti potong'), 'BP-9');
+    await user.click(within(dialog).getByRole('button', { name: 'Simpan' }));
+    await waitFor(() => expect(bodyOf(api, 'POST', `${PAYMENTS}/${PAYMENT_ID}/withholding-ref`)).toEqual({ withholding_ref: 'BP-9' }));
+  });
+
+  it('reopens the reject dialog from the address after the step-up', async () => {
+    search.value = `reject=${PAYMENT_ID}`;
+    renderWith(finance, <PaymentsPage />, {
+      [`GET ${PAYMENTS}`]: paymentLists({ pending: [paymentFixture()] }),
+      [`GET ${RECEIPTS}`]: () => page([]),
+    });
+    const dialog = await screen.findByTestId('reject-payment-dialog');
+    // The dialog focuses "Batal" in an effect after it appears; under load that can be a tick later.
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Batal' })).toHaveFocus());
+  });
+
+  it('loads more of the waiting payments, the missing slips and the receipts', async () => {
+    const second = '88888888-8888-4888-8888-888888888888';
+    const more = (url: URL, first: unknown, next: unknown) =>
+      url.searchParams.get('cursor') === 'c2' ? jsonResponse({ items: [next], next_cursor: null }) : jsonResponse({ items: [first], next_cursor: 'c2' });
+    const withSlip = { withholding_amount: '200000', applied_amount: '1700000' };
+    const api = renderWith(finance, <PaymentsPage />, {
+      [`GET ${PAYMENTS}`]: ({ url }: { url: URL }) => {
+        if (url.searchParams.get('withholding_ref_missing') === 'true') {
+          return more(url, paymentFixture({ ...withSlip, status: 'VERIFIED' }), paymentFixture({ ...withSlip, id: second, status: 'VERIFIED' }));
+        }
+        if (url.searchParams.get('status') === 'PENDING_VERIFICATION') {
+          return more(url, paymentFixture(), paymentFixture({ id: second }));
+        }
+        return page([]);
+      },
+      [`GET ${RECEIPTS}`]: ({ url }: { url: URL }) => more(url, receiptFixture(), receiptFixture({ id: second, number: 'KWT/2026/0002' })),
+    });
+    const user = userEvent.setup();
+
+    for (const [panel, row] of [
+      ['Menunggu verifikasi', 'pending-payment-row'],
+      ['Bukti potong PPh 23 belum dicatat', 'missing-slip-row'],
+      ['Kwitansi', 'receipt-row'],
+    ] as const) {
+      const section = (await screen.findByRole('heading', { name: panel })).closest('section') as HTMLElement;
+      await waitFor(() => expect(within(section).getAllByTestId(row)).toHaveLength(1));
+      await user.click(within(section).getByRole('button', { name: 'Muat lebih banyak' }));
+      await waitFor(() => expect(within(section).getAllByTestId(row)).toHaveLength(2));
+    }
+    expect(callsOf(api, 'GET', RECEIPTS).map((call) => call.url.searchParams.get('cursor'))).toEqual([null, 'c2']);
+  });
+
+  it('shows the bank reference and why a payment was rejected or reversed, as text', async () => {
+    const rlo = String.fromCodePoint(0x202e);
+    renderWith(finance, <PaymentsPage />, {
+      [`GET ${PAYMENTS}`]: paymentLists({
+        all: [
+          paymentFixture({ status: 'VERIFIED', bank_reference: 'TRF-0001', verified_by: FINANCE_REF }),
+          paymentFixture({ id: '77777777-7777-4777-8777-777777777771', status: 'REJECTED', rejected_by: FINANCE_REF, reject_reason: `Tidak ada di mutasi${rlo}` }),
+          paymentFixture({ id: '77777777-7777-4777-8777-777777777772', status: 'REVERSED', bank_reference: 'TRF-0002', reversed_by: FINANCE_REF, reverse_reason: 'Salah invoice.' }),
+        ],
+      }),
+      [`GET ${RECEIPTS}`]: () => page([]),
+    });
+
+    const [verified, rejected, reversed] = await screen.findAllByTestId('payment-row');
+    expect(verified).toHaveTextContent('Ref. bank TRF-0001');
+    expect(rejected).toHaveTextContent('Ditolak: Tidak ada di mutasi\u27e6U+202E\u27e7');
+    expect(reversed).toHaveTextContent('Ref. bank TRF-0002');
+    expect(reversed).toHaveTextContent('Dibatalkan: Salah invoice.');
+  });
+
   it('shows Sales no verification queue and no slip list', async () => {
     const api = renderWith(sales, <PaymentsPage />, {
       [`GET ${PAYMENTS}`]: paymentLists({ all: [paymentFixture()] }),
@@ -314,6 +451,33 @@ describe('ProjectDetail money panel', () => {
     expect(body).toEqual({ quote_id: QUOTE_ID, kind: 'FINAL', due_in_days: 7 });
     expect(schemaErrors('InvoiceCreate', body)).toEqual([]);
     expect(headerOf(api, 'POST', INVOICES, 'Idempotency-Key')).toBeTruthy();
+  });
+
+  it('shows the project figures again after an invoice is issued on the page', async () => {
+    let issued = false;
+    const routes = projectRoutes([invoiceFixture({ payment_status: 'PAID' })]);
+    renderWith(sales, <ProjectDetail projectId={CLIENT_PROJECT_ID} />, {
+      ...routes,
+      [`GET ${PROJECT}`]: () =>
+        jsonResponse(
+          clientProjectFixture({
+            stage: 'REVIEW',
+            video_stages: { REVIEW: 1 },
+            videos: [videoFixture({ stage: 'REVIEW' })],
+            money: { contract_total: '3000000', outstanding: issued ? '1500000' : '0', dp_paid: true, all_paid: !issued },
+          }),
+        ),
+      [`POST ${INVOICES}`]: () => {
+        issued = true;
+        return jsonResponse(invoiceFixture({ kind: 'FINAL', number: 'INV/2026/0002' }), { status: 201 });
+      },
+    });
+    const user = userEvent.setup();
+
+    await user.click(within(await screen.findByTestId('final-invoice-suggestion')).getByRole('button', { name: 'Terbitkan invoice pelunasan' }));
+    await user.click(within(await screen.findByTestId('issue-invoice-dialog')).getByRole('button', { name: 'Terbitkan invoice' }));
+
+    expect(await screen.findByText('Rp 1.500.000', { selector: 'dd' })).toBeInTheDocument();
   });
 
   it('makes no suggestion once a final invoice exists', async () => {

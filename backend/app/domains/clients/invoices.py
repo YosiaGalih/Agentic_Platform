@@ -507,8 +507,10 @@ class InvoiceService:
         state: InvoiceState | None,
         limit: int,
         cursor: str | None,
+        client_id: uuid.UUID | None = None,
     ) -> InvoicePage:
-        """Newest first (``issued_at``, then id)."""
+        """Newest first (``issued_at``, then id); ``client_id`` keeps the invoices of that client's
+        projects."""
         units = await self._authorizer.units_for(
             principal, Permission.CLIENTS_INVOICES_READ, business_unit_id, action="client.invoice.list"
         )
@@ -516,6 +518,12 @@ class InvoiceService:
         statement = select(ClientInvoice).where(ClientInvoice.business_unit_id.in_(units))
         if client_project_id is not None:
             statement = statement.where(ClientInvoice.client_project_id == client_project_id)
+        if client_id is not None:
+            statement = statement.where(
+                ClientInvoice.client_project_id.in_(
+                    select(ClientProject.id).where(ClientProject.client_id == client_id)
+                )
+            )
         if quote_id is not None:
             statement = statement.where(ClientInvoice.quote_id == quote_id)
         if state is not None:

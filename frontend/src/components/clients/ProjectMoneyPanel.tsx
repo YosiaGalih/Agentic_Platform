@@ -59,7 +59,7 @@ export function issueOptions(quotes: readonly QuoteSummary[], invoices: readonly
  * invoices with PDF and payment recording, its payments, and the invoices its accepted quotes may still get.
  * Once a video reached review and no final invoice exists, the final invoice is suggested.
  */
-export function ProjectMoneyPanel({ project }: { project: ClientProject }) {
+export function ProjectMoneyPanel({ project, onChanged }: { project: ClientProject; onChanged?: () => void }) {
   const me = useMe();
   const unitId = project.business_unit_id;
   const open = project.lifecycle === 'OPEN';
@@ -82,8 +82,9 @@ export function ProjectMoneyPanel({ project }: { project: ClientProject }) {
       setMessage(text);
       reloadInvoices();
       reloadPayments();
+      onChanged?.();
     },
-    [reloadInvoices, reloadPayments],
+    [reloadInvoices, reloadPayments, onChanged],
   );
 
   const options = mayIssue && !invoices.loading && !invoices.error ? issueOptions(quotes.items, invoices.items) : [];

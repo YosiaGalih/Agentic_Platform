@@ -17015,7 +17015,7 @@
     },
     "/api/v1/client-invoices": {
       "get": {
-        "description": "Newest first, with the payment status of each invoice.",
+        "description": "Newest first, with the payment status of each invoice; ``client_id`` keeps one client's invoices.",
         "operationId": "list_invoices_api_v1_client_invoices_get",
         "parameters": [
           {
@@ -17033,6 +17033,23 @@
                 }
               ],
               "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "client_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Client Id"
             }
           },
           {
@@ -17581,6 +17598,7 @@
     },
     "/api/v1/client-payments/{payment_id}/reject": {
       "post": {
+        "description": "With a step-up, like verification; the recorder may reject their own entry (no money moves).",
         "operationId": "reject_payment_api_v1_client_payments__payment_id__reject_post",
         "parameters": [
           {

@@ -47,6 +47,29 @@ function groupThousands(digits: string): string {
 }
 
 /**
+ * Whole rupiah as a person types it: plain digits, or groups of three after dots or spaces ("1.500.000",
+ * "1 500 000"), with an optional "Rp" in front. Returns the digits, '' for an empty field, or null for anything
+ * else ("1500000.00", "1,5", "1.50.000"): a dot is never read as a decimal point, so an amount is refused rather
+ * than silently multiplied by a hundred.
+ */
+export function parseRupiahInput(value: string): string | null {
+  const text = value.trim().replace(/^rp\.?\s*/i, '');
+  if (text === '') {
+    return /^rp/i.test(value.trim()) ? null : '';
+  }
+  if (!/^\d+$/.test(text) && !/^\d{1,3}(\.\d{3})+$/.test(text) && !/^\d{1,3}( \d{3})+$/.test(text)) {
+    return null;
+  }
+  return text.replace(/[. ]/g, '').replace(/^0+(?=\d)/, '');
+}
+
+/** "= Rp 1.500.000" under an amount field, so a person sees how the amount was read before sending it. */
+export function rupiahPreview(value: string): string | undefined {
+  const digits = parseRupiahInput(value);
+  return digits ? `= ${formatRupiah(digits)}` : undefined;
+}
+
+/**
  * `"1350000"` → `"Rp 1.350.000"`. A missing amount is a dash; a string that is not whole rupiah is shown as
  * visible text, never guessed at.
  */
@@ -243,6 +266,7 @@ const CLIENT_ERRORS: Record<string, string> = {
   DUPLICATE_BANK_REFERENCE: 'Referensi mutasi ini sudah dipakai untuk pembayaran lain.',
   NO_WITHHOLDING: 'Pembayaran ini tidak dipotong PPh 23.',
   WITHHOLDING_REF_SET: 'Nomor bukti potong pembayaran ini sudah tercatat.',
+  WITHHOLDING_PROOF_SET: 'File bukti potong pembayaran ini sudah tercatat; isi nomornya saja.',
   REFUND_EXCEEDS_PAID: 'Jumlah refund melebihi uang yang diterima.',
   REFUND_NOT_REQUESTED: 'Refund ini sudah diputuskan. Muat ulang halaman.',
   REFUND_NOT_APPROVED: 'Refund ini belum disetujui atau sudah selesai.',
@@ -291,6 +315,7 @@ const CLIENT_FIELD_ERRORS: Record<string, string> = {
   total_out_of_range: 'Total di luar rentang yang diizinkan.',
   zero_total: 'Total penawaran tidak boleh nol.',
   quantity_out_of_range: 'Kuantitas harus 1–100.',
+  rupiah_format: 'Tulis rupiah utuh tanpa desimal, misalnya 1500000 atau 1.500.000.',
   not_whole_number: 'Isi dengan bilangan bulat tanpa simbol (mis. 10, bukan 10% atau 12,5).',
   invalid_email: 'Format email tidak valid.',
   invalid_phone: 'Nomor telepon 6–30 karakter: angka, spasi, + ( ) -.',

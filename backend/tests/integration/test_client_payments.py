@@ -5,7 +5,6 @@ reversal by someone other than the verifier."""
 
 from __future__ import annotations
 
-import asyncio
 import io
 import uuid
 from datetime import timedelta
@@ -18,7 +17,7 @@ import pytest
 from app.domains.clients.numbering import jakarta_today
 from pypdf import PdfReader
 
-from tests.conftest import Harness, SeedUser
+from tests.conftest import Harness, SeedUser, TestDatabase
 from tests.support.assets import error_of, field_errors, last_denial
 from tests.support.clients import (
     CLIENT_PROJECTS,
@@ -30,7 +29,7 @@ from tests.support.clients import (
     seed_payment,
     stale,
 )
-from tests.support.creative import Member, member
+from tests.support.creative import Member, member, released_together
 
 PAYMENTS = "/api/v1/client-payments"
 RECEIPTS = "/api/v1/client-receipts"
@@ -280,20 +279,34 @@ async def test_a_payment_pays_something_and_no_more_than_is_owed(
     assert (await record(sales, invoice["id"], "1000000")).status_code == 201
 
 
-@pytest.mark.parametrize("state", ["VOID", "CLOSED"])
-async def test_an_invoice_that_is_not_issued_takes_no_payment(
+async def test_a_void_invoice_takes_no_payment(
     harness: Harness,
     sales: Member,
     owner: Member,
     client: dict[str, Any],
     admin_db: asyncpg.Connection,
-    state: str,
 ) -> None:
     quote, _ = await accepted_project(harness, sales, owner, client)
     invoice = await seed_invoice(
-        admin_db, quote["id"], kind="DP", amount="1000000", issued_by=owner.user.id, state=state
+        admin_db, quote["id"], kind="DP", amount="1000000", issued_by=owner.user.id, state="VOID"
     )
     assert error_of(await record(sales, invoice, "1000")) == (409, "INVOICE_NOT_OPEN")
+
+
+async def test_a_closed_invoice_still_takes_money_up_to_its_amount(
+    harness: Harness,
+    sales: Member,
+    owner: Member,
+    client: dict[str, Any],
+    admin_db: asyncpg.Connection,
+) -> None:
+    # A CLOSED invoice (cancelled project) is no longer billed, but money that does arrive is recorded.
+    quote, _ = await accepted_project(harness, sales, owner, client)
+    invoice = await seed_invoice(
+        admin_db, quote["id"], kind="DP", amount="1000000", issued_by=owner.user.id, state="CLOSED"
+    )
+    assert error_of(await record(sales, invoice, "1000001")) == (409, "OVERPAYMENT")
+    assert (await record(sales, invoice, "1000")).status_code == 201
 
 
 # ---------------------------------------------------------------------- PPh 23 and receipts
@@ -471,6 +484,49 @@ async def test_the_withholding_slip_is_added_once_by_finance(
     ) == [("client.payment.withholding_ref_added", finance.user.id, {"with_proof": True})]
 
 
+async def test_a_slip_file_recorded_without_its_number_still_gets_the_number(
+    harness: Harness,
+    sales: Member,
+    owner: Member,
+    finance: Member,
+    client: dict[str, Any],
+    admin_db: asyncpg.Connection,
+) -> None:
+    slip = await upload_proof(sales, "WITHHOLDING_PROOF")
+    payment = await recorded(
+        sales,
+        await big_invoice(harness, sales, owner, client, admin_db),
+        "9800000",
+        "200000",
+        withholding_proof_file_id=slip["id"],
+    )
+    await verified(finance.client, payment, "TRF-FILE-ONLY")
+
+    response = await act(finance.client, payment, "withholding-ref", withholding_ref="BP-21")
+    assert response.status_code == 200, response.text
+    added = response.json()
+    assert (added["withholding_ref"], added["withholding_proof"]["id"]) == ("BP-21", slip["id"])
+
+    second_slip = await upload_proof(sales, "WITHHOLDING_PROOF")
+    other = await recorded(
+        sales,
+        await big_invoice(harness, sales, owner, client, admin_db),
+        "9800000",
+        "200000",
+        withholding_proof_file_id=second_slip["id"],
+    )
+    replacement = await upload_proof(finance, "WITHHOLDING_PROOF")
+    assert error_of(
+        await act(
+            finance.client,
+            other,
+            "withholding-ref",
+            withholding_ref="BP-22",
+            withholding_proof_file_id=replacement["id"],
+        )
+    ) == (409, "WITHHOLDING_PROOF_SET")
+
+
 async def test_finance_lists_the_withholding_slips_still_missing(
     harness: Harness,
     sales: Member,
@@ -562,6 +618,10 @@ async def test_a_rejected_payment_counts_for_nothing(
         "PERMISSION_DENIED",
     )
     assert field_errors(await act(finance.client, payment, "reject", reason="")) == [("reason", "too_short")]
+    # Rejecting is the other outcome of verification: it needs a fresh MFA too (Global Constraints).
+    assert error_of(
+        await act(await stale(harness, finance), payment, "reject", reason="Tidak ada di mutasi")
+    ) == (401, "STEP_UP_REQUIRED")
     response = await act(finance.client, payment, "reject", reason="Tidak ada di mutasi")
     assert response.status_code == 200, response.text
     rejected = response.json()
@@ -584,16 +644,31 @@ async def test_a_rejected_payment_counts_for_nothing(
     ] == ["client.payment.rejected"]
 
 
+# Both verifications wait to read the payment, then go on together: only the lock under test keeps the second
+# from judging before the first is committed.
+_HOLD_PAYMENTS = "LOCK TABLE app.client_payments IN ACCESS EXCLUSIVE MODE"
+
+
 async def test_two_verifications_cannot_pay_more_than_the_invoice(
-    harness: Harness, sales: Member, owner: Member, finance: Member, client: dict[str, Any]
+    harness: Harness,
+    sales: Member,
+    owner: Member,
+    finance: Member,
+    client: dict[str, Any],
+    admin_db: asyncpg.Connection,
+    test_database: TestDatabase,
 ) -> None:
     """Each payment pays the whole DP; verified at the same time, the invoice lock lets one through."""
     invoice, _ = await dp_invoice(harness, sales, owner, client)
     first = await recorded(sales, invoice["id"], "1462500")
     second = await recorded(sales, invoice["id"], "1462500")
 
-    responses = await asyncio.gather(
-        verify(finance.client, first, "TRF-A"), verify(owner.client, second, "TRF-B")
+    responses = await released_together(
+        test_database.admin_url,
+        admin_db,
+        _HOLD_PAYMENTS,
+        [],
+        [verify(finance.client, first, "TRF-A"), verify(owner.client, second, "TRF-B")],
     )
     assert sorted(response.status_code for response in responses) == [200, 409]
     assert [error_of(response) for response in responses if response.status_code == 409] == [
@@ -627,6 +702,35 @@ async def test_a_bank_reference_is_used_once_unless_acknowledged(
     assert response.json()["duplicate_reference_acknowledged"] is True
     events = await client_events(admin_db, "client_payment", second["id"], "client.payment.verified")
     assert [meta["duplicate_reference"] for _, _, meta in events] == [True]
+
+
+async def test_one_bank_transfer_verified_twice_at_once_is_refused_once(
+    harness: Harness,
+    sales: Member,
+    owner: Member,
+    finance: Member,
+    client: dict[str, Any],
+    admin_db: asyncpg.Connection,
+    test_database: TestDatabase,
+) -> None:
+    """Two invoices, one transfer: verified at the same time, the advisory lock on the reference serialises
+    them and the second sees the first."""
+    quote, _ = await accepted_project(harness, sales, owner, client)
+    dp, final = await issue(sales.client, quote, "DP"), await issue(sales.client, quote, "FINAL")
+    first = await recorded(sales, dp["id"], "1462500")
+    second = await recorded(sales, final["id"], "1000000")
+
+    responses = await released_together(
+        test_database.admin_url,
+        admin_db,
+        _HOLD_PAYMENTS,
+        [],
+        [verify(finance.client, first, "TRF SAMA 01"), verify(owner.client, second, "trfsama01")],
+    )
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    assert [error_of(response) for response in responses if response.status_code == 409] == [
+        (409, "DUPLICATE_BANK_REFERENCE")
+    ]
 
 
 # ---------------------------------------------------------------------- reversal

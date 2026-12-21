@@ -220,6 +220,7 @@ async def verify_payment(
 async def reject_payment(
     payment_id: uuid.UUID, body: PaymentReason, principal: PrincipalDep, services: ServicesDep, uow: UowDep
 ) -> PaymentOut:
+    """With a step-up, like verification; the recorder may reject their own entry (no money moves)."""
     view = await services.client_payments.reject(uow, principal, payment_id, reason=body.reason)
     await uow.commit()
     return payment_out(view)

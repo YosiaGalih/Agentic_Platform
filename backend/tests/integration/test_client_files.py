@@ -16,7 +16,7 @@ import httpx
 import pytest
 from app.infrastructure.storage import BUCKETS, content_disposition
 
-from tests.conftest import Harness, SeedUser
+from tests.conftest import Harness, HarnessFactory, SeedUser
 from tests.support.assets import (
     all_audit_text,
     error_of,
@@ -231,6 +231,33 @@ async def test_five_mib_is_the_largest_proof_and_other_routes_keep_one(
     assert largest.json()["size_bytes"] == PROOF_MAX
     assert error_of(too_large) == (413, "PAYLOAD_TOO_LARGE")
     assert error_of(elsewhere) == (413, "PAYLOAD_TOO_LARGE")
+
+
+async def test_new_proofs_are_limited_per_person_and_hour(
+    make_harness: HarnessFactory,
+    seed_user: SeedUser,
+    business_units: dict[str, uuid.UUID],
+    admin_db: asyncpg.Connection,
+) -> None:
+    # Every proof is up to 5 MiB kept in PostgreSQL until its scan: one person cannot fill the database.
+    harness = await make_harness(client_proof_uploads_per_user_per_hour=2)
+    sales = await member(harness, seed_user, business_units, "sales", "sales_cs", "CLIENT_SERVICES")
+    other = await member(harness, seed_user, business_units, "sales2", "sales_cs", "CLIENT_SERVICES")
+    first = await upload(sales, pdf(), key="proof-quota-0001")
+    await upload(sales, pdf(extra=b"2"), key="proof-quota-0002")
+
+    limited = await post_file(sales.client, sales.unit, pdf(extra=b"3"), key="proof-quota-0003")
+    assert error_of(limited) == (429, "RATE_LIMITED")
+    assert 0 < int(limited.headers["Retry-After"]) <= 3600
+    stored_count = await admin_db.fetchval(
+        "SELECT count(*) FROM app.client_document_files WHERE uploaded_by = $1", sales.user.id
+    )
+    assert stored_count == 2
+    # A retry of a stored file is not a new upload; another person has their own allowance.
+    replay = await post_file(sales.client, sales.unit, pdf(), key="proof-quota-0001")
+    assert replay.status_code == 201
+    assert replay.json()["id"] == first["id"]
+    assert (await post_file(other.client, other.unit, pdf(extra=b"4"))).status_code == 201
 
 
 async def test_retrying_an_upload_returns_the_same_file(sales: Member, admin_db: asyncpg.Connection) -> None:

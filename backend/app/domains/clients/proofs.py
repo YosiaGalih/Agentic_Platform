@@ -38,9 +38,13 @@ from app.core.errors import (
     FieldError,
     NotFound,
     PayloadTooLarge,
+    RateLimited,
+    ServiceUnavailable,
     UnsupportedMediaType,
     ValidationFailed,
 )
+from app.core.logging import get_logger
+from app.core.ratelimit import RateLimiter, RateLimiterUnavailable
 from app.domains.agents.canonical import payload_hash
 from app.domains.assets.media_urls import MediaUrlService
 from app.domains.assets.uploads import IDEMPOTENCY_KEY
@@ -56,6 +60,10 @@ from app.domains.media.magic import has_markup, sniff
 from app.infrastructure.models import ClientDocumentFile, ClientDocumentUpload
 
 PROOF_MAX_BYTES = 5 * 1024 * 1024
+_RATE_BUCKET = "client_proof_uploads"
+_RATE_WINDOW_SECONDS = 3600
+
+log = get_logger("kbt.clients.proofs")
 RESOURCE_TYPE = "client_document_file"
 
 
@@ -155,10 +163,20 @@ def _key_reused() -> Conflict:
 
 
 class ProofService:
-    def __init__(self, *, authorizer: Authorizer, clock: Clock, media_urls: MediaUrlService) -> None:
+    def __init__(
+        self,
+        *,
+        authorizer: Authorizer,
+        clock: Clock,
+        media_urls: MediaUrlService,
+        limiter: RateLimiter,
+        uploads_per_hour: int,
+    ) -> None:
         self._authorizer = authorizer
         self._clock = clock
         self._media_urls = media_urls
+        self._limiter = limiter
+        self._uploads_per_hour = uploads_per_hour
 
     # ------------------------------------------------------------------ upload
     async def upload(
@@ -171,7 +189,8 @@ class ProofService:
         body: bytes,
         idempotency_key: str,
     ) -> ProofView:
-        """Key (400) → permission and unit (403, 409) → body (400, 413, 415) → replay → file, bytes, job."""
+        """Key (400) → permission and unit (403, 409) → body (400, 413, 415) → replay → hourly quota (429, 503
+        without Redis) → file, bytes, job. A replay stores nothing and takes no quota."""
         action = "client.document.upload"
         if not IDEMPOTENCY_KEY.match(idempotency_key):
             raise ValidationFailed(field_errors=[FieldError(field="Idempotency-Key", code="invalid")])
@@ -194,6 +213,7 @@ class ProofService:
         replay = await self._replay(session, principal, idempotency_key, fingerprint)
         if replay is not None:
             return replay
+        await self._take_quota(principal)
         now = self._clock.now()
         file_id = uuid.uuid4()
         file = ClientDocumentFile(
@@ -244,6 +264,22 @@ class ProofService:
             )
         )
         return (await proof_views(session, [file]))[0]
+
+    async def _take_quota(self, principal: Principal) -> None:
+        """Proofs stored per person and hour: each is up to 5 MiB in PostgreSQL until its scan. Fails
+        closed."""
+        try:
+            decision = await self._limiter.hit(
+                _RATE_BUCKET,
+                str(principal.user_id),
+                limit=self._uploads_per_hour,
+                window_seconds=_RATE_WINDOW_SECONDS,
+            )
+        except RateLimiterUnavailable as exc:
+            log.error("proof_rate_limiter_unavailable", error=str(exc))
+            raise ServiceUnavailable() from exc
+        if not decision.allowed:
+            raise RateLimited(headers={"Retry-After": str(decision.retry_after_seconds)})
 
     # ------------------------------------------------------------------ download
     async def download_url(self, uow: UnitOfWork, principal: Principal, file_id: uuid.UUID) -> SignedUrl:

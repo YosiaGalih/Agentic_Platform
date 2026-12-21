@@ -14,6 +14,7 @@ import { buttonClass, EmptyState, ErrorBanner, Forbidden, inputClass, LoadingSta
 import { ClientUnitSelect, useClientUnit } from './ClientUnit';
 import { PaymentRows } from './PaymentRows';
 import { ReasonDialog } from './ReasonDialog';
+import { LoadMore } from './LoadMore';
 import { ReceiptList } from './ReceiptList';
 import { useAddressItem } from './useAddressItem';
 import { VerifyPaymentDialog } from './VerifyPaymentDialog';
@@ -51,7 +52,6 @@ export function PaymentsPage() {
   const globalOwner = isGlobalOwner(me);
   const [statusFilter, setStatusFilter] = useState<ClientPaymentStatus | ''>('');
   const [message, setMessage] = useState<string | null>(null);
-  const [rejecting, setRejecting] = useState<ClientPayment | null>(null);
   const [slipFor, setSlipFor] = useState<ClientPayment | null>(null);
   const selectId = useId();
   const statusId = useId();
@@ -69,6 +69,8 @@ export function PaymentsPage() {
   const receipts = usePaginatedList<ClientReceipt>(unitId ? '/api/v1/client-receipts' : null, receiptQuery);
   const verifying = useAddressItem<ClientPayment>('verify', pending.items, pending.loading, paymentPath);
   const reversing = useAddressItem<ClientPayment>('reverse', all.items, all.loading, paymentPath);
+  // Rejecting needs a fresh MFA too: the address keeps which payment, so the dialog reopens after the step-up.
+  const rejecting = useAddressItem<ClientPayment>('reject', pending.items, pending.loading, paymentPath);
   const { reload: reloadPending } = pending;
   const { reload: reloadMissing } = missing;
   const { reload: reloadAll } = all;
@@ -125,7 +127,7 @@ export function PaymentsPage() {
                   className={buttonClass.secondary}
                   onClick={() => {
                     setMessage(null);
-                    setRejecting(payment);
+                    rejecting.open(payment);
                   }}
                 >
                   Tolak…
@@ -133,6 +135,7 @@ export function PaymentsPage() {
               </>
             )}
           />
+          <LoadMore list={pending} />
         </Panel>
       ) : null}
 
@@ -156,6 +159,7 @@ export function PaymentsPage() {
                 </button>
               )}
             />
+            <LoadMore list={missing} />
           </Panel>
         </div>
       ) : null}
@@ -197,18 +201,13 @@ export function PaymentsPage() {
             ) : null
           }
         />
-        {all.nextCursor ? (
-          <div className="mt-3 flex justify-center">
-            <button type="button" className={buttonClass.secondary} onClick={() => void all.loadMore()} disabled={all.loadingMore}>
-              {all.loadingMore ? 'Memuat…' : 'Muat lebih banyak'}
-            </button>
-          </div>
-        ) : null}
+        <LoadMore list={all} />
       </Panel>
 
       <Panel title="Kwitansi">
         {receipts.error ? <ErrorBanner message={describeClientError(receipts.error)} /> : null}
         {receipts.loading ? <LoadingState label="Memuat kwitansi…" /> : <ReceiptList receipts={receipts.items} />}
+        <LoadMore list={receipts} />
       </Panel>
 
       {verifying.item && mayVerify ? (
@@ -221,15 +220,15 @@ export function PaymentsPage() {
           }}
         />
       ) : null}
-      {rejecting ? (
+      {rejecting.item && mayVerify ? (
         <ReasonDialog<ClientPayment>
-          title={`Tolak pembayaran ${visibleText(rejecting.invoice.number)}`}
+          title={`Tolak pembayaran ${visibleText(rejecting.item.invoice.number)}`}
           testId="reject-payment-dialog"
-          path={`${paymentPath(rejecting.id)}/reject`}
+          path={`${paymentPath(rejecting.item.id)}/reject`}
           confirmLabel="Tolak pembayaran"
-          onCancel={() => setRejecting(null)}
+          onCancel={() => rejecting.open(null)}
           onDone={() => {
-            setRejecting(null);
+            rejecting.open(null);
             changed('Pembayaran ditolak; tidak melunasi invoice.');
           }}
         >

@@ -3,14 +3,13 @@
 import { useId, useRef, useState } from 'react';
 
 import { api } from '@/lib/api';
-import { describeClientError, formatRupiah, jakartaToday } from '@/lib/clientFormat';
+import { describeClientError, formatRupiah, jakartaToday, rupiahPreview } from '@/lib/clientFormat';
 import { visibleText } from '@/lib/safeText';
 import type { ClientProject, ClientRefund } from '@/lib/types';
 
 import { buttonClass, ErrorBanner, UntrustedText } from '../ui';
-import { fieldText, TextField } from './fields';
+import { fieldText, isRupiahFormatError, readRupiahFields, TextField } from './fields';
 import { QuoteDialog } from './QuoteDialog';
-import { priceText } from './RateCardEditor';
 import { REASON_MAX } from './ReasonDialog';
 
 const REF_MAX = 100;
@@ -44,10 +43,15 @@ export function RefundRequestDialog({
   const cancelButton = useRef<HTMLButtonElement>(null);
 
   async function submit() {
+    const read = readRupiahFields({ amount });
+    if (read.error) {
+      setError(read.error);
+      return;
+    }
     setBusy(true);
     setError(undefined);
     try {
-      const body = { client_project_id: project.id, amount: priceText(amount), reason: reason.trim() };
+      const body = { client_project_id: project.id, amount: read.amounts.amount, reason: reason.trim() };
       onRequested(await api.post<ClientRefund>('/api/v1/client-refunds', body, { idempotencyKey }));
     } catch (caught) {
       setError(caught);
@@ -71,7 +75,14 @@ export function RefundRequestDialog({
             Refund paling banyak sebesar uang yang benar-benar diterima (tanpa PPh 23 yang dipotong klien), dikurangi refund lain. Owner
             menyetujuinya sebelum uang ditransfer; transfernya dilakukan di luar aplikasi.
           </p>
-          <TextField id={amountId} label="Jumlah refund (Rp)" value={amount} onChange={setAmount} inputMode="numeric" maxLength={20} error={amountError} />
+          <TextField id={amountId} label="Jumlah refund (Rp)"
+            value={amount}
+            onChange={(value) => {
+              setAmount(value);
+              if (isRupiahFormatError(error)) {
+                setError(undefined);
+              }
+            }} inputMode="numeric" maxLength={20} error={amountError} hint={rupiahPreview(amount)} />
           <TextField id={reasonId} label="Alasan refund" value={reason} onChange={setReason} multiline maxLength={REASON_MAX} error={reasonError} />
           {error && !amountError && !reasonError ? <ErrorBanner message={describeClientError(error)} /> : null}
           <div className="flex flex-wrap justify-end gap-2">

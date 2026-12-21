@@ -3,12 +3,12 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 
 import { api } from '@/lib/api';
-import { describeClientError, ITEM_KIND_LABELS, LINE_UNIT_LABELS } from '@/lib/clientFormat';
+import { describeClientError, ITEM_KIND_LABELS, LINE_UNIT_LABELS, rupiahPreview } from '@/lib/clientFormat';
 import { useFocusFirstInvalid } from '@/lib/hooks';
 import type { ItemKind, LineUnit, RateCard, RateCardItemInput } from '@/lib/types';
 
 import { buttonClass, ErrorBanner, inputClass, labelClass } from '../ui';
-import { fieldText, optional, OtherFieldErrors, TextField, wholeNumber } from './fields';
+import { fieldText, optional, OtherFieldErrors, readRupiahFields, TextField, wholeNumber } from './fields';
 
 interface ItemDraft {
   key: number;
@@ -48,15 +48,7 @@ function draftsFrom(card: RateCard | undefined): ItemDraft[] {
   }));
 }
 
-/**
- * The price as typed, with the separators people write in Indonesian ("1.500.000", "1 500 000") removed. It is
- * sent as a string; the API checks it is a whole rupiah amount.
- */
-export function priceText(value: string): string {
-  return value.replace(/[.\s]/g, '');
-}
-
-function itemInput(draft: ItemDraft): RateCardItemInput {
+function itemInput(draft: ItemDraft, price: string): RateCardItemInput {
   const isPackage = draft.kind === 'PACKAGE';
   const makesVideo = isPackage || (draft.unit === 'PER_ITEM' && draft.createsVideo);
   return {
@@ -64,7 +56,7 @@ function itemInput(draft: ItemDraft): RateCardItemInput {
     kind: draft.kind,
     name: draft.name,
     description: optional(draft.description),
-    unit_price: priceText(draft.price),
+    unit_price: price,
     unit: isPackage ? 'PER_PACKAGE' : draft.unit,
     base_duration_s: isPackage ? wholeNumber(draft.duration) : null,
     revision_allowance: makesVideo ? wholeNumber(draft.allowance) : null,
@@ -115,7 +107,7 @@ function ItemFields({
             ))}
           </select>
         </div>
-        <TextField id={`${prefix}-price`} label="Harga (Rp)" inputMode="numeric" value={draft.price} onChange={(price) => set({ price })} error={at('unit_price')} maxLength={20} />
+        <TextField id={`${prefix}-price`} label="Harga (Rp)" inputMode="numeric" value={draft.price} onChange={(price) => set({ price })} error={at('unit_price')} maxLength={20} hint={rupiahPreview(draft.price)} />
       </div>
       <TextField id={`${prefix}-name`} label="Nama" value={draft.name} onChange={(name) => set({ name })} error={at('name')} maxLength={120} />
       <TextField id={`${prefix}-description`} label="Deskripsi" multiline rows={2} value={draft.description} onChange={(description) => set({ description })} error={at('description')} maxLength={1000} />
@@ -190,9 +182,19 @@ export function RateCardEditor({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    const read = readRupiahFields(Object.fromEntries(items.map((draft, index) => [`items.${index}.unit_price`, draft.price])));
+    if (read.error) {
+      setError(read.error);
+      return;
+    }
+    const prices = read.amounts;
     setBusy(true);
     setError(undefined);
-    const limits = { max_discount_percent: wholeNumber(maxDiscount), default_dp_percent: wholeNumber(dp), items: items.map(itemInput) };
+    const limits = {
+      max_discount_percent: wholeNumber(maxDiscount),
+      default_dp_percent: wholeNumber(dp),
+      items: items.map((draft, index) => itemInput(draft, prices[`items.${index}.unit_price`] ?? '')),
+    };
     try {
       const saved = card
         ? await api.put<RateCard>(`/api/v1/client-rate-cards/${card.id}`, { expected_version: card.version, ...limits })

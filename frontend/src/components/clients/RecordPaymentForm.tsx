@@ -3,15 +3,14 @@
 import { useId, useRef, useState } from 'react';
 
 import { api } from '@/lib/api';
-import { describeClientError, formatRupiah, INVOICE_KIND_LABELS, jakartaToday, PAYMENT_METHOD_LABELS } from '@/lib/clientFormat';
+import { describeClientError, formatRupiah, INVOICE_KIND_LABELS, jakartaToday, PAYMENT_METHOD_LABELS, rupiahPreview } from '@/lib/clientFormat';
 import { visibleText } from '@/lib/safeText';
 import type { ClientInvoice, ClientPayment, PaymentMethod } from '@/lib/types';
 
 import { buttonClass, ErrorBanner, inputClass, labelClass } from '../ui';
-import { fieldText, optional, OtherFieldErrors, TextField } from './fields';
+import { fieldText, isRupiahFormatError, optional, OtherFieldErrors, readRupiahFields, TextField } from './fields';
 import { ProofField, sendProof, useProofPick } from './ProofField';
 import { QuoteDialog } from './QuoteDialog';
-import { priceText } from './RateCardEditor';
 
 const METHODS: readonly PaymentMethod[] = ['BANK_TRANSFER', 'CASH', 'LAINNYA'];
 const NOTE_MAX = 500;
@@ -23,6 +22,19 @@ const REF_MAX = 100;
  * (each with its own key, so a retry does not upload twice), then the entry, which waits for Finance. What it
  * paid off (`applied_amount`) is the API's answer, shown by the caller.
  */
+/** What the invoice still takes. A CLOSED one (cancelled project) is not billed, yet takes money up to its amount;
+ * the API checks the figure again (409 OVERPAYMENT). Whole rupiah strings, so BigInt, never floats. */
+function owedText(invoice: ClientInvoice): string {
+  if (invoice.state !== 'CLOSED') return `sisa tagihan ${formatRupiah(invoice.outstanding)}`;
+  const closed = 'tidak ditagih lagi (proyek batal)';
+  try {
+    const room = BigInt(invoice.amount) - BigInt(invoice.paid_amount);
+    return room > 0n ? `${closed}; uang yang masuk bisa dicatat hingga ${formatRupiah(room.toString())}` : closed;
+  } catch {
+    return closed;
+  }
+}
+
 export function RecordPaymentDialog({
   invoice,
   onCancel,
@@ -47,7 +59,19 @@ export function RecordPaymentDialog({
   const cancelButton = useRef<HTMLButtonElement>(null);
   const ids = { cash: useId(), withholding: useId(), slip: useId(), date: useId(), method: useId(), note: useId(), proof: useId(), slipProof: useId() };
 
+  const editAmount = (set: (value: string) => void) => (value: string) => {
+    set(value);
+    if (isRupiahFormatError(error)) {
+      setError(undefined);
+    }
+  };
+
   async function submit() {
+    const read = readRupiahFields({ cash_amount: cash, withholding_amount: withholding });
+    if (read.error) {
+      setError(read.error);
+      return;
+    }
     setBusy(true);
     setError(undefined);
     try {
@@ -55,8 +79,8 @@ export function RecordPaymentDialog({
       const slipProofId = await sendProof(invoice.business_unit_id, 'WITHHOLDING_PROOF', slipProof.picked);
       const body = {
         invoice_id: invoice.id,
-        cash_amount: priceText(cash) || '0',
-        withholding_amount: priceText(withholding) || '0',
+        cash_amount: read.amounts.cash_amount || '0',
+        withholding_amount: read.amounts.withholding_amount || '0',
         withholding_ref: optional(slip),
         received_on: receivedOn,
         method,
@@ -84,18 +108,18 @@ export function RecordPaymentDialog({
           }}
         >
           <p className="text-sm text-slate-300">
-            {`${INVOICE_KIND_LABELS[invoice.kind]} · ${visibleText(invoice.client.display_name)} · sisa tagihan ${formatRupiah(invoice.outstanding)}`}
+            {`${INVOICE_KIND_LABELS[invoice.kind]} · ${visibleText(invoice.client.display_name)} · ${owedText(invoice)}`}
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
-            <TextField id={ids.cash} label="Uang diterima (Rp)" value={cash} onChange={setCash} inputMode="numeric" error={fieldText(error, 'cash_amount')} />
+            <TextField id={ids.cash} label="Uang diterima (Rp)" value={cash} onChange={editAmount(setCash)} inputMode="numeric" error={fieldText(error, 'cash_amount')} hint={rupiahPreview(cash)} />
             <TextField
               id={ids.withholding}
               label="PPh 23 dipotong (Rp)"
               value={withholding}
-              onChange={setWithholding}
+              onChange={editAmount(setWithholding)}
               inputMode="numeric"
               error={fieldText(error, 'withholding_amount')}
-              hint="Isi 0 bila klien tidak memotong PPh 23."
+              hint={withholding.trim() === '0' ? 'Isi 0 bila klien tidak memotong PPh 23.' : (rupiahPreview(withholding) ?? 'Isi 0 bila klien tidak memotong PPh 23.')}
             />
             <TextField
               id={ids.slip}

@@ -1,12 +1,13 @@
 """Client payments (docs/phase-4/DESIGN.md sections 5.8 and 5.12).
 
 * Recorded by a holder of ``clients.payments.record`` (Sales/CS, Finance, the Owner) against an ``ISSUED``
-  invoice, waiting for verification (``PENDING_VERIFICATION``), with an ``Idempotency-Key``. The cash received
-  and the PPh 23 the client withheld are kept apart; together (the applied amount) they are more than 0 and no
-  more than what the invoice still asks for (409 ``OVERPAYMENT``). Only ``VERIFIED`` payments count: one that
-  waits may still be rejected. Proofs are files the recording person sent in (``proofs.py``), of the right
-  purpose and not found infected or refused by the scan (409 ``PROOF_NOT_CLEAN``); one still being scanned may
-  be linked.
+  invoice or a ``CLOSED`` one (a cancelled project: no longer billed, but money that arrives is still
+  recorded), waiting for verification (``PENDING_VERIFICATION``), with an ``Idempotency-Key``. The cash
+  received and the PPh 23 the client withheld are kept apart; together (the applied amount) they are more than
+  0 and no more than what the invoice still asks for (409 ``OVERPAYMENT``). Only ``VERIFIED`` payments count:
+  one that waits may still be rejected. Proofs are files the recording person sent in (``proofs.py``), of the
+  right purpose and not found infected or refused by the scan (409 ``PROOF_NOT_CLEAN``); one still being
+  scanned may be linked.
 * PPh 23 reference figures: 2 % and 4 % of the applied amount (``pricing.py``); ``matches`` says whether the
   withholding is within Rp 1 of either. A mismatch is a warning, never a refusal: the client's slip decides.
 * Verified by a holder of ``clients.payments.verify`` (Finance, the Owner) who did not record it (409
@@ -54,7 +55,7 @@ from app.domains.assets.uploads import IDEMPOTENCY_KEY
 from app.domains.assets.views import user_names
 from app.domains.audit.service import ActorType, AuditEvent, Outcome
 from app.domains.audit.unit_of_work import UnitOfWork
-from app.domains.clients.invoices import InvoiceState
+from app.domains.clients.invoices import InvoiceState, invoice_event
 from app.domains.clients.numbering import jakarta_today
 from app.domains.clients.pricing import applied, rupiah_text, withholding_reference
 from app.domains.clients.projects import ProjectLifecycle
@@ -379,6 +380,11 @@ def _overpayment() -> Conflict:
     return Conflict("The payment is more than the invoice still asks for.", code="OVERPAYMENT")
 
 
+# A CLOSED invoice (its project was cancelled) bills nothing more, but money that does arrive on it, such as
+# the correct entry after a mistaken one was reversed, is still recorded up to the invoice amount.
+_TAKES_PAYMENTS = (InvoiceState.ISSUED.value, InvoiceState.CLOSED.value)
+
+
 def _not_open() -> Conflict:
     return Conflict("The invoice is not open for payments.", code="INVOICE_NOT_OPEN")
 
@@ -439,7 +445,7 @@ class PaymentService:
         replay = await self._replay(session, principal, idempotency_key, fingerprint)
         if replay is not None:
             return replay
-        if invoice.state != InvoiceState.ISSUED.value:
+        if invoice.state not in _TAKES_PAYMENTS:
             raise _not_open()
         await self._own_proof(
             session,
@@ -557,7 +563,7 @@ class PaymentService:
         if not self._has_fresh_mfa(principal):
             log.info("step_up_required", action=action)
             raise StepUpRequired()
-        if invoice.state != InvoiceState.ISSUED.value:
+        if invoice.state not in _TAKES_PAYMENTS:
             raise _not_open()
         unit = str(payment.business_unit_id)
         await session.execute(_LOCK_REFERENCE, {"unit": unit, "reference": reference})
@@ -624,13 +630,18 @@ class PaymentService:
     async def reject(
         self, uow: UnitOfWork, principal: Principal, payment_id: uuid.UUID, *, reason: str
     ) -> PaymentView:
-        """Permission (403) → status (409) → reason (400). No money moves: no step-up, no other person."""
+        """Permission (403) → status (409) → reason (400) → step-up (401). Rejecting is the other outcome of
+        verification, so it needs a fresh MFA like verify (Global Constraints); the recorder may reject their
+        own entry (no money moves)."""
         action = "client.payment.reject"
         session = uow.session
         _, payment = await self._locked(session, principal, payment_id, action)
         if payment.status != PaymentState.PENDING_VERIFICATION.value:
             raise Conflict("Only a payment waiting for verification is rejected.", code="PAYMENT_NOT_PENDING")
         cleaned = clean_reason(reason, max_length=REASON_MAX)
+        if not self._has_fresh_mfa(principal):
+            log.info("step_up_required", action=action)
+            raise StepUpRequired()
         now = self._clock.now()
         payment.status = PaymentState.REJECTED.value
         payment.rejected_by = principal.user_id
@@ -675,9 +686,9 @@ class PaymentService:
         if not self._has_fresh_mfa(principal):
             log.info("step_up_required", action=action)
             raise StepUpRequired()
-        if invoice.state not in (InvoiceState.ISSUED.value, InvoiceState.CLOSED.value):
+        if invoice.state not in _TAKES_PAYMENTS:
             raise _not_open()
-        await self._keep_refunds_covered(session, invoice, payment)
+        cancelled = await self._keep_refunds_covered(session, invoice, payment)
         now = self._clock.now()
         payment.status = PaymentState.REVERSED.value
         payment.reversed_by = principal.user_id
@@ -717,12 +728,34 @@ class PaymentService:
                     {"number": receipt.number, "payment_id": str(payment.id)},
                 )
             )
+        if cancelled and invoice.state == InvoiceState.ISSUED.value:
+            # As at the cancellation: a cancelled project bills nothing more, so the invoice the reversal
+            # reopens is closed instead of becoming a receivable no one will collect.
+            paid = invoice.amount - await self._remaining(session, invoice.id)
+            invoice.state = InvoiceState.CLOSED.value
+            invoice.closed_at = now
+            invoice.updated_at = now
+            invoice.version += 1
+            await session.flush()
+            uow.record(
+                invoice_event(
+                    principal,
+                    invoice,
+                    "client.invoice.closed",
+                    {
+                        "number": invoice.number,
+                        "kind": invoice.kind,
+                        "paid_amount": rupiah_text(paid),
+                        "reversal": True,
+                    },
+                )
+            )
         return (await payment_views(session, [payment]))[0]
 
     @staticmethod
     async def _keep_refunds_covered(
         session: AsyncSession, invoice: ClientInvoice, payment: ClientPayment
-    ) -> None:
+    ) -> bool:
         """On a cancelled project, the refunds asked for stay within the cash still received once ``payment``
         is reversed (409 ``REFUND_EXCEEDS_PAID``). The project row is locked only then, after the invoice and
         the payment: a cancellation takes the project first but stops before the invoices of a project already
@@ -731,7 +764,7 @@ class PaymentService:
             select(ClientProject.lifecycle).where(ClientProject.id == invoice.client_project_id)
         )
         if lifecycle != ProjectLifecycle.CANCELLED.value:
-            return
+            return False
         await session.execute(
             select(ClientProject.id)
             .where(ClientProject.id == invoice.client_project_id)
@@ -740,6 +773,7 @@ class PaymentService:
         left = await refundable(session, invoice.client_project_id, without_payment=payment.id)
         if left < 0:
             raise exceeds_paid(left)
+        return True
 
     # ------------------------------------------------------------------ withholding slip
     async def add_withholding_ref(
@@ -759,9 +793,12 @@ class PaymentService:
             raise Conflict("Nothing was withheld from this payment.", code="NO_WITHHOLDING")
         if payment.status not in (PaymentState.PENDING_VERIFICATION.value, PaymentState.VERIFIED.value):
             raise Conflict("The payment was rejected or reversed.", code="PAYMENT_NOT_OPEN")
-        if payment.withholding_ref is not None or payment.withholding_proof_file_id is not None:
+        # The slip number decides "once": a slip file recorded with the payment still takes its number later.
+        if payment.withholding_ref is not None:
             raise Conflict("The withholding slip is already recorded.", code="WITHHOLDING_REF_SET")
         reference = clean_line(withholding_ref, field="withholding_ref", max_length=REFERENCE_MAX)
+        if withholding_proof_file_id is not None and payment.withholding_proof_file_id is not None:
+            raise Conflict("The withholding slip file is already recorded.", code="WITHHOLDING_PROOF_SET")
         await self._own_proof(
             session,
             principal,
@@ -772,7 +809,8 @@ class PaymentService:
         )
         now = self._clock.now()
         payment.withholding_ref = reference
-        payment.withholding_proof_file_id = withholding_proof_file_id
+        if withholding_proof_file_id is not None:
+            payment.withholding_proof_file_id = withholding_proof_file_id
         payment.withholding_ref_added_by = principal.user_id
         payment.withholding_ref_added_at = now
         self._bump(payment, now)

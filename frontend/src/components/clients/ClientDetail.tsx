@@ -5,16 +5,26 @@ import { useMemo, useState } from 'react';
 
 import { api } from '@/lib/api';
 import { label } from '@/lib/assetFormat';
-import { CLIENT_STATUS_LABELS, CLIENT_STATUS_TONES, describeClientError } from '@/lib/clientFormat';
+import {
+  CLIENT_STATUS_LABELS,
+  CLIENT_STATUS_TONES,
+  describeClientError,
+  formatRupiah,
+  PROJECT_LIFECYCLE_LABELS,
+  PROJECT_STAGE_LABELS,
+} from '@/lib/clientFormat';
 import { formatDateTime } from '@/lib/format';
 import { useApiResource, usePaginatedList } from '@/lib/hooks';
-import { canEditClients, canEditQuotes, canReadClients } from '@/lib/permissions';
+import { canEditClients, canEditQuotes, canReadClients, canReadInvoices } from '@/lib/permissions';
 import { isUuid, visibleText } from '@/lib/safeText';
 import { useMe } from '@/lib/session';
-import type { Client, QuoteSummary } from '@/lib/types';
+import type { Client, ClientInvoice, ProjectCard, QuoteSummary } from '@/lib/types';
 
 import { buttonClass, Chip, EmptyState, ErrorBanner, LoadingState, PageHeader, Panel, SuccessBanner } from '../ui';
 import { ClientForm } from './ClientForm';
+import { InvoiceRows } from './InvoiceRows';
+import { INVOICES_PATH } from './InvoiceList';
+import { LoadMore } from './LoadMore';
 import { QuoteRows } from './QuoteRows';
 
 function Detail({ term, value }: { term: string; value: string | null }) {
@@ -50,9 +60,58 @@ function ClientQuotes({ client }: { client: Client }) {
   );
 }
 
+function ClientProjects({ client }: { client: Client }) {
+  const query = useMemo(() => ({ business_unit_id: client.business_unit_id, client_id: client.id, limit: 50 }), [client.business_unit_id, client.id]);
+  const projects = usePaginatedList<ProjectCard>('/api/v1/client-projects', query);
+  return (
+    <Panel title="Proyek">
+      {projects.error ? <ErrorBanner message={describeClientError(projects.error)} /> : null}
+      {projects.loading ? <LoadingState label="Memuat proyek…" /> : null}
+      {!projects.loading && !projects.error && projects.items.length === 0 ? <EmptyState>Belum ada proyek untuk klien ini.</EmptyState> : null}
+      <ul className="space-y-2">
+        {projects.items.map((project) => (
+          <li key={project.id} data-testid="client-project-row" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-slate-950/40 px-4 py-2 text-sm">
+            <div className="min-w-0">
+              <Link href={`/clients/projects/${project.id}`} className="font-medium text-white hover:underline">
+                {visibleText(project.title)}
+              </Link>
+              <p className="text-xs text-slate-400">
+                {visibleText(project.code)}
+                {project.outstanding !== null ? ` · sisa tagihan ${formatRupiah(project.outstanding)}` : ''}
+              </p>
+            </div>
+            <Chip>{visibleText(project.lifecycle === 'OPEN' ? label(PROJECT_STAGE_LABELS, project.stage) : label(PROJECT_LIFECYCLE_LABELS, project.lifecycle))}</Chip>
+          </li>
+        ))}
+      </ul>
+      <LoadMore list={projects} />
+    </Panel>
+  );
+}
+
+/** What the client was billed and has not paid off: its issued invoices with the amounts the API computed. The
+ * total per client is on the receivables report (Finance); payments are recorded from the project page. */
+function ClientReceivables({ client }: { client: Client }) {
+  const query = useMemo(
+    () => ({ business_unit_id: client.business_unit_id, client_id: client.id, state: 'ISSUED', limit: 50 }),
+    [client.business_unit_id, client.id],
+  );
+  const invoices = usePaginatedList<ClientInvoice>(INVOICES_PATH, query);
+  return (
+    <Panel title="Piutang">
+      {invoices.error ? <ErrorBanner message={describeClientError(invoices.error)} /> : null}
+      {invoices.loading ? <LoadingState label="Memuat invoice…" /> : null}
+      {!invoices.loading && !invoices.error && invoices.items.length === 0 ? <EmptyState>Tidak ada invoice terbuka untuk klien ini.</EmptyState> : null}
+      <InvoiceRows invoices={invoices.items} showClient={false} mayRecord={false} mayVoid={false} onRecord={() => undefined} onVoid={() => undefined} />
+      <LoadMore list={invoices} />
+    </Panel>
+  );
+}
+
 /**
- * One client. Contacts are shown only when the API sends them (clients.read); the quotes panel only for
- * clients.read; editing and archiving only for clients.edit. The API decides every action again.
+ * One client (DESIGN section 12: contacts, quotes, projects, receivables). Contacts are shown only when the API
+ * sends them (clients.read); the quotes and projects panels only for clients.read, the open invoices only for
+ * clients.invoices.read; editing and archiving only for clients.edit. The API decides every action again.
  */
 export function ClientDetail({ clientId }: { clientId: string }) {
   const me = useMe();
@@ -157,6 +216,8 @@ export function ClientDetail({ clientId }: { clientId: string }) {
         </Panel>
       ) : null}
       {canReadClients(me, client.business_unit_id) ? <ClientQuotes client={client} /> : null}
+      {canReadClients(me, client.business_unit_id) ? <ClientProjects client={client} /> : null}
+      {canReadInvoices(me, client.business_unit_id) ? <ClientReceivables client={client} /> : null}
     </div>
   );
 }

@@ -258,7 +258,13 @@ class Services:
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
             client_previews=PreviewService(authorizer=authorizer, clock=clock, media_urls=media_urls),
-            client_files=ProofService(authorizer=authorizer, clock=clock, media_urls=media_urls),
+            client_files=ProofService(
+                authorizer=authorizer,
+                clock=clock,
+                media_urls=media_urls,
+                limiter=limiter,
+                uploads_per_hour=settings.client_proof_uploads_per_user_per_hour,
+            ),
             client_invoices=InvoiceService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
