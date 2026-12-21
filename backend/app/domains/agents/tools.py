@@ -15,11 +15,20 @@ Phase 3 adds two drafting tools for stock work (docs/phase-3/DESIGN.md section 1
 ``create_stock_idea_draft`` proposes an idea in the stock unit and ``draft_stock_metadata`` writes a metadata
 draft for the one item linked to the task. The item comes from the run's snapshot, never from the model; the
 text rules are ``stock/text.py``'s, so a refused title fails the step instead of being cut.
+
+Phase 4 adds two drafting tools for client work (docs/phase-4/DESIGN.md section 10): ``draft_client_intake``
+turns a client's request pasted into the task into a brief draft with open questions and suggested packages,
+and ``draft_client_message`` drafts a message a person copies and sends. The client and project come from the
+task's link (the run's snapshot), never from the model. No text holds an amount; a message names figures,
+document numbers, dates and the bank account only as placeholders (``clients/placeholders.py``), filled from
+data for the person who copies it. ``send_client_message`` is never offered for a Client Services task: there,
+a person sends.
 """
 
 from __future__ import annotations
 
 import copy
+import re
 import uuid
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
@@ -37,6 +46,9 @@ from app.core.errors import Conflict, ValidationFailed
 from app.core.text import TextRejected, clean_multi_line, clean_single_line
 from app.domains.agents.canonical import canonical_json
 from app.domains.audit.service import ActorType, AuditEvent, Outcome
+from app.domains.clients import drafts as client_drafts
+from app.domains.clients import placeholders as client_placeholders
+from app.domains.clients.units import CLIENT_UNIT_CODE
 from app.domains.creative import briefs, drafts
 from app.domains.creative.profiles import RenderProfile
 from app.domains.creative.storyboard import MAX_SCENES, StoryboardInvalid, StoryboardSpec
@@ -244,6 +256,111 @@ class DraftStockMetadataArgs(ToolArgs):
     categories: StockCategoriesArgs
 
 
+def _client_text(max_length: int, *, required: bool, multi_line: bool = False) -> AfterValidator:
+    """Client draft text is refused, never rewritten (``clients/placeholders.py``): the refusal's code is the
+    error type. An optional field left blank is null."""
+
+    def validate(value: str | None) -> str | None:
+        if value is None or (not required and not value.strip()):
+            if required:
+                raise PydanticCustomError("EMPTY", "text required")
+            return None
+        try:
+            return client_placeholders.check_intake_text(value, max_length=max_length, multi_line=multi_line)
+        except client_placeholders.DraftTextRejected as exc:
+            raise PydanticCustomError(exc.code, "text rejected") from exc
+
+    return AfterValidator(validate)
+
+
+def _message_text(value: str) -> str:
+    try:
+        return client_placeholders.check_message_text(value)
+    except client_placeholders.DraftTextRejected as exc:
+        raise PydanticCustomError(exc.code, "text rejected") from exc
+
+
+def _at_most(limit: int) -> AfterValidator:
+    def validate(values: list[Any]) -> list[Any]:
+        if len(values) > limit:
+            raise PydanticCustomError("TOO_MANY", "too many items")
+        return values
+
+    return AfterValidator(validate)
+
+
+# The render profiles by value, in their order (a unit test holds the two together).
+IntakeFormat = Literal["landscape_1080p", "vertical_1080p", "square_1080"]
+_PACKAGE_CODE = re.compile(r"[A-Z0-9_]{2,30}")  # a rate card item's code (``client_schemas.RateCardItemIn``)
+
+
+def _package_code(value: str) -> str:
+    if not _PACKAGE_CODE.fullmatch(value):
+        raise PydanticCustomError("INVALID_PACKAGE_CODE", "invalid package code")
+    return value
+
+
+def _profile_order(values: list[str]) -> list[str]:
+    """Each format once, in profile order: two plans with the same formats store the same draft."""
+    chosen = set(values)
+    return [profile for profile in get_args(IntakeFormat) if profile in chosen]
+
+
+class SuggestedPackageArgs(ToolArgs):
+    code: Annotated[str, Field(max_length=100), AfterValidator(_package_code)]
+    video_count: Annotated[int, Field(ge=1, le=client_drafts.MAX_VIDEO_COUNT)]
+
+
+def _unique_packages(values: list[SuggestedPackageArgs]) -> list[SuggestedPackageArgs]:
+    codes = [package.code for package in values]
+    if len(set(codes)) != len(codes):
+        raise PydanticCustomError("DUPLICATE_PACKAGE", "a package is suggested twice")
+    return values
+
+
+_QuestionText = Annotated[
+    str, Field(max_length=1000), _client_text(client_drafts.QUESTION_MAX, required=True)
+]
+
+
+class DraftClientIntakeArgs(ToolArgs):
+    """An intake draft for the task's client: what the client asked for, in words, and never an amount."""
+
+    objective: Annotated[
+        str, Field(max_length=4000), _client_text(client_drafts.OBJECTIVE_MAX, required=True, multi_line=True)
+    ]
+    audience: Annotated[
+        str | None, Field(max_length=4000), _client_text(client_drafts.AUDIENCE_MAX, required=False)
+    ]
+    key_message: Annotated[
+        str | None, Field(max_length=4000), _client_text(client_drafts.KEY_MESSAGE_MAX, required=False)
+    ]
+    duration_s: Annotated[int | None, Field(ge=client_drafts.MIN_DURATION_S, le=client_drafts.MAX_DURATION_S)]
+    formats: Annotated[list[IntakeFormat], Field(max_length=10), AfterValidator(_profile_order)]
+    deadline_text: Annotated[
+        str | None, Field(max_length=1000), _client_text(client_drafts.DEADLINE_MAX, required=False)
+    ]
+    budget_text: Annotated[
+        str | None, Field(max_length=1000), _client_text(client_drafts.BUDGET_MAX, required=False)
+    ]
+    open_questions: Annotated[
+        list[_QuestionText], Field(max_length=100), _at_most(client_drafts.MAX_QUESTIONS)
+    ]
+    suggested_packages: Annotated[
+        list[SuggestedPackageArgs],
+        Field(max_length=100),
+        _at_most(client_drafts.MAX_SUGGESTED_PACKAGES),
+        AfterValidator(_unique_packages),
+    ]
+
+
+class DraftClientMessageArgs(ToolArgs):
+    """A message for a person to copy and send: placeholders for every figure, number, date and account."""
+
+    kind: client_drafts.MessageKind
+    text: Annotated[str, Field(max_length=8000), AfterValidator(_message_text)]
+
+
 # ---------------------------------------------------------------------- execution
 @dataclass(frozen=True)
 class ToolContext:
@@ -437,6 +554,92 @@ async def _draft_stock_metadata(ctx: ToolContext, args: DraftStockMetadataArgs) 
     }
 
 
+def _client_draft_event(ctx: ToolContext, drafted: client_drafts.Drafted, metadata: dict[str, Any]) -> None:
+    ctx.audit.append(
+        AuditEvent(
+            action="client.draft.created",
+            resource_type=client_drafts.RESOURCE_TYPE,
+            resource_id=str(drafted.id),
+            outcome=Outcome.SUCCESS,
+            actor_type=ActorType.AGENT,
+            actor_user_id=ctx.run.requested_by,
+            business_unit_id=ctx.run.business_unit_id,
+            run_id=ctx.run.id,
+            metadata={
+                "kind": drafted.kind.value,
+                "task_id": str(ctx.run.task_id),
+                "client_id": str(drafted.client_id),
+                "client_project_id": None
+                if drafted.client_project_id is None
+                else str(drafted.client_project_id),
+                **metadata,
+            },
+        )
+    )
+
+
+def _snapshot_checked(name: str, ctx: ToolContext, args: Any) -> None:
+    """The planning-time snapshot rule, again when the step runs (a stored step input is re-validated)."""
+    snapshot = ctx.run.input_snapshot if isinstance(ctx.run.input_snapshot, Mapping) else {}
+    tool = TOOLS[name]
+    for violation in (
+        tool.precondition(snapshot) if tool.precondition is not None else None,
+        tool.snapshot_rule(args, snapshot) if tool.snapshot_rule is not None else None,
+    ):
+        if violation:
+            raise ToolArgsInvalid(f"business_rule:{violation}")
+
+
+async def _draft_client_intake(ctx: ToolContext, args: DraftClientIntakeArgs) -> dict[str, Any]:
+    _snapshot_checked("draft_client_intake", ctx, args)
+    with _domain_rules():
+        drafted = await client_drafts.draft_intake(
+            ctx.session, run=ctx.run, content=args.model_dump(mode="json"), now=ctx.now
+        )
+    _client_draft_event(ctx, drafted, {"packages": len(args.suggested_packages)})
+    return {"draft_id": str(drafted.id)}
+
+
+async def _draft_client_message(ctx: ToolContext, args: DraftClientMessageArgs) -> dict[str, Any]:
+    _snapshot_checked("draft_client_message", ctx, args)
+    with _domain_rules():
+        drafted = await client_drafts.draft_message(
+            ctx.session, run=ctx.run, message_kind=args.kind, text=args.text, now=ctx.now
+        )
+    _client_draft_event(ctx, drafted, {"message_kind": args.kind})
+    return {"draft_id": str(drafted.id)}
+
+
+def _needs_linked_client(snapshot: Mapping[str, Any]) -> str | None:
+    """Planning-time check: a Client Services task the requester may edit clients for, linked to a client
+    (the handler checks the link again)."""
+    if snapshot.get("client_unit") is not True:
+        return "not_a_client_task"
+    return None if isinstance(snapshot.get("client"), Mapping) else "no_linked_client"
+
+
+def _not_a_client_services_task(snapshot: Mapping[str, Any]) -> str | None:
+    """In Client Services the agent drafts and a person sends (docs/phase-4/DESIGN.md section 10)."""
+    unit = snapshot.get("business_unit")
+    return (
+        "client_services_task" if isinstance(unit, Mapping) and unit.get("code") == CLIENT_UNIT_CODE else None
+    )
+
+
+def _shown_packages(args: DraftClientIntakeArgs, snapshot: Mapping[str, Any]) -> str | None:
+    """Every suggested package is one the run was shown (the handler checks the rate card again)."""
+    shown = snapshot.get("packages")
+    codes = {p.get("code") for p in shown if isinstance(p, Mapping)} if isinstance(shown, list) else set()
+    return None if all(package.code in codes for package in args.suggested_packages) else "unknown_package"
+
+
+def _message_subject(args: DraftClientMessageArgs, snapshot: Mapping[str, Any]) -> str | None:
+    """A message about a project's work needs a task linked to a project."""
+    if args.kind in client_drafts.PROJECT_MESSAGE_KINDS and not isinstance(snapshot.get("project"), Mapping):
+        return "no_linked_project"
+    return None
+
+
 def _needs_stock_unit(snapshot: Mapping[str, Any]) -> str | None:
     """Planning-time check: the task is stock work (the handler checks the unit again)."""
     return None if snapshot.get("stock_unit") is True else "not_a_stock_task"
@@ -594,6 +797,9 @@ class ToolDefinition:
     also_requires: tuple[Permission, ...] = ()  # further permissions the requester must hold in the unit
     # Checked at planning time against the run's input snapshot (no database access): a reason, or None.
     precondition: Callable[[Mapping[str, Any]], str | None] | None = None
+    # Checked at planning time after the precondition, on the validated arguments against the same snapshot
+    # (e.g. a suggested package the run was not shown): a reason, or None. The handler checks it again.
+    snapshot_rule: Callable[[Any, Mapping[str, Any]], str | None] | None = None
 
     @property
     def requires_approval(self) -> bool:
@@ -715,6 +921,7 @@ _DEFINITIONS = (
         ),
         handler=_send_client_message,
         summarize=lambda a: _clip(f"Kirim pesan {a.channel} ke {a.recipient_name}: {a.subject}"),
+        precondition=_not_a_client_services_task,
     ),
     ToolDefinition(
         name="publish_social_post",
@@ -888,6 +1095,94 @@ _DEFINITIONS = (
         handler=_draft_stock_metadata,
         summarize=lambda a: _clip(f"Susun draf metadata stock ({len(a.keywords)} kata kunci): {a.title}"),
         precondition=_needs_stock_item,
+    ),
+    ToolDefinition(
+        name="draft_client_intake",
+        version=1,
+        description=(
+            "Turn the client's request in the task into an intake DRAFT for the client in <client_context>, "
+            "for a person to review; the application chooses the client. objective at most 500 characters; "
+            "audience, key_message one line of at most 500, or null; duration_s 5 to 600, or null; formats "
+            "the client asked for (may be empty); deadline_text and budget_text the client's own words, one "
+            "line of at most 100, or null; up to 10 open_questions of at most 300; up to 5 "
+            "suggested_packages, codes from <client_context> only, 1 to 20 videos each. Never an amount: "
+            "no Rp, no figures in thousands, no 'juta' or 'ribu'. Nothing is quoted or sent."
+        ),
+        risk=RiskLevel.LOW,
+        permission=Permission.CLIENTS_EDIT,
+        args_model=DraftClientIntakeArgs,
+        input_schema=_schema(
+            {
+                "objective": {"type": "string", "description": "What the video must achieve (<= 500 chars)."},
+                "audience": {**_NULLABLE_STRING, "description": "Who it is for, one line, or null."},
+                "key_message": {**_NULLABLE_STRING, "description": "The main message, one line, or null."},
+                "duration_s": {
+                    "anyOf": [{"type": "integer"}, {"type": "null"}],
+                    "description": "Length the client asked for, 5 to 600 seconds, or null.",
+                },
+                "formats": {
+                    "type": "array",
+                    "items": {"type": "string", "enum": list(get_args(IntakeFormat))},
+                    "description": "Formats the client asked for, from the enum.",
+                },
+                "deadline_text": {
+                    **_NULLABLE_STRING,
+                    "description": "The client's deadline in words, or null.",
+                },
+                "budget_text": {
+                    **_NULLABLE_STRING,
+                    "description": "What the client said about budget, in words without any amount, or null.",
+                },
+                "open_questions": {**_STRING_LIST, "description": "Up to 10 questions to ask the client."},
+                "suggested_packages": {
+                    "type": "array",
+                    "items": _schema(
+                        {
+                            "code": {
+                                "type": "string",
+                                "description": "A package code from <client_context>.",
+                            },
+                            "video_count": {"type": "integer", "description": "How many videos, 1 to 20."},
+                        }
+                    ),
+                    "description": "Up to 5 packages of the rate card, each once (may be empty).",
+                },
+            }
+        ),
+        handler=_draft_client_intake,
+        summarize=lambda a: _clip(
+            f"Susun draf intake klien ({len(a.suggested_packages)} paket): " + _one_line(a.objective, 200)
+        ),
+        precondition=_needs_linked_client,
+        snapshot_rule=_shown_packages,
+    ),
+    ToolDefinition(
+        name="draft_client_message",
+        version=1,
+        description=(
+            "Write a message DRAFT for the client in <client_context>, which a person copies and sends; the "
+            "application chooses the client and fills the placeholders. kind: QUOTE_COVER, CLARIFICATION, "
+            "or, for a task with a project, INVOICE_REMINDER, PROJECT_UPDATE, PREVIEW_COVER. text at most "
+            "2000 characters. Every amount, document number, due date and bank account is a placeholder: "
+            + ", ".join("{{" + name + "}}" for name in client_placeholders.PLACEHOLDERS)
+            + ". No other {{...}}, and never an amount written out."
+        ),
+        risk=RiskLevel.LOW,
+        permission=Permission.CLIENTS_EDIT,
+        args_model=DraftClientMessageArgs,
+        input_schema=_schema(
+            {
+                "kind": {"type": "string", "enum": list(get_args(client_drafts.MessageKind))},
+                "text": {
+                    "type": "string",
+                    "description": "The message (<= 2000 chars), figures only as placeholders.",
+                },
+            }
+        ),
+        handler=_draft_client_message,
+        summarize=lambda a: _clip(f"Susun draf pesan klien ({a.kind}): " + _one_line(a.text, 200)),
+        precondition=_needs_linked_client,
+        snapshot_rule=_message_subject,
     ),
 )
 

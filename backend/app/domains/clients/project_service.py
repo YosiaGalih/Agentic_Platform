@@ -402,7 +402,7 @@ class ClientProjectService:
         task = await self._task(session, principal, project, task_id, action)
         # The API role may not UPDATE links, so no row lock here: the primary key on task_id settles a race
         # between two projects (the project row itself is locked, so links to one project come one at a time).
-        link = await _link_of(session, task.id)
+        link = await link_of(session, task.id)
         if link is not None and link.client_project_id == project.id:
             return await self.view(session, principal, project)
         if link is not None and not (link.client_id == project.client_id and link.client_project_id is None):
@@ -427,7 +427,7 @@ class ClientProjectService:
                 )
                 await session.flush()
         except IntegrityError:
-            raced = await _link_of(session, task.id)
+            raced = await link_of(session, task.id)
             if raced is not None and raced.client_project_id == project.id:
                 return await self.view(session, principal, project)
             raise _task_already_linked() from None
@@ -536,7 +536,7 @@ class ClientProjectService:
             return []
         ids = [project.id for project in projects]
         money = await money_states(session, ids)
-        videos = await _videos(session, ids)
+        videos = await video_rows(session, ids)
         usages = await revision_usages(session, [row.video.id for rows in videos.values() for row in rows])
         milestones = await _milestones(session, ids)
         clients = await _clients(session, {project.client_id for project in projects})
@@ -631,15 +631,15 @@ class ClientProjectService:
 
 
 @dataclass(frozen=True, slots=True)
-class _VideoRow:
+class VideoRow:
     video: ClientProjectVideo
     studio_status: str | None
     redeemed: bool
 
 
-async def _videos(
+async def video_rows(
     session: AsyncSession, project_ids: Collection[uuid.UUID]
-) -> dict[uuid.UUID, list[_VideoRow]]:
+) -> dict[uuid.UUID, list[VideoRow]]:
     """Each project's videos in order, with the status of the linked studio project and whether a delivery
     link of its approved version was redeemed."""
     redeemed = exists().where(
@@ -653,15 +653,15 @@ async def _videos(
         .where(ClientProjectVideo.client_project_id.in_(project_ids))
         .order_by(ClientProjectVideo.client_project_id, ClientProjectVideo.sequence)
     )
-    result: dict[uuid.UUID, list[_VideoRow]] = {}
+    result: dict[uuid.UUID, list[VideoRow]] = {}
     for video, status, was_redeemed in rows:
         result.setdefault(video.client_project_id, []).append(
-            _VideoRow(video=video, studio_status=status, redeemed=bool(was_redeemed))
+            VideoRow(video=video, studio_status=status, redeemed=bool(was_redeemed))
         )
     return result
 
 
-async def _link_of(session: AsyncSession, task_id: uuid.UUID) -> Row[uuid.UUID, uuid.UUID | None] | None:
+async def link_of(session: AsyncSession, task_id: uuid.UUID) -> Row[uuid.UUID, uuid.UUID | None] | None:
     """The client and project a task is linked to, read as columns (never a stale ORM object)."""
     return (
         await session.execute(

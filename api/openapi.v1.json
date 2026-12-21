@@ -2130,6 +2130,74 @@
         "title": "ClientDetailsOut",
         "type": "object"
       },
+      "ClientDraftListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ClientDraftOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ClientDraftListOut",
+        "type": "object"
+      },
+      "ClientDraftOut": {
+        "properties": {
+          "content": {
+            "additionalProperties": true,
+            "description": "Untrusted model text: render as text, never as HTML.",
+            "title": "Content",
+            "type": "object"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by_run_id": {
+            "format": "uuid",
+            "title": "Created By Run Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "INTAKE or MESSAGE.",
+            "title": "Kind",
+            "type": "string"
+          },
+          "message_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a MESSAGE: QUOTE_COVER, INVOICE_REMINDER, ...",
+            "title": "Message Kind"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "message_kind",
+          "content",
+          "created_by_run_id",
+          "created_at"
+        ],
+        "title": "ClientDraftOut",
+        "type": "object"
+      },
       "ClientOut": {
         "properties": {
           "archived_at": {
@@ -3464,6 +3532,81 @@
           "next_cursor"
         ],
         "title": "DocumentProfilePageOut",
+        "type": "object"
+      },
+      "FillIn": {
+        "additionalProperties": false,
+        "properties": {
+          "invoice_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An invoice of the draft's project.",
+            "title": "Invoice Id"
+          },
+          "quote_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A quote of the draft's client.",
+            "title": "Quote Id"
+          },
+          "video_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A video of the draft's project.",
+            "title": "Video Id"
+          }
+        },
+        "title": "FillIn",
+        "type": "object"
+      },
+      "FilledOut": {
+        "properties": {
+          "filled": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Filled",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "unfilled": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unfilled",
+            "type": "array"
+          }
+        },
+        "required": [
+          "text",
+          "filled",
+          "unfilled"
+        ],
+        "title": "FilledOut",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -13629,6 +13772,115 @@
         "title": "TaskCreate",
         "type": "object"
       },
+      "TaskLinkIn": {
+        "additionalProperties": false,
+        "properties": {
+          "client_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Link the task to this client.",
+            "title": "Client Id"
+          },
+          "client_project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Or to this client project (its client is linked too). Not both.",
+            "title": "Client Project Id"
+          }
+        },
+        "title": "TaskLinkIn",
+        "type": "object"
+      },
+      "TaskLinkOut": {
+        "properties": {
+          "client_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Id"
+          },
+          "client_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Name"
+          },
+          "client_project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Project Id"
+          },
+          "project_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Code"
+          },
+          "project_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Title"
+          },
+          "task_id": {
+            "format": "uuid",
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "client_id",
+          "client_name",
+          "client_project_id",
+          "project_code",
+          "project_title"
+        ],
+        "title": "TaskLinkOut",
+        "type": "object"
+      },
       "TaskOut": {
         "properties": {
           "assigned_agent_key": {
@@ -17008,6 +17260,104 @@
           }
         },
         "summary": "Activate Document Profile",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-drafts": {
+      "get": {
+        "description": "The task's drafts, newest first (at most 50).",
+        "operationId": "list_client_drafts_api_v1_client_drafts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientDraftListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Client Drafts",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-drafts/{draft_id}/fill": {
+      "post": {
+        "description": "At most one subject. Reads only: nothing is stored or sent.",
+        "operationId": "fill_client_draft_api_v1_client_drafts__draft_id__fill_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FillIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilledOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fill Client Draft",
         "tags": [
           "clients"
         ]
@@ -20660,6 +21010,136 @@
           }
         },
         "summary": "Receivables",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-task-links/{task_id}": {
+      "delete": {
+        "operationId": "delete_task_link_api_v1_client_task_links__task_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Task Link",
+        "tags": [
+          "clients"
+        ]
+      },
+      "get": {
+        "description": "The task's link; every field but ``task_id`` is null when the task is not linked.",
+        "operationId": "get_task_link_api_v1_client_task_links__task_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskLinkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Task Link",
+        "tags": [
+          "clients"
+        ]
+      },
+      "put": {
+        "description": "The same link again changes nothing; another link is 409 ``TASK_ALREADY_LINKED``.",
+        "operationId": "put_task_link_api_v1_client_task_links__task_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskLinkIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskLinkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Task Link",
         "tags": [
           "clients"
         ]

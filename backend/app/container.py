@@ -21,6 +21,7 @@ from app.domains.assets.uploads import UploadService
 from app.domains.audit.service import AuditWriter
 from app.domains.clients.cancellation import CancellationService
 from app.domains.clients.clients import ClientService
+from app.domains.clients.drafts import ClientDraftService
 from app.domains.clients.invoices import InvoiceService
 from app.domains.clients.overrides import OverrideService
 from app.domains.clients.payments import PaymentService
@@ -33,6 +34,7 @@ from app.domains.clients.rate_card import RateCardService
 from app.domains.clients.receipts import ReceiptService
 from app.domains.clients.refunds import RefundService
 from app.domains.clients.reports import ReportService as ClientReportService
+from app.domains.clients.task_links import ClientTaskLinkService
 from app.domains.clients.video_service import ClientVideoService
 from app.domains.creative.briefs import BriefService
 from app.domains.creative.projects import ProjectService
@@ -117,6 +119,8 @@ class Services:
     client_cancellation: CancellationService
     client_refunds: RefundService
     client_reports: ClientReportService
+    client_task_links: ClientTaskLinkService
+    client_drafts: ClientDraftService
 
     @classmethod
     def build(
@@ -251,6 +255,10 @@ class Services:
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
             client_projects=client_projects,
+            client_task_links=ClientTaskLinkService(
+                authorizer=authorizer, clock=clock, projects=client_projects
+            ),
+            client_drafts=ClientDraftService(authorizer=authorizer, clock=clock),
             client_videos=ClientVideoService(
                 authorizer=authorizer, clock=clock, projects=client_projects, studio=creative_projects
             ),

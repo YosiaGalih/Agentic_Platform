@@ -9,6 +9,7 @@ from app.api.v1 import (
     assets,
     audit,
     auth,
+    client_drafts,
     client_files,
     client_invoices,
     client_payments,
@@ -17,6 +18,7 @@ from app.api.v1 import (
     client_refunds,
     client_reports,
     client_settings,
+    client_task_links,
     clients,
     creative_projects,
     deliveries,
@@ -64,6 +66,8 @@ for module in (
     client_refunds,
     client_reports,
     client_files,
+    client_task_links,
+    client_drafts,
 ):
     api_router.include_router(module.router)
 api_router.include_router(client_payments.receipts_router)

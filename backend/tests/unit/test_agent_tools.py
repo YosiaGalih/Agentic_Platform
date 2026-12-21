@@ -99,8 +99,32 @@ VALID: dict[str, dict[str, Any]] = {
         "keywords": ["Kopi", "uap", "cangkir", "kopi", "pagi"],
         "categories": {"adobe_stock": ["Food"], "shutterstock": []},
     },
+    "draft_client_intake": {
+        "objective": "Video profil usaha untuk diputar di pameran.",
+        "audience": "Calon mitra kafe",
+        "key_message": "Kopi lokal, disangrai sendiri.",
+        "duration_s": 60,
+        "formats": ["vertical_1080p", "landscape_1080p"],
+        "deadline_text": "Sebelum pameran akhir Januari",
+        "budget_text": None,
+        "open_questions": ["Apakah ada logo versi putih?"],
+        "suggested_packages": [{"code": "VIDEO_30S", "video_count": 2}],
+    },
+    "draft_client_message": {
+        "kind": "INVOICE_REMINDER",
+        "text": "Halo {{nama_klien}},\nInvoice {{nomor_invoice}} sebesar {{jumlah_invoice}} jatuh tempo "
+        "{{jatuh_tempo}}.",
+    },
 }
 STOCK_TOOLS = ("create_stock_idea_draft", "draft_stock_metadata")
+CLIENT_TOOLS = ("draft_client_intake", "draft_client_message")
+CLIENT_SNAPSHOT: dict[str, Any] = {
+    "business_unit": {"code": "CLIENT_SERVICES"},
+    "client_unit": True,
+    "client": {"display_name": "PT Contoh"},
+    "project": None,
+    "packages": [{"code": "VIDEO_30S", "name": "Video 30 detik", "unit": "PER_PACKAGE"}],
+}
 
 
 def _reason(tool: str, args: Any) -> str:
@@ -129,6 +153,8 @@ def test_risk_decides_approval_and_every_tool_needs_a_unit_permission() -> None:
         "draft_storyboard": RiskLevel.LOW,
         "create_stock_idea_draft": RiskLevel.LOW,
         "draft_stock_metadata": RiskLevel.LOW,
+        "draft_client_intake": RiskLevel.LOW,
+        "draft_client_message": RiskLevel.LOW,
     }
     for tool in TOOLS.values():
         assert tool.requires_approval is (tool.risk is not RiskLevel.LOW)
@@ -142,6 +168,8 @@ def test_risk_decides_approval_and_every_tool_needs_a_unit_permission() -> None:
     # Stock drafts (docs/phase-3/DESIGN.md section 10): metadata describes an item, so it needs reading it.
     assert TOOLS["create_stock_idea_draft"].permissions == (Permission.STOCK_EDIT,)
     assert TOOLS["draft_stock_metadata"].permissions == (Permission.STOCK_EDIT, Permission.STOCK_READ)
+    # Client drafts (docs/phase-4/DESIGN.md section 10): only people who may edit the client's work.
+    assert all(TOOLS[name].permissions == (Permission.CLIENTS_EDIT,) for name in CLIENT_TOOLS)
 
 
 def test_model_alias_resolves_from_settings_only() -> None:
@@ -263,13 +291,85 @@ def test_creative_tools_need_a_video_project_in_the_snapshot() -> None:
         assert precondition(project) is None
     assert all(
         TOOLS[name].precondition is None
-        for name in (
-            "create_subtask_draft",
-            "draft_content_brief",
-            "send_client_message",
-            "publish_social_post",
-        )
+        for name in ("create_subtask_draft", "draft_content_brief", "publish_social_post")
     )
+
+
+def test_client_messages_are_never_sent_from_a_client_services_task() -> None:
+    # docs/phase-4/DESIGN.md section 10: in Client Services the agent drafts, a person sends.
+    send = TOOLS["send_client_message"].precondition
+    assert send is not None
+    assert send({}) is None  # a snapshot without a unit: the planner's other checks decide
+    assert send({"business_unit": {"code": "KOPI_RETAIL"}}) is None
+    assert send({"business_unit": {"code": "CLIENT_SERVICES"}}) == "client_services_task"
+    assert send(CLIENT_SNAPSHOT) == "client_services_task"
+
+
+def test_client_tools_need_a_client_task_with_a_linked_client() -> None:
+    for name in CLIENT_TOOLS:
+        precondition = TOOLS[name].precondition
+        assert precondition is not None
+        assert precondition({}) == "not_a_client_task"  # a snapshot frozen before Phase 4
+        assert precondition({"client_unit": False, "client": None}) == "not_a_client_task"
+        assert precondition({"client_unit": True, "client": None}) == "no_linked_client"
+        assert precondition(CLIENT_SNAPSHOT) is None
+
+
+def test_suggested_packages_must_be_packages_the_run_was_shown() -> None:
+    intake = TOOLS["draft_client_intake"]
+    rule = intake.snapshot_rule
+    assert rule is not None
+    args = intake.validate_args(VALID["draft_client_intake"], NOW)
+    assert rule(args, CLIENT_SNAPSHOT) is None
+    assert rule(args, CLIENT_SNAPSHOT | {"packages": []}) == "unknown_package"
+    assert rule(args, {"client_unit": True}) == "unknown_package"
+    other = CLIENT_SNAPSHOT | {"packages": [{"code": "VIDEO_60S", "name": "x", "unit": "PER_PACKAGE"}]}
+    assert rule(args, other) == "unknown_package"
+    none = intake.validate_args(VALID["draft_client_intake"] | {"suggested_packages": []}, NOW)
+    assert rule(none, CLIENT_SNAPSHOT | {"packages": []}) is None
+
+
+def test_messages_about_project_work_need_a_linked_project() -> None:
+    message = TOOLS["draft_client_message"]
+    rule = message.snapshot_rule
+    assert rule is not None
+    project = {"code": "KBT-P-0001", "title": "Video profil", "videos": []}
+    for kind in ("INVOICE_REMINDER", "PROJECT_UPDATE", "PREVIEW_COVER"):
+        args = message.validate_args(VALID["draft_client_message"] | {"kind": kind}, NOW)
+        assert rule(args, CLIENT_SNAPSHOT) == "no_linked_project"
+        assert rule(args, CLIENT_SNAPSHOT | {"project": project}) is None
+    for kind in ("QUOTE_COVER", "CLARIFICATION"):  # a quote is sent before there is a project
+        args = message.validate_args(VALID["draft_client_message"] | {"kind": kind}, NOW)
+        assert rule(args, CLIENT_SNAPSHOT) is None
+    assert all(TOOLS[name].snapshot_rule is None for name in TOOLS if name not in CLIENT_TOOLS)
+
+
+def test_client_summaries_are_deterministic() -> None:
+    intake = TOOLS["draft_client_intake"]
+    assert intake.summarize(intake.validate_args(VALID["draft_client_intake"], NOW)) == (
+        "Susun draf intake klien (1 paket): Video profil usaha untuk diputar di pameran."
+    )
+    message = TOOLS["draft_client_message"]
+    assert message.summarize(message.validate_args(VALID["draft_client_message"], NOW)) == (
+        "Susun draf pesan klien (INVOICE_REMINDER): Halo {{nama_klien}}, Invoice {{nomor_invoice}} sebesar "
+        "{{jumlah_invoice}} jatuh tempo {{jatuh_tempo}}."
+    )
+
+
+def test_client_arguments_are_cleaned() -> None:
+    intake = TOOLS["draft_client_intake"].validate_args(
+        VALID["draft_client_intake"]
+        | {
+            "objective": "  Video profil usaha untuk diputar di pameran. ",
+            "audience": "   ",
+            "formats": ["vertical_1080p", "landscape_1080p", "vertical_1080p"],
+        },
+        NOW,
+    )
+    assert intake.model_dump(mode="json") == VALID["draft_client_intake"] | {
+        "audience": None,
+        "formats": ["landscape_1080p", "vertical_1080p"],  # unique, in profile order
+    }
 
 
 def test_the_stock_tools_name_exactly_the_marketplaces() -> None:
@@ -480,6 +580,63 @@ def test_normalisation_is_deterministic() -> None:
             {"music": MUSIC | {"url": "https://x.test/a.mp3"}},
             "invalid_arguments:extra_forbidden",
         ),
+        # Client drafts: the client, project and unit come from the run's task; no amounts, ever.
+        ("draft_client_intake", {"client_id": CLIP}, "invalid_arguments:extra_forbidden"),
+        ("draft_client_intake", {"business_unit_id": "x"}, "invalid_arguments:extra_forbidden"),
+        ("draft_client_intake", {"objective": "  "}, "invalid_arguments:EMPTY"),
+        ("draft_client_intake", {"objective": "x" * 501}, "invalid_arguments:TOO_LONG"),
+        ("draft_client_intake", {"objective": "Total Rp 5.000.000"}, "invalid_arguments:MONEY_IN_TEXT"),
+        ("draft_client_intake", {"audience": "a\u202eb"}, "invalid_arguments:INVISIBLE_CHARACTER"),
+        ("draft_client_intake", {"key_message": "Anggaran 5 juta"}, "invalid_arguments:MONEY_IN_TEXT"),
+        ("draft_client_intake", {"budget_text": "Sekitar Rp 10 juta"}, "invalid_arguments:MONEY_IN_TEXT"),
+        ("draft_client_intake", {"budget_text": "x" * 101}, "invalid_arguments:TOO_LONG"),
+        ("draft_client_intake", {"deadline_text": "Dua\nbaris"}, "invalid_arguments:INVISIBLE_CHARACTER"),
+        ("draft_client_intake", {"duration_s": 4}, "invalid_arguments:greater_than_equal"),
+        ("draft_client_intake", {"duration_s": 601}, "invalid_arguments:less_than_equal"),
+        ("draft_client_intake", {"duration_s": 30.0}, "invalid_arguments:int_type"),
+        ("draft_client_intake", {"duration_s": True}, "invalid_arguments:int_type"),
+        ("draft_client_intake", {"formats": ["4k"]}, "invalid_arguments:literal_error"),
+        ("draft_client_intake", {"open_questions": ["Kapan?"] * 11}, "invalid_arguments:TOO_MANY"),
+        ("draft_client_intake", {"open_questions": ["x" * 301]}, "invalid_arguments:TOO_LONG"),
+        ("draft_client_intake", {"open_questions": ["Sisa 1.500.000?"]}, "invalid_arguments:MONEY_IN_TEXT"),
+        (
+            "draft_client_intake",
+            {"suggested_packages": [{"code": f"P{i}X", "video_count": 1} for i in range(6)]},
+            "invalid_arguments:TOO_MANY",
+        ),
+        (
+            "draft_client_intake",
+            {"suggested_packages": [{"code": "VIDEO_30S", "video_count": 0}]},
+            "invalid_arguments:greater_than_equal",
+        ),
+        (
+            "draft_client_intake",
+            {"suggested_packages": [{"code": "VIDEO_30S", "video_count": 21}]},
+            "invalid_arguments:less_than_equal",
+        ),
+        (
+            "draft_client_intake",
+            {"suggested_packages": [{"code": "video 30s", "video_count": 1}]},
+            "invalid_arguments:INVALID_PACKAGE_CODE",
+        ),
+        (
+            "draft_client_intake",
+            {"suggested_packages": [{"code": "VIDEO_30S", "video_count": 1}] * 2},
+            "invalid_arguments:DUPLICATE_PACKAGE",
+        ),
+        (
+            "draft_client_intake",
+            {"suggested_packages": [{"code": "VIDEO_30S", "video_count": 1, "unit_price": "1"}]},
+            "invalid_arguments:extra_forbidden",
+        ),
+        ("draft_client_message", {"client_id": CLIP}, "invalid_arguments:extra_forbidden"),
+        ("draft_client_message", {"invoice_id": CLIP}, "invalid_arguments:extra_forbidden"),
+        ("draft_client_message", {"kind": "THANK_YOU"}, "invalid_arguments:literal_error"),
+        ("draft_client_message", {"text": " \n "}, "invalid_arguments:EMPTY"),
+        ("draft_client_message", {"text": "x" * 2001}, "invalid_arguments:TOO_LONG"),
+        ("draft_client_message", {"text": "Total Rp 5.000.000"}, "invalid_arguments:MONEY_IN_TEXT"),
+        ("draft_client_message", {"text": "Sandi: {{password}}"}, "invalid_arguments:UNKNOWN_PLACEHOLDER"),
+        ("draft_client_message", {"text": "Halo\u2066 klien"}, "invalid_arguments:INVISIBLE_CHARACTER"),
     ],
 )
 def test_invalid_arguments_are_rejected(name: str, change: dict[str, Any], reason: str) -> None:
@@ -524,3 +681,12 @@ def test_publish_without_schedule_means_now() -> None:
         VALID["publish_social_post"] | {"scheduled_for": None}, NOW
     )
     assert TOOLS["publish_social_post"].summarize(args).startswith("Publikasikan post INSTAGRAM: ")
+
+
+def test_intake_formats_are_the_render_profiles_in_order() -> None:
+    from typing import get_args
+
+    from app.domains.agents.tools import IntakeFormat
+    from app.domains.creative.profiles import RenderProfile
+
+    assert list(get_args(IntakeFormat)) == [profile.value for profile in RenderProfile]

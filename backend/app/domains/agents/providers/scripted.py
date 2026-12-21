@@ -53,6 +53,7 @@ class ScriptedProvider:
         offered = {tool.get("name") for tool in request.tools}
         proposals.extend(p for p in _creative(request.snapshot, title) if p.name in offered)
         proposals.extend(p for p in _stock(request.snapshot, title) if p.name in offered)
+        proposals.extend(p for p in _client(request.snapshot) if p.name in offered)
         if any(word in haystack for word in _BRIEF_WORDS):
             proposals.append(
                 ToolProposal(
@@ -66,7 +67,8 @@ class ScriptedProvider:
                     },
                 )
             )
-        if any(word in haystack for word in _MESSAGE_WORDS):
+        # Sending is offered only outside Client Services; there a person sends the drafted text by hand.
+        if "send_client_message" in offered and any(word in haystack for word in _MESSAGE_WORDS):
             proposals.append(
                 ToolProposal(
                     "send_client_message",
@@ -245,6 +247,37 @@ def _stock(snapshot: Mapping[str, Any], title: str) -> list[ToolProposal]:
                 "description": _cut(detail, _STOCK_DESCRIPTION_MAX),
                 "keywords": keywords[: max(low, min(high, len(keywords)))],
                 "categories": {"adobe_stock": [], "shutterstock": []},
+            },
+        )
+    ]
+
+
+def _client(snapshot: Mapping[str, Any]) -> list[ToolProposal]:
+    """For a task linked to a client: a project update when a project is linked, else an intake draft that
+    suggests the first package shown. Fixed text with placeholders only: no amount, no copied client text."""
+    if snapshot.get("client_unit") is not True or not isinstance(snapshot.get("client"), Mapping):
+        return []
+    if isinstance(snapshot.get("project"), Mapping):
+        text = (
+            "Halo {{nama_klien}},\n\nKami sedang mengerjakan video Anda dan menargetkan pengiriman pada "
+            "{{tenggat}}. Kami akan mengabari begitu preview siap ditinjau.\n\nTerima kasih."
+        )
+        return [ToolProposal("draft_client_message", {"kind": "PROJECT_UPDATE", "text": text})]
+    packages = [p for p in snapshot.get("packages") or [] if isinstance(p, Mapping) and p.get("code")]
+    suggested = [{"code": str(packages[0]["code"]), "video_count": 1}] if packages else []
+    return [
+        ToolProposal(
+            "draft_client_intake",
+            {
+                "objective": "Video untuk kebutuhan klien, dirangkum dari task ini untuk dicek tim.",
+                "audience": None,
+                "key_message": None,
+                "deadline_text": None,
+                "budget_text": None,
+                "duration_s": None,
+                "formats": [],
+                "open_questions": ["Kapan video perlu tayang?", "Siapa penonton utamanya?"],
+                "suggested_packages": suggested,
             },
         )
     ]

@@ -55,12 +55,15 @@ async def test_every_role_can_read_the_registry_and_controls(
         "draft_storyboard": "LOW",
         "create_stock_idea_draft": "LOW",
         "draft_stock_metadata": "LOW",
+        "draft_client_intake": "LOW",
+        "draft_client_message": "LOW",
     }
     permissions = {t["name"]: t["permission"] for t in orchestrator["tools"]}
     assert permissions["draft_storyboard"] == "creative.edit + assets.read"
     assert permissions["draft_creative_brief"] == "creative.edit"
     assert permissions["create_stock_idea_draft"] == "stock.edit"
     assert permissions["draft_stock_metadata"] == "stock.edit + stock.read"
+    assert permissions["draft_client_intake"] == permissions["draft_client_message"] == "clients.edit"
     assert orchestrator["prohibited_actions"]
     single = await viewer.get("/api/v1/agents/orchestrator")
     assert single.json() == orchestrator
@@ -177,9 +180,9 @@ async def test_stopping_agents_fails_runs_that_wait_for_approval(
 ) -> None:
     """A run waiting for approval has no worker checkpoint, so stopping the agents must fail it at once:
     otherwise an action approved before the stop would run after a later restart and one more approval."""
-    _, sales = await signed_in(harness, seed_user, "sales", ("sales_cs", "CLIENT_SERVICES"))
+    _, sales = await signed_in(harness, seed_user, "sales", ("sales_cs", "KOPI_RETAIL"))
     owner_user, owner = await signed_in(harness, seed_user, "owner", ("owner", None))
-    task = await create_task(sales, business_units["CLIENT_SERVICES"], "Kirim dua pesan ke klien")
+    task = await create_task(sales, business_units["KOPI_RETAIL"], "Kirim dua pesan ke klien")
     run_id = (await start_run(sales, task["id"])).json()["id"]
     worker = make_worker(harness, FakeProvider(plan(MESSAGE, MESSAGE)))
     await drain(worker)

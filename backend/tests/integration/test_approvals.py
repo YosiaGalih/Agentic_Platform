@@ -37,8 +37,9 @@ async def _waiting_run(
     seed_user: SeedUser,
     business_units: dict[str, uuid.UUID],
     *proposals: tuple[str, object],
-    requester: tuple[str, str | None] = ("sales_cs", "CLIENT_SERVICES"),
-    unit: str = "CLIENT_SERVICES",
+    # Kopi Retail: in Client Services the agent only drafts and a person sends (docs/phase-4/DESIGN.md 10).
+    requester: tuple[str, str | None] = ("sales_cs", "KOPI_RETAIL"),
+    unit: str = "KOPI_RETAIL",
     name: str = "requester",
 ) -> tuple[httpx.AsyncClient, str, list[dict[str, Any]]]:
     _, client = await signed_in(harness, seed_user, name, requester)
@@ -55,7 +56,7 @@ async def test_approvals_are_visible_only_within_scope(
 ) -> None:
     _, run_id, [approval] = await _waiting_run(harness, seed_user, business_units, MESSAGE)
     _, stock = await signed_in(harness, seed_user, "stock", ("stock_operator", "STOCK_VIDEO"))
-    _, viewer = await signed_in(harness, seed_user, "viewer", ("viewer_auditor", "CLIENT_SERVICES"))
+    _, viewer = await signed_in(harness, seed_user, "viewer", ("viewer_auditor", "KOPI_RETAIL"))
     _, owner = await signed_in(harness, seed_user, "owner", ("owner", None))
 
     assert (await stock.get("/api/v1/approvals")).json()["items"] == []
@@ -75,11 +76,11 @@ async def test_approvals_are_visible_only_within_scope(
     pending = (await owner.get("/api/v1/approvals", params={"status": "PENDING"})).json()["items"]
     assert [a["id"] for a in pending] == [approval["id"]]
     other_unit = await owner.get(
-        "/api/v1/approvals", params={"business_unit_id": str(business_units["KOPI_RETAIL"])}
+        "/api/v1/approvals", params={"business_unit_id": str(business_units["CLIENT_SERVICES"])}
     )
     assert other_unit.json()["items"] == []
     foreign = await stock.get(
-        "/api/v1/approvals", params={"business_unit_id": str(business_units["CLIENT_SERVICES"])}
+        "/api/v1/approvals", params={"business_unit_id": str(business_units["KOPI_RETAIL"])}
     )
     assert _error(foreign) == (403, "SCOPE_DENIED")
     for params in ({"status": "MAYBE"}, {"cursor": "garbage"}, {"limit": 1000}):
@@ -110,7 +111,7 @@ async def test_deciders_also_need_the_tool_permission(
 ) -> None:
     _, _, [approval] = await _waiting_run(harness, seed_user, business_units, MESSAGE)
     creative_user, creative = await signed_in(
-        harness, seed_user, "creative", ("creative_operator", "CLIENT_SERVICES")
+        harness, seed_user, "creative", ("creative_operator", "KOPI_RETAIL")
     )
     seen = (await creative.get(f"/api/v1/approvals/{approval['id']}")).json()
     assert seen["can_decide"] is False

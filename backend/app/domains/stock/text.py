@@ -48,6 +48,11 @@ def _check_characters(text: str, *, allowed: frozenset[str] = frozenset()) -> No
             raise TextRejected("INVISIBLE_CHARACTER")
 
 
+def reject_invisible(text: str, *, allowed: frozenset[str] = frozenset()) -> None:
+    """The character rule above, for other text an agent writes (client drafts): ``TextRejected``."""
+    _check_characters(text, allowed=allowed)
+
+
 def _csv_cell(value: str, *, max_length: int, comma: bool) -> str:
     text = unicodedata.normalize("NFC", value)
     if text.lstrip(" ").startswith(_FORMULA_PREFIXES):
