@@ -19,6 +19,7 @@ import type {
   ClientProject,
   FilledDraft,
   ProjectCard,
+  QuoteDisplayStatus,
   QuoteSummary,
   TaskClientLink,
 } from '@/lib/types';
@@ -366,6 +367,8 @@ function IntakeDraft({ draft }: { draft: ClientDraft }) {
 }
 
 type SubjectKey = 'quote_id' | 'invoice_id' | 'video_id';
+/** Quotes whose current version the Owner approved and that are not past their validity (EXPIRED is shown apart). */
+const NAMEABLE_QUOTE: ReadonlySet<QuoteDisplayStatus> = new Set(['APPROVED', 'SENT', 'ACCEPTED']);
 
 const SUBJECT_OF: Partial<Record<ClientMessageKind, SubjectKey>> = {
   QUOTE_COVER: 'quote_id',
@@ -514,10 +517,14 @@ function SubjectPicker({
   let error: unknown = null;
   if (subjectKey === 'quote_id') {
     error = quotes.error;
-    options = quotes.data?.items.map((quote) => ({
-      id: quote.id,
-      label: `${quote.number ?? 'Tanpa nomor'} v${quote.version_no} · ${visibleText(quote.title)} · ${formatRupiah(quote.total)}`,
-    })) ?? null;
+    // Only an approved quote that is still valid may be named to the client (the API refuses the rest).
+    options =
+      quotes.data?.items
+        .filter((quote) => NAMEABLE_QUOTE.has(quote.display_status))
+        .map((quote) => ({
+          id: quote.id,
+          label: `${quote.number ?? 'Tanpa nomor'} v${quote.version_no} · ${visibleText(quote.title)} · ${formatRupiah(quote.total)}`,
+        })) ?? null;
   } else if (subjectKey === 'invoice_id') {
     error = invoices.error;
     options =

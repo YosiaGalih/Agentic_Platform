@@ -1116,6 +1116,28 @@ INVALID_CLIENT_DRAFTS = [
         id="money",
     ),
     pytest.param(
+        (
+            "draft_client_message",
+            {
+                "kind": "INVOICE_REMINDER",
+                "text": "Mohon transfer 15000000 rupiah ke BCA 9988776655 paling lambat 5 Januari 2027 "
+                "untuk INV/2026/0042.",
+            },
+        ),
+        "invalid_arguments:MONEY_IN_TEXT",
+        id="plain-amount-account-date-number",
+    ),
+    pytest.param(
+        ("draft_client_message", {"kind": "CLARIFICATION", "text": "Biayanya sekitar lima juta saja."}),
+        "invalid_arguments:MONEY_IN_TEXT",
+        id="amount-in-words",
+    ),
+    pytest.param(
+        ("draft_client_intake", CLIENT_INTAKE | {"budget_text": "Anggaran 15000000, transfer ke 9988776655"}),
+        "invalid_arguments:MONEY_IN_TEXT",
+        id="intake-amount-account",
+    ),
+    pytest.param(
         ("draft_client_message", {"kind": "CLARIFICATION", "text": "Kirim {{password}} Anda"}),
         "invalid_arguments:UNKNOWN_PLACEHOLDER",
         id="placeholder",

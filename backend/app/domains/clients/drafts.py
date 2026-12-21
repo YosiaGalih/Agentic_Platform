@@ -26,7 +26,7 @@ import builtins
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Any, Literal
 
@@ -42,10 +42,12 @@ from app.domains.clients import text as client_text
 from app.domains.clients.documents import long_date
 from app.domains.clients.invoices import InvoiceState, invoice_views
 from app.domains.clients.money import money_states
+from app.domains.clients.numbering import jakarta_today
 from app.domains.clients.pricing import format_rupiah
 from app.domains.clients.profile import active_profile
 from app.domains.clients.project_service import link_of, video_rows
 from app.domains.clients.projects import VIDEO_TITLE_MAX
+from app.domains.clients.quote_status import QuoteStatus, is_expired
 from app.domains.clients.rate_card import ItemKind
 from app.domains.clients.settings import SettingsStatus
 from app.domains.clients.stages import video_stage
@@ -75,6 +77,8 @@ RESOURCE_TYPE = "client_agent_draft"
 SNAPSHOT_MAX_VIDEOS = 20  # a project has at most 99 videos: the run sees the first 20
 SNAPSHOT_MAX_PACKAGES = 20  # a rate card has at most 50 items
 LIST_LIMIT = 50
+# The quotes whose current version the Owner approved: their number and total may be named to the client.
+_APPROVED_QUOTE = frozenset({QuoteStatus.APPROVED, QuoteStatus.SENT, QuoteStatus.ACCEPTED})
 
 # An intake draft (the tool's arguments; ``agents/tools.py`` enforces them).
 OBJECTIVE_MAX = 500
@@ -406,7 +410,9 @@ class ClientDraftService:
     ) -> FilledText:
         """The message with every placeholder the caller may see filled: 409 ``NOT_A_MESSAGE`` for an intake,
         404 for a subject that is not the draft's client's (or project's), 409 ``INVOICE_VOIDED`` for a
-        voided invoice."""
+        voided invoice, 409 ``QUOTE_NOT_APPROVED`` for a quote whose current version the Owner has not
+        approved (draft, waiting, rejected, withdrawn or declined) and 409 ``QUOTE_EXPIRED`` for an open quote
+        past its validity: approval by ``payload_hash`` is the only permit for a price to reach the client."""
         subject.check()
         session = uow.session
         draft = await visible(
@@ -444,7 +450,9 @@ class ClientDraftService:
         if subject.video_id is not None:
             values["kode_video"] = (await self._video(session, draft, subject.video_id)).code
         if subject.quote_id is not None:
-            quote, version = await self._quote(session, draft, client_id, project, subject.quote_id)
+            quote, version = await self._quote(
+                session, draft, client_id, project, subject.quote_id, jakarta_today(self._clock)
+            )
             if may(Permission.CLIENTS_READ) and quote.number:
                 values["nomor_penawaran"] = quote.number
             if version is not None:
@@ -505,8 +513,10 @@ class ClientDraftService:
         client_id: uuid.UUID | None,
         project: ClientProject | None,
         quote_id: uuid.UUID,
+        today: date,
     ) -> tuple[ClientQuote, ClientQuoteVersion | None]:
-        """A quote of the draft's client; for a project's draft, the project's base or an additional quote."""
+        """A quote of the draft's client, approved and still valid; for a project's draft, the project's base
+        or an additional quote."""
         quote = (
             await session.execute(
                 select(ClientQuote).where(
@@ -527,6 +537,13 @@ class ClientDraftService:
             if quote.current_version_id is None
             else await session.get(ClientQuoteVersion, quote.current_version_id)
         )
+        status = QuoteStatus(quote.status)
+        if version is None or status not in _APPROVED_QUOTE:
+            raise Conflict(
+                "Only a quote the Owner approved is named to the client.", code="QUOTE_NOT_APPROVED"
+            )
+        if is_expired(status, version.valid_until, today):
+            raise Conflict("The quote is past its validity.", code="QUOTE_EXPIRED")
         return quote, version
 
     @staticmethod

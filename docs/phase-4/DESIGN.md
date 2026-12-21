@@ -913,7 +913,10 @@ disebut di sini dibangun seperti tertulis. ADR-018, ADR-019, ADR-020 dan addendu
 **Agent**
 - Prasyarat `_needs_linked_client`, `snapshot_rule`, saran paket hanya kind `PACKAGE`, snapshot dibatasi 20 video dan
   20 paket. `INVOICE_REMINDER`, `PROJECT_UPDATE` dan `PREVIEW_COVER` butuh proyek tertaut. `MONEY_IN_TEXT` juga
-  berlaku untuk field intake.
+  berlaku untuk field intake, dan sejak review akhir juga menolak jumlah polos atau dengan kata, deret angka panjang
+  (rekening, telepon), serta di pesan nomor dokumen dan tanggal (aturan lengkap di addendum #3 ADR-008).
+- Mengisi placeholder dari penawaran hanya untuk penawaran yang versi terkininya disetujui Owner dan masih berlaku
+  (`QUOTE_NOT_APPROVED`, `QUOTE_EXPIRED`); panel hanya menawarkan penawaran `APPROVED`/`SENT`/`ACCEPTED`.
 - Route baru `/client-task-links/{task_id}` (tautan dibuat dari halaman task, bukan dari halaman klien) dan
   `/client-drafts` (daftar dan isi placeholder); panel "Klien" dan "Draf untuk klien" di halaman task. Tool simulasi
   `send_client_message` (Phase 1) tidak ditawarkan di Client Services; tes Phase 1 yang memakainya pindah ke unit
@@ -929,8 +932,8 @@ disebut di sini dibangun seperti tertulis. ADR-018, ADR-019, ADR-020 dan addendu
   `REFUND_NOT_REQUESTED`, `REFUND_NOT_APPROVED`, `PROJECT_NOT_CANCELLED`, `PROJECT_NOT_FINISHED`,
   `TOO_MANY_MILESTONES`, `TOO_MANY_VIDEOS`, `CLIENT_ARCHIVED`, `TASK_ALREADY_LINKED`, `PREVIEW_EXISTS`,
   `PREVIEW_NOT_READY`, `DOCUMENT_TOO_LONG`, `DOCUMENT_PROFILE_MISSING`, `NO_CLIENT_LINK`, `CLIENT_LINK_CHANGED`,
-  `NO_LINKED_PROJECT`, `NOT_A_MESSAGE`, `UNKNOWN_PACKAGE`, `INVOICE_VOIDED`, `BEFORE_TODAY`, `BEFORE_FROM`,
-  `RANGE_TOO_LONG`, `VERSION_CONFLICT`.
+  `NO_LINKED_PROJECT`, `NOT_A_MESSAGE`, `UNKNOWN_PACKAGE`, `INVOICE_VOIDED`, `QUOTE_NOT_APPROVED`, `BEFORE_TODAY`,
+  `BEFORE_FROM`, `RANGE_TOO_LONG`, `VERSION_CONFLICT`.
 - Audit: `client.gate.denied`, `client.full_resolution.downloaded`, `client.document.downloaded`,
   `client.quote.created`/`revised`, `client.task.linked`/`unlinked`, `client.preview.requested`/`ready`/`failed`,
   `client.draft.created`.

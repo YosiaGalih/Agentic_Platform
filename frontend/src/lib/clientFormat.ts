@@ -236,6 +236,7 @@ const GATE_MESSAGES = {
 const CLIENT_ERRORS: Record<string, string> = {
   QUOTE_CHANGED: 'Isi penawaran atau rekening yang akan tercetak berubah sejak Anda membukanya. Muat ulang lalu periksa kembali.',
   QUOTE_EXPIRED: 'Penawaran sudah melewati tanggal berlaku. Buat versi baru dengan tanggal berlaku yang baru.',
+  QUOTE_NOT_APPROVED: 'Penawaran ini belum disetujui Owner (atau versi barunya belum disetujui); angkanya belum boleh dikirim ke klien.',
   DOCUMENT_PROFILE_CHANGED: 'Rekening atau profil dokumen sudah diganti setelah penawaran ini diajukan, jadi memuat ulang tidak membantu. Tolak penawaran ini, atau minta Sales membuat versi baru agar tercetak dengan rekening yang aktif.',
   INVALID_QUOTE_TRANSITION: 'Langkah ini tidak berlaku untuk status penawaran sekarang. Muat ulang halaman.',
   SELF_APPROVAL: 'Penawaran yang Anda ajukan sendiri disetujui oleh Owner.',

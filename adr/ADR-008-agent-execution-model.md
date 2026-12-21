@@ -123,10 +123,13 @@ membutuhkan hasil tool lain dalam run yang sama. Agent `orchestrator` memakai re
 - `client_link`: id klien dan proyek, hanya untuk handler; prompt tidak pernah menampilkannya.
 
 Tidak ada kontak, alamat, NPWP, rekening, bukti bayar, atau jumlah uang. Tahap video dihitung di API dari status
-uang, sehingga role DB `kbt_agent_worker` tidak perlu (dan tidak punya) grant kolom uang atau kontak: ia hanya
-membaca kolom terpilih untuk snapshot dan `INSERT` ke `client_agent_drafts`. Teks melewati `strip_invisible` dan
-dirender dalam blok `<client_context source="user" trust="untrusted">` yang di-escape. Panduan `CLIENT_WORK_V4` di
-system prompt hanya ada bila tool klien ditawarkan.
+uang, sehingga role DB `kbt_agent_worker` tidak perlu (dan tidak punya) grant kolom uang atau kontak. Saat eksekusi
+ia hanya membaca tautan task (`client_task_links`) dan kode paket rate card aktif, lalu `INSERT` ke
+`client_agent_drafts`. Migrasi 0006 juga memberinya grant kolom tanpa kontak atau uang pada `clients`,
+`client_projects`, `client_quotes`, `client_quote_versions` (termasuk `scope`) dan `client_project_videos` yang tidak
+dipakai kode sekarang (koreksi review akhir; mencabutnya dicatat sebagai minor yang ditunda). Teks melewati
+`strip_invisible` dan dirender dalam blok `<client_context source="user" trust="untrusted">` yang di-escape.
+Panduan `CLIENT_WORK_V4` di system prompt hanya ada bila tool klien ditawarkan.
 
 **Penawaran tool.** `draft_client_intake` dan `draft_client_message` butuh `clients.edit` dan precondition
 `_needs_linked_client` (`not_a_client_task` bila `client_unit` tidak benar, `no_linked_client` bila task tidak
@@ -145,9 +148,14 @@ izin, precondition, dan `snapshot_rule` untuk setiap usulan, dan satu penolakan 
   `total_penawaran`, `nomor_invoice`, `jumlah_invoice`, `sisa_tagihan`, `jatuh_tempo`, `rekening_tujuan`,
   `kode_video`, `tenggat`.
 - Penolakan teks: `UNKNOWN_PLACEHOLDER` (nama di luar daftar, atau `{{`/`}}` yang tidak berpasangan),
-  `MONEY_IN_TEXT` (Rp/IDR di depan angka, angka berkelompok ribuan, atau angka + juta/jt/ribu/rb/miliar/milyar/
-  triliun), `INVISIBLE_CHARACTER`, `EMPTY`, `TOO_LONG`. `MONEY_IN_TEXT` dan `INVISIBLE_CHARACTER` juga berlaku untuk
-  setiap field intake, termasuk `budget_text`.
+  `MONEY_IN_TEXT`, `INVISIBLE_CHARACTER`, `EMPTY`, `TOO_LONG`. `MONEY_IN_TEXT` (diperketat di review akhir, I-1)
+  menolak, di luar placeholder: mata uang (Rp, IDR, USD, SGD, EUR, rupiah, `$`, `€`, `£`, `¥`) di mana pun; angka
+  berkelompok ribuan (`1.500.000`); angka atau kata bilangan + juta/jt/ribu/rb/miliar/milyar/triliun (`5 juta`,
+  `lima juta`, `sejuta`); `3500k`/`1.5M`; dan deretan angka panjang (spasi, titik, koma, atau strip di antaranya
+  dihitung satu deret; jam `HH.MM` tidak). Di pesan, deret 4 angka atau lebih ditolak (jumlah polos, rekening,
+  telepon, tahun), juga nomor dokumen (`PNW`/`INV`/`KWT` + angka) dan tanggal (angka + nama bulan): itu semua hanya
+  boleh lewat placeholder. Di field intake batasnya 5 angka, dan tanggal serta tahun yang disebut klien boleh.
+  `MONEY_IN_TEXT` dan `INVISIBLE_CHARACTER` berlaku untuk setiap field intake, termasuk `budget_text`.
 - Intake: tujuan <= 500 karakter (boleh beberapa baris), audiens dan pesan utama <= 500, durasi 5-600 detik atau
   kosong, format dari tiga profil render, tenggat dan anggaran sebagai teks <= 100, pertanyaan terbuka <= 10 x 300,
   saran paket <= 5 tanpa duplikat (kode `[A-Z0-9_]{2,30}`, 1-20 video).
@@ -163,8 +171,11 @@ dengan permission **pembaca itu sendiri**: `nama_klien`, `kode_video`, dan `teng
 `nomor_penawaran` dengan `clients.read`; `total_penawaran` dengan `clients.read` dan `clients.invoices.read`;
 placeholder invoice dan `rekening_tujuan` dengan `clients.invoices.read`. Placeholder yang tidak boleh atau tidak
 bisa diisi dibiarkan dan disebut di `unfilled`. Pengisian satu putaran (nilai tidak diisi ulang), tidak menyimpan
-apa pun, dan menolak subjek proyek lain (404), invoice `VOID` (`INVOICE_VOIDED`), atau draf yang bukan pesan
-(`NOT_A_MESSAGE`). Halaman task (`ClientTaskPanel`) menautkan task ke klien atau proyek (`clients.edit` +
+apa pun, dan menolak subjek proyek lain (404), invoice `VOID` (`INVOICE_VOIDED`), draf yang bukan pesan
+(`NOT_A_MESSAGE`), penawaran yang versi terkininya belum disetujui Owner (`DRAFT`, `PENDING_APPROVAL`, `REJECTED`,
+`WITHDRAWN`, atau versi baru dari penawaran terkirim: `QUOTE_NOT_APPROVED`), dan penawaran yang lewat tanggal
+berlaku (`QUOTE_EXPIRED`): nomor dan total penawaran hanya sampai ke klien setelah disetujui (review akhir, I-2).
+Halaman task (`ClientTaskPanel`) menautkan task ke klien atau proyek (`clients.edit` +
 `tasks.update`, `PUT /client-task-links/{task_id}`), menampilkan draf sebagai teks, mengisi placeholder, dan
 menyalin teks ke clipboard; teks yang berisi karakter tersembunyi tidak disalin. Aplikasi tidak mengirim apa pun.
 

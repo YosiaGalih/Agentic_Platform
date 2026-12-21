@@ -8,16 +8,17 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
 import asyncpg
 import httpx
 import pytest
+from app.domains.clients.numbering import jakarta_today
 from app.domains.clients.pricing import format_rupiah
 
-from tests.conftest import Harness, SeedUser
+from tests.conftest import Harness, SeedUser, login
 from tests.support.agents import (
     SUBTASK,
     FakeProvider,
@@ -31,10 +32,16 @@ from tests.support.agents import (
 from tests.support.assets import error_of, field_errors, last_denial
 from tests.support.clients import (
     accepted_project,
+    approve_quote,
     create_client,
+    create_quote,
+    quote_action,
     quote_amounts,
+    quote_content,
     ready_unit,
     seed_invoice,
+    send_quote,
+    submit_quote,
     video_ids,
 )
 from tests.support.creative import Member, member
@@ -546,6 +553,66 @@ async def test_fill_names_the_quote_and_the_video_of_the_drafts_project(
     )
     two = await fill(sales.client, draft["id"], quote_id=quote["id"], video_id=str(first))
     assert field_errors(two) == [("video_id", "one_of")]
+
+
+async def test_fill_names_only_a_quote_the_owner_approved_that_is_still_valid(
+    harness: Harness, owner: Member, sales: Member, client: dict[str, Any]
+) -> None:
+    """Approval by ``payload_hash`` is the only permit for a price to reach the client: a quote that is still
+    a draft, waits for the Owner, was rejected or withdrawn, or is past its validity fills nothing."""
+    task = await linked_task(sales, "Kirim penawaran", client_id=client["id"])
+    draft = await message_draft(
+        harness,
+        sales,
+        task,
+        "Penawaran {{nomor_penawaran}} sebesar {{total_penawaran}}, transfer ke {{rekening_tujuan}}.",
+        kind="QUOTE_COVER",
+    )
+
+    async def refused(quote: dict[str, Any], code: str = "QUOTE_NOT_APPROVED") -> None:
+        assert error_of(await fill(sales.client, draft["id"], quote_id=quote["id"])) == (409, code)
+
+    draft_quote = await create_quote(sales.client, client_id=client["id"])
+    await refused(draft_quote)
+    pending = await submit_quote(sales.client, draft_quote)
+    await refused(pending)
+    rejected = await submit_quote(sales.client, await create_quote(sales.client, client_id=client["id"]))
+    response = await quote_action(owner.client, rejected, "reject", reason="Harga belum tepat")
+    assert response.status_code == 200, response.text
+    await refused(rejected)
+    withdrawn = await create_quote(sales.client, client_id=client["id"])
+    response = await quote_action(sales.client, withdrawn, "withdraw", expected_version=withdrawn["version"])
+    assert response.status_code == 200, response.text
+    await refused(withdrawn)
+
+    approved = await approve_quote(owner.client, pending)
+    response = await fill(sales.client, draft["id"], quote_id=approved["id"])
+    assert response.status_code == 200, response.text
+    assert response.json()["filled"] == ["nomor_penawaran", "total_penawaran", "rekening_tujuan"]
+    sent = await send_quote(sales.client, approved)
+    assert (await fill(sales.client, draft["id"], quote_id=sent["id"])).status_code == 200
+
+    # A new version of a sent quote is a draft again: its number must not travel with an unapproved total.
+    revised = await quote_action(
+        sales.client, sent, "versions", expected_version=sent["version"], **quote_content(discount_percent=0)
+    )
+    assert revised.status_code == 200, revised.text
+    await refused(revised.json())
+
+    # A quote past its validity is refused like it is at approval.
+    expiring = await approve_quote(
+        owner.client,
+        await submit_quote(
+            sales.client,
+            await create_quote(
+                sales.client, client_id=client["id"], valid_until=str(jakarta_today(harness.clock))
+            ),
+        ),
+    )
+    assert (await fill(sales.client, draft["id"], quote_id=expiring["id"])).status_code == 200
+    harness.clock.advance(timedelta(days=1))
+    await login(harness, sales.client, sales.user)
+    await refused(expiring, "QUOTE_EXPIRED")
 
 
 async def test_fill_refuses_a_subject_of_another_project(

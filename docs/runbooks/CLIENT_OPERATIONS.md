@@ -272,7 +272,9 @@ jadi ini tidak menghentikan uang masuk; yang tertunda hanya unduhan bukti.
 - Run gagal `PLAN_REJECTED_BY_POLICY` dengan `invalid_arguments:<KODE>` (`MONEY_IN_TEXT`, `UNKNOWN_PLACEHOLDER`,
   `INVISIBLE_CHARACTER`, `EMPTY`, `TOO_LONG`, `DUPLICATE_PACKAGE`, `INVALID_PACKAGE_CODE`, `TOO_MANY`): model menulis
   angka uang, placeholder di luar daftar, atau karakter tersembunyi. Tidak ada yang tertulis; jalankan ulang, atau
-  tulis sendiri. `MONEY_IN_TEXT` sengaja ketat: anggaran yang disebut klien tidak bisa dikutip.
+  tulis sendiri. `MONEY_IN_TEXT` sengaja ketat: anggaran yang disebut klien tidak bisa dikutip, dan di pesan setiap
+  deret 4 angka atau lebih (jumlah, rekening, telepon, tahun), nomor `PNW`/`INV`/`KWT`, dan tanggal ditolak; itu
+  semua diisi lewat placeholder. Angka kecil (versi 2, 3 hari, jam 15.00) dan persen boleh.
 - Penolakan `business_rule:<kode>`: `not_a_client_task` / `no_linked_client` (task bukan Client Services, peminta
   tanpa `clients.edit`, atau belum tertaut), `no_linked_project` (pengingat invoice, kabar proyek, atau pengantar
   preview butuh tautan ke proyek), `unknown_package` (paket tidak ada di rate card aktif), `client_services_task`
@@ -381,6 +383,8 @@ untuk kuota tidak tersedia; gagal tertutup).
 | `400 to` `BEFORE_FROM` / `RANGE_TOO_LONG` | rentang bulan terbalik atau lebih dari 36 bulan | perbaiki rentang |
 | `409 NOT_A_MESSAGE` | mengisi placeholder pada draf intake | hanya draf pesan yang punya placeholder |
 | `409 INVOICE_VOIDED` | mengisi placeholder dengan invoice `VOID` | pilih invoice pengganti |
+| `409 QUOTE_NOT_APPROVED` | mengisi placeholder dengan penawaran yang versi terkininya belum disetujui Owner (draf, menunggu, ditolak, ditarik, atau versi baru) | minta persetujuan Owner dulu; panel hanya menawarkan penawaran yang disetujui |
+| `409 QUOTE_EXPIRED` (isi placeholder) | penawaran yang disetujui sudah lewat tanggal berlaku | buat versi baru dengan tanggal berlaku baru dan minta persetujuan |
 | `business_rule:<kode>` (run) | lihat bagian 13 | jalankan ulang setelah memperbaiki tautan |
 
 Kode field 400 lain yang sering muncul: `in_future` (tanggal setelah hari ini Jakarta), `before_approval` (refund

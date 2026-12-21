@@ -15,6 +15,9 @@ import {
   clientFixture,
   invoiceFixture,
   projectCardFixture,
+  QUOTE_ID,
+  quoteFixture,
+  quoteSummary,
   SALES_PERMISSIONS,
 } from './clientFixtures';
 import { BU, jsonResponse, makeMe, NO_NOTIFICATIONS, stubApi, unit } from './fixtures';
@@ -221,6 +224,41 @@ describe('Drafts for the client', () => {
     await userEvent.click(within(panel).getByRole('button', { name: 'Salin teks' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(filled));
     expect(await within(panel).findByText('Teks disalin. Periksa lalu kirim sendiri.')).toBeInTheDocument();
+  });
+
+  it('offers only quotes the Owner approved that are still valid, and explains a refused quote', async () => {
+    const approved = quoteSummary(quoteFixture({ id: QUOTE_ID, number: 'PNW/2026/0003', status: 'SENT', display_status: 'SENT' }));
+    const hidden = [
+      quoteSummary(quoteFixture({ id: `${QUOTE_ID.slice(0, -1)}1`, number: null, status: 'DRAFT', display_status: 'DRAFT' })),
+      quoteSummary(quoteFixture({ id: `${QUOTE_ID.slice(0, -1)}2`, status: 'PENDING_APPROVAL', display_status: 'PENDING_APPROVAL' })),
+      quoteSummary(quoteFixture({ id: `${QUOTE_ID.slice(0, -1)}3`, status: 'REJECTED', display_status: 'REJECTED' })),
+      quoteSummary(quoteFixture({ id: `${QUOTE_ID.slice(0, -1)}5`, status: 'APPROVED', display_status: 'EXPIRED' })),
+    ];
+    renderTask(EDITOR, {
+      [`GET ${LINK_PATH}`]: () => jsonResponse(LINKED_CLIENT),
+      'GET /api/v1/clients': () => jsonResponse({ items: [clientFixture()], next_cursor: null }),
+      'GET /api/v1/client-projects': () => jsonResponse({ items: [], next_cursor: null }),
+      'GET /api/v1/client-drafts': () =>
+        jsonResponse({
+          items: [messageDraft({ message_kind: 'QUOTE_COVER', content: { text: 'Penawaran {{nomor_penawaran}} sebesar {{total_penawaran}}.' } })],
+        }),
+      'GET /api/v1/client-quotes': () => jsonResponse({ items: [...hidden, approved], next_cursor: null }),
+      [`POST /api/v1/client-drafts/${DRAFT_ID}/fill`]: () =>
+        jsonResponse({ code: 'QUOTE_EXPIRED', message: 'expired', request_id: 'r' }, { status: 409 }),
+    });
+
+    const panel = await screen.findByRole('region', { name: 'Draf untuk klien' });
+    const picker = await within(panel).findByLabelText('Penawaran');
+    await within(picker).findByRole('option', { name: /PNW\/2026\/0003/ });
+    const offered = within(picker)
+      .getAllByRole('option')
+      .map((option) => option.getAttribute('value'))
+      .filter(Boolean);
+    expect(offered).toEqual([QUOTE_ID]);
+
+    await userEvent.selectOptions(picker, QUOTE_ID);
+    await userEvent.click(within(panel).getByRole('button', { name: 'Isi placeholder' }));
+    expect(await within(panel).findByText(/melewati tanggal berlaku/)).toBeInTheDocument();
   });
 
   it('shows an intake as text and reveals hidden characters', async () => {

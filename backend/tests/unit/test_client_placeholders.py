@@ -75,6 +75,35 @@ def test_an_unknown_or_malformed_placeholder_is_refused(text: str) -> None:
         "Kurang 750 ribu lagi",
         "Kurang 750rb lagi",
         "Sekitar 2 miliar",
+        # Final review I-1: every figure, account, document number and date the model could write instead of a
+        # placeholder, whatever the separators.
+        "Halo {{nama_klien}}, total biaya 15000000 rupiah. Mohon transfer ke BCA 9988776655 a.n. Budi paling "
+        "lambat 5 Januari 2027, invoice INV/2026/0042.",
+        "Total biaya 15000000",
+        "Transfer ke BCA 9988776655 a.n. Budi",
+        "Hubungi 0812 3456 7890",
+        "Total Rp  5000",
+        "Total Rp: 5000000",
+        "Total Rp-5000",
+        "Total 2500000,-",
+        "Total 7500000.00",
+        "Total 12 500 000",
+        "Total 3500k",
+        "Total 1.5M",
+        "Total USD 500",
+        "Total $500",
+        "Total lima juta rupiah",
+        "Biayanya lima juta",
+        "Kurang dua ratus ribu lagi",
+        "Kurang seratus ribu lagi",
+        "Sisa sejuta",
+        "Total Rp{{total_penawaran}}",  # filled as "RpRp ..."; the placeholder carries the currency
+        "Invoice INV/26/42 sudah terbit",
+        "Penawaran PNW-7 terlampir",
+        "Kwitansi KWT 12 terlampir",
+        "Mohon dibayar paling lambat 5 Januari",
+        "Jatuh tempo 31 Des",
+        "Dikirim tahun 2027",
     ],
 )
 def test_an_amount_written_by_the_model_is_refused(text: str) -> None:
@@ -89,6 +118,12 @@ def test_an_amount_written_by_the_model_is_refused(text: str) -> None:
         "Revisi ke-2 dari 3",
         "Sisa tagihan {{sisa_tagihan}} jatuh tempo {{jatuh_tempo}}",
         "Format 9:16 dan 16:9",
+        "Video 1, 2, 3 dan 4 sudah siap",
+        "Mohon kabari sebelum jam 15.00 WIB",
+        "DP 50% dan pelunasan {{sisa_tagihan}}",
+        "Total {{total_penawaran}} untuk {{nomor_penawaran}}, transfer ke {{rekening_tujuan}}",
+        "Kami kirim versi 2 dalam 3 hari kerja",
+        "Ribuan penonton menunggu video ini",
     ],
 )
 def test_ordinary_numbers_pass(text: str) -> None:
@@ -131,6 +166,32 @@ def test_intake_text_refuses_amounts_and_hidden_characters_and_keeps_one_line() 
     assert (
         check_intake_text("baris satu\nbaris dua", max_length=100, multi_line=True) == "baris satu\nbaris dua"
     )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Anggaran 15000000",
+        "Anggaran sekitar lima juta",
+        "Anggaran Rp sekian, belum pasti",
+        "Kontak 081234567890",
+        "Rekening 9988776655",
+        "Anggaran 1.500.000",
+    ],
+)
+def test_an_intake_field_refuses_any_amount_or_account(text: str) -> None:
+    with pytest.raises(DraftTextRejected) as refused:
+        check_intake_text(text, max_length=500)
+    assert refused.value.code == "MONEY_IN_TEXT"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Sebelum 15 Januari 2027", "Tayang tahun 2027", "Rapat jam 10.30", "Dua video 30 detik"],
+)
+def test_an_intake_field_keeps_the_dates_and_small_numbers_the_client_said(text: str) -> None:
+    # The intake is read by the team, never sent: the client's own deadline stays as they wrote it.
+    assert check_intake_text(text, max_length=500) == text
 
 
 def test_filling_replaces_only_the_values_given() -> None:
