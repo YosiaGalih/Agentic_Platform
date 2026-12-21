@@ -24,12 +24,22 @@ function disabledEntry(label: string): HTMLElement {
   return entry;
 }
 
-describe('Sidebar modules in Phase 3', () => {
+describe('Sidebar modules in Phase 4', () => {
   it('says when later modules arrive', () => {
     render(<NavList me={makeMe()} />);
 
-    expect(disabledEntry('Client Projects')).toHaveAttribute('title', 'Tersedia pada Phase 4');
-    expect(disabledEntry('Client Projects')).toHaveTextContent('Phase 4');
+    expect(disabledEntry('Sales & Finance')).toHaveAttribute('title', 'Tersedia pada Phase 5');
+    expect(disabledEntry('Sales & Finance')).toHaveTextContent('Phase 5');
+  });
+
+  it('links the Klien module without quotes for a names-only reader', () => {
+    pathname.current = '/clients';
+    render(<NavList me={makeMe({ global_permissions: [], business_units: [unit(BU.client, ['clients.summary.read'])] })} />);
+
+    const link = screen.getByRole('link', { name: 'Klien' });
+    expect(link).toHaveAttribute('href', '/clients');
+    expect(link).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('link', { name: 'Penawaran' })).not.toBeInTheDocument();
   });
 
   it('links the Stock module and its catalogue for a stock reader', () => {

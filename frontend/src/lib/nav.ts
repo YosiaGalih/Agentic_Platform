@@ -1,4 +1,4 @@
-import { hasAnyBu, hasGlobal, PERMISSIONS, stockUnitsWith } from './permissions';
+import { clientUnitsWith, hasAnyBu, hasGlobal, PERMISSIONS, stockUnitsWith } from './permissions';
 import type { Me } from './types';
 
 /**
@@ -9,8 +9,8 @@ import type { Me } from './types';
  * hiding a link is presentation only: the API authorizes every request again.
  */
 
-/** The phase this build delivers (docs/phase-3/DESIGN.md). */
-export const CURRENT_PHASE = 3;
+/** The phase this build delivers (docs/phase-4/DESIGN.md). */
+export const CURRENT_PHASE = 4;
 
 export interface NavRequirement {
   /** Permission that must be granted through a GLOBAL grant. */
@@ -19,6 +19,8 @@ export interface NavRequirement {
   anyBusinessUnit?: string;
   /** At least one of these permissions, granted in a STOCK_VIDEO unit (the only units with stock data). */
   stockUnitAnyOf?: readonly string[];
+  /** At least one of these permissions, granted in a CLIENT_SERVICES unit (the only units with client data). */
+  clientUnitAnyOf?: readonly string[];
 }
 
 export interface NavLink {
@@ -96,7 +98,23 @@ export const NAV_MODULES: readonly NavModule[] = [
       },
     ],
   },
-  { key: 'client', label: 'Client Projects', phase: 4 },
+  {
+    // The blueprint's "Client Projects" module; docs/phase-4/DESIGN.md section 12 names the menu "Klien" and opens it
+    // to holders of clients.summary.read (names only), while quotes need clients.read.
+    key: 'client',
+    label: 'Klien',
+    href: '/clients',
+    phase: 4,
+    requires: { clientUnitAnyOf: [PERMISSIONS.clientsSummaryRead] },
+    children: [
+      {
+        key: 'client-quotes',
+        label: 'Penawaran',
+        href: '/clients/quotes',
+        requires: { clientUnitAnyOf: [PERMISSIONS.clientsRead] },
+      },
+    ],
+  },
   { key: 'kopi', label: 'KOPI BUKA TUTUP', phase: 5 },
   { key: 'marketing', label: 'Marketing & Social Media', phase: 5 },
   { key: 'orders', label: 'Orders & Customers', phase: 5 },
@@ -138,6 +156,12 @@ export const NAV_MODULES: readonly NavModule[] = [
         href: '/settings/stock-platforms',
         requires: { stockUnitAnyOf: [PERMISSIONS.stockPlatformsManage] },
       },
+      {
+        key: 'client-settings',
+        label: 'Rate card & profil klien',
+        href: '/clients/settings',
+        requires: { clientUnitAnyOf: [PERMISSIONS.clientsRateCardManage] },
+      },
     ],
   },
 ];
@@ -155,6 +179,12 @@ export function meetsRequirement(me: Me | null | undefined, requirement: NavRequ
   if (
     requirement.stockUnitAnyOf &&
     !requirement.stockUnitAnyOf.some((permission) => stockUnitsWith(me, permission).length > 0)
+  ) {
+    return false;
+  }
+  if (
+    requirement.clientUnitAnyOf &&
+    !requirement.clientUnitAnyOf.some((permission) => clientUnitsWith(me, permission).length > 0)
   ) {
     return false;
   }

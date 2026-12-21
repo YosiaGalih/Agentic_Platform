@@ -16,7 +16,7 @@ describe('NAV_MODULES', () => {
       'AI Agents Office',
       'Creative Studio',
       'Stock Video Business',
-      'Client Projects',
+      'Klien',
       'KOPI BUKA TUTUP',
       'Marketing & Social Media',
       'Orders & Customers',
@@ -29,8 +29,8 @@ describe('NAV_MODULES', () => {
     ]);
   });
 
-  it('marks Office, Settings and the Phase 1 to 3 modules as live and tags the rest with their phase', () => {
-    expect(CURRENT_PHASE).toBe(3);
+  it('marks Office, Settings and the Phase 1 to 4 modules as live and tags the rest with their phase', () => {
+    expect(CURRENT_PHASE).toBe(4);
     const phases = Object.fromEntries(NAV_MODULES.map((module) => [module.key, module.phase]));
     expect(phases).toEqual({
       office: 0,
@@ -54,11 +54,13 @@ describe('NAV_MODULES', () => {
       'agents',
       'creative',
       'stock',
+      'client',
       'assets',
       'approvals',
       'settings',
     ]);
     expect(NAV_MODULES.find((module) => module.key === 'stock')?.href).toBe('/stock');
+    expect(NAV_MODULES.find((module) => module.key === 'client')?.href).toBe('/clients');
     expect(NAV_MODULES.find((module) => module.key === 'agents')?.href).toBe('/agents');
     expect(NAV_MODULES.find((module) => module.key === 'approvals')?.href).toBe('/approvals');
     expect(NAV_MODULES.find((module) => module.key === 'assets')?.href).toBe('/assets');
@@ -182,6 +184,35 @@ describe('navigationFor', () => {
     expect(childHrefs(operator)).not.toContain('/settings/stock-platforms');
     const elsewhere = makeMe({ global_permissions: [], business_units: [unit(BU.client, ['stock.platforms.manage'])] });
     expect(childHrefs(elsewhere)).not.toContain('/settings/stock-platforms');
+  });
+
+  it('links the Klien module for clients.summary.read in a CLIENT_SERVICES unit and quotes only for clients.read', () => {
+    const client = (me: Me | null) => {
+      const entry = navigationFor(me).find((module) => module.key === 'client');
+      return entry?.locked ? 'locked' : { href: entry?.href, children: (entry?.children ?? []).map((child) => child.href) };
+    };
+    // The Administrator holds the names-only summary: the client list, never quotes or money.
+    const administrator = makeMe({ global_permissions: [], business_units: [unit(BU.client, ['clients.summary.read'])] });
+    expect(client(administrator)).toEqual({ href: '/clients', children: [] });
+    const sales = makeMe({
+      global_permissions: [],
+      business_units: [unit(BU.client, ['clients.summary.read', 'clients.read', 'clients.edit', 'clients.quotes.edit'])],
+    });
+    expect(client(sales)).toEqual({ href: '/clients', children: ['/clients/quotes'] });
+    // Client data lives only in CLIENT_SERVICES units.
+    const elsewhere = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['clients.summary.read', 'clients.read'])] });
+    expect(client(elsewhere)).toBe('locked');
+    expect(client(makeMe({ global_permissions: ['clients.summary.read'], business_units: [] }))).toBe('locked');
+    expect(client(null)).toBe('locked');
+  });
+
+  it('lists the client settings only for clients.rate_card.manage in a CLIENT_SERVICES unit', () => {
+    const owner = makeMe({ global_permissions: [], business_units: [unit(BU.client, ['clients.read', 'clients.rate_card.manage'])] });
+    expect(childHrefs(owner)).toContain('/clients/settings');
+    const sales = makeMe({ global_permissions: [], business_units: [unit(BU.client, ['clients.read', 'clients.quotes.edit'])] });
+    expect(childHrefs(sales)).not.toContain('/clients/settings');
+    const elsewhere = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['clients.rate_card.manage'])] });
+    expect(childHrefs(elsewhere)).not.toContain('/clients/settings');
   });
 
   it('does not mutate the module definitions', () => {

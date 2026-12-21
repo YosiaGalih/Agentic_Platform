@@ -40,6 +40,13 @@ export const PERMISSIONS = {
   stockRoyaltiesRead: 'stock.royalties.read',
   stockRoyaltiesImport: 'stock.royalties.import',
   stockRoyaltiesApprove: 'stock.royalties.approve',
+  // Phase 4: Client Video Services.
+  clientsSummaryRead: 'clients.summary.read',
+  clientsRead: 'clients.read',
+  clientsEdit: 'clients.edit',
+  clientsQuotesEdit: 'clients.quotes.edit',
+  clientsQuotesApprove: 'clients.quotes.approve',
+  clientsRateCardManage: 'clients.rate_card.manage',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -125,4 +132,45 @@ export function canImportRoyalties(me: Me | null | undefined, businessUnitId?: s
 
 export function canApproveRoyalties(me: Me | null | undefined, businessUnitId?: string): boolean {
   return stockCan(me, PERMISSIONS.stockRoyaltiesApprove, businessUnitId);
+}
+
+/** The unit code whose data the client module holds (docs/phase-4/DESIGN.md section 4). */
+export const CLIENT_UNIT_CODE = 'CLIENT_SERVICES';
+
+/** CLIENT_SERVICES units in which the user holds `permission`. */
+export function clientUnitsWith(me: Me | null | undefined, permission: string): MeBusinessUnit[] {
+  return busWith(me, permission).filter((bu) => bu.code === CLIENT_UNIT_CODE);
+}
+
+/** The permission held in that CLIENT_SERVICES unit, or in any of them when no unit is given. */
+function clientCan(me: Me | null | undefined, permission: string, businessUnitId?: string): boolean {
+  if (businessUnitId === undefined) {
+    return clientUnitsWith(me, permission).length > 0;
+  }
+  return clientUnitsWith(me, permission).some((bu) => bu.id === businessUnitId);
+}
+
+/** Names-only reader (the Administrator): client names and statuses, no contacts and no money. */
+export function canReadClientSummary(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsSummaryRead, businessUnitId);
+}
+
+export function canReadClients(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsRead, businessUnitId);
+}
+
+export function canEditClients(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsEdit, businessUnitId);
+}
+
+export function canEditQuotes(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsQuotesEdit, businessUnitId);
+}
+
+export function canApproveQuotes(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsQuotesApprove, businessUnitId);
+}
+
+export function canManageClientSettings(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsRateCardManage, businessUnitId);
 }

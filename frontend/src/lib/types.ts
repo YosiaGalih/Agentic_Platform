@@ -1260,3 +1260,268 @@ export interface StockReport {
   to: string;
   rows: StockReportRow[];
 }
+
+// ---------------------------------------------------------------------------
+// Phase 4: Client Video Services (docs/phase-4/DESIGN.md section 11; api/openapi.v1.json Client*, RateCard*,
+// DocumentProfile* and Quote* schemas). Money is a string of whole rupiah ("1500000"), never a number.
+// ---------------------------------------------------------------------------
+
+export type ClientStatus = 'ACTIVE' | 'ARCHIVED';
+export type SettingsStatus = 'DRAFT' | 'ACTIVE' | 'RETIRED';
+export type ItemKind = 'PACKAGE' | 'ADDON';
+export type LineUnit = 'PER_PACKAGE' | 'PER_ITEM' | 'PER_REVISION' | 'PER_10_SECONDS';
+export type QuoteKind = 'BASE' | 'ADDITIONAL';
+export type QuoteStatus =
+  | 'DRAFT'
+  | 'PENDING_APPROVAL'
+  | 'APPROVED'
+  | 'SENT'
+  | 'ACCEPTED'
+  | 'DECLINED'
+  | 'REJECTED'
+  | 'WITHDRAWN';
+/** The status shown: EXPIRED is computed by the API for an open quote past `valid_until`, never stored. */
+export type QuoteDisplayStatus = QuoteStatus | 'EXPIRED';
+export type QuoteChannel = 'WHATSAPP' | 'EMAIL' | 'LAINNYA';
+export type QuoteVersionState = 'CURRENT' | 'SUPERSEDED';
+
+export interface ClientDetails {
+  contact_name: string | null;
+  phone: string | null;
+  email: string | null;
+  billing_address: string | null;
+  npwp: string | null;
+  note: string | null;
+}
+
+export interface Client {
+  id: string;
+  business_unit_id: string;
+  display_name: string;
+  status: ClientStatus;
+  /** Null unless the reader holds clients.read in the client's unit (names-only readers). */
+  details: ClientDetails | null;
+  created_by: UserRef;
+  created_at: string;
+  updated_at: string;
+  archived_at: string | null;
+  version: number;
+}
+
+export interface ClientInput {
+  display_name: string;
+  contact_name: string | null;
+  phone: string | null;
+  email: string | null;
+  billing_address: string | null;
+  npwp: string | null;
+  note: string | null;
+}
+
+export interface RateCardItem {
+  id: string;
+  position: number;
+  code: string;
+  kind: ItemKind;
+  name: string;
+  description: string | null;
+  unit_price: string;
+  currency_code: 'IDR';
+  unit: LineUnit;
+  base_duration_s: number | null;
+  revision_allowance: number | null;
+  creates_video: boolean;
+}
+
+export interface RateCardItemInput {
+  code: string;
+  kind: ItemKind;
+  name: string;
+  description: string | null;
+  unit_price: string;
+  unit: LineUnit;
+  base_duration_s: number | null;
+  revision_allowance: number | null;
+  creates_video: boolean | null;
+}
+
+export interface RateCard {
+  id: string;
+  business_unit_id: string;
+  version_number: number;
+  status: SettingsStatus;
+  max_discount_percent: number;
+  default_dp_percent: number;
+  items: RateCardItem[];
+  created_by: UserRef;
+  activated_by: UserRef | null;
+  activated_at: string | null;
+  retired_at: string | null;
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+export interface DocumentProfile {
+  id: string;
+  business_unit_id: string;
+  version_number: number;
+  status: SettingsStatus;
+  business_name: string;
+  address: string;
+  phone: string | null;
+  email: string | null;
+  npwp: string | null;
+  bank_name: string;
+  bank_account_number: string;
+  bank_account_holder: string;
+  created_by: UserRef;
+  activated_by: UserRef | null;
+  activated_at: string | null;
+  retired_at: string | null;
+  created_at: string;
+  version: number;
+}
+
+export interface DocumentProfileInput {
+  business_name: string;
+  address: string;
+  phone: string | null;
+  email: string | null;
+  npwp: string | null;
+  bank_name: string;
+  bank_account_number: string;
+  bank_account_holder: string;
+}
+
+export interface ClientRef {
+  id: string;
+  display_name: string;
+}
+
+export interface ProjectRef {
+  id: string;
+  code: string;
+}
+
+export interface QuoteLine {
+  position: number;
+  item_code: string;
+  item_kind: ItemKind;
+  item_name: string;
+  unit: LineUnit;
+  unit_price: string;
+  quantity: number;
+  line_total: string;
+  creates_video: boolean;
+  revision_allowance: number | null;
+  target_video: ProjectRef | null;
+}
+
+export interface QuoteBank {
+  bank_name: string;
+  bank_account_number: string;
+  bank_account_holder: string;
+}
+
+export interface QuoteVersion {
+  id: string;
+  version_no: number;
+  state: QuoteVersionState;
+  rate_card_id: string;
+  rate_card_version_number: number;
+  title: string;
+  scope: string | null;
+  exclusions: string | null;
+  client_note: string | null;
+  discount_percent: number;
+  dp_percent: number;
+  delivery_due: string;
+  valid_until: string;
+  subtotal: string;
+  discount_amount: string;
+  total: string;
+  dp_amount: string;
+  final_amount: string;
+  tax_mode: 'NONE';
+  tax_amount: string;
+  currency_code: 'IDR';
+  video_count: number;
+  /** Set at submission; the Owner approves exactly this. */
+  payload_hash: string | null;
+  submitted_by: UserRef | null;
+  submitted_at: string | null;
+  approved_by: UserRef | null;
+  approved_at: string | null;
+  has_pdf: boolean;
+  /** The bank account bound at submission, printed on the PDF. */
+  bank: QuoteBank | null;
+  lines: QuoteLine[];
+  created_by: UserRef;
+  created_at: string;
+}
+
+export interface QuoteVersionSummary {
+  version_no: number;
+  state: QuoteVersionState;
+  total: string;
+  submitted_at: string | null;
+  approved_at: string | null;
+  has_pdf: boolean;
+}
+
+export interface Quote {
+  id: string;
+  business_unit_id: string;
+  /** PNW/YYYY/NNNN, given at the first submission. */
+  number: string | null;
+  kind: QuoteKind;
+  status: QuoteStatus;
+  display_status: QuoteDisplayStatus;
+  client: ClientRef;
+  project: ProjectRef | null;
+  current_version: QuoteVersion;
+  /** Newest first. */
+  versions: QuoteVersionSummary[];
+  created_by: UserRef;
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+export interface QuoteSummary {
+  id: string;
+  business_unit_id: string;
+  number: string | null;
+  kind: QuoteKind;
+  status: QuoteStatus;
+  display_status: QuoteDisplayStatus;
+  client: ClientRef;
+  project: ProjectRef | null;
+  version_no: number;
+  title: string;
+  total: string;
+  valid_until: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface QuoteLineInput {
+  item_code: string;
+  quantity: number;
+  revision_allowance: number | null;
+  target_video_id: string | null;
+}
+
+/** The content of a quote version as the editor sends it (QuoteContent of the API). */
+export interface QuoteContentInput {
+  title: string;
+  scope: string | null;
+  exclusions: string | null;
+  client_note: string | null;
+  discount_percent: number;
+  dp_percent: number | null;
+  delivery_due: string;
+  valid_until: string | null;
+  lines: QuoteLineInput[];
+}

@@ -33,6 +33,7 @@ const UNDERSTOOD = new Set([
   'items',
   'minimum',
   'maximum',
+  'multipleOf',
   'minLength',
   'maxLength',
   'minItems',
@@ -114,6 +115,10 @@ function check(raw: Schema, value: unknown, path: string, errors: string[]): voi
     }
     if (typeof schema.maximum === 'number' && value > schema.maximum) {
       errors.push(`${path}: ${value} > maximum ${schema.maximum}`);
+    }
+    // Pydantic's `multiple_of` on whole numbers (e.g. a DP percentage in steps of 5).
+    if (typeof schema.multipleOf === 'number' && value % schema.multipleOf !== 0) {
+      errors.push(`${path}: ${value} is not a multiple of ${schema.multipleOf}`);
     }
   }
   if (typeof value === 'string') {
