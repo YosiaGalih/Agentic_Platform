@@ -27,6 +27,14 @@ ITEM_DESCRIPTION_LINES_MAX = 20
 BUSINESS_NAME_MAX = 120
 BANK_NAME_MAX = 60
 ACCOUNT_HOLDER_MAX = 120
+# Quote versions (Task 5). The line caps bound a printed quote to a few pages (documents.MAX_PAGES).
+QUOTE_TITLE_MAX = 200
+SCOPE_MAX = 4000
+SCOPE_LINES_MAX = 80
+EXCLUSIONS_MAX = 2000
+EXCLUSIONS_LINES_MAX = 40
+CLIENT_NOTE_MAX = 1000
+CLIENT_NOTE_LINES_MAX = 20
 
 _PHONE = re.compile(r"[0-9+() -]{6,30}", re.ASCII)
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
