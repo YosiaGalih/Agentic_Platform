@@ -115,6 +115,11 @@ def clean_reason(value: str, *, field: str = "reason", max_length: int = REASON_
     return _one(field, lambda text: _line(text, max_length=max_length), value)
 
 
+def clean_line(value: str, *, field: str, max_length: int) -> str:
+    """One visible line such as a title: trimmed, ``too_short`` when empty, ``too_long`` past the limit."""
+    return _one(field, lambda text: _line(text, max_length=max_length), value)
+
+
 def clean_client_fields(
     *,
     display_name: str,

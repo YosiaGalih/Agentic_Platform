@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 import asyncpg
 import httpx
+from app.domains.clients.numbering import jakarta_today
+from app.domains.identity.sessions import SESSION_COOKIE
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.conftest import Harness, login
 from tests.support.creative import Member
@@ -251,3 +259,184 @@ def acceptance(quote: dict[str, Any], on: str, **overrides: Any) -> dict[str, An
     }
     body.update(overrides)
     return body
+
+
+async def sent_quote(sales: Member, owner: Member, client: dict[str, Any], **content: Any) -> dict[str, Any]:
+    quote = await submit_quote(
+        sales.client, await create_quote(sales.client, client_id=client["id"], **content)
+    )
+    return await send_quote(sales.client, await approve_quote(owner.client, quote))
+
+
+async def accepted_project(
+    harness: Harness, sales: Member, owner: Member, client: dict[str, Any], **content: Any
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A base quote accepted today: (the quote, its client project; three videos by default)."""
+    quote = await sent_quote(sales, owner, client, **content)
+    response = await quote_action(
+        sales.client, quote, "accept", **acceptance(quote, str(jakarta_today(harness.clock)))
+    )
+    assert response.status_code == 200, response.text
+    accepted = response.json()
+    return accepted, accepted["project"]
+
+
+async def accepted_additional(
+    harness: Harness, sales: Member, owner: Member, project: dict[str, Any], lines: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """An additional quote of ``project`` with ``lines``, accepted today."""
+    quote = await create_quote(sales.client, project_id=project["id"], lines=lines)
+    quote = await send_quote(
+        sales.client, await approve_quote(owner.client, await submit_quote(sales.client, quote))
+    )
+    response = await quote_action(
+        sales.client, quote, "accept", **acceptance(quote, str(jakarta_today(harness.clock)))
+    )
+    assert response.status_code == 200, response.text
+    return dict(response.json())
+
+
+# ---------------------------------------------------------------------- projects and money (Task 7)
+CLIENT_PROJECTS = "/api/v1/client-projects"
+
+
+async def video_ids(admin_db: asyncpg.Connection, project_id: str) -> list[uuid.UUID]:
+    rows = await admin_db.fetch(
+        "SELECT id FROM app.client_project_videos WHERE client_project_id = $1 ORDER BY sequence",
+        uuid.UUID(project_id),
+    )
+    return [row["id"] for row in rows]
+
+
+async def quote_amounts(admin_db: asyncpg.Connection, quote_id: str) -> dict[str, Decimal]:
+    """The accepted version's total, DP and final amounts."""
+    row = await admin_db.fetchrow(
+        "SELECT v.total, v.dp_amount, v.final_amount FROM app.client_quotes q "
+        "JOIN app.client_quote_versions v ON v.id = q.current_version_id WHERE q.id = $1",
+        uuid.UUID(quote_id),
+    )
+    assert row is not None
+    return {"total": row["total"], "dp": row["dp_amount"], "final": row["final_amount"]}
+
+
+async def seed_invoice(
+    admin_db: asyncpg.Connection,
+    quote_id: str,
+    *,
+    kind: str,
+    amount: Decimal | str,
+    issued_by: uuid.UUID,
+    state: str = "ISSUED",
+) -> uuid.UUID:
+    """An invoice of ``quote_id``'s project as Task 11 will issue it (number, PDF file row), inserted
+    directly: ``state`` ISSUED, VOID (with its reason and step-up) or CLOSED."""
+    quote = await admin_db.fetchrow(
+        "SELECT q.business_unit_id, q.current_version_id, v.profile_id, COALESCE(q.client_project_id, "
+        "(SELECT p.id FROM app.client_projects p WHERE p.base_quote_id = q.id)) AS client_project_id "
+        "FROM app.client_quotes q JOIN app.client_quote_versions v ON v.id = q.current_version_id "
+        "WHERE q.id = $1",
+        uuid.UUID(quote_id),
+    )
+    assert quote is not None
+    assert quote["client_project_id"] is not None
+    unit = quote["business_unit_id"]
+    invoice_id, file_id = uuid.uuid4(), uuid.uuid4()
+    await admin_db.execute(
+        "INSERT INTO app.client_document_files (id, business_unit_id, purpose, mime_type, sha256, "
+        "size_bytes, scan_status, scanned_at, uploaded_by, created_at, updated_at) "
+        "VALUES ($1, $2, 'INVOICE_PDF', 'application/pdf', $3, 1000, 'CLEAN', now(), $4, now(), now())",
+        file_id,
+        unit,
+        hashlib.sha256(file_id.bytes).hexdigest(),
+        issued_by,
+    )
+    count = await admin_db.fetchval(
+        "SELECT count(*) FROM app.client_invoices WHERE business_unit_id = $1", unit
+    )
+    voided, now = state == "VOID", datetime.now(UTC)
+    await admin_db.execute(
+        "INSERT INTO app.client_invoices (id, business_unit_id, number, kind, client_project_id, quote_id, "
+        "quote_version_id, amount, currency_code, issued_on, due_on, state, profile_id, pdf_file_id, "
+        "issued_by, issued_at, voided_by, voided_at, void_reason, void_step_up_at, closed_at, "
+        "idempotency_key, request_fingerprint, updated_at) "
+        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'IDR', current_date, current_date, $9, $10, $11, $12, "
+        "now(), $13, $14, $15, $14, $16, $17, $18, now())",
+        invoice_id,
+        unit,
+        f"INV/2026/{count + 1:04d}",
+        kind,
+        quote["client_project_id"],
+        uuid.UUID(quote_id),
+        quote["current_version_id"],
+        Decimal(amount),
+        state,
+        quote["profile_id"],
+        file_id,
+        issued_by,
+        issued_by if voided else None,
+        None if not voided else now,
+        "Salah nominal" if voided else None,
+        None if state != "CLOSED" else now,
+        f"invoice-{invoice_id}",
+        hashlib.sha256(invoice_id.bytes).hexdigest(),
+    )
+    return invoice_id
+
+
+async def seed_payment(
+    admin_db: asyncpg.Connection,
+    invoice_id: uuid.UUID,
+    *,
+    cash: Decimal | str,
+    withholding: Decimal | str = "0",
+    status: str = "VERIFIED",
+    recorded_by: uuid.UUID,
+    verified_by: uuid.UUID | None = None,
+) -> uuid.UUID:
+    """A payment as Task 12 will record it, inserted directly: PENDING_VERIFICATION, VERIFIED (by
+    ``verified_by``, with a bank reference), REJECTED or REVERSED (verified first)."""
+    unit = await admin_db.fetchval(
+        "SELECT business_unit_id FROM app.client_invoices WHERE id = $1", invoice_id
+    )
+    payment_id = uuid.uuid4()
+    verified, now = status in ("VERIFIED", "REVERSED"), datetime.now(UTC)
+    checker = verified_by or recorded_by
+    await admin_db.execute(
+        "INSERT INTO app.client_payments (id, business_unit_id, invoice_id, cash_amount, withholding_amount, "
+        "currency_code, received_on, method, status, recorded_by, recorded_at, verified_by, verified_at, "
+        "verify_step_up_at, bank_reference, rejected_by, rejected_at, reject_reason, reversed_by, "
+        "reversed_at, reverse_reason, reverse_step_up_at, idempotency_key, request_fingerprint, updated_at) "
+        "VALUES ($1, $2, $3, $4, $5, 'IDR', current_date, 'BANK_TRANSFER', $6, $7, now(), "
+        "$8, $9, $9, $10, $11, $12, $13, $14, $15, $16, $15, $17, $18, now())",
+        payment_id,
+        unit,
+        invoice_id,
+        Decimal(cash),
+        Decimal(withholding),
+        status,
+        recorded_by,
+        checker if verified else None,
+        now if verified else None,
+        f"TRF-{payment_id.hex[:12]}" if verified else None,
+        checker if status == "REJECTED" else None,
+        now if status == "REJECTED" else None,
+        "Bukti tidak cocok" if status == "REJECTED" else None,
+        checker if status == "REVERSED" else None,
+        now if status == "REVERSED" else None,
+        "Dana ditarik bank" if status == "REVERSED" else None,
+        f"payment-{payment_id}",
+        hashlib.sha256(payment_id.bytes).hexdigest(),
+    )
+    return payment_id
+
+
+@asynccontextmanager
+async def unit_session(harness: Harness, who: Member) -> AsyncIterator[AsyncSession]:
+    """A database session of the API as ``who``'s request would get it (RLS context included)."""
+    token = who.client.cookies.get(SESSION_COOKIE)
+    assert token
+    async with harness.services.database.session() as db:
+        principal = await harness.services.sessions.resolve(db, token)
+        await db.commit()
+    async with harness.services.database.session(principal.rls_context()) as session:
+        yield session

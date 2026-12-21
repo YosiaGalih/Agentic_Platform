@@ -405,3 +405,145 @@ class QuoteSummaryOut(BaseModel):
 class QuotePageOut(BaseModel):
     items: list[QuoteSummaryOut]
     next_cursor: str | None
+
+
+# ---------------------------------------------------------------------- client projects
+ProjectLifecycleName = Literal["OPEN", "COMPLETED", "CANCELLED"]
+ProjectStageName = Literal[
+    "MENUNGGU_DP",
+    "SIAP_PRODUKSI",
+    "PRODUKSI",
+    "REVIEW",
+    "DISETUJUI",
+    "MENUNGGU_PELUNASAN",
+    "SIAP_KIRIM",
+    "TERKIRIM",
+    "SELESAI",
+    "DIBATALKAN",
+]
+VideoStageName = Literal["MENUNGGU_DP", "SIAP_PRODUKSI", "PRODUKSI", "REVIEW", "DISETUJUI", "TERKIRIM"]
+
+
+class VideoRename(RequestModel):
+    expected_version: _Version
+    title: _Line = Field(description="1-120 characters, one line.")
+
+
+class MilestoneCreate(RequestModel):
+    title: _Line = Field(description="1-120 characters, one line.")
+    due_on: date
+
+
+class MilestoneUpdate(RequestModel):
+    """Only the fields present change; ``done`` true stamps ``done_at`` now, false clears it."""
+
+    expected_version: _Version
+    title: _Line | None = None
+    due_on: date | None = None
+    done: bool | None = None
+
+
+class StudioProjectRefOut(BaseModel):
+    id: uuid.UUID
+    status: str
+
+
+class RevisionUsageOut(BaseModel):
+    allowance: int
+    used: int = Field(description="Rounds the client asked for.")
+    internal: int = Field(description="Rounds the team made on its own; they do not use the allowance.")
+
+
+class ProjectVideoOut(BaseModel):
+    id: uuid.UUID
+    sequence: int
+    code: str
+    title: str
+    stage: VideoStageName
+    studio_project: StudioProjectRefOut | None
+    revisions: RevisionUsageOut
+    version: int
+
+
+class MilestoneOut(BaseModel):
+    id: uuid.UUID
+    title: str
+    due_on: date
+    done_at: datetime | None
+    overdue: bool
+    version: int
+
+
+class TaskRefOut(BaseModel):
+    id: uuid.UUID
+    title: str
+    status: str
+
+
+class ProjectClientOut(BaseModel):
+    """``contact_name``, ``phone`` and ``email`` are null without ``clients.read``."""
+
+    id: uuid.UUID
+    display_name: str
+    contact_name: str | None
+    phone: str | None
+    email: str | None
+
+
+class ProjectMoneyOut(BaseModel):
+    """``contract_total`` and ``outstanding`` are null without ``clients.invoices.read``."""
+
+    contract_total: Money | None
+    outstanding: Money | None
+    dp_paid: bool
+    all_paid: bool
+
+
+class ProjectCardOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    code: str
+    title: str
+    client: ClientRef
+    delivery_due: date
+    overdue: bool
+    lifecycle: ProjectLifecycleName
+    stage: ProjectStageName
+    dp_paid: bool
+    outstanding: Money | None = Field(description="Null without clients.invoices.read.")
+    videos: list[ProjectVideoOut]
+    video_stages: dict[str, int] = Field(description="How many videos are at each stage.")
+    milestones_overdue: int
+    created_at: datetime
+    updated_at: datetime
+    version: int
+
+
+class ProjectPageOut(BaseModel):
+    items: list[ProjectCardOut]
+    next_cursor: str | None
+
+
+class ProjectOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    code: str
+    title: str
+    client: ProjectClientOut
+    delivery_due: date
+    overdue: bool
+    lifecycle: ProjectLifecycleName
+    stage: ProjectStageName
+    contract_total: Money | None = Field(description="Null without clients.invoices.read.")
+    money: ProjectMoneyOut
+    videos: list[ProjectVideoOut]
+    video_stages: dict[str, int]
+    milestones: list[MilestoneOut]
+    milestones_overdue: int
+    tasks: list[TaskRefOut] = Field(description="Linked tasks; empty without tasks.read.")
+    completed_at: datetime | None
+    completed_by: UserRef | None
+    cancelled_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+    version: int

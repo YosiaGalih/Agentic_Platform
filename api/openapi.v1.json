@@ -3345,6 +3345,127 @@
         "title": "MeUser",
         "type": "object"
       },
+      "MilestoneCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "due_on": {
+            "format": "date",
+            "title": "Due On",
+            "type": "string"
+          },
+          "title": {
+            "description": "1-120 characters, one line.",
+            "maxLength": 1000,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "due_on"
+        ],
+        "title": "MilestoneCreate",
+        "type": "object"
+      },
+      "MilestoneOut": {
+        "properties": {
+          "done_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Done At"
+          },
+          "due_on": {
+            "format": "date",
+            "title": "Due On",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "overdue": {
+            "title": "Overdue",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "due_on",
+          "done_at",
+          "overdue",
+          "version"
+        ],
+        "title": "MilestoneOut",
+        "type": "object"
+      },
+      "MilestoneUpdate": {
+        "additionalProperties": false,
+        "description": "Only the fields present change; ``done`` true stamps ``done_at`` now, false clears it.",
+        "properties": {
+          "done": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Done"
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due On"
+          },
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "MilestoneUpdate",
+        "type": "object"
+      },
       "ModelUsageOut": {
         "properties": {
           "cache_read_tokens": {
@@ -3733,6 +3854,451 @@
         "title": "OverviewTotals",
         "type": "object"
       },
+      "ProjectCardOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "client": {
+            "$ref": "#/components/schemas/ClientRef"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "delivery_due": {
+            "format": "date",
+            "title": "Delivery Due",
+            "type": "string"
+          },
+          "dp_paid": {
+            "title": "Dp Paid",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lifecycle": {
+            "enum": [
+              "OPEN",
+              "COMPLETED",
+              "CANCELLED"
+            ],
+            "title": "Lifecycle",
+            "type": "string"
+          },
+          "milestones_overdue": {
+            "title": "Milestones Overdue",
+            "type": "integer"
+          },
+          "outstanding": {
+            "anyOf": [
+              {
+                "description": "Whole rupiah as a string, e.g. \"1500000\".",
+                "pattern": "^(0|[1-9][0-9]{0,10})$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null without clients.invoices.read.",
+            "title": "Outstanding"
+          },
+          "overdue": {
+            "title": "Overdue",
+            "type": "boolean"
+          },
+          "stage": {
+            "enum": [
+              "MENUNGGU_DP",
+              "SIAP_PRODUKSI",
+              "PRODUKSI",
+              "REVIEW",
+              "DISETUJUI",
+              "MENUNGGU_PELUNASAN",
+              "SIAP_KIRIM",
+              "TERKIRIM",
+              "SELESAI",
+              "DIBATALKAN"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "video_stages": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "How many videos are at each stage.",
+            "title": "Video Stages",
+            "type": "object"
+          },
+          "videos": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectVideoOut"
+            },
+            "title": "Videos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "code",
+          "title",
+          "client",
+          "delivery_due",
+          "overdue",
+          "lifecycle",
+          "stage",
+          "dp_paid",
+          "outstanding",
+          "videos",
+          "video_stages",
+          "milestones_overdue",
+          "created_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "ProjectCardOut",
+        "type": "object"
+      },
+      "ProjectClientOut": {
+        "description": "``contact_name``, ``phone`` and ``email`` are null without ``clients.read``.",
+        "properties": {
+          "contact_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Name"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "contact_name",
+          "phone",
+          "email"
+        ],
+        "title": "ProjectClientOut",
+        "type": "object"
+      },
+      "ProjectMoneyOut": {
+        "description": "``contract_total`` and ``outstanding`` are null without ``clients.invoices.read``.",
+        "properties": {
+          "all_paid": {
+            "title": "All Paid",
+            "type": "boolean"
+          },
+          "contract_total": {
+            "anyOf": [
+              {
+                "description": "Whole rupiah as a string, e.g. \"1500000\".",
+                "pattern": "^(0|[1-9][0-9]{0,10})$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contract Total"
+          },
+          "dp_paid": {
+            "title": "Dp Paid",
+            "type": "boolean"
+          },
+          "outstanding": {
+            "anyOf": [
+              {
+                "description": "Whole rupiah as a string, e.g. \"1500000\".",
+                "pattern": "^(0|[1-9][0-9]{0,10})$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outstanding"
+          }
+        },
+        "required": [
+          "contract_total",
+          "outstanding",
+          "dp_paid",
+          "all_paid"
+        ],
+        "title": "ProjectMoneyOut",
+        "type": "object"
+      },
+      "ProjectOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
+          "client": {
+            "$ref": "#/components/schemas/ProjectClientOut"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "completed_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contract_total": {
+            "anyOf": [
+              {
+                "description": "Whole rupiah as a string, e.g. \"1500000\".",
+                "pattern": "^(0|[1-9][0-9]{0,10})$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null without clients.invoices.read.",
+            "title": "Contract Total"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "delivery_due": {
+            "format": "date",
+            "title": "Delivery Due",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lifecycle": {
+            "enum": [
+              "OPEN",
+              "COMPLETED",
+              "CANCELLED"
+            ],
+            "title": "Lifecycle",
+            "type": "string"
+          },
+          "milestones": {
+            "items": {
+              "$ref": "#/components/schemas/MilestoneOut"
+            },
+            "title": "Milestones",
+            "type": "array"
+          },
+          "milestones_overdue": {
+            "title": "Milestones Overdue",
+            "type": "integer"
+          },
+          "money": {
+            "$ref": "#/components/schemas/ProjectMoneyOut"
+          },
+          "overdue": {
+            "title": "Overdue",
+            "type": "boolean"
+          },
+          "stage": {
+            "enum": [
+              "MENUNGGU_DP",
+              "SIAP_PRODUKSI",
+              "PRODUKSI",
+              "REVIEW",
+              "DISETUJUI",
+              "MENUNGGU_PELUNASAN",
+              "SIAP_KIRIM",
+              "TERKIRIM",
+              "SELESAI",
+              "DIBATALKAN"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "tasks": {
+            "description": "Linked tasks; empty without tasks.read.",
+            "items": {
+              "$ref": "#/components/schemas/TaskRefOut"
+            },
+            "title": "Tasks",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "video_stages": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Video Stages",
+            "type": "object"
+          },
+          "videos": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectVideoOut"
+            },
+            "title": "Videos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "code",
+          "title",
+          "client",
+          "delivery_due",
+          "overdue",
+          "lifecycle",
+          "stage",
+          "contract_total",
+          "money",
+          "videos",
+          "video_stages",
+          "milestones",
+          "milestones_overdue",
+          "tasks",
+          "completed_at",
+          "completed_by",
+          "cancelled_at",
+          "created_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "ProjectOut",
+        "type": "object"
+      },
+      "ProjectPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectCardOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "ProjectPageOut",
+        "type": "object"
+      },
       "ProjectRefOut": {
         "properties": {
           "code": {
@@ -3750,6 +4316,68 @@
           "code"
         ],
         "title": "ProjectRefOut",
+        "type": "object"
+      },
+      "ProjectVideoOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "revisions": {
+            "$ref": "#/components/schemas/RevisionUsageOut"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "stage": {
+            "enum": [
+              "MENUNGGU_DP",
+              "SIAP_PRODUKSI",
+              "PRODUKSI",
+              "REVIEW",
+              "DISETUJUI",
+              "TERKIRIM"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "studio_project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudioProjectRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "sequence",
+          "code",
+          "title",
+          "stage",
+          "studio_project",
+          "revisions",
+          "version"
+        ],
+        "title": "ProjectVideoOut",
         "type": "object"
       },
       "QaAnalysisOut": {
@@ -6025,6 +6653,31 @@
           "reason"
         ],
         "title": "RequiredReasonBody",
+        "type": "object"
+      },
+      "RevisionUsageOut": {
+        "properties": {
+          "allowance": {
+            "title": "Allowance",
+            "type": "integer"
+          },
+          "internal": {
+            "description": "Rounds the team made on its own; they do not use the allowance.",
+            "title": "Internal",
+            "type": "integer"
+          },
+          "used": {
+            "description": "Rounds the client asked for.",
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "allowance",
+          "used",
+          "internal"
+        ],
+        "title": "RevisionUsageOut",
         "type": "object"
       },
       "RevokedCount": {
@@ -10692,6 +11345,25 @@
         "title": "StoryboardSpec",
         "type": "object"
       },
+      "StudioProjectRefOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "title": "StudioProjectRefOut",
+        "type": "object"
+      },
       "TaskCreate": {
         "additionalProperties": false,
         "properties": {
@@ -10887,6 +11559,30 @@
           "next_cursor"
         ],
         "title": "TaskPageOut",
+        "type": "object"
+      },
+      "TaskRefOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status"
+        ],
+        "title": "TaskRefOut",
         "type": "object"
       },
       "TaskUpdate": {
@@ -11952,6 +12648,28 @@
           "code"
         ],
         "title": "VideoRefOut",
+        "type": "object"
+      },
+      "VideoRename": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "title": {
+            "description": "1-120 characters, one line.",
+            "maxLength": 1000,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_version",
+          "title"
+        ],
+        "title": "VideoRename",
         "type": "object"
       },
       "WorkerStatusOut": {
@@ -13883,6 +14601,502 @@
           }
         },
         "summary": "Activate Document Profile",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-projects": {
+      "get": {
+        "operationId": "list_projects_api_v1_client_projects_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "client_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Client Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lifecycle",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "OPEN",
+                    "COMPLETED",
+                    "CANCELLED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lifecycle"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Projects",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-projects/{project_id}": {
+      "get": {
+        "operationId": "get_project_api_v1_client_projects__project_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Project",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-projects/{project_id}/complete": {
+      "post": {
+        "operationId": "complete_project_api_v1_client_projects__project_id__complete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionedCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Complete Project",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-projects/{project_id}/milestones": {
+      "post": {
+        "operationId": "add_milestone_api_v1_client_projects__project_id__milestones_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MilestoneCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Milestone",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-projects/{project_id}/milestones/{milestone_id}": {
+      "patch": {
+        "operationId": "update_milestone_api_v1_client_projects__project_id__milestones__milestone_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "milestone_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Milestone Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MilestoneUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Milestone",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-projects/{project_id}/tasks/{task_id}": {
+      "delete": {
+        "operationId": "unlink_task_api_v1_client_projects__project_id__tasks__task_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unlink Task",
+        "tags": [
+          "clients"
+        ]
+      },
+      "post": {
+        "operationId": "link_task_api_v1_client_projects__project_id__tasks__task_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Link Task",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-projects/{project_id}/videos/{video_id}": {
+      "patch": {
+        "operationId": "rename_video_api_v1_client_projects__project_id__videos__video_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Video Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoRename"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rename Video",
         "tags": [
           "clients"
         ]

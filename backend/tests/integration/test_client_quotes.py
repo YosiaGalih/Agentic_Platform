@@ -21,6 +21,7 @@ from tests.support.clients import (
     QUOTES,
     RATE_CARDS,
     acceptance,
+    accepted_project,
     activate_setting,
     approve_quote,
     client_events,
@@ -33,6 +34,7 @@ from tests.support.clients import (
     quote_content,
     ready_unit,
     send_quote,
+    sent_quote,
     stale,
     submit_quote,
 )
@@ -75,24 +77,6 @@ async def client(owner: Member, sales: Member) -> dict[str, Any]:
 
 def today(harness: Harness) -> Any:
     return jakarta_today(harness.clock)
-
-
-async def sent_quote(sales: Member, owner: Member, client: dict[str, Any], **content: Any) -> dict[str, Any]:
-    quote = await submit_quote(
-        sales.client, await create_quote(sales.client, client_id=client["id"], **content)
-    )
-    return await send_quote(sales.client, await approve_quote(owner.client, quote))
-
-
-async def accepted_project(
-    harness: Harness, sales: Member, owner: Member, client: dict[str, Any]
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    """A base quote accepted: (the quote, its client project with three videos)."""
-    quote = await sent_quote(sales, owner, client)
-    response = await quote_action(sales.client, quote, "accept", **acceptance(quote, str(today(harness))))
-    assert response.status_code == 200, response.text
-    accepted = response.json()
-    return accepted, accepted["project"]
 
 
 async def project_videos(admin_db: asyncpg.Connection, project_id: str) -> list[tuple[str, str, int]]:

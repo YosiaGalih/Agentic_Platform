@@ -21,6 +21,7 @@ from app.domains.assets.uploads import UploadService
 from app.domains.audit.service import AuditWriter
 from app.domains.clients.clients import ClientService
 from app.domains.clients.profile import ProfileService
+from app.domains.clients.project_service import ClientProjectService
 from app.domains.clients.quotes import QuoteService
 from app.domains.clients.rate_card import RateCardService
 from app.domains.creative.briefs import BriefService
@@ -95,6 +96,7 @@ class Services:
     client_rate_cards: RateCardService
     client_profiles: ProfileService
     client_quotes: QuoteService
+    client_projects: ClientProjectService
 
     @classmethod
     def build(
@@ -226,6 +228,7 @@ class Services:
             client_quotes=QuoteService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
+            client_projects=ClientProjectService(authorizer=authorizer, clock=clock),
         )
 
     async def aclose(self) -> None:
