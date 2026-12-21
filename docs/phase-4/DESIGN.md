@@ -1,6 +1,8 @@
 # Phase 4 — Client Video Services: Design
 
-- **Status:** Disetujui pemilik produk 2026-12-21 ("Setujui desain"). Rencana: `docs/phase-4/IMPLEMENTATION_PLAN.md`.
+- **Status:** Disetujui pemilik produk 2026-12-21 ("Setujui desain"); **dibangun** (2026-12-21). Perbedaan dari
+  desain: §21. Rencana: `docs/phase-4/IMPLEMENTATION_PLAN.md`; ruling pembangun: `docs/phase-4/BUILD_RULINGS.md`;
+  validasi: `docs/phase-4/VALIDATION_REPORT.md`.
 - **Tanggal:** 2026-12-21
 - **Dasar:** `docs/END_TO_END_DESIGN.md` §1 #2, §3.4D, §4.2, §5 (Client Project Manager Agent), §6, §7 (tabel client
   service), §8 (contoh API), §11 (tindakan yang butuh persetujuan), §13 Phase 4, §14 #8/#10/#11;
@@ -859,3 +861,76 @@ Event baru hanya berisi resource id, tanpa kontak, lingkup, atau catatan:
   pada Finance benar-benar memeriksa rekening.
 - **Data pribadi klien** (telepon, email, alamat, NPWP) disimpan tanpa kebijakan retensi final.
 - **Belum ada data nyata:** rate card kosong sampai Owner mengisinya, sehingga alur diuji dengan data buatan.
+
+## 21. As-built (2026-12-21): perbedaan dari desain di atas
+
+Setiap butir diputuskan saat implementasi dan dicatat beserta biayanya bila keliru (`BUILD_RULINGS.md`). Yang tidak
+disebut di sini dibangun seperti tertulis. ADR-018, ADR-019, ADR-020 dan addendum #3 ADR-008 menjelaskan alasannya.
+
+**Dokumen dan bukti**
+- PDF penawaran, invoice dan kwitansi disimpan di PostgreSQL (`client_document_contents`) dan diunduh lewat
+  `GET .../pdf`, bukan route `pdf-url` ke object storage.
+- Byte bukti transfer dan bukti potong menunggu di `client_document_uploads` sampai job `SCAN_DOCUMENT`; unduhan bukti
+  lewat `POST /client-document-files/{id}/download-url` (bukan GET). Status pindai bertambah `REJECTED`, dan ada kuota
+  upload per orang per jam (`CLIENT_PROOF_UPLOADS_PER_USER_PER_HOUR`, bawaan 60).
+
+**Penawaran dan pengaturan**
+- `EXPIRED` dihitung, tidak disimpan; respons membawa `display_status`. Menolak penawaran butuh step-up. Versi baru
+  boleh dibuat dari `PENDING_APPROVAL`.
+- `RATE_CARD_LOCKED` juga berlaku untuk profil dokumen. Baris `PER_REVISION` ditolak di penawaran dasar
+  (`needs_project`).
+- Nama tampilan klien tidak termasuk `payload_hash` (minor yang ditunda, lihat `BUILD_RULINGS.md`).
+
+**Invoice, pembayaran, refund**
+- Status invoice yang disimpan hanya `ISSUED`/`VOID`/`CLOSED`; `UNPAID`/`PARTIALLY_PAID`/`PAID` diturunkan dari
+  pembayaran `VERIFIED`. Void ditolak selama ada pembayaran `PENDING_VERIFICATION`. Invoice `CLOSED` tetap menerima
+  pembayaran sampai jumlahnya; membalik pembayaran di proyek yang dibatalkan menutup invoice `ISSUED`-nya.
+- Invoice memakai profil yang aktif saat diterbitkan; kwitansi memakai profil invoicenya.
+- Menolak pembayaran butuh step-up (perbaikan review M3), tanpa aturan "orang lain". Pembayaran, kwitansi dan refund
+  dibaca dengan `clients.invoices.read`. Menolak refund butuh step-up dan orang lain; mencatat transfer atau membatalkan
+  refund cukup `clients.refunds.request` tanpa step-up.
+- "Referensi entri yang hanya potongan = nomor bukti potong" hanya panduan UI; API menerima referensi apa pun.
+
+**Gerbang dan pengiriman**
+- Proyek `COMPLETED` lolos gerbang seperti `OPEN`. Proyek studio Client Services tanpa tautan klien: hanya Owner yang
+  bisa mengunduh versinya.
+- Asset Library sudah menolak original hasil render (`NOT_AN_UPLOAD`), jadi yang digerbang hanya `DOWNLOAD` versi
+  studio. Setiap unduhan resolusi penuh sebelum lunas diaudit (`client.full_resolution.downloaded`), termasuk lewat
+  override; unduhan tidak menghabiskan override.
+- `PROJECT_CANCELLED` menjadi alasan pencabutan link dan penolakan redeem baru; proyek yang dibatalkan menolak link
+  override sekalipun.
+- Tahap proyek `TERKIRIM`, `SELESAI` dan `DIBATALKAN` serta urutan kolom papan berbeda dari sketsa §5.
+
+**Preview**
+- Keluaran `client-preview.mp4` dengan batas 128 MiB; ukuran huruf watermark dari sisi pendek video. Sumber yang
+  tidak cocok gagal `PREVIEW_SOURCE_MISMATCH`, tidak diregangkan. clamd memindai keluaran dan durasinya dicek terhadap
+  versi tercatat.
+- Preview diantrekan pada setiap render dan saat menautkan (untuk versi `CLEAN` terkini). Coba ulang menyasar baris
+  preview dan menjawab 202; route di bawah `/client-projects/{id}/videos/{video_id}/previews...`.
+- Preview tidak punya gerbang pembayaran atau lifecycle; mengunduhnya memakai kuota unduhan resolusi penuh per jam.
+  Belum ada pembersihan `client-previews/` (dicatat di ADR-020).
+
+**Agent**
+- Prasyarat `_needs_linked_client`, `snapshot_rule`, saran paket hanya kind `PACKAGE`, snapshot dibatasi 20 video dan
+  20 paket. `INVOICE_REMINDER`, `PROJECT_UPDATE` dan `PREVIEW_COVER` butuh proyek tertaut. `MONEY_IN_TEXT` juga
+  berlaku untuk field intake.
+- Route baru `/client-task-links/{task_id}` (tautan dibuat dari halaman task, bukan dari halaman klien) dan
+  `/client-drafts` (daftar dan isi placeholder); panel "Klien" dan "Draf untuk klien" di halaman task. Tool simulasi
+  `send_client_message` (Phase 1) tidak ditawarkan di Client Services; tes Phase 1 yang memakainya pindah ke unit
+  KOPI_RETAIL.
+
+**Laporan**
+- `as_of` piutang harus hari ini atau sesudahnya (`BEFORE_TODAY`).
+
+**Kode error dan audit tambahan** (daftar lengkap dengan arti dan tindakan operator di
+`docs/runbooks/CLIENT_OPERATIONS.md`)
+- Kode: `QUOTE_NOT_ACCEPTED`, `INVOICE_NOT_ISSUED`, `INVOICE_NOT_OPEN`, `PAYMENT_NOT_PENDING`, `PAYMENT_NOT_VERIFIED`,
+  `PAYMENT_NOT_OPEN`, `NO_WITHHOLDING`, `WITHHOLDING_REF_SET`, `WITHHOLDING_PROOF_SET`, `DUPLICATE_BANK_REFERENCE`,
+  `REFUND_NOT_REQUESTED`, `REFUND_NOT_APPROVED`, `PROJECT_NOT_CANCELLED`, `PROJECT_NOT_FINISHED`,
+  `TOO_MANY_MILESTONES`, `TOO_MANY_VIDEOS`, `CLIENT_ARCHIVED`, `TASK_ALREADY_LINKED`, `PREVIEW_EXISTS`,
+  `PREVIEW_NOT_READY`, `DOCUMENT_TOO_LONG`, `DOCUMENT_PROFILE_MISSING`, `NO_CLIENT_LINK`, `CLIENT_LINK_CHANGED`,
+  `NO_LINKED_PROJECT`, `NOT_A_MESSAGE`, `UNKNOWN_PACKAGE`, `INVOICE_VOIDED`, `BEFORE_TODAY`, `BEFORE_FROM`,
+  `RANGE_TOO_LONG`, `VERSION_CONFLICT`.
+- Audit: `client.gate.denied`, `client.full_resolution.downloaded`, `client.document.downloaded`,
+  `client.quote.created`/`revised`, `client.task.linked`/`unlinked`, `client.preview.requested`/`ready`/`failed`,
+  `client.draft.created`.

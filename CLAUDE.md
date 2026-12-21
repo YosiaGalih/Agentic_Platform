@@ -146,3 +146,31 @@ For each task:
   error codes): `docs/runbooks/STOCK_OPERATIONS.md`.
 - Read first for Phase 3 decisions: `docs/phase-3/DESIGN.md` (§18 builder decisions, §21 as-built),
   `adr/ADR-016`, `adr/ADR-017`, `security/THREAT_MODEL_PHASE3.md`.
+
+## Phase 4 additions to the repository map (the rules above are unchanged)
+- Client Services domain: `backend/app/domains/clients/` - `units.py` (only the `CLIENT_SERVICES` unit),
+  `rate_card.py` + `profile.py` + `settings.py` (DB-versioned rate cards and document profiles with the bank account;
+  an active or retired version never changes), `pricing.py` (the only money arithmetic), `quotes.py` +
+  `quote_status.py` (approval bound by `payload_hash`), `numbering.py` (`PNW`/`INV`/`KWT` per unit and Jakarta year,
+  no gaps), `documents.py` + `pdf_store.py` (reportlab canvas only, PDFs kept in PostgreSQL), `money.py`, `gates.py`,
+  `overrides.py`, `invoices.py`, `payments.py`, `receipts.py`, `proofs.py`, `cancellation.py`, `refunds.py`,
+  `previews.py`, `placeholders.py` + `drafts.py` + `task_links.py`. Routes `api/v1/clients.py` and `client_*.py`;
+  migration `0006_client_services`.
+- Money: IDR whole rupiah in `numeric(14, 2)`, strings at the API, `Decimal`/`ROUND_HALF_UP` only in `pricing.py`;
+  payment status is derived in SQL from `VERIFIED` payments; amounts never change, even for superusers (correct with
+  void/reverse and a new entry). Another person verifies a payment, reverses it, or decides a refund (before the
+  transfer), each with step-up; the global Owner is exempt and audited `own_request`. PPh 23 is recorded from the
+  client's slip, never computed (ADR-019).
+- Gates run server-side on every path: production waits for the DP, client revision rounds count against the
+  allowance (`client_requested`), delivery links and full-resolution `DOWNLOAD` wait for full payment except the
+  Owner or a one-time override, and redeem re-checks. `PLAY` stays open to `creative.read` (accepted residual risk).
+- No email/WhatsApp/bank egress: people send PDFs and previews by hand and record it (ADR-018). Proofs (<= 5 MiB,
+  JPEG/PNG/PDF by magic bytes) wait in PostgreSQL for the media worker's `SCAN_DOCUMENT` job and are handed out only
+  `CLEAN`, never rendered. Previews: `RENDER_PREVIEW` job + sandbox `preview` step, 720p watermark from files (ADR-020).
+- Agent: `draft_client_intake`/`draft_client_message` (`orchestrator.v4`) only for a Client Services task linked to a
+  client and a requester with `clients.edit`; no contact or money in the snapshot; amounts only as the ten
+  placeholders, filled by `POST /client-drafts/{id}/fill` with the reader's own permissions; `send_client_message` is
+  refused in Client Services (ADR-008 addendum #3).
+- Operations (first rate card, payment checks, PPh 23, refunds, previews, scans): `docs/runbooks/CLIENT_OPERATIONS.md`.
+- Read first for Phase 4 decisions: `docs/phase-4/DESIGN.md`, `adr/ADR-018`...`ADR-020`, ADR-008 addendum #3,
+  `security/THREAT_MODEL_PHASE4.md`.

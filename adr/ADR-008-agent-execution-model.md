@@ -99,3 +99,87 @@ impor/posting royalti. Pengajuan dan keuangan tetap keputusan manusia (ADR-016, 
   dalam draf); tidak ada jalur dari model ke marketplace atau ke angka keuangan.
 - (−) Model tidak melihat isi video (tanpa vision); kualitas draf bergantung pada `content_note` manusia.
 - (−) Task yang terhubung ke beberapa item tidak mendapat draf metadata sampai hanya satu item yang aktif.
+
+## Addendum #3 — tool draf klien Phase 4 (2026-12-21)
+- Status: Accepted (Phase 4). Terkait: `docs/phase-4/DESIGN.md` bagian 10 dan 18 (#22-#24); IMPLEMENTATION_PLAN
+  Task 16; `backend/app/domains/clients/drafts.py`, `placeholders.py`, `task_links.py`; ADR-018, ADR-019.
+
+**Keputusan: tetap satu panggilan model per run, tanpa loop observasi.** Tool Phase 4 hanya menyusun draf teks:
+`draft_client_intake` (field brief, pertanyaan terbuka, saran paket) dan `draft_client_message` (draf pesan
+`QUOTE_COVER`, `INVOICE_REMINDER`, `PROJECT_UPDATE`, `PREVIEW_COVER`, atau `CLARIFICATION`). Keduanya `LOW`, tanpa
+persetujuan (`requires_approval` hanya untuk risiko di atas `LOW`), dan hanya menyisipkan baris di
+`client_agent_drafts` atas nama run (audit `client.draft.created`, aktor `AGENT`). Tidak ada tool klien yang
+membutuhkan hasil tool lain dalam run yang sama. Agent `orchestrator` memakai registry versi 4 dan prompt
+`orchestrator.v4`.
+
+**Yang dilihat model.** Snapshot klien dibuat di API saat run diminta, dengan permission peminta
+(`client_drafts.client_context`), lalu dibekukan di `input_snapshot`:
+- `client_unit`: benar hanya bila task ada di unit `CLIENT_SERVICES` **dan** peminta memegang `clients.edit` di
+  sana;
+- `client`: hanya nama tampilan klien, dari tautan task di `client_task_links` (ditentukan data, bukan model);
+- `project` (bila tautan menunjuk proyek klien): kode, judul, lingkup, tenggat, dan paling banyak 20 video (kode,
+  judul, tahap, jatah dan pemakaian revisi);
+- `packages`: paling banyak 20 item `PACKAGE` dari rate card `ACTIVE` (kode, nama, satuan), tanpa harga;
+- `client_link`: id klien dan proyek, hanya untuk handler; prompt tidak pernah menampilkannya.
+
+Tidak ada kontak, alamat, NPWP, rekening, bukti bayar, atau jumlah uang. Tahap video dihitung di API dari status
+uang, sehingga role DB `kbt_agent_worker` tidak perlu (dan tidak punya) grant kolom uang atau kontak: ia hanya
+membaca kolom terpilih untuk snapshot dan `INSERT` ke `client_agent_drafts`. Teks melewati `strip_invisible` dan
+dirender dalam blok `<client_context source="user" trust="untrusted">` yang di-escape. Panduan `CLIENT_WORK_V4` di
+system prompt hanya ada bila tool klien ditawarkan.
+
+**Penawaran tool.** `draft_client_intake` dan `draft_client_message` butuh `clients.edit` dan precondition
+`_needs_linked_client` (`not_a_client_task` bila `client_unit` tidak benar, `no_linked_client` bila task tidak
+tertaut ke klien). `snapshot_rule` (hook baru di `ToolDefinition`) memeriksa argumen terhadap snapshot: paket yang
+disarankan harus ada di `packages` (`unknown_package`), dan `INVOICE_REMINDER`, `PROJECT_UPDATE`, `PREVIEW_COVER`
+butuh tautan ke proyek (`no_linked_project`). Tool simulasi `send_client_message` (Phase 1) tetap ada di registry,
+tetapi precondition `_not_a_client_services_task` menolaknya untuk run di unit Client Services
+(`client_services_task`): di Client Services agent menyusun draf, orang yang mengirim. Seperti addendum sebelumnya,
+`offered_tools` hanya mempersempit yang dilihat model dan **tidak mengotorisasi apa pun**: planner memeriksa ulang
+izin, precondition, dan `snapshot_rule` untuk setiap usulan, dan satu penolakan menggagalkan seluruh rencana.
+
+**Validasi.**
+- Argumen `extra="forbid"` tanpa id klien, proyek, atau unit. Teks pesan paling banyak 2000 karakter
+  (`MESSAGE_MAX`), dinormalisasi NFC.
+- Placeholder hanya sepuluh nama tetap (`placeholders.PLACEHOLDERS`): `nama_klien`, `nomor_penawaran`,
+  `total_penawaran`, `nomor_invoice`, `jumlah_invoice`, `sisa_tagihan`, `jatuh_tempo`, `rekening_tujuan`,
+  `kode_video`, `tenggat`.
+- Penolakan teks: `UNKNOWN_PLACEHOLDER` (nama di luar daftar, atau `{{`/`}}` yang tidak berpasangan),
+  `MONEY_IN_TEXT` (Rp/IDR di depan angka, angka berkelompok ribuan, atau angka + juta/jt/ribu/rb/miliar/milyar/
+  triliun), `INVISIBLE_CHARACTER`, `EMPTY`, `TOO_LONG`. `MONEY_IN_TEXT` dan `INVISIBLE_CHARACTER` juga berlaku untuk
+  setiap field intake, termasuk `budget_text`.
+- Intake: tujuan <= 500 karakter (boleh beberapa baris), audiens dan pesan utama <= 500, durasi 5-600 detik atau
+  kosong, format dari tiga profil render, tenggat dan anggaran sebagai teks <= 100, pertanyaan terbuka <= 10 x 300,
+  saran paket <= 5 tanpa duplikat (kode `[A-Z0-9_]{2,30}`, 1-20 video).
+- Argumen yang ditolak saat rencana menjadi langkah `DENIED` dengan `invalid_arguments:<KODE>`; tidak ada draf yang
+  tertulis. Saat eksekusi, handler menjalankan precondition dan `snapshot_rule` lagi, dan mensyaratkan tautan task
+  **saat ini sama** dengan `client_link` di snapshot; bila tidak, langkah gagal `business_rule:no_client_link` atau
+  `business_rule:client_link_changed` (`NO_CLIENT_LINK`, `CLIENT_LINK_CHANGED`). Paket yang sudah tidak ada di rate
+  card aktif menjadi `business_rule:unknown_package`.
+
+**Mengisi dan memakai draf.** Draf dibaca pemegang `clients.summary.read` di unit task
+(`GET /client-drafts?task_id=`). Placeholder diisi saat orang menyalin teks, lewat `POST /client-drafts/{id}/fill`,
+dengan permission **pembaca itu sendiri**: `nama_klien`, `kode_video`, dan `tenggat` untuk setiap pembaca;
+`nomor_penawaran` dengan `clients.read`; `total_penawaran` dengan `clients.read` dan `clients.invoices.read`;
+placeholder invoice dan `rekening_tujuan` dengan `clients.invoices.read`. Placeholder yang tidak boleh atau tidak
+bisa diisi dibiarkan dan disebut di `unfilled`. Pengisian satu putaran (nilai tidak diisi ulang), tidak menyimpan
+apa pun, dan menolak subjek proyek lain (404), invoice `VOID` (`INVOICE_VOIDED`), atau draf yang bukan pesan
+(`NOT_A_MESSAGE`). Halaman task (`ClientTaskPanel`) menautkan task ke klien atau proyek (`clients.edit` +
+`tasks.update`, `PUT /client-task-links/{task_id}`), menampilkan draf sebagai teks, mengisi placeholder, dan
+menyalin teks ke clipboard; teks yang berisi karakter tersembunyi tidak disalin. Aplikasi tidak mengirim apa pun.
+
+**Tidak menjadi tool agent:** membuat atau mengajukan penawaran, menerbitkan invoice, mencatat atau memverifikasi
+pembayaran, meminta refund, membatalkan proyek, memberi override, mengunduh file, menautkan task, atau mengirim
+pesan. Uang dan pesan ke klien tetap keputusan manusia (ADR-018, ADR-019).
+
+**Konsekuensi tambahan:**
+- (+) Model tidak pernah melihat kontak, rekening, atau angka uang, dan tidak bisa menulis angka uang ke draf; angka
+  hanya masuk lewat placeholder yang diisi backend untuk orang yang berhak melihatnya.
+- (+) Klien ditentukan server dari tautan task; draf tidak bisa menempel ke klien yang tidak dilihat peminta saat
+  rencana dibuat.
+- (-) `MONEY_IN_TEXT` sengaja ketat: anggaran yang disebut klien tidak bisa dikutip model ("anggaran sudah dibahas"
+  menggantikan angkanya), dan penolakan palsu memaksa run diulang.
+- (-) Task yang tertaut ke proyek dengan lebih dari 20 video atau rate card dengan lebih dari 20 paket hanya
+  menunjukkan 20 pertama ke model; add-on tidak pernah disarankan.
+- (-) Pembaca draf tanpa `clients.invoices.read` (misalnya Creative Operator) mendapat teks dengan placeholder uang
+  dan rekening yang belum terisi; orang yang berhak harus mengisinya.
