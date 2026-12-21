@@ -1,6 +1,6 @@
 # Phase 4 — Client Video Services: Design
 
-- **Status:** Draf untuk persetujuan pemilik produk.
+- **Status:** Disetujui pemilik produk 2026-12-21 ("Setujui desain"). Rencana: `docs/phase-4/IMPLEMENTATION_PLAN.md`.
 - **Tanggal:** 2026-12-21
 - **Dasar:** `docs/END_TO_END_DESIGN.md` §1 #2, §3.4D, §4.2, §5 (Client Project Manager Agent), §6, §7 (tabel client
   service), §8 (contoh API), §11 (tindakan yang butuh persetujuan), §13 Phase 4, §14 #8/#10/#11;
