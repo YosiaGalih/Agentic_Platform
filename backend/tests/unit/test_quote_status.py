@@ -82,7 +82,9 @@ def test_a_new_version_starts_from_a_submitted_open_or_answered_quote(status: Qu
         (S.ACCEPTED, date(2026, 12, 31), date(2027, 6, 1), False),  # accepted in time: stays accepted
     ],
 )
-def test_expiry_is_a_date_comparison(status: QuoteStatus, valid_until: date, today: date, expired: bool) -> None:
+def test_expiry_is_a_date_comparison(
+    status: QuoteStatus, valid_until: date, today: date, expired: bool
+) -> None:
     assert is_expired(status, valid_until, today) is expired
 
 

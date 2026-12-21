@@ -445,7 +445,7 @@ async def quote_detail(session: AsyncSession, quote: ClientQuote, today: date) -
     video_rows = await session.execute(
         select(ClientProjectVideo.id, ClientProjectVideo.code).where(ClientProjectVideo.id.in_(targets))
     )
-    video_codes = {video_id: code for video_id, code in video_rows}
+    video_codes: dict[uuid.UUID, str] = {row.id: row.code for row in video_rows}
     card_number = (
         await session.execute(
             select(ClientRateCard.version_number).where(ClientRateCard.id == current.rate_card_id)
