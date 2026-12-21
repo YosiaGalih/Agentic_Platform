@@ -8,9 +8,11 @@
   changes (the database guards hold it too). A change after submission is a new version: the old one is
   SUPERSEDED and the quote returns to DRAFT (``quote_status.py``).
 * Submission numbers the quote (``PNW/2026/0001``, once), binds the active document profile and stores the
-  payload hash. Approval recomputes the hash with the profile active at that moment: a different bank account
-  or content is 409 ``QUOTE_CHANGED``. The approved PDF is rendered once and kept in PostgreSQL with its
-  SHA-256 (``client_document_contents``): the API is not on the storage network (ADR-012).
+  payload hash. Approval needs that profile to be still active (409 ``DOCUMENT_PROFILE_CHANGED``, before the
+  step-up: only a new version or a rejection helps) and recomputes the hash: different content is 409
+  ``QUOTE_CHANGED``. An expired quote is not approved (409 ``QUOTE_EXPIRED``, also before the step-up). The
+  approved PDF is rendered once and kept in PostgreSQL with its SHA-256 (``client_document_contents``): the
+  API is not on the storage network (ADR-012).
 * Sending and the client's answer are recorded by people; the application sends nothing. Accepting a base
   quote makes its client project and videos (``projects.py``) in the same transaction; accepting an
   additional quote adds its videos to the open project. ``Idempotency-Key`` on create and accept.
@@ -783,13 +785,17 @@ class QuoteService:
     async def approve(
         self, uow: UnitOfWork, principal: Principal, quote_id: uuid.UUID, *, payload_hash: str
     ) -> QuoteDetail:
-        """Permission (403) → status (409) → another person (409 SELF_APPROVAL) → step-up (401) → hash."""
+        """Permission (403) → status, validity (409) → another person (409 SELF_APPROVAL) → document profile
+        (409) → step-up (401) → hash. Every refusal that a reload cannot cure comes before the MFA prompt."""
         action = "client.quote.approve"
         session = uow.session
         quote = await self._approvable(session, principal, quote_id, action)
         current_status = QuoteStatus(quote.status)
         require_quote_transition(current_status, QuoteStatus.APPROVED)
         version = await self._current(session, quote)
+        today = jakarta_today(self._clock)
+        if is_expired(current_status, version.valid_until, today):
+            raise _expired()
         own = version.submitted_by == principal.user_id
         if own and not principal.holds_global_role(RoleCode.OWNER):
             raise await self._authorizer.deny(
@@ -801,12 +807,18 @@ class QuoteService:
                 resource_type=RESOURCE_TYPE,
                 resource_id=str(quote.id),
             )
-        if not self._has_fresh_mfa(principal):
-            log.info("step_up_required", action=action)
-            raise StepUpRequired()
         profile = await active_profile(session, quote.business_unit_id)
         if profile is None:
             raise Conflict("The unit has no active document profile.", code="DOCUMENT_PROFILE_MISSING")
+        if profile.id != version.profile_id:
+            raise Conflict(
+                "The document profile (bank account) changed after submission: "
+                "reject the quote or make a new version.",
+                code="DOCUMENT_PROFILE_CHANGED",
+            )
+        if not self._has_fresh_mfa(principal):
+            log.info("step_up_required", action=action)
+            raise StepUpRequired()
         lines = (await _lines_of(session, [version.id]))[version.id]
         recomputed = quote_payload_hash(quote, version, lines, profile)
         if payload_hash != recomputed or recomputed != version.payload_hash:
@@ -816,7 +828,6 @@ class QuoteService:
         client = await session.get(Client, quote.client_id)
         if client is None or quote.number is None:  # pragma: no cover - foreign key and numbered check
             raise NotFound()
-        today = jakarta_today(self._clock)
         document = _quote_document(quote.number, version, lines, profile, client, today)
         try:
             pdf = await asyncio.to_thread(render_quote, document)

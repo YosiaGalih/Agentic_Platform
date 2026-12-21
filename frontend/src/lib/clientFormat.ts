@@ -162,6 +162,7 @@ export const CLIENT_STATUS_TONES: Record<ClientStatus, Tone> = {
 const CLIENT_ERRORS: Record<string, string> = {
   QUOTE_CHANGED: 'Isi penawaran atau rekening yang akan tercetak berubah sejak Anda membukanya. Muat ulang lalu periksa kembali.',
   QUOTE_EXPIRED: 'Penawaran sudah melewati tanggal berlaku. Buat versi baru dengan tanggal berlaku yang baru.',
+  DOCUMENT_PROFILE_CHANGED: 'Rekening atau profil dokumen sudah diganti setelah penawaran ini diajukan, jadi memuat ulang tidak membantu. Tolak penawaran ini, atau minta Sales membuat versi baru agar tercetak dengan rekening yang aktif.',
   INVALID_QUOTE_TRANSITION: 'Langkah ini tidak berlaku untuk status penawaran sekarang. Muat ulang halaman.',
   SELF_APPROVAL: 'Penawaran yang Anda ajukan sendiri disetujui oleh Owner.',
   DISCOUNT_ABOVE_POLICY: 'Diskon melebihi batas rate card aktif.',
@@ -203,6 +204,7 @@ const CLIENT_FIELD_ERRORS: Record<string, string> = {
   total_out_of_range: 'Total di luar rentang yang diizinkan.',
   zero_total: 'Total penawaran tidak boleh nol.',
   quantity_out_of_range: 'Kuantitas harus 1–100.',
+  not_whole_number: 'Isi dengan bilangan bulat tanpa simbol (mis. 10, bukan 10% atau 12,5).',
   invalid_email: 'Format email tidak valid.',
   invalid_phone: 'Nomor telepon 6–30 karakter: angka, spasi, + ( ) -.',
   invalid_npwp: 'NPWP harus 15 atau 16 digit.',

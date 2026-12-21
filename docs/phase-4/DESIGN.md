@@ -201,6 +201,9 @@ Route tipis ada di `backend/app/api/v1/clients*.py`. Media worker mendapat dua j
   - Persetujuan terikat `payload_hash` = SHA-256 dari JSON kanonik versi itu: baris, harga, total, video dan jatah
     revisi, syarat, serta profil dokumen dan rekening yang berlaku.
   - Bila isi yang dihitung saat persetujuan berbeda dari hash yang diajukan → `409 QUOTE_CHANGED`.
+  - *(As-built, review M1)* Bila profil dokumen (rekening) yang aktif bukan lagi profil yang terikat saat
+    pengajuan → `409 DOCUMENT_PROFILE_CHANGED`, dan penawaran yang sudah kedaluwarsa → `409 QUOTE_EXPIRED`; keduanya
+    sebelum step-up, karena memuat ulang tidak membantu: Owner menolak atau Sales membuat versi baru.
   - Pembuat penawaran yang bukan Owner tidak bisa menyetujui. Owner global boleh menyetujui penawaran yang dibuatnya
     sendiri; ini dicatat `own_request` di audit (pola Phase 3).
 - **PDF:** dibuat sekali saat disetujui, dari data versi yang disetujui, dan disimpan privat bersama SHA-256-nya.
@@ -647,7 +650,7 @@ Garis besar (nama final di rencana dan `api/openapi.v1.json`):
 
 Error validasi = `400 VALIDATION_FAILED` (kontrak API yang ada). Kode bisnis baru:
 - Penawaran: `QUOTE_CHANGED`, `QUOTE_EXPIRED`, `INVALID_QUOTE_TRANSITION`, `SELF_APPROVAL`,
-  `DISCOUNT_ABOVE_POLICY`, `RATE_CARD_INACTIVE`.
+  `DISCOUNT_ABOVE_POLICY`, `RATE_CARD_INACTIVE`, `DOCUMENT_PROFILE_CHANGED` (as-built, review M1).
 - Gerbang: `DP_NOT_PAID`, `REVISION_ALLOWANCE_EXCEEDED`, `PAYMENT_REQUIRED`, `CLIENT_PROJECT_REQUIRED`,
   `ALREADY_LINKED`.
 - Pembayaran dan invoice: `OVERPAYMENT`, `INVOICE_HAS_PAYMENTS`, `PROOF_NOT_CLEAN`, `PAYMENT_PENDING`.

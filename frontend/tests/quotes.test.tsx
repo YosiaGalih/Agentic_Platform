@@ -177,6 +177,32 @@ describe('quote editor', () => {
     expect(await screen.findByText(/Diskon melebihi batas rate card aktif/)).toBeInTheDocument();
   });
 
+  it('refuses a discount, DP or quantity that is not a whole number instead of saving another value', async () => {
+    const user = userEvent.setup();
+    const api = renderWith(sales, <QuoteDetail quoteId={QUOTE_ID} />, {
+      [`GET ${QUOTE}`]: () => jsonResponse(quoteFixture()),
+      [`GET ${CARDS}`]: () => page([rateCardFixture()]),
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Ubah penawaran' }));
+    await user.clear(await screen.findByLabelText('Diskon (%)'));
+    await user.type(screen.getByLabelText('Diskon (%)'), '10%');
+    await user.clear(screen.getByLabelText('DP (%)'));
+    await user.type(screen.getByLabelText('DP (%)'), '12,5');
+    const line = screen.getByTestId('quote-line');
+    await user.clear(within(line).getByLabelText('Jumlah'));
+    await user.type(within(line).getByLabelText('Jumlah'), '2x');
+    await user.click(screen.getByRole('button', { name: 'Simpan draf' }));
+
+    // Nothing is sent: "10%" is not quietly saved as 0 % (a full-price quote) nor "12,5" as the default DP.
+    // The first refused field in the form (the line comes before the discount) takes the focus.
+    await waitFor(() => expect(within(line).getByLabelText('Jumlah')).toHaveFocus());
+    expect(screen.getByLabelText('Diskon (%)')).toHaveAccessibleDescription(/bilangan bulat/);
+    expect(screen.getByLabelText('DP (%)')).toHaveAccessibleDescription(/bilangan bulat/);
+    expect(within(line).getByLabelText('Jumlah')).toHaveAccessibleDescription(/bilangan bulat/);
+    expect(api.calls.filter((call) => call.method === 'POST')).toEqual([]);
+  });
+
   it('creates a quote for the client in the address with an idempotency key, then opens it', async () => {
     const user = userEvent.setup();
     search.value = `new=1&client=${CLIENT_ID}`;
@@ -255,6 +281,23 @@ describe('quote approval', () => {
     expect(schemaErrors('QuoteApprove', body)).toEqual([]);
     expect(body).toEqual({ payload_hash: QUOTE_HASH });
     expect(screen.getAllByText('Disetujui').length).toBeGreaterThan(0);
+  });
+
+  it('says why a quote submitted before a bank account change cannot be approved, and what helps', async () => {
+    const user = userEvent.setup();
+    renderWith(owner, <QuoteDetail quoteId={QUOTE_ID} />, {
+      [`GET ${QUOTE}`]: () => jsonResponse(pendingQuote()),
+      [`POST ${QUOTE}/approve`]: () =>
+        jsonResponse({ code: 'DOCUMENT_PROFILE_CHANGED', message: 'x', request_id: 'req-p' }, { status: 409 }),
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Tinjau persetujuan' }));
+    const dialog = screen.getByTestId('approve-quote-dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Setujui penawaran' }));
+
+    // Not "reload and check again": a reload shows the same old account. Rejecting or a new version helps.
+    expect(await within(dialog).findByText(/rekening atau profil dokumen sudah diganti/i)).toHaveTextContent(/versi baru/);
+    expect(within(dialog).getByRole('button', { name: /Tolak penawaran/ })).toBeEnabled();
   });
 
   it('reopens the dialog from the address after the step-up sign-in', async () => {

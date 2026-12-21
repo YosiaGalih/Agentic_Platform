@@ -1273,6 +1273,19 @@ async def test_only_generated_pdfs_have_stored_bytes(
 
 
 @pytest.mark.parametrize(
+    "table", ["client_quote_transitions", "client_payment_transitions", "client_refund_transitions"]
+)
+@pytest.mark.parametrize("change", ["UPDATE app.{table} SET note = 'x'", "DELETE FROM app.{table}"])
+async def test_status_history_is_never_rewritten_even_by_an_operator(
+    admin_db: asyncpg.Connection, seeded: dict[str, Any], table: str, change: str
+) -> None:
+    """The transition tables record who moved what when: appended, never changed (plan Task 1)."""
+    assert await admin_db.fetchval(f"SELECT count(*) FROM app.{table}") > 0
+    with pytest.raises(Denied, match="history"):
+        await admin_db.execute(change.format(table=table))
+
+
+@pytest.mark.parametrize(
     "statement",
     [
         "UPDATE app.client_document_contents SET content = content",

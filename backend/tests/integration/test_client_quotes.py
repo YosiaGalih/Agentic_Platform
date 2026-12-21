@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import asyncpg
@@ -351,8 +351,8 @@ async def test_a_draft_quote_has_no_pdf(sales: Member, client: dict[str, Any]) -
     assert error_of(await sales.client.get(f"{QUOTES}/{quote['id']}/pdf")) == (404, "NOT_FOUND")
 
 
-async def test_a_new_bank_account_makes_the_submitted_hash_stale(
-    sales: Member, owner: Member, client: dict[str, Any]
+async def test_a_new_bank_account_sends_the_quote_back_before_the_step_up(
+    harness: Harness, sales: Member, owner: Member, client: dict[str, Any]
 ) -> None:
     quote = await submit_quote(sales.client, await create_quote(sales.client, client_id=client["id"]))
     await activate_setting(
@@ -360,11 +360,12 @@ async def test_a_new_bank_account_makes_the_submitted_hash_stale(
         PROFILES,
         await create_profile(owner.client, owner.unit, bank_account_number="9876543210"),
     )
+    payload = quote["current_version"]["payload_hash"]
 
-    refused = await quote_action(
-        owner.client, quote, "approve", payload_hash=quote["current_version"]["payload_hash"]
-    )
-    assert error_of(refused) == (409, "QUOTE_CHANGED")
+    # Its own code, before any MFA prompt: reloading cannot help, only a new version or a rejection.
+    for approver in (await stale(harness, owner), owner.client):
+        refused = await quote_action(approver, quote, "approve", payload_hash=payload)
+        assert error_of(refused) == (409, "DOCUMENT_PROFILE_CHANGED")
     assert (await owner.client.get(f"{QUOTES}/{quote['id']}")).json()["status"] == "PENDING_APPROVAL"
 
     # The salesperson makes a new version while the approval waits; it is submitted with the new account.
@@ -639,6 +640,32 @@ async def test_an_expired_quote_is_neither_sent_nor_accepted(
     assert response.json()["display_status"] == "DRAFT"
 
 
+async def test_an_expired_quote_is_not_approved_but_may_be_rejected(
+    harness: Harness, sales: Member, owner: Member, client: dict[str, Any]
+) -> None:
+    quote = await submit_quote(
+        sales.client,
+        await create_quote(sales.client, client_id=client["id"], valid_until=str(today(harness))),
+    )
+    harness.clock.advance(timedelta(days=1))
+    await login(harness, owner.client, owner.user)
+    payload = quote["current_version"]["payload_hash"]
+
+    # Refused before any MFA prompt: an approved PDF would print a validity date already past.
+    for approver in (await stale(harness, owner), owner.client):
+        refused = await quote_action(approver, quote, "approve", payload_hash=payload)
+        assert error_of(refused) == (409, "QUOTE_EXPIRED")
+    shown = (await owner.client.get(f"{QUOTES}/{quote['id']}")).json()
+    assert (shown["status"], shown["display_status"], shown["current_version"]["has_pdf"]) == (
+        "PENDING_APPROVAL",
+        "EXPIRED",
+        False,
+    )
+    rejected = await quote_action(owner.client, quote, "reject", reason="Lewat masa berlaku")
+    assert rejected.status_code == 200, rejected.text
+    assert rejected.json()["status"] == "REJECTED"
+
+
 async def test_an_acceptance_proof_may_still_be_scanned(
     harness: Harness,
     sales: Member,
@@ -821,3 +848,98 @@ async def test_who_reads_quotes(
     )
     assert error_of(await outsider.client.get(f"{QUOTES}/{first['id']}")) == (404, "NOT_FOUND")
     assert error_of(await post_quote(outsider.client, client_id=client["id"])) == (404, "NOT_FOUND")
+
+
+def _command_body(action: str, quote: dict[str, Any], on: str) -> dict[str, Any]:
+    """A valid body for each quote command, so that only authorization can refuse it."""
+    if action == "versions":
+        return {**quote_content(), "expected_version": quote["version"]}
+    if action == "mark-sent":
+        return {"expected_version": quote["version"], "channel": "EMAIL"}
+    if action == "accept":
+        return acceptance(quote, on)
+    if action == "decline":
+        return {"version_no": 1, "declined_on": on, "channel": "EMAIL", "note": "Tidak jadi."}
+    return {"expected_version": quote["version"]}
+
+
+@pytest.mark.parametrize(
+    ("action", "attempted"),
+    [
+        ("versions", "client.quote.save"),
+        ("submit", "client.quote.submit"),
+        ("withdraw", "client.quote.withdraw"),
+        ("mark-sent", "client.quote.mark_sent"),
+        ("accept", "client.quote.accept"),
+        ("decline", "client.quote.decline"),
+    ],
+)
+async def test_only_quote_editors_of_the_unit_run_quote_commands(
+    harness: Harness,
+    action: str,
+    attempted: str,
+    sales: Member,
+    finance: Member,
+    outsider: Member,
+    client: dict[str, Any],
+    admin_db: asyncpg.Connection,
+) -> None:
+    quote = await create_quote(sales.client, client_id=client["id"])
+    body = _command_body(action, quote, str(today(harness)))
+
+    # Finance reads quotes but does not change them: 403, audited.
+    assert error_of(await quote_action(finance.client, quote, action, **dict(body))) == (
+        403,
+        "PERMISSION_DENIED",
+    )
+    assert await last_denial(admin_db, finance.user.id) == (
+        "permission_denied",
+        attempted,
+        "clients.quotes.edit",
+    )
+    # Another unit's member does not learn that the quote exists.
+    assert error_of(await quote_action(outsider.client, quote, action, **dict(body))) == (404, "NOT_FOUND")
+
+    shown = (await sales.client.get(f"{QUOTES}/{quote['id']}")).json()
+    assert (shown["status"], shown["version"]) == ("DRAFT", quote["version"])
+
+
+async def test_who_downloads_a_quote_pdf(
+    sales: Member,
+    owner: Member,
+    finance: Member,
+    admin: Member,
+    outsider: Member,
+    client: dict[str, Any],
+    admin_db: asyncpg.Connection,
+) -> None:
+    drafted = await create_quote(sales.client, client_id=client["id"])
+    quote = await approve_quote(owner.client, await submit_quote(sales.client, drafted))
+    path = f"{QUOTES}/{quote['id']}/pdf"
+    assert (await finance.client.get(path)).status_code == 200
+    assert error_of(await admin.client.get(path)) == (403, "PERMISSION_DENIED")
+    assert await last_denial(admin_db, admin.user.id) == (
+        "permission_denied",
+        "client.quote.pdf",
+        "clients.read",
+    )
+    assert error_of(await outsider.client.get(path)) == (404, "NOT_FOUND")
+
+
+async def test_the_quote_number_follows_the_jakarta_year(
+    harness: Harness, sales: Member, client: dict[str, Any]
+) -> None:
+    """Review Focus 2: 23.30 WIB on 31 December is still 2026; 00.30 WIB on 1 January (17.30 UTC on the 31st)
+    starts the 2027 series."""
+
+    async def submit_at(moment: datetime) -> str:
+        harness.clock.reset()
+        harness.clock.advance(moment - harness.clock.now())
+        await login(harness, sales.client, sales.user)
+        quote = await create_quote(sales.client, client_id=client["id"])
+        return str((await submit_quote(sales.client, quote))["number"])
+
+    late_evening = await submit_at(datetime(2026, 12, 31, 16, 30, tzinfo=UTC))
+    after_midnight = await submit_at(datetime(2026, 12, 31, 17, 30, tzinfo=UTC))
+    assert late_evening.startswith("PNW/2026/")
+    assert after_midnight == "PNW/2027/0001"

@@ -10,7 +10,8 @@ Revises: 0005_stock_video
 Create Date: 2026-12-21
 
 Money is IDR only: ``numeric(14, 2)`` holding whole rupiah, with ``currency_code = 'IDR'``. Amounts never change
-after insert, for every role (superusers included): corrections are a void, a reversal or a new version.
+after insert, for every role (superusers included): corrections are a void, a reversal or a new version. The
+status history (the three ``*_transitions`` tables) is appended and never changed, by any role either.
 
 Rollback plan: ``downgrade`` drops every Phase 4 table and function, the three Phase 2 columns, and the two media
 job kinds (their jobs are deleted first); the privileges granted here go with the tables. Objects written to
@@ -123,6 +124,7 @@ GUARD_FUNCTIONS = (
     "guard_client_receipt_update()",
     "guard_client_refund_update()",
     "guard_document_counter_update()",
+    "guard_client_history_change()",
 )
 
 
@@ -1354,6 +1356,9 @@ def _create_guards() -> None:
         """,
     )
 
+    # The transition tables record who moved what when: appended, never changed, by any role.
+    _guard("guard_client_history_change", _refuse("status history is appended, never changed"))
+
     triggers = [
         ("client_rate_cards", "BEFORE UPDATE", "guard_client_settings_update"),
         ("client_document_profiles", "BEFORE UPDATE", "guard_client_settings_update"),
@@ -1376,6 +1381,9 @@ def _create_guards() -> None:
         ("client_receipts", "BEFORE UPDATE", "guard_client_receipt_update"),
         ("client_refunds", "BEFORE UPDATE", "guard_client_refund_update"),
         ("document_counters", "BEFORE UPDATE", "guard_document_counter_update"),
+        ("client_quote_transitions", "BEFORE UPDATE OR DELETE", "guard_client_history_change"),
+        ("client_payment_transitions", "BEFORE UPDATE OR DELETE", "guard_client_history_change"),
+        ("client_refund_transitions", "BEFORE UPDATE OR DELETE", "guard_client_history_change"),
     ]
     for table, timing, function in triggers:
         op.execute(

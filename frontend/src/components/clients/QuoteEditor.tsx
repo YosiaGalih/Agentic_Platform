@@ -2,11 +2,11 @@
 
 import { useId, useMemo, useRef, useState, type FormEvent } from 'react';
 
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { describeClientError, formatRupiah, LINE_UNIT_LABELS } from '@/lib/clientFormat';
 import { useApiResource, useFocusFirstInvalid } from '@/lib/hooks';
 import { isUuid, visibleText } from '@/lib/safeText';
-import type { Client, Quote, QuoteContentInput, RateCard, RateCardItem } from '@/lib/types';
+import type { Client, FieldError, Quote, QuoteContentInput, RateCard, RateCardItem } from '@/lib/types';
 
 import { buttonClass, ErrorBanner, inputClass, labelClass, LoadingState } from '../ui';
 import { fieldText, optional, OtherFieldErrors, TextField, wholeNumber } from './fields';
@@ -247,8 +247,35 @@ export function QuoteEditor({
     };
   }
 
+  /** Number fields typed as something other than a whole number ("10%", "12,5"): refused here, never sent as
+   *  another value (0 % or the default DP would change the price the client sees). */
+  function unwholeFields(): FieldError[] {
+    const refused = (field: string): FieldError => ({ field, code: 'not_whole_number' });
+    const errors: FieldError[] = [];
+    if (discount.trim() !== '' && wholeNumber(discount) === null) {
+      errors.push(refused('discount_percent'));
+    }
+    if (!additional && dp !== null && wholeNumber(dp) === null) {
+      errors.push(refused('dp_percent'));
+    }
+    lines.forEach((line, index) => {
+      if (wholeNumber(line.quantity) === null) {
+        errors.push(refused(`lines.${index}.quantity`));
+      }
+      if (line.allowance.trim() !== '' && wholeNumber(line.allowance) === null) {
+        errors.push(refused(`lines.${index}.revision_allowance`));
+      }
+    });
+    return errors;
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
+    const unwhole = unwholeFields();
+    if (unwhole.length > 0) {
+      setError(new ApiError(422, 'VALIDATION_FAILED', 'Periksa angka yang diisi.', null, unwhole));
+      return;
+    }
     setBusy(true);
     setError(undefined);
     try {
