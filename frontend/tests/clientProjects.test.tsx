@@ -127,6 +127,16 @@ describe('ProjectBoard', () => {
     expect(within(card).getByText(/Sisa tagihan/)).toHaveTextContent('Rp 1.500.000');
   });
 
+  it('shows the client revisions used against the allowance of every video on the card', async () => {
+    const videos = [
+      videoFixture({ revisions: { allowance: 2, used: 1, internal: 3 } }),
+      videoFixture({ id: VIDEO_2_ID, sequence: 2, code: 'PNW-2026-0001-V02', revisions: { allowance: 2, used: 3, internal: 0 } }),
+    ];
+    renderWith(sales, <ProjectBoard />, { [`GET ${PROJECTS}`]: () => page([projectCardFixture({ videos })]) });
+    const card = await screen.findByTestId('project-card');
+    expect(within(card).getByTestId('card-revisions')).toHaveTextContent('Revisi klien: PNW-2026-0001-V01 1/2 · PNW-2026-0001-V02 3/2');
+  });
+
   it('leaves the amount off the card of a names-only reader', async () => {
     renderWith(administrator, <ProjectBoard />, { [`GET ${PROJECTS}`]: () => page([projectCardFixture({ outstanding: null })]) });
     const card = await screen.findByTestId('project-card');
@@ -286,6 +296,14 @@ describe('OverrideDialog', () => {
     const first = headerOf(api, 'POST', `${PROJECT}/overrides`, 'Idempotency-Key', 0);
     expect(first).toMatch(UUID);
     expect(headerOf(api, 'POST', `${PROJECT}/overrides`, 'Idempotency-Key', 1)).toBe(first);
+  });
+
+  it('holds the reason to the API limit of 500 characters and says where it is shown', async () => {
+    renderDialog();
+    const dialog = await screen.findByRole('dialog', { name: /override/i });
+    expect(within(dialog).getByLabelText('Alasan')).toHaveAttribute('maxlength', '500');
+    expect(within(dialog).getByText(/Alasan tampil di halaman proyek klien/)).toHaveTextContent(/audit log mencatat override tanpa alasannya/);
+    expect(within(dialog).queryByText(/audit log dengan alasannya/)).not.toBeInTheDocument();
   });
 
   it('keeps itself in the address so the step-up sign-in returns to it', async () => {

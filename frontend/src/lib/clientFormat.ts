@@ -195,7 +195,7 @@ const CLIENT_ERRORS: Record<string, string> = {
   PAYMENT_REQUIRED: GATE_MESSAGES.PAYMENT_REQUIRED,
   REVISION_ALLOWANCE_EXCEEDED: GATE_MESSAGES.REVISION_ALLOWANCE_EXCEEDED,
   ALREADY_LINKED: 'Video ini atau proyek studio itu sudah tertaut. Muat ulang halaman.',
-  CLIENT_PROJECT_REQUIRED: 'Proyek studio di unit Client Services dikirim lewat video klien. Tautkan ke video proyek klien dulu.',
+  CLIENT_PROJECT_REQUIRED: 'File final proyek studio di unit Client Services hanya keluar lewat video klien: diunduh atau dikirim. Tautkan ke video proyek klien dulu.',
   PREVIEW_EXISTS: 'Preview versi ini sudah ada atau sedang dibuat.',
   PREVIEW_NOT_READY: 'Preview ini belum siap atau gagal dibuat, jadi belum bisa diunduh.',
   PROJECT_NOT_FINISHED: 'Proyek baru bisa ditutup setelah semua video disetujui dan semua invoice lunas.',

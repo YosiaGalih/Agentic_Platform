@@ -472,7 +472,7 @@ class ProjectService:
         require_transition(project.status, ProjectStatus.EDITING)
         revision_round = next_revision_round(project.revision_round)
         now = self._clock.now()
-        revision = await check_revision(uow.session, project, client_requested=client_requested, now=now)
+        revision = await check_revision(uow, principal, project, client_requested=client_requested, now=now)
         status_from = project.status
         project.status = ProjectStatus.EDITING.value
         project.revision_round = revision_round

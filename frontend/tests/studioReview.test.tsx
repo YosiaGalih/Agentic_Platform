@@ -1073,4 +1073,24 @@ describe('Client-linked studio projects', () => {
     expect(await screen.findByText(/Proyek klien belum lunas: file final menunggu semua invoice dibayar/)).toBeInTheDocument();
     expect(screen.queryByText(/Client project unpaid/)).not.toBeInTheDocument();
   });
+
+  it('explains a final download held until an unlinked Client Services project is linked', async () => {
+    const user = userEvent.setup();
+    renderProject(
+      owner,
+      reviewProject,
+      reviewRoutes({
+        [`POST ${PROJECT_PATH}/versions/${V2_ID}/media-url`]: ({ init }) =>
+          (JSON.parse(String(init?.body)) as { purpose: string }).purpose === 'DOWNLOAD'
+            ? jsonResponse({ code: 'CLIENT_PROJECT_REQUIRED', message: 'Link it first', request_id: 'r' }, { status: 409 })
+            : jsonResponse(signed('v2-play.mp4')),
+      }),
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Unduh MP4' }));
+    expect(
+      await screen.findByText(/File final proyek studio di unit Client Services hanya keluar lewat video klien: diunduh atau dikirim/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Link it first/)).not.toBeInTheDocument();
+  });
 });

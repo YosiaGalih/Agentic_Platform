@@ -7,18 +7,21 @@
   asked for it (``client_requested``). Client rounds beyond the video's allowance are refused 409
   ``REVISION_ALLOWANCE_EXCEEDED`` unless an unused ``REVISION_BEYOND_ALLOWANCE`` override covers the round
   (``check_revision``). An unlinked studio project stores no label: its rounds never count.
-* Final file (``require_final_file``): a delivery link of a studio project in the Client Services unit needs a
-  link to a client video (409 ``CLIENT_PROJECT_REQUIRED``) and everything paid (409 ``PAYMENT_REQUIRED``); so
-  does a full-resolution download of a linked one. A cancelled client project gives neither, to anyone (409
-  ``PROJECT_NOT_OPEN``). The global Owner may download before payment; an unused ``DELIVER_BEFORE_PAYMENT``
-  override opens one link (used up) and downloads (not used up). Every full-resolution download before
-  payment is audited ``client.full_resolution.downloaded``. A ``COMPLETED`` project passes like an ``OPEN``
-  one: completing it needs everything paid, and a client who lost the file can be sent a new link.
+* Final file (``require_final_file``): a delivery link or a full-resolution download of a studio project in
+  the Client Services unit needs a link to a client video (409 ``CLIENT_PROJECT_REQUIRED``) and everything
+  paid (409 ``PAYMENT_REQUIRED``). A cancelled client project gives neither, to anyone (409
+  ``PROJECT_NOT_OPEN``). The global Owner may download before payment (or without a client video); an unused
+  ``DELIVER_BEFORE_PAYMENT`` override opens one link (used up) and downloads (not used up). Every
+  full-resolution download before payment is audited ``client.full_resolution.downloaded``. A ``COMPLETED``
+  project passes like an ``OPEN`` one: completing it needs everything paid, and a client who lost the file
+  can be sent a new link.
 * Redeem (``redeem_refusals``): the public redeem checks the final-file gate again, except for links of
   unlinked studio projects (made before Phase 4) and links made with an override; a cancelled project
   refuses every link.
 
 An override row is locked (``FOR UPDATE``) before it is used up, so two requests never use one override.
+Every refused gate is audited ``client.gate.denied`` in its own transaction, because the refused request
+rolls back (DESIGN section 13); a missing ``client_requested`` label is a validation error, not a refusal.
 """
 
 from __future__ import annotations
@@ -62,6 +65,16 @@ class FinalFilePurpose(StrEnum):
     DOWNLOAD = "DOWNLOAD"
 
 
+class Gate(StrEnum):
+    PRODUCTION = "PRODUCTION"
+    REVISION = "REVISION"
+    FINAL_FILE = "FINAL_FILE"
+
+
+GATE_DENIED_ACTION = "client.gate.denied"
+_STUDIO_RESOURCE_TYPE = "creative_project"
+
+
 @dataclass(frozen=True, slots=True)
 class LinkedVideo:
     video: ClientProjectVideo
@@ -85,6 +98,48 @@ def payment_required() -> Conflict:
         "The client project is not fully paid: the final file waits for every invoice.",
         code="PAYMENT_REQUIRED",
     )
+
+
+async def _refused(
+    uow: UnitOfWork,
+    principal: Principal,
+    error: Conflict,
+    *,
+    gate: Gate,
+    business_unit_id: uuid.UUID,
+    project: ClientProject | None,
+    video: ClientProjectVideo | None,
+    creative_project: CreativeProject | None,
+    purpose: FinalFilePurpose | None = None,
+) -> Conflict:
+    """Audit a refused gate in its own transaction and return ``error`` for the caller to raise. The event
+    names the client project (or the studio project when there is none) and holds ids only."""
+    await uow.record_independent(
+        AuditEvent(
+            action=GATE_DENIED_ACTION,
+            resource_type=PROJECT_RESOURCE_TYPE if project is not None else _STUDIO_RESOURCE_TYPE,
+            resource_id=str(project.id if project is not None else _require(creative_project).id),
+            outcome=Outcome.DENIED,
+            actor_type=ActorType.USER,
+            actor_user_id=principal.user_id,
+            actor_session_id=principal.session.id,
+            business_unit_id=business_unit_id,
+            reason_code=error.code,
+            metadata={
+                "gate": gate.value,
+                "purpose": None if purpose is None else purpose.value,
+                "video_id": None if video is None else str(video.id),
+                "creative_project_id": None if creative_project is None else str(creative_project.id),
+            },
+        )
+    )
+    return error
+
+
+def _require(creative_project: CreativeProject | None) -> CreativeProject:
+    if creative_project is None:  # pragma: no cover - every caller names one of the two projects
+        raise RuntimeError("a refused gate names a client project or a studio project")
+    return creative_project
 
 
 async def video_for_studio_project(
@@ -121,28 +176,55 @@ async def open_override(
 
 
 async def require_production(
-    session: AsyncSession, video: ClientProjectVideo, project: ClientProject, *, now: datetime
+    uow: UnitOfWork,
+    principal: Principal,
+    video: ClientProjectVideo,
+    project: ClientProject,
+    *,
+    now: datetime,
 ) -> ClientOverride | None:
     """Refuse to start the video's production until the down payment is verified; an unused
     ``START_PRODUCTION_BEFORE_DP`` override is used up instead and returned."""
+    session = uow.session
+
+    async def refused(error: Conflict) -> Conflict:
+        return await _refused(
+            uow,
+            principal,
+            error,
+            gate=Gate.PRODUCTION,
+            business_unit_id=project.business_unit_id,
+            project=project,
+            video=video,
+            creative_project=None,
+        )
+
     if project.lifecycle != ProjectLifecycle.OPEN.value:
-        raise project_not_open()
+        raise await refused(project_not_open())
     if (await money_state(session, project.id)).dp_paid:
         return None
     override = await open_override(session, video.id, OverrideKind.START_PRODUCTION_BEFORE_DP)
     if override is None:
-        raise Conflict(
-            "The down payment is not verified yet: production starts once it is paid.", code="DP_NOT_PAID"
+        raise await refused(
+            Conflict(
+                "The down payment is not verified yet: production starts once it is paid.", code="DP_NOT_PAID"
+            )
         )
     override.consumed_at = now
     return override
 
 
 async def check_revision(
-    session: AsyncSession, creative_project: CreativeProject, *, client_requested: bool | None, now: datetime
+    uow: UnitOfWork,
+    principal: Principal,
+    creative_project: CreativeProject,
+    *,
+    client_requested: bool | None,
+    now: datetime,
 ) -> RevisionRound:
     """Check a new revision round (``REQUEST_CHANGES`` or a reopening) of the studio project against its
     client video's allowance. Call it with the studio project locked."""
+    session = uow.session
     linked = await video_for_studio_project(session, creative_project.id)
     if linked is None:
         return RevisionRound(client_requested=None, override=None)
@@ -155,10 +237,19 @@ async def check_revision(
         return RevisionRound(client_requested=True, override=None)
     override = await open_override(session, linked.video.id, OverrideKind.REVISION_BEYOND_ALLOWANCE)
     if override is None:
-        raise Conflict(
-            f"The client has used {usage.used} of {usage.allowance} revision rounds of this video. "
-            "An additional quote adds rounds.",
-            code="REVISION_ALLOWANCE_EXCEEDED",
+        raise await _refused(
+            uow,
+            principal,
+            Conflict(
+                f"The client has used {usage.used} of {usage.allowance} revision rounds of this video. "
+                "An additional quote adds rounds.",
+                code="REVISION_ALLOWANCE_EXCEEDED",
+            ),
+            gate=Gate.REVISION,
+            business_unit_id=linked.project.business_unit_id,
+            project=linked.project,
+            video=linked.video,
+            creative_project=creative_project,
         )
     override.consumed_at = now
     return RevisionRound(client_requested=True, override=override)
@@ -182,19 +273,37 @@ async def require_final_file(
     if unit_code != CLIENT_UNIT_CODE:
         return None
     linked = await video_for_studio_project(session, creative_project.id)
+    is_owner = principal.holds_global_role(RoleCode.OWNER)
+
+    async def refused(error: Conflict) -> Conflict:
+        return await _refused(
+            uow,
+            principal,
+            error,
+            gate=Gate.FINAL_FILE,
+            business_unit_id=creative_project.business_unit_id,
+            project=None if linked is None else linked.project,
+            video=None if linked is None else linked.video,
+            creative_project=creative_project,
+            purpose=purpose,
+        )
+
     if linked is None:
-        if purpose is FinalFilePurpose.LINK:
-            raise Conflict(
+        # Its output is a client's final file as well (DESIGN section 18 #17-18): only the Owner downloads it.
+        if purpose is FinalFilePurpose.DOWNLOAD and is_owner:
+            uow.record(_downloaded(principal, None, creative_project, None))
+            return None
+        raise await refused(
+            Conflict(
                 "A studio project of the Client Services unit is delivered through its client video: link it "
                 "to one first.",
                 code="CLIENT_PROJECT_REQUIRED",
             )
-        return None
+        )
     if linked.project.lifecycle == ProjectLifecycle.CANCELLED.value:
-        raise project_not_open()
+        raise await refused(project_not_open())
     if (await money_state(session, linked.project.id)).all_paid:
         return None
-    is_owner = principal.holds_global_role(RoleCode.OWNER)
     if purpose is FinalFilePurpose.DOWNLOAD:
         override = (
             None
@@ -204,12 +313,12 @@ async def require_final_file(
             )
         )
         if not is_owner and override is None:
-            raise payment_required()
+            raise await refused(payment_required())
         uow.record(_downloaded(principal, linked, creative_project, override))
         return None
     override = await open_override(session, linked.video.id, OverrideKind.DELIVER_BEFORE_PAYMENT)
     if override is None:
-        raise payment_required()
+        raise await refused(payment_required())
     override.consumed_at = now
     return override
 
@@ -246,21 +355,23 @@ async def redeem_refusals(session: AsyncSession, links: Sequence[DeliveryLink]) 
 
 def _downloaded(
     principal: Principal,
-    linked: LinkedVideo,
+    linked: LinkedVideo | None,
     creative_project: CreativeProject,
     override: ClientOverride | None,
 ) -> AuditEvent:
+    """The Owner's (or an override holder's) full-resolution download before payment; it names the studio
+    project when no client video is linked."""
     return AuditEvent(
         action="client.full_resolution.downloaded",
-        resource_type=PROJECT_RESOURCE_TYPE,
-        resource_id=str(linked.project.id),
+        resource_type=_STUDIO_RESOURCE_TYPE if linked is None else PROJECT_RESOURCE_TYPE,
+        resource_id=str(creative_project.id if linked is None else linked.project.id),
         outcome=Outcome.SUCCESS,
         actor_type=ActorType.USER,
         actor_user_id=principal.user_id,
         actor_session_id=principal.session.id,
-        business_unit_id=linked.project.business_unit_id,
+        business_unit_id=creative_project.business_unit_id,
         metadata={
-            "video_id": str(linked.video.id),
+            "video_id": None if linked is None else str(linked.video.id),
             "creative_project_id": str(creative_project.id),
             "override_id": None if override is None else str(override.id),
         },
@@ -268,7 +379,9 @@ def _downloaded(
 
 
 __all__ = [
+    "GATE_DENIED_ACTION",
     "FinalFilePurpose",
+    "Gate",
     "LinkedVideo",
     "OverrideKind",
     "RevisionRound",

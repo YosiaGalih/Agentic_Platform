@@ -269,7 +269,7 @@ const STUDIO_ERRORS: Record<string, string> = {
     'Jatah revisi klien untuk video ini sudah habis. Tambah putaran lewat penawaran tambahan, atau minta override Owner.',
   PAYMENT_REQUIRED: 'Proyek klien belum lunas: file final menunggu semua invoice dibayar, atau override Owner.',
   CLIENT_PROJECT_REQUIRED:
-    'Proyek studio di unit Client Services dikirim lewat video klien. Tautkan ke video proyek klien dulu.',
+    'File final proyek studio di unit Client Services hanya keluar lewat video klien: diunduh atau dikirim. Tautkan ke video proyek klien dulu.',
   PROJECT_NOT_OPEN: 'Proyek klien sudah ditutup atau dibatalkan.',
 };
 

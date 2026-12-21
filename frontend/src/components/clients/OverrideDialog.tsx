@@ -10,8 +10,8 @@ import type { ClientOverride, ClientProject, OverrideKind } from '@/lib/types';
 import { buttonClass, ErrorBanner, FieldHint, inputClass, labelClass } from '../ui';
 import { QuoteDialog } from './QuoteDialog';
 
-/** The API's limit for an override reason. */
-const REASON_MAX = 1000;
+/** The API's limit for an override reason (DESIGN section 5.10). */
+const REASON_MAX = 500;
 
 const KINDS = Object.keys(OVERRIDE_KIND_LABELS) as OverrideKind[];
 
@@ -153,7 +153,7 @@ export function OverrideDialog({
             <FieldHint id={`${reasonId}-hint`} error={reasonError} />
           </div>
           <p className="text-xs text-slate-400">
-            Override tercatat di audit log dengan alasannya dan hanya berlaku sekali. Perlu verifikasi MFA dalam 15 menit terakhir.
+            Alasan tampil di halaman proyek klien bagi semua yang bisa membukanya; audit log mencatat override tanpa alasannya. Berlaku sekali. Perlu verifikasi MFA dalam 15 menit terakhir.
           </p>
           {error ? <ErrorBanner message={describeClientError(error)} /> : null}
           <div className="flex justify-end gap-2">

@@ -101,7 +101,7 @@ class ClientVideoService:
         )
         if video.creative_project_id is not None:
             raise _already_linked()
-        override = await require_production(session, video, project, now=self._clock.now())
+        override = await require_production(uow, principal, video, project, now=self._clock.now())
         created = await self._studio.create(
             uow, principal, NewProject(business_unit_id=project.business_unit_id, title=video.title)
         )
@@ -145,7 +145,7 @@ class ClientVideoService:
             select(ClientProjectVideo.id).where(ClientProjectVideo.creative_project_id == studio.id)
         ):
             raise _already_linked()
-        override = await require_production(session, video, project, now=self._clock.now())
+        override = await require_production(uow, principal, video, project, now=self._clock.now())
         await self._link(uow, principal, project, video, studio, created=False, override=override)
         return await self._projects.view(session, principal, project)
 

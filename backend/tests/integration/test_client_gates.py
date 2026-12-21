@@ -150,6 +150,27 @@ async def request_changes(
     )
 
 
+async def gate_denials(admin_db: asyncpg.Connection, who: Member) -> list[tuple[Any, ...]]:
+    """The user's refused gates, oldest first: (code, gate, purpose, resource type, resource id, video id).
+    They are written in their own transaction: the refused request rolls back (DESIGN section 13)."""
+    rows = await admin_db.fetch(
+        "SELECT reason_code, resource_type, resource_id, safe_metadata FROM app.audit_logs "
+        "WHERE action = 'client.gate.denied' AND outcome = 'DENIED' AND actor_user_id = $1 ORDER BY seq",
+        who.user.id,
+    )
+    return [
+        (
+            row["reason_code"],
+            row["safe_metadata"]["gate"],
+            row["safe_metadata"]["purpose"],
+            row["resource_type"],
+            row["resource_id"],
+            row["safe_metadata"]["video_id"],
+        )
+        for row in rows
+    ]
+
+
 async def usage(who: Member, project: dict[str, Any], video_id: uuid.UUID) -> dict[str, int]:
     detail = (await who.client.get(f"{CLIENT_PROJECTS}/{project['id']}")).json()
     return next(dict(video["revisions"]) for video in detail["videos"] if video["id"] == str(video_id))
@@ -196,6 +217,9 @@ async def test_production_waits_for_the_verified_down_payment(
     quote, project = await accepted_project(harness, sales, owner, client)
     video = (await video_ids(admin_db, project["id"]))[0]
     assert error_of(await start_production(creative, project, video)) == (409, "DP_NOT_PAID")
+    assert await gate_denials(admin_db, creative) == [
+        ("DP_NOT_PAID", "PRODUCTION", None, "client_project", project["id"], str(video))
+    ]
 
     denied = await start_production(sales, project, video)  # Sales/CS hold no creative.edit
     assert error_of(denied) == (403, "PERMISSION_DENIED")
@@ -347,6 +371,10 @@ async def test_client_rounds_are_counted_against_the_allowance(
     over = await request_changes(owner, studio, version, client_requested=True)
     assert error_of(over) == (409, "REVISION_ALLOWANCE_EXCEEDED")
     assert "2 of 2" in over.json()["message"]
+    # The missing label is a validation error, not a refused gate: only the allowance refusal is audited.
+    assert await gate_denials(admin_db, owner) == [
+        ("REVISION_ALLOWANCE_EXCEEDED", "REVISION", None, "client_project", project["id"], str(video))
+    ]
     internal = await request_changes(owner, studio, version, client_requested=False)
     assert internal.status_code == 201, internal.text
     assert await usage(sales, project, video) == {"allowance": 2, "used": 2, "internal": 1}
@@ -461,10 +489,13 @@ async def test_a_delivery_link_waits_until_everything_is_paid(
     client: dict[str, Any],
     admin_db: asyncpg.Connection,
 ) -> None:
-    quote, project, _, studio, _ = await linked_approved(
+    quote, project, video, studio, _ = await linked_approved(
         make_context, harness, sales, owner, finance, creative, client, admin_db
     )
     assert error_of(await create_link(owner.client, studio["id"])) == (409, "PAYMENT_REQUIRED")
+    assert await gate_denials(admin_db, owner) == [
+        ("PAYMENT_REQUIRED", "FINAL_FILE", "LINK", "client_project", project["id"], str(video))
+    ]
     payments = await pay(admin_db, quote, finance, sales, "FINAL")
     link, secret = await new_link(owner.client, studio["id"])
     assert (await redeem(harness.client(), link["id"], secret)).status_code == 200
@@ -523,6 +554,9 @@ async def test_a_full_resolution_download_waits_for_payment_except_for_the_owner
     assert (await download(creative, studio, version, "PLAY")).status_code == 200
     assert error_of(await download(creative, studio, version, "DOWNLOAD")) == (409, "PAYMENT_REQUIRED")
     assert error_of(await download(admin, studio, version, "DOWNLOAD")) == (409, "PAYMENT_REQUIRED")
+    assert await gate_denials(admin_db, admin) == [
+        ("PAYMENT_REQUIRED", "FINAL_FILE", "DOWNLOAD", "client_project", project["id"], str(video))
+    ]
     assert (await download(owner, studio, version, "DOWNLOAD")).status_code == 200
     events = await client_events(
         admin_db, "client_project", project["id"], "client.full_resolution.downloaded"
@@ -550,8 +584,25 @@ async def test_studio_projects_outside_a_client_video(
     retail_creative: Member,
     admin_db: asyncpg.Connection,
 ) -> None:
-    unlinked, _, _, _ = await approved_project(make_context, creative, owner, admin_db)
+    unlinked, _, unlinked_version, _ = await approved_project(make_context, creative, owner, admin_db)
     assert error_of(await create_link(owner.client, unlinked["id"])) == (409, "CLIENT_PROJECT_REQUIRED")
+    # Its full-resolution file is final too (DESIGN section 18 #17-18): only the Owner downloads it, audited.
+    assert (await download(creative, unlinked, unlinked_version, "PLAY")).status_code == 200
+    refused = await download(creative, unlinked, unlinked_version, "DOWNLOAD")
+    assert error_of(refused) == (409, "CLIENT_PROJECT_REQUIRED")
+    assert await gate_denials(admin_db, creative) == [
+        ("CLIENT_PROJECT_REQUIRED", "FINAL_FILE", "DOWNLOAD", "creative_project", unlinked["id"], None)
+    ]
+    assert await gate_denials(admin_db, owner) == [
+        ("CLIENT_PROJECT_REQUIRED", "FINAL_FILE", "LINK", "creative_project", unlinked["id"], None)
+    ]
+    assert (await download(owner, unlinked, unlinked_version, "DOWNLOAD")).status_code == 200
+    events = await client_events(
+        admin_db, "creative_project", unlinked["id"], "client.full_resolution.downloaded"
+    )
+    assert [(event[0], event[1], event[2]["video_id"]) for event in events] == [
+        ("client.full_resolution.downloaded", owner.user.id, None)
+    ]
     retail, _, version, _ = await approved_project(make_context, retail_creative, owner, admin_db)
     assert (await create_link(owner.client, retail["id"])).status_code == 201
     assert (await download(retail_creative, retail, version, "DOWNLOAD")).status_code == 200
@@ -588,3 +639,7 @@ async def test_a_completed_project_still_delivers_and_a_cancelled_one_never(
     )
     assert error_of(await create_link(owner.client, studio["id"])) == (409, "PROJECT_NOT_OPEN")
     assert error_of(await download(owner, studio, version, "DOWNLOAD")) == (409, "PROJECT_NOT_OPEN")
+    assert [denial[:3] for denial in await gate_denials(admin_db, owner)] == [
+        ("PROJECT_NOT_OPEN", "FINAL_FILE", "LINK"),
+        ("PROJECT_NOT_OPEN", "FINAL_FILE", "DOWNLOAD"),
+    ]

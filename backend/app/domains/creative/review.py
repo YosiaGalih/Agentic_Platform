@@ -291,7 +291,7 @@ class ReviewService:
         now = self._clock.now()
         # A new round of a studio project linked to a client video counts against its allowance (Phase 4).
         revision = (
-            await check_revision(session, project, client_requested=client_requested, now=now)
+            await check_revision(uow, principal, project, client_requested=client_requested, now=now)
             if decision is Decision.REQUEST_CHANGES
             else RevisionRound(client_requested=None, override=None)
         )

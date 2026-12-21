@@ -32,6 +32,12 @@ function videoStagesText(card: ProjectCard): string {
   return parts.length > 0 ? visibleText(parts.join(' · ')) : `${card.videos.length} video`;
 }
 
+/** `"Revisi klien: …-V01 1/2 · …-V02 3/2"`: client rounds used against each video's allowance. */
+function revisionsText(card: ProjectCard): string {
+  const parts = card.videos.map((video) => `${video.code} ${video.revisions.used}/${video.revisions.allowance}`);
+  return visibleText(`Revisi klien: ${parts.join(' · ')}`);
+}
+
 function Card({ card }: { card: ProjectCard }) {
   return (
     <li className="space-y-2 rounded-lg border border-white/10 bg-slate-950/40 p-3 text-sm" data-testid="project-card">
@@ -44,6 +50,11 @@ function Card({ card }: { card: ProjectCard }) {
       <p className="text-slate-300">{visibleText(card.client.display_name)}</p>
       <p className="text-xs text-slate-400">{`Kirim paling lambat ${formatDate(card.delivery_due)}`}</p>
       <p className="text-xs text-slate-400">{videoStagesText(card)}</p>
+      {card.videos.length > 0 ? (
+        <p className="text-xs text-slate-400" data-testid="card-revisions">
+          {revisionsText(card)}
+        </p>
+      ) : null}
       {card.outstanding !== null ? <p className="text-xs text-slate-300">{`Sisa tagihan ${formatRupiah(card.outstanding)}`}</p> : null}
       <div className="flex flex-wrap gap-1">
         {card.overdue ? <Chip tone="danger">Lewat tenggat</Chip> : null}
