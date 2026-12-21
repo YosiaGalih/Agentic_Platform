@@ -12,11 +12,16 @@ unit, or none, is 404. A studio project linked with a rendered current version g
 preview queued in the same transaction (section 5.11; later versions are queued by the media worker as it
 records them). Audit ``client.video.studio_linked`` names the ids, whether the project was created, the
 override the gate used and the preview queued, if any.
+
+``studio_link`` tells the studio whether one of its projects is linked (section 12: it asks "Permintaan
+klien?" only then): to every reader of the project (``creative.read``), and with the client project, the
+video and its revisions only to readers of client project summaries in the unit.
 """
 
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -25,10 +30,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.clock import Clock
 from app.core.errors import Conflict, NotFound
 from app.domains.audit.unit_of_work import UnitOfWork
-from app.domains.clients.gates import require_production
+from app.domains.clients.gates import require_production, video_for_studio_project
 from app.domains.clients.project_service import ClientProjectService, ProjectView, project_event
 from app.domains.clients.projects import PROJECT_RESOURCE_TYPE
 from app.domains.clients.units import require_permission, visible
+from app.domains.clients.videos import RevisionUsage, revision_usage
 from app.domains.creative.briefs import (
     AUDIENCE_MAX_LENGTH,
     OBJECTIVE_MAX_LENGTH,
@@ -37,7 +43,7 @@ from app.domains.creative.briefs import (
     validate_brief,
 )
 from app.domains.creative.profiles import RenderProfile
-from app.domains.creative.projects import NewProject, ProjectService
+from app.domains.creative.projects import NewProject, ProjectService, visible_project
 from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
@@ -55,6 +61,17 @@ from app.infrastructure.models import (
 )
 
 BRIEF_DURATION_SECONDS = 30  # a starting point the operator changes in the brief
+
+
+@dataclass(frozen=True, slots=True)
+class StudioClientLink:
+    """Whether a studio project is linked to a client video; the rest only for client summary readers."""
+
+    linked: bool
+    client_project_id: uuid.UUID | None = None
+    video_id: uuid.UUID | None = None
+    code: str | None = None
+    revisions: RevisionUsage | None = None
 
 
 def _already_linked() -> Conflict:
@@ -131,6 +148,31 @@ class ClientVideoService:
         override = await require_production(session, video, project, now=self._clock.now())
         await self._link(uow, principal, project, video, studio, created=False, override=override)
         return await self._projects.view(session, principal, project)
+
+    async def studio_link(
+        self, uow: UnitOfWork, principal: Principal, creative_project_id: uuid.UUID
+    ) -> StudioClientLink:
+        session = uow.session
+        studio = await visible_project(
+            session,
+            principal,
+            creative_project_id,
+            authorizer=self._authorizer,
+            action="client.video.studio_link",
+        )
+        linked = await video_for_studio_project(session, studio.id)
+        if linked is None:
+            return StudioClientLink(linked=False)
+        unit = linked.project.business_unit_id
+        if not principal.can_in_business_unit(Permission.CLIENTS_SUMMARY_READ, unit):
+            return StudioClientLink(linked=True)
+        return StudioClientLink(
+            linked=True,
+            client_project_id=linked.project.id,
+            video_id=linked.video.id,
+            code=linked.video.code,
+            revisions=await revision_usage(session, linked.video.id),
+        )
 
     async def _video(
         self,

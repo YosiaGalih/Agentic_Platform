@@ -12,6 +12,7 @@ from fastapi import APIRouter, Header, Query, Response
 
 from app.api.deps import PrincipalDep, ServicesDep, UowDep
 from app.api.v1.assets import asset_out, signed_url_out
+from app.api.v1.client_schemas import RevisionUsageOut, StudioClientLinkOut
 from app.api.v1.schemas import (
     AssetSelectionIn,
     BriefApprovalOut,
@@ -284,6 +285,24 @@ async def get_project(
     project_id: uuid.UUID, principal: PrincipalDep, services: ServicesDep, uow: UowDep
 ) -> CreativeProjectOut:
     return project_out(await services.creative_projects.get(uow, principal, project_id))
+
+
+@router.get("/{project_id}/client-link", response_model=StudioClientLinkOut)
+async def get_client_link(
+    project_id: uuid.UUID, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+) -> StudioClientLinkOut:
+    """Whether the project is linked to a client video: the studio asks "Permintaan klien?" only then."""
+    link = await services.client_videos.studio_link(uow, principal, project_id)
+    usage = link.revisions
+    return StudioClientLinkOut(
+        linked=link.linked,
+        client_project_id=link.client_project_id,
+        video_id=link.video_id,
+        code=link.code,
+        revisions=None
+        if usage is None
+        else RevisionUsageOut(allowance=usage.allowance, used=usage.used, internal=usage.internal),
+    )
 
 
 @router.patch("/{project_id}", response_model=CreativeProjectOut)

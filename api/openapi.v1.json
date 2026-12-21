@@ -11623,6 +11623,69 @@
         "title": "StoryboardSpec",
         "type": "object"
       },
+      "StudioClientLinkOut": {
+        "description": "Whether a studio project is linked to a client video. The client project, the video and its\nrevisions are null without ``clients.summary.read`` in the unit.",
+        "properties": {
+          "client_project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Project Id"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "linked": {
+            "title": "Linked",
+            "type": "boolean"
+          },
+          "revisions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisionUsageOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "video_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Id"
+          }
+        },
+        "required": [
+          "linked",
+          "client_project_id",
+          "video_id",
+          "code",
+          "revisions"
+        ],
+        "title": "StudioClientLinkOut",
+        "type": "object"
+      },
       "StudioProjectLink": {
         "additionalProperties": false,
         "properties": {
@@ -17675,6 +17738,50 @@
           }
         },
         "summary": "Approve Brief",
+        "tags": [
+          "creative-projects"
+        ]
+      }
+    },
+    "/api/v1/creative-projects/{project_id}/client-link": {
+      "get": {
+        "description": "Whether the project is linked to a client video: the studio asks \"Permintaan klien?\" only then.",
+        "operationId": "get_client_link_api_v1_creative_projects__project_id__client_link_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioClientLinkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Client Link",
         "tags": [
           "creative-projects"
         ]

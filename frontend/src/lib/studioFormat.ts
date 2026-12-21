@@ -263,7 +263,10 @@ const STUDIO_ERRORS: Record<string, string> = {
   RIGHTS_NOT_CONFIRMED:
     'Hak pakai setiap input versi yang disetujui harus dikonfirmasi lebih dulu. Konfirmasi di Asset Library, lalu buat link lagi.',
   DELIVERY_LINK_LIMIT: 'Proyek ini sudah punya 10 link aktif. Cabut salah satu sebelum membuat yang baru.',
-  // Client gates (Phase 4).
+  // Client gates (Phase 4); the same words as `clientFormat.ts`.
+  DP_NOT_PAID: 'DP belum terverifikasi, jadi produksi belum bisa dimulai. Tunggu verifikasi pembayaran DP, atau minta override Owner.',
+  REVISION_ALLOWANCE_EXCEEDED:
+    'Jatah revisi klien untuk video ini sudah habis. Tambah putaran lewat penawaran tambahan, atau minta override Owner.',
   PAYMENT_REQUIRED: 'Proyek klien belum lunas: file final menunggu semua invoice dibayar, atau override Owner.',
   CLIENT_PROJECT_REQUIRED:
     'Proyek studio di unit Client Services dikirim lewat video klien. Tautkan ke video proyek klien dulu.',

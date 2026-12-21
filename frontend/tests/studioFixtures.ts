@@ -5,6 +5,7 @@ import type {
   SelectedAsset,
   Storyboard,
   StoryboardSpec,
+  StudioClientLink,
   Version,
   VersionDetail,
   VersionInput,
@@ -15,6 +16,9 @@ import { assetFixture, assetVersion, CLIENT_CREATIVE, PROJECT_ID, signed } from 
 /** Creative Studio records as the API returns them, for the project in `projectFixture`. */
 
 export const PROJECT_PATH = `/api/v1/creative-projects/${PROJECT_ID}`;
+/** The studio project's link to a client video (Phase 4): the studio page reads it for every project. */
+export const CLIENT_LINK_PATH = `${PROJECT_PATH}/client-link`;
+export const UNLINKED: StudioClientLink = { linked: false, client_project_id: null, video_id: null, code: null, revisions: null };
 export const BRIEF_ID = 'b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1';
 export const STORYBOARD_ID = '5b5b5b5b-5b5b-45b5-85b5-5b5b5b5b5b5b';
 export const RENDER_ID = 'ecececec-ecec-4ece-8ece-ecececececec';

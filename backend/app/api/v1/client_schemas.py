@@ -454,6 +454,17 @@ class RevisionUsageOut(BaseModel):
     internal: int = Field(description="Rounds the team made on its own; they do not use the allowance.")
 
 
+class StudioClientLinkOut(BaseModel):
+    """Whether a studio project is linked to a client video. The client project, the video and its
+    revisions are null without ``clients.summary.read`` in the unit."""
+
+    linked: bool
+    client_project_id: uuid.UUID | None
+    video_id: uuid.UUID | None
+    code: str | None
+    revisions: RevisionUsageOut | None
+
+
 class ProjectVideoOut(BaseModel):
     id: uuid.UUID
     sequence: int

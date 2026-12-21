@@ -186,19 +186,19 @@ describe('navigationFor', () => {
     expect(childHrefs(elsewhere)).not.toContain('/settings/stock-platforms');
   });
 
-  it('links the Klien module for clients.summary.read in a CLIENT_SERVICES unit and quotes only for clients.read', () => {
+  it('links the Klien module and its projects for clients.summary.read in a CLIENT_SERVICES unit, quotes only for clients.read', () => {
     const client = (me: Me | null) => {
       const entry = navigationFor(me).find((module) => module.key === 'client');
       return entry?.locked ? 'locked' : { href: entry?.href, children: (entry?.children ?? []).map((child) => child.href) };
     };
     // The Administrator holds the names-only summary: the client list, never quotes or money.
     const administrator = makeMe({ global_permissions: [], business_units: [unit(BU.client, ['clients.summary.read'])] });
-    expect(client(administrator)).toEqual({ href: '/clients', children: [] });
+    expect(client(administrator)).toEqual({ href: '/clients', children: ['/clients/projects'] });
     const sales = makeMe({
       global_permissions: [],
       business_units: [unit(BU.client, ['clients.summary.read', 'clients.read', 'clients.edit', 'clients.quotes.edit'])],
     });
-    expect(client(sales)).toEqual({ href: '/clients', children: ['/clients/quotes'] });
+    expect(client(sales)).toEqual({ href: '/clients', children: ['/clients/projects', '/clients/quotes'] });
     // Client data lives only in CLIENT_SERVICES units.
     const elsewhere = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['clients.summary.read', 'clients.read'])] });
     expect(client(elsewhere)).toBe('locked');

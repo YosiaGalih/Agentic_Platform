@@ -13,6 +13,7 @@ import type {
   Me,
   Reopening,
   ReviewDecision,
+  StudioClientLink,
   VersionComment,
   VersionDetail,
 } from '@/lib/types';
@@ -32,7 +33,19 @@ import {
   unit,
 } from './fixtures';
 import { schemaErrors } from './openapiSchema';
-import { BRIEF_ID, CLIP, PHOTO, PROJECT_PATH, SONG, versionDetail, versionFixture, versionInput, VERSION_ID } from './studioFixtures';
+import {
+  BRIEF_ID,
+  CLIENT_LINK_PATH,
+  CLIP,
+  PHOTO,
+  PROJECT_PATH,
+  SONG,
+  UNLINKED,
+  VERSION_ID,
+  versionDetail,
+  versionFixture,
+  versionInput,
+} from './studioFixtures';
 
 const search = vi.hoisted(() => ({ current: '' }));
 vi.mock('next/navigation', () => ({
@@ -191,6 +204,7 @@ function renderProject(me: Me, project: CreativeProject | (() => CreativeProject
     'GET /api/v1/me': () => jsonResponse(me),
     'GET /api/v1/notifications/summary': () => jsonResponse(NO_NOTIFICATIONS),
     [`GET ${PROJECT_PATH}`]: () => jsonResponse(typeof project === 'function' ? project() : project),
+    [`GET ${CLIENT_LINK_PATH}`]: () => jsonResponse(UNLINKED),
     ...routes,
   });
   render(
@@ -855,5 +869,208 @@ describe('Delivery tab', () => {
     expect(screen.getByText('Membuat dan mencabut link delivery membutuhkan izin pengelola delivery.')).toBeInTheDocument();
     expect(screen.queryByTestId('delivery-form')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cabut…' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Client-linked studio projects', () => {
+  const CLIENT_PROJECT = '77777777-7777-4777-8777-777777777777';
+  const DECISIONS = `${PROJECT_PATH}/versions/${V2_ID}/decisions`;
+  const QUESTION = 'Permintaan klien?';
+
+  function linked(used: number, allowance = 2, internal = 0): StudioClientLink {
+    return {
+      linked: true,
+      client_project_id: CLIENT_PROJECT,
+      video_id: '78787878-7878-4787-8787-787878787878',
+      code: 'PNW-2026-0001-V01',
+      revisions: { allowance, used, internal },
+    };
+  }
+
+  const editing = { ...reviewProject, status: 'EDITING', revision_round: 1, updated_at: LATER, version: 2 };
+  const changesRequested = { decision: decision({ decision: 'REQUEST_CHANGES' }), project: editing, superseded_links: 0 };
+
+  it('names the client video and how many of its revision rounds are used', async () => {
+    expect(schemaErrors('StudioClientLinkOut', linked(1, 2, 1))).toEqual([]);
+    renderProject(owner, reviewProject, reviewRoutes({ [`GET ${CLIENT_LINK_PATH}`]: () => jsonResponse(linked(1, 2, 1)) }));
+
+    const banner = await screen.findByTestId('client-link-banner');
+    expect(banner).toHaveTextContent('Video klien PNW-2026-0001-V01');
+    expect(banner).toHaveTextContent('1 dari 2 revisi klien terpakai · 1 revisi internal');
+    expect(within(banner).getByRole('link', { name: 'Buka proyek klien' })).toHaveAttribute('href', `/clients/projects/${CLIENT_PROJECT}`);
+  });
+
+  it('only says the project is for a client video to a reader without the client summary', async () => {
+    renderProject(producer, reviewProject, reviewRoutes({ [`GET ${CLIENT_LINK_PATH}`]: () => jsonResponse({ ...UNLINKED, linked: true }) }));
+
+    const banner = await screen.findByTestId('client-link-banner');
+    expect(banner).toHaveTextContent('Proyek ini dikerjakan untuk video klien.');
+    expect(within(banner).queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('shows no client banner and asks nothing more on a project that is not linked', async () => {
+    const user = userEvent.setup();
+    renderProject(owner, reviewProject, reviewRoutes());
+
+    await user.click(await screen.findByRole('button', { name: 'Minta perubahan…' }));
+    expect(screen.queryByTestId('client-link-banner')).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('decision-dialog')).queryByRole('group', { name: QUESTION })).not.toBeInTheDocument();
+  });
+
+  it('asks whether the client requested the changes, sends the answer and reads the count again', async () => {
+    const user = userEvent.setup();
+    let usage = linked(0);
+    const { calls } = renderProject(
+      owner,
+      reviewProject,
+      reviewRoutes({
+        [`GET ${CLIENT_LINK_PATH}`]: () => jsonResponse(usage),
+        [`POST ${DECISIONS}`]: () => {
+          usage = linked(1);
+          return jsonResponse(changesRequested, { status: 201 });
+        },
+      }),
+    );
+
+    expect(await screen.findByTestId('client-link-banner')).toHaveTextContent('0 dari 2 revisi klien terpakai');
+    await user.click(screen.getByRole('button', { name: 'Minta perubahan…' }));
+    const dialog = screen.getByTestId('decision-dialog');
+    const question = within(dialog).getByRole('group', { name: QUESTION });
+    const yes = within(question).getByRole('radio', { name: /Ya, diminta klien/ });
+    const no = within(question).getByRole('radio', { name: /Tidak, revisi internal/ });
+    expect(yes).not.toBeChecked();
+    expect(no).not.toBeChecked();
+    expect(question).toHaveTextContent('0 dari 2 revisi klien terpakai');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Kirim permintaan perubahan' }));
+    expect(within(dialog).getByText('Pilih apakah perubahan ini diminta klien.')).toBeInTheDocument();
+    expect(sent(calls, 'POST', DECISIONS)).toHaveLength(0);
+
+    await user.click(yes);
+    await user.click(within(dialog).getByRole('button', { name: 'Kirim permintaan perubahan' }));
+
+    expect(await screen.findByText('Perubahan diminta untuk v2. Proyek kembali ke penyuntingan (revisi ke-1).')).toBeInTheDocument();
+    const bodies = sent(calls, 'POST', DECISIONS);
+    expect(bodies).toEqual([{ decision: 'REQUEST_CHANGES', note: null, client_requested: true }]);
+    expect(schemaErrors('DecisionIn', bodies[0])).toEqual([]);
+    await waitFor(() => expect(screen.getByTestId('client-link-banner')).toHaveTextContent('1 dari 2 revisi klien terpakai'));
+  });
+
+  it('does not ask on approval', async () => {
+    const user = userEvent.setup();
+    renderProject(owner, reviewProject, reviewRoutes({ [`GET ${CLIENT_LINK_PATH}`]: () => jsonResponse(linked(0)) }));
+
+    await screen.findByTestId('client-link-banner');
+    await user.click(screen.getByRole('button', { name: 'Setujui v2…' }));
+    expect(within(screen.getByTestId('decision-dialog')).queryByRole('group', { name: QUESTION })).not.toBeInTheDocument();
+  });
+
+  it('explains a client round beyond the allowance with the numbers, not the server text', async () => {
+    const user = userEvent.setup();
+    renderProject(
+      owner,
+      reviewProject,
+      reviewRoutes({
+        [`GET ${CLIENT_LINK_PATH}`]: () => jsonResponse(linked(2)),
+        [`POST ${DECISIONS}`]: () =>
+          jsonResponse(
+            { code: 'REVISION_ALLOWANCE_EXCEEDED', message: 'Allowance of 2 client rounds used', request_id: 'req-9' },
+            { status: 409 },
+          ),
+      }),
+    );
+
+    await screen.findByTestId('client-link-banner');
+    await user.click(screen.getByRole('button', { name: 'Minta perubahan…' }));
+    const dialog = screen.getByTestId('decision-dialog');
+    await user.click(within(dialog).getByRole('radio', { name: /Ya, diminta klien/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Kirim permintaan perubahan' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Klien sudah memakai 2 dari 2 putaran revisi video ini. Tambah putaran lewat penawaran tambahan, atau minta override Owner untuk satu putaran. (ID permintaan: req-9)',
+    );
+    expect(dialog).not.toHaveTextContent('Allowance of 2');
+  });
+
+  it('asks when the API says the project has been linked since the page was opened', async () => {
+    const user = userEvent.setup();
+    let answers = 0;
+    const { calls } = renderProject(
+      owner,
+      reviewProject,
+      reviewRoutes({
+        [`POST ${DECISIONS}`]: () =>
+          answers++ === 0
+            ? jsonResponse(
+                { code: 'VALIDATION_FAILED', message: 'x', request_id: 'r', field_errors: [{ field: 'body.client_requested', code: 'required' }] },
+                { status: 422 },
+              )
+            : jsonResponse(changesRequested, { status: 201 }),
+      }),
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Minta perubahan…' }));
+    const dialog = screen.getByTestId('decision-dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Kirim permintaan perubahan' }));
+    const question = await within(dialog).findByRole('group', { name: QUESTION });
+    expect(within(dialog).getByText('Pilih apakah perubahan ini diminta klien.')).toBeInTheDocument();
+    await user.click(within(question).getByRole('radio', { name: /Tidak, revisi internal/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Kirim permintaan perubahan' }));
+
+    expect(await screen.findByText(/Perubahan diminta untuk v2\./)).toBeInTheDocument();
+    expect(sent(calls, 'POST', DECISIONS)).toEqual([
+      { decision: 'REQUEST_CHANGES', note: null },
+      { decision: 'REQUEST_CHANGES', note: null, client_requested: false },
+    ]);
+  });
+
+  it('asks the same question when an approved linked project is reopened', async () => {
+    const user = userEvent.setup();
+    const reopened = { ...approvedProject, status: 'EDITING', revision_round: 1, updated_at: LATER, version: 3 };
+    const result = { project: reopened, reopening: reopening() };
+    const { calls } = renderProject(
+      owner,
+      approvedProject,
+      deliveryRoutes([deliveryLink()], {
+        [`GET ${CLIENT_LINK_PATH}`]: () => jsonResponse(linked(1)),
+        [`POST ${PROJECT_PATH}/reopen`]: () => jsonResponse(result),
+      }),
+    );
+
+    const banner = await screen.findByTestId('finalized-banner');
+    await user.click(within(banner).getByRole('button', { name: 'Buka kembali untuk revisi…' }));
+    const form = within(banner).getByTestId('reopen-form');
+    expect(within(form).getByRole('group', { name: QUESTION })).toHaveTextContent('1 dari 2 revisi klien terpakai');
+    await user.type(within(form).getByLabelText('Alasan dibuka kembali'), 'Ganti musik');
+    await user.click(within(form).getByRole('button', { name: 'Buka kembali' }));
+    expect(within(form).getByText('Pilih apakah perubahan ini diminta klien.')).toBeInTheDocument();
+    expect(sent(calls, 'POST', `${PROJECT_PATH}/reopen`)).toHaveLength(0);
+
+    await user.click(within(form).getByRole('radio', { name: /Tidak, revisi internal/ }));
+    await user.click(within(form).getByRole('button', { name: 'Buka kembali' }));
+
+    expect(await screen.findByText(/Proyek dibuka kembali untuk revisi ke-1\./)).toBeInTheDocument();
+    const bodies = sent(calls, 'POST', `${PROJECT_PATH}/reopen`);
+    expect(bodies).toEqual([{ reason: 'Ganti musik', client_requested: false }]);
+    expect(schemaErrors('ReopenIn', bodies[0])).toEqual([]);
+  });
+
+  it('explains a final download held until the client project is paid', async () => {
+    const user = userEvent.setup();
+    renderProject(
+      owner,
+      reviewProject,
+      reviewRoutes({
+        [`GET ${CLIENT_LINK_PATH}`]: () => jsonResponse(linked(0)),
+        [`POST ${PROJECT_PATH}/versions/${V2_ID}/media-url`]: ({ init }) =>
+          (JSON.parse(String(init?.body)) as { purpose: string }).purpose === 'DOWNLOAD'
+            ? jsonResponse({ code: 'PAYMENT_REQUIRED', message: 'Client project unpaid', request_id: 'r' }, { status: 409 })
+            : jsonResponse(signed('v2-play.mp4')),
+      }),
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Unduh MP4' }));
+    expect(await screen.findByText(/Proyek klien belum lunas: file final menunggu semua invoice dibayar/)).toBeInTheDocument();
+    expect(screen.queryByText(/Client project unpaid/)).not.toBeInTheDocument();
   });
 });

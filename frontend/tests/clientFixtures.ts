@@ -1,4 +1,17 @@
-import type { Client, DocumentProfile, Me, Quote, QuoteSummary, QuoteVersion, RateCard } from '@/lib/types';
+import type {
+  Client,
+  ClientOverride,
+  ClientPreview,
+  ClientProject,
+  DocumentProfile,
+  Me,
+  ProjectCard,
+  ProjectVideo,
+  Quote,
+  QuoteSummary,
+  QuoteVersion,
+  RateCard,
+} from '@/lib/types';
 
 import { BU, makeMe, unit } from './fixtures';
 
@@ -279,5 +292,157 @@ export function quoteSummary(quote: Quote): QuoteSummary {
     valid_until: quote.current_version.valid_until,
     created_at: quote.created_at,
     updated_at: quote.updated_at,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Client projects (Task 10).
+
+export const CLIENT_PROJECT_ID = PROJECT_REF.id;
+export const VIDEO_ID = '88888888-8888-4888-8888-888888888887';
+export const VIDEO_2_ID = '88888888-8888-4888-8888-888888888888';
+export const STUDIO_ID = '44444444-4444-4444-8444-444444444445';
+export const PREVIEW_ID = '88888888-8888-4888-8888-88888888888a';
+export const ASSET_VERSION_ID = '88888888-8888-4888-8888-88888888888b';
+export const OVERRIDE_ID = '88888888-8888-4888-8888-88888888888c';
+export const CREATIVE_REF = { id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', display_name: 'Client Creative Demo' };
+
+/** A Creative Operator of Client Services: creative work, project summaries and previews, no money. */
+export const CREATIVE_CLIENT_PERMISSIONS = [
+  'office.overview.read',
+  'tasks.read',
+  'assets.read',
+  'creative.read',
+  'creative.edit',
+  'clients.summary.read',
+  'clients.previews.download',
+];
+/** Finance reads summaries and money, never previews. */
+export const FINANCE_PERMISSIONS = [
+  'office.overview.read',
+  'tasks.read',
+  'clients.summary.read',
+  'clients.read',
+  'clients.invoices.read',
+  'clients.invoices.issue',
+  'clients.payments.record',
+  'clients.payments.verify',
+];
+
+export const creativeOperator: Me = makeMe({
+  user: { id: CREATIVE_REF.id, email: 'client@kbt.test', display_name: CREATIVE_REF.display_name, status: 'ACTIVE' },
+  global_permissions: [],
+  roles: [{ grant_id: 'g-creative', role: 'creative_operator', role_name: 'Creative Operator', scope_type: 'BUSINESS_UNIT', business_unit_id: BU.client.id }],
+  business_units: [unit(BU.client, CREATIVE_CLIENT_PERMISSIONS)],
+});
+
+export const finance: Me = makeMe({
+  user: { id: '99999999-9999-4999-8999-999999999999', email: 'finance@kbt.test', display_name: 'Finance Demo', status: 'ACTIVE' },
+  global_permissions: [],
+  roles: [{ grant_id: 'g-finance', role: 'finance', role_name: 'Finance', scope_type: 'BUSINESS_UNIT', business_unit_id: BU.client.id }],
+  business_units: [unit(BU.client, FINANCE_PERMISSIONS)],
+});
+
+/** The Owner with the override grant and creative work (the real Owner holds every permission). */
+export const projectOwner: Me = makeMe({
+  user: { id: OWNER_REF.id, email: 'owner@kbt.test', display_name: OWNER_REF.display_name, status: 'ACTIVE' },
+  roles: [{ grant_id: 'g-owner', role: 'owner', role_name: 'Owner', scope_type: 'GLOBAL', business_unit_id: null }],
+  business_units: [
+    unit(BU.client, [...OWNER_CLIENT_PERMISSIONS, 'clients.overrides.grant', 'creative.read', 'creative.edit', 'creative.approve', 'assets.read']),
+  ],
+});
+
+export function videoFixture(overrides: Partial<ProjectVideo> = {}): ProjectVideo {
+  return {
+    id: VIDEO_ID,
+    sequence: 1,
+    code: 'PNW-2026-0001-V01',
+    title: 'Video profil 30 detik',
+    stage: 'SIAP_PRODUKSI',
+    studio_project: null,
+    revisions: { allowance: 2, used: 0, internal: 0 },
+    version: 1,
+    ...overrides,
+  };
+}
+
+export function projectCardFixture(overrides: Partial<ProjectCard> = {}): ProjectCard {
+  return {
+    id: CLIENT_PROJECT_ID,
+    business_unit_id: BU.client.id,
+    code: PROJECT_REF.code,
+    title: 'Video profil PT Nusantara',
+    client: { id: CLIENT_ID, display_name: 'PT Nusantara Wisata' },
+    lifecycle: 'OPEN',
+    stage: 'SIAP_PRODUKSI',
+    delivery_due: '2026-02-15',
+    overdue: false,
+    milestones_overdue: 0,
+    dp_paid: true,
+    outstanding: '1500000',
+    video_stages: { SIAP_PRODUKSI: 1 },
+    videos: [videoFixture()],
+    created_at: '2026-01-02T03:00:00Z',
+    updated_at: '2026-01-02T03:00:00Z',
+    version: 1,
+    ...overrides,
+  };
+}
+
+export function clientProjectFixture(overrides: Partial<ClientProject> = {}): ClientProject {
+  return {
+    id: CLIENT_PROJECT_ID,
+    business_unit_id: BU.client.id,
+    code: PROJECT_REF.code,
+    title: 'Video profil PT Nusantara',
+    client: { id: CLIENT_ID, display_name: 'PT Nusantara Wisata', contact_name: 'Bu Sari', phone: '+62 812 0000 0000', email: 'sari@nusantara.test' },
+    lifecycle: 'OPEN',
+    stage: 'SIAP_PRODUKSI',
+    delivery_due: '2026-02-15',
+    overdue: false,
+    milestones_overdue: 0,
+    contract_total: '3000000',
+    money: { contract_total: '3000000', outstanding: '1500000', dp_paid: true, all_paid: false },
+    video_stages: { SIAP_PRODUKSI: 1 },
+    videos: [videoFixture()],
+    milestones: [],
+    tasks: [],
+    completed_at: null,
+    completed_by: null,
+    cancelled_at: null,
+    created_at: '2026-01-02T03:00:00Z',
+    updated_at: '2026-01-02T03:00:00Z',
+    version: 1,
+    ...overrides,
+  };
+}
+
+export function previewFixture(overrides: Partial<ClientPreview> = {}): ClientPreview {
+  return {
+    id: PREVIEW_ID,
+    video_id: VIDEO_ID,
+    asset_version_id: ASSET_VERSION_ID,
+    version_number: 1,
+    status: 'READY',
+    error_code: null,
+    size_bytes: 734003,
+    requested_by: CREATIVE_REF,
+    created_at: '2026-01-03T03:00:00Z',
+    updated_at: '2026-01-03T03:05:00Z',
+    ...overrides,
+  };
+}
+
+export function overrideFixture(overrides: Partial<ClientOverride> = {}): ClientOverride {
+  return {
+    id: OVERRIDE_ID,
+    client_project_id: CLIENT_PROJECT_ID,
+    video_id: VIDEO_ID,
+    kind: 'START_PRODUCTION_BEFORE_DP',
+    reason: 'Klien sudah transfer, bukti menyusul.',
+    granted_by: OWNER_REF,
+    granted_at: '2026-01-02T05:00:00Z',
+    consumed_at: null,
+    ...overrides,
   };
 }

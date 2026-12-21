@@ -108,6 +108,13 @@ export const NAV_MODULES: readonly NavModule[] = [
     requires: { clientUnitAnyOf: [PERMISSIONS.clientsSummaryRead] },
     children: [
       {
+        // The project board shows names, stages and dates to every summary reader; money only to invoice readers.
+        key: 'client-projects',
+        label: 'Proyek',
+        href: '/clients/projects',
+        requires: { clientUnitAnyOf: [PERMISSIONS.clientsSummaryRead] },
+      },
+      {
         key: 'client-quotes',
         label: 'Penawaran',
         href: '/clients/quotes',

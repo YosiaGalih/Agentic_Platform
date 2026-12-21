@@ -1525,3 +1525,158 @@ export interface QuoteContentInput {
   valid_until: string | null;
   lines: QuoteLineInput[];
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Client projects, videos, milestones, overrides and previews (docs/phase-4/DESIGN.md sections 5.5 to 5.11, 12).
+// Every stage comes from the API (derived from money and studio status); the page never computes one.
+
+export type ProjectStage =
+  | 'MENUNGGU_DP'
+  | 'SIAP_PRODUKSI'
+  | 'PRODUKSI'
+  | 'REVIEW'
+  | 'DISETUJUI'
+  | 'MENUNGGU_PELUNASAN'
+  | 'SIAP_KIRIM'
+  | 'TERKIRIM'
+  | 'SELESAI'
+  | 'DIBATALKAN';
+export type VideoStage = 'MENUNGGU_DP' | 'SIAP_PRODUKSI' | 'PRODUKSI' | 'REVIEW' | 'DISETUJUI' | 'TERKIRIM';
+export type ProjectLifecycle = 'OPEN' | 'COMPLETED' | 'CANCELLED';
+export type OverrideKind = 'START_PRODUCTION_BEFORE_DP' | 'REVISION_BEYOND_ALLOWANCE' | 'DELIVER_BEFORE_PAYMENT';
+export type PreviewStatus = 'QUEUED' | 'READY' | 'FAILED';
+
+export interface RevisionUsage {
+  allowance: number;
+  /** Rounds the client asked for. */
+  used: number;
+  /** Rounds the team made on its own; they do not use the allowance. */
+  internal: number;
+}
+
+export interface StudioProjectRef {
+  id: string;
+  status: string;
+}
+
+export interface ProjectVideo {
+  id: string;
+  sequence: number;
+  code: string;
+  title: string;
+  stage: VideoStage;
+  studio_project: StudioProjectRef | null;
+  revisions: RevisionUsage;
+  version: number;
+}
+
+export interface Milestone {
+  id: string;
+  title: string;
+  due_on: string;
+  done_at: string | null;
+  overdue: boolean;
+  version: number;
+}
+
+export interface ProjectTaskRef {
+  id: string;
+  title: string;
+  status: string;
+}
+
+/** `contact_name`, `phone` and `email` are null without clients.read. */
+export interface ProjectClient {
+  id: string;
+  display_name: string;
+  contact_name: string | null;
+  phone: string | null;
+  email: string | null;
+}
+
+/** `contract_total` and `outstanding` are null without clients.invoices.read. */
+export interface ProjectMoney {
+  contract_total: string | null;
+  outstanding: string | null;
+  dp_paid: boolean;
+  all_paid: boolean;
+}
+
+export interface ProjectCard {
+  id: string;
+  business_unit_id: string;
+  code: string;
+  title: string;
+  client: ClientRef;
+  lifecycle: ProjectLifecycle;
+  stage: ProjectStage;
+  delivery_due: string;
+  overdue: boolean;
+  milestones_overdue: number;
+  dp_paid: boolean;
+  /** Null without clients.invoices.read. */
+  outstanding: string | null;
+  video_stages: Partial<Record<VideoStage, number>>;
+  videos: ProjectVideo[];
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+export interface ClientProject {
+  id: string;
+  business_unit_id: string;
+  code: string;
+  title: string;
+  client: ProjectClient;
+  lifecycle: ProjectLifecycle;
+  stage: ProjectStage;
+  delivery_due: string;
+  overdue: boolean;
+  milestones_overdue: number;
+  contract_total: string | null;
+  money: ProjectMoney;
+  video_stages: Partial<Record<VideoStage, number>>;
+  videos: ProjectVideo[];
+  milestones: Milestone[];
+  tasks: ProjectTaskRef[];
+  completed_at: string | null;
+  completed_by: UserRef | null;
+  cancelled_at: string | null;
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+export interface ClientOverride {
+  id: string;
+  client_project_id: string;
+  video_id: string;
+  kind: OverrideKind;
+  reason: string;
+  granted_by: UserRef;
+  granted_at: string;
+  consumed_at: string | null;
+}
+
+export interface ClientPreview {
+  id: string;
+  video_id: string;
+  asset_version_id: string;
+  version_number: number;
+  status: PreviewStatus;
+  error_code: string | null;
+  size_bytes: number | null;
+  requested_by: UserRef | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** What the studio knows about a project's client video; the details are null without clients.summary.read. */
+export interface StudioClientLink {
+  linked: boolean;
+  client_project_id: string | null;
+  video_id: string | null;
+  code: string | null;
+  revisions: RevisionUsage | null;
+}

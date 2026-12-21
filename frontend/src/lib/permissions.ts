@@ -47,6 +47,9 @@ export const PERMISSIONS = {
   clientsQuotesEdit: 'clients.quotes.edit',
   clientsQuotesApprove: 'clients.quotes.approve',
   clientsRateCardManage: 'clients.rate_card.manage',
+  clientsPreviewsDownload: 'clients.previews.download',
+  clientsInvoicesRead: 'clients.invoices.read',
+  clientsOverridesGrant: 'clients.overrides.grant',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -173,4 +176,19 @@ export function canApproveQuotes(me: Me | null | undefined, businessUnitId?: str
 
 export function canManageClientSettings(me: Me | null | undefined, businessUnitId?: string): boolean {
   return clientCan(me, PERMISSIONS.clientsRateCardManage, businessUnitId);
+}
+
+/** Sales/CS, Creative Operators and the Owner save a client video's watermarked preview. */
+export function canDownloadPreviews(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsPreviewsDownload, businessUnitId);
+}
+
+/** The Owner's exceptions to the production, revision and final-file gates (step-up and a reason). */
+export function canGrantOverrides(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsOverridesGrant, businessUnitId);
+}
+
+/** Starting a video's studio work and asking again for a failed preview need creative.edit in the unit. */
+export function canEditCreativeIn(me: Me | null | undefined, businessUnitId: string): boolean {
+  return hasInBu(me, PERMISSIONS.creativeEdit, businessUnitId);
 }

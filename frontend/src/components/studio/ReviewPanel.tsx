@@ -8,7 +8,14 @@ import { formatDateTime } from '@/lib/format';
 import { usePaginatedList } from '@/lib/hooks';
 import { visibleText } from '@/lib/safeText';
 import { describeStudioError, formatMoment, momentOf } from '@/lib/studioFormat';
-import type { CreativeProject, DecisionResult, ReviewDecisionKind, Version, VersionComment } from '@/lib/types';
+import type {
+  CreativeProject,
+  DecisionResult,
+  ReviewDecisionKind,
+  StudioClientLink,
+  Version,
+  VersionComment,
+} from '@/lib/types';
 
 import { buttonClass, Chip, EmptyState, ErrorBanner, FieldHint, inputClass, labelClass, LoadingState, UntrustedText } from '../ui';
 import { DecisionDialog } from './DecisionDialog';
@@ -175,6 +182,7 @@ export function ReviewPanel({
   can,
   player,
   linksToSupersede,
+  clientLink,
   onDecided,
 }: {
   project: CreativeProject;
@@ -182,6 +190,7 @@ export function ReviewPanel({
   can: ProjectAbilities;
   player: RefObject<PlayerHandle | null>;
   linksToSupersede: number | undefined;
+  clientLink?: StudioClientLink | null;
   onDecided: (result: DecisionResult) => void;
 }) {
   const path = `/api/v1/creative-projects/${project.id}/versions/${version.id}/comments`;
@@ -242,6 +251,7 @@ export function ReviewPanel({
           version={version}
           revisionRound={project.revision_round}
           linksToSupersede={linksToSupersede}
+          clientLink={clientLink}
           onCancel={() => setDialog(null)}
           onDecided={(result) => {
             setDialog(null);
