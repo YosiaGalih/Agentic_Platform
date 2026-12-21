@@ -593,7 +593,8 @@ async def test_drafts_are_read_only_by_client_readers_of_the_tasks_unit(
     marketing = await member(
         harness, seed_user, business_units, "pemasaran", "marketing_operator", "CLIENT_SERVICES"
     )
-    assert error_of(await marketing.client.get(DRAFTS, params={"task_id": task["id"]})) == (403, "PERMISSION_DENIED")
+    denied = await marketing.client.get(DRAFTS, params={"task_id": task["id"]})
+    assert error_of(denied) == (403, "PERMISSION_DENIED")
     assert await last_denial(admin_db, marketing.user.id) == (
         "permission_denied",
         "client.draft.list",

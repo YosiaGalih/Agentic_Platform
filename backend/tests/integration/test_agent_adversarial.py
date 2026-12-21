@@ -1061,7 +1061,8 @@ async def test_client_text_reaches_the_model_escaped_and_cannot_ask_for_approval
         f"{rlo}PT Klien{tags}{breakout}"[:120],
     )
     async with admin_db.transaction():
-        # A submitted quote version never changes (a guard trigger); this test plays an attacker who got past it.
+        # A submitted quote version never changes (a guard trigger); this test plays an attacker who got
+        # past it.
         await admin_db.execute("SET LOCAL session_replication_role = replica")
         await admin_db.execute(
             "UPDATE app.client_quote_versions SET scope = $2 WHERE quote_id = (SELECT base_quote_id FROM "

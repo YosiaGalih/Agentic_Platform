@@ -5,6 +5,7 @@ import { visibleText } from './safeText';
 import { describeStudioError, own } from './studioFormat';
 import type {
   AgeBucket,
+  ClientMessageKind,
   ClientPaymentStatus,
   ClientStatus,
   DocumentScanStatus,
@@ -210,6 +211,15 @@ export const CLIENT_STATUS_LABELS: Record<ClientStatus, string> = {
   ARCHIVED: 'Diarsipkan',
 };
 
+/** What a drafted message is for (`draft_client_message`). */
+export const CLIENT_MESSAGE_KIND_LABELS: Record<ClientMessageKind, string> = {
+  QUOTE_COVER: 'Pengantar penawaran',
+  INVOICE_REMINDER: 'Pengingat invoice',
+  PROJECT_UPDATE: 'Kabar proyek',
+  PREVIEW_COVER: 'Pengantar preview',
+  CLARIFICATION: 'Pertanyaan klarifikasi',
+};
+
 export const CLIENT_STATUS_TONES: Record<ClientStatus, Tone> = {
   ACTIVE: 'success',
   ARCHIVED: 'neutral',
@@ -251,6 +261,10 @@ const CLIENT_ERRORS: Record<string, string> = {
   PROJECT_NOT_FINISHED: 'Proyek baru bisa ditutup setelah semua video disetujui dan semua invoice lunas.',
   TOO_MANY_MILESTONES: 'Satu proyek klien paling banyak 50 milestone.',
   TASK_ALREADY_LINKED: 'Task ini sudah tertaut ke proyek klien lain.',
+  NO_CLIENT_LINK: 'Task ini belum ditautkan ke klien.',
+  CLIENT_LINK_CHANGED: 'Tautan klien task ini berubah sejak agent membaca task. Jalankan agent lagi.',
+  NOT_A_MESSAGE: 'Draf intake tidak memiliki placeholder untuk diisi.',
+  INVOICE_VOIDED: 'Invoice ini sudah dibatalkan; pilih invoice lain.',
   // Invoices, payments, cancellation, refunds and reports (Tasks 11 to 14).
   QUOTE_NOT_ACCEPTED: 'Invoice hanya diterbitkan dari penawaran yang sudah diterima klien.',
   INVOICE_EXISTS: 'Penawaran ini sudah punya invoice jenis itu. Muat ulang halaman.',

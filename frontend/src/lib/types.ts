@@ -1880,3 +1880,33 @@ export interface ClientCards {
   receivables_overdue: number | null;
   milestones_overdue: number | null;
 }
+
+/** The client and project a task is linked to (GET/PUT /api/v1/client-task-links/{task_id}). */
+export interface TaskClientLink {
+  task_id: string;
+  client_id: string | null;
+  client_name: string | null;
+  client_project_id: string | null;
+  project_code: string | null;
+  project_title: string | null;
+}
+
+export type ClientDraftKind = 'INTAKE' | 'MESSAGE';
+export type ClientMessageKind = 'QUOTE_COVER' | 'INVOICE_REMINDER' | 'PROJECT_UPDATE' | 'PREVIEW_COVER' | 'CLARIFICATION';
+
+/** A draft an agent run wrote for the task's client. `content` is untrusted model output, shown as text. */
+export interface ClientDraft {
+  id: string;
+  kind: ClientDraftKind;
+  message_kind: ClientMessageKind | null;
+  content: Record<string, unknown>;
+  created_by_run_id: string;
+  created_at: string;
+}
+
+/** A message with the placeholders the reader may see filled in by the backend. */
+export interface FilledDraft {
+  text: string;
+  filled: string[];
+  unfilled: string[];
+}

@@ -981,3 +981,59 @@ test('Finance records the transfer and the cash-flow report shows the refund', a
   await page.goto('/clients/reports');
   await expect(page.getByTestId('cash-flow-row').filter({ hasText: rupiah(after.cash_in) })).toContainText(rupiah(after.refunds));
 });
+
+test('Sales links a task to the project; the orchestrator drafts an update that Sales fills and copies', async ({ page }) => {
+  expect(clientProjectId).not.toBeNull();
+  expect(video).not.toBeNull();
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await signIn(page, 'sales@kbt.test', 'Sales Demo');
+
+  await page.goto('/tasks');
+  await page.locator('#task-bu').selectOption({ label: 'Client Video Services' });
+  await page.locator('#task-title').fill(`E2E kabar proyek ${STAMP}`);
+  const created = waitForPost(page, '/api/v1/tasks');
+  await page.getByRole('button', { name: 'Simpan draft' }).click();
+  const createdResponse = await created;
+  expect(createdResponse.status()).toBe(201);
+  const taskId = ((await createdResponse.json()) as { id: string }).id;
+
+  // A task is linked to the client first, then to one of its open projects.
+  await page.goto(`/tasks/${taskId}`);
+  const linkPanel = page.getByRole('region', { name: 'Klien' });
+  await expect(linkPanel.getByText('Task ini belum ditautkan ke klien.')).toBeVisible();
+  await linkPanel.getByLabel('Klien').selectOption({ label: CLIENT_NAME });
+  await linkPanel.getByRole('button', { name: 'Tautkan klien' }).click();
+  await linkPanel.getByLabel('Proyek').selectOption(clientProjectId ?? '');
+  await linkPanel.getByRole('button', { name: 'Tautkan proyek' }).click();
+  await expect(linkPanel.getByText(projectCode, { exact: false })).toBeVisible();
+
+  // The scripted provider drafts a project update: fixed text with placeholders, nothing sent.
+  const form = page.getByTestId('start-run');
+  await form.getByRole('radio', { name: /Rencana & eksekusi/ }).check();
+  const started = waitForPost(page, '/api/v1/agent-runs');
+  await form.getByRole('button', { name: 'Jalankan AI Orchestrator' }).click();
+  const runId = ((await (await started).json()) as { id: string }).id;
+  await page.waitForURL((url) => url.pathname === `/agents/runs/${runId}`);
+  await expect(page.getByTestId('run-status')).toHaveText('Selesai', { timeout: 60_000 });
+
+  await page.goto(`/tasks/${taskId}`);
+  const drafts = page.getByRole('region', { name: 'Draf untuk klien' });
+  await expect(drafts.getByText('Kabar proyek')).toBeVisible();
+  await expect(drafts.getByText(/menargetkan pengiriman pada \{\{tenggat\}\}/)).toBeVisible();
+  await drafts.getByLabel('Video').selectOption(video?.id ?? '');
+  const filled = page.waitForResponse(
+    (response) => response.request().method() === 'POST' && /\/api\/v1\/client-drafts\/[^/]+\/fill$/.test(new URL(response.url()).pathname),
+  );
+  await drafts.getByRole('button', { name: 'Isi placeholder' }).click();
+  const fillResponse = await filled;
+  expect(fillResponse.status()).toBe(200);
+  expect(fillResponse.request().postDataJSON()).toEqual({ video_id: video?.id });
+  const result = (await fillResponse.json()) as { text: string; unfilled: string[] };
+  expect(result.text).toContain(`Halo ${CLIENT_NAME},`);
+  expect(result.text).not.toContain('{{');
+  expect(result.unfilled).toEqual([]);
+
+  await drafts.getByRole('button', { name: 'Salin teks' }).click();
+  await expect(drafts.getByText('Teks disalin. Periksa lalu kirim sendiri.')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(result.text);
+});
