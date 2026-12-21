@@ -63,6 +63,7 @@ klik **Masuk dengan SSO**, pilih user di form dev IdP, centang/kosongkan **Simul
 | `admin@kbt.test` | Administrator | GLOBAL | ya |
 | `stock@kbt.test` | Stock operator | `STOCK_VIDEO` | tidak |
 | `client@kbt.test` | Creative operator | `CLIENT_SERVICES` | tidak |
+| `sales@kbt.test` | Sales/CS | `CLIENT_SERVICES` | tidak |
 | `kopi@kbt.test` | Marketing operator | `KOPI_RETAIL` | tidak |
 | `finance@kbt.test` | Finance | GLOBAL | tidak |
 | `auditor@kbt.test` | Viewer/Auditor | GLOBAL | tidak |

@@ -216,3 +216,77 @@ async def test_0005_adds_only_stock_objects_and_rolls_back(scratch_database: Tes
     await asyncio.to_thread(run_migrations, url, "0004_review_after_failed_render", downgrade=True)
     assert await _app_objects(admin) == before_objects
     assert await _schema_of(admin) == before
+
+
+PHASE2_TABLES_0006_EXTENDS = {"review_decisions", "project_reopenings", "delivery_links", "media_jobs"}
+
+
+def _added(after: dict[str, Any], before: dict[str, Any], key: str) -> set[tuple[str, str]]:
+    return {row[:2] for row in set(after[key]) - set(before[key])}
+
+
+def _removed(after: dict[str, Any], before: dict[str, Any], key: str) -> set[tuple[str, str]]:
+    return {row[:2] for row in set(before[key]) - set(after[key])}
+
+
+async def test_0006_adds_client_objects_and_rolls_back(scratch_database: TestDatabase) -> None:
+    """The client migration leaves every Phase 0-3 table as it was, except four Phase 2 tables that gain
+    exactly the columns and constraints of section 8 (who asked for a revision, the override of a delivery
+    link, the new media job kinds), and its downgrade leaves the schema exactly as 0005 left it."""
+    url, admin = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0005_stock_video")
+    before = await _schema_of(admin)
+    before_objects = await _app_objects(admin)
+    untouched = set(before["tables"]) - PHASE2_TABLES_0006_EXTENDS
+    before_untouched = await _schema_of(admin, untouched)
+    before_extended = await _schema_of(admin, PHASE2_TABLES_0006_EXTENDS)
+
+    await asyncio.to_thread(run_migrations, url, "0006_client_services")
+    assert await _schema_of(admin, untouched) == before_untouched
+    extended = await _schema_of(admin, PHASE2_TABLES_0006_EXTENDS)
+    assert _added(extended, before_extended, "columns") == {
+        ("delivery_links", "client_override_id"),
+        ("project_reopenings", "client_requested"),
+        ("review_decisions", "client_requested"),
+    }
+    assert _removed(extended, before_extended, "columns") == set()
+    assert _removed(extended, before_extended, "constraints") == {("app.media_jobs", "media_jobs_kind_check")}
+    assert _added(extended, before_extended, "constraints") == {
+        ("app.media_jobs", "media_jobs_kind_check"),
+        ("app.delivery_links", "uq_delivery_links_client_override"),
+        ("app.delivery_links", "fk_delivery_links_client_override_same_unit"),
+    }
+    assert _removed(extended, before_extended, "indexes") == set()
+    assert _added(extended, before_extended, "indexes") == {
+        ("delivery_links", "uq_delivery_links_client_override")
+    }
+    assert extended["policies"] == before_extended["policies"]
+    assert _removed(extended, before_extended, "privileges") == set()
+    new_columns = {"client_override_id", "client_requested"}
+    assert all(
+        row[2] in new_columns for row in set(extended["privileges"]) - set(before_extended["privileges"])
+    )
+
+    added = await _app_objects(admin) - before_objects
+    assert added >= {
+        "clients",
+        "client_quotes",
+        "client_invoices",
+        "client_payments",
+        "client_refunds",
+        "document_counters",
+        "client_agent_drafts",
+        "client_task_links",
+        "client_changed_columns",
+        "guard_client_invoice_update",
+        "guard_document_counter_update",
+    }
+    assert all(
+        name == "clients"
+        or name.startswith(("client_", "document_counters", "guard_client_", "guard_document_"))
+        for name in added
+    ), added
+
+    await asyncio.to_thread(run_migrations, url, "0005_stock_video", downgrade=True)
+    assert await _app_objects(admin) == before_objects
+    assert await _schema_of(admin) == before

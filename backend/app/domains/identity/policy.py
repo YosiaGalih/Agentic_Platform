@@ -60,6 +60,24 @@ class Permission(StrEnum):
     STOCK_ROYALTIES_READ = "stock.royalties.read"
     STOCK_ROYALTIES_IMPORT = "stock.royalties.import"
     STOCK_ROYALTIES_APPROVE = "stock.royalties.approve"
+    # Phase 4: client video services (docs/phase-4/DESIGN.md section 9).
+    CLIENTS_SUMMARY_READ = "clients.summary.read"
+    CLIENTS_READ = "clients.read"
+    CLIENTS_EDIT = "clients.edit"
+    CLIENTS_QUOTES_EDIT = "clients.quotes.edit"
+    CLIENTS_QUOTES_APPROVE = "clients.quotes.approve"
+    CLIENTS_RATE_CARD_MANAGE = "clients.rate_card.manage"
+    CLIENTS_PREVIEWS_DOWNLOAD = "clients.previews.download"
+    CLIENTS_INVOICES_READ = "clients.invoices.read"
+    CLIENTS_INVOICES_ISSUE = "clients.invoices.issue"
+    CLIENTS_INVOICES_VOID = "clients.invoices.void"
+    CLIENTS_PAYMENTS_RECORD = "clients.payments.record"
+    CLIENTS_PAYMENTS_VERIFY = "clients.payments.verify"
+    CLIENTS_REFUNDS_REQUEST = "clients.refunds.request"
+    CLIENTS_REFUNDS_APPROVE = "clients.refunds.approve"
+    CLIENTS_PROJECTS_CANCEL = "clients.projects.cancel"
+    CLIENTS_REPORTS_READ = "clients.reports.read"
+    CLIENTS_OVERRIDES_GRANT = "clients.overrides.grant"
 
 
 @dataclass(frozen=True)
@@ -234,6 +252,67 @@ PERMISSIONS: Mapping[Permission, PermissionDefinition] = MappingProxyType(
                 PermissionScope.BUSINESS_UNIT,
                 "Approve, reject or void royalty postings (requires recent MFA).",
             ),
+            *(
+                PermissionDefinition(code, PermissionScope.BUSINESS_UNIT, description)
+                for code, description in (
+                    (
+                        Permission.CLIENTS_SUMMARY_READ,
+                        "View client project summaries: client display name, titles, videos, deadlines, "
+                        "stages and revisions used; no contacts and no money.",
+                    ),
+                    (
+                        Permission.CLIENTS_READ,
+                        "View full client records, including contacts, and client projects.",
+                    ),
+                    (
+                        Permission.CLIENTS_EDIT,
+                        "Create and edit clients, client projects, videos and milestones.",
+                    ),
+                    (
+                        Permission.CLIENTS_QUOTES_EDIT,
+                        "Draft and submit quotes, mark them sent and record the client's answer.",
+                    ),
+                    (Permission.CLIENTS_QUOTES_APPROVE, "Approve or reject quotes (requires recent MFA)."),
+                    (
+                        Permission.CLIENTS_RATE_CARD_MANAGE,
+                        "Manage the rate card, document profile and bank account "
+                        "(activation requires recent MFA).",
+                    ),
+                    (
+                        Permission.CLIENTS_PREVIEWS_DOWNLOAD,
+                        "Download watermarked preview copies for clients.",
+                    ),
+                    (Permission.CLIENTS_INVOICES_READ, "View client invoices, receipts and amounts owed."),
+                    (Permission.CLIENTS_INVOICES_ISSUE, "Issue client invoices from accepted quotes."),
+                    (
+                        Permission.CLIENTS_INVOICES_VOID,
+                        "Void client invoices without payments (requires recent MFA).",
+                    ),
+                    (Permission.CLIENTS_PAYMENTS_RECORD, "Record client payments and upload their proofs."),
+                    (
+                        Permission.CLIENTS_PAYMENTS_VERIFY,
+                        "Verify, reject or reverse payments recorded by someone else (requires recent MFA).",
+                    ),
+                    (
+                        Permission.CLIENTS_REFUNDS_REQUEST,
+                        "Request refunds for cancelled projects and record transfers.",
+                    ),
+                    (
+                        Permission.CLIENTS_REFUNDS_APPROVE,
+                        "Approve or reject refunds before money is sent (requires recent MFA).",
+                    ),
+                    (Permission.CLIENTS_PROJECTS_CANCEL, "Cancel client projects (requires recent MFA)."),
+                    (
+                        Permission.CLIENTS_REPORTS_READ,
+                        "View receivables, cash in/out and quote pipeline reports.",
+                    ),
+                    (
+                        Permission.CLIENTS_OVERRIDES_GRANT,
+                        "Grant one-time overrides of the production, revision and delivery gates "
+                        "(requires recent MFA).",
+                    ),
+                )
+            ),
         )
     }
 )
@@ -308,6 +387,36 @@ _STOCK_WORKER = frozenset(
 )
 _STOCK_FINANCE = frozenset({Permission.STOCK_ROYALTIES_READ, Permission.STOCK_ROYALTIES_APPROVE})
 _STOCK_VIEWER = frozenset({Permission.STOCK_READ, Permission.STOCK_ROYALTIES_READ})
+# Phase 4: client data and money belong to Sales/CS, Finance and the Owner (docs/phase-4/DESIGN.md section 9).
+_CLIENTS_ALL = frozenset(p for p in Permission if p.value.startswith("clients."))
+_CLIENTS_SUMMARY = frozenset({Permission.CLIENTS_SUMMARY_READ})
+_CLIENTS_SALES = frozenset(
+    {
+        Permission.CLIENTS_SUMMARY_READ,
+        Permission.CLIENTS_READ,
+        Permission.CLIENTS_EDIT,
+        Permission.CLIENTS_QUOTES_EDIT,
+        Permission.CLIENTS_PREVIEWS_DOWNLOAD,
+        Permission.CLIENTS_INVOICES_READ,
+        Permission.CLIENTS_INVOICES_ISSUE,
+        Permission.CLIENTS_PAYMENTS_RECORD,
+    }
+)
+_CLIENTS_FINANCE = frozenset(
+    {
+        Permission.CLIENTS_SUMMARY_READ,
+        Permission.CLIENTS_READ,
+        Permission.CLIENTS_INVOICES_READ,
+        Permission.CLIENTS_INVOICES_ISSUE,
+        Permission.CLIENTS_INVOICES_VOID,
+        Permission.CLIENTS_PAYMENTS_RECORD,
+        Permission.CLIENTS_PAYMENTS_VERIFY,
+        Permission.CLIENTS_REFUNDS_REQUEST,
+        Permission.CLIENTS_REPORTS_READ,
+    }
+)
+# Those who make client videos see the project summary and can hand out watermarked previews.
+_CLIENTS_PRODUCER = frozenset({Permission.CLIENTS_SUMMARY_READ, Permission.CLIENTS_PREVIEWS_DOWNLOAD})
 
 ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
     {
@@ -325,11 +434,12 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
             RoleDefinition(
                 RoleCode.ADMINISTRATOR,
                 "Administrator",
-                "Configures modules and users; cannot grant privileged roles.",
+                "Configures modules and users; cannot grant privileged roles; sees client summaries only.",
                 requires_mfa=True,
                 global_only=False,
                 privileged=True,
-                permissions=frozenset(Permission) - {Permission.ROLES_ASSIGN_PRIVILEGED},
+                permissions=(frozenset(Permission) - {Permission.ROLES_ASSIGN_PRIVILEGED} - _CLIENTS_ALL)
+                | _CLIENTS_SUMMARY,
             ),
             RoleDefinition(
                 RoleCode.CREATIVE_OPERATOR,
@@ -338,7 +448,7 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 requires_mfa=False,
                 global_only=False,
                 privileged=False,
-                permissions=_OPERATOR | _MEDIA_PRODUCER,
+                permissions=_OPERATOR | _MEDIA_PRODUCER | _CLIENTS_PRODUCER,
             ),
             RoleDefinition(
                 RoleCode.STOCK_OPERATOR,
@@ -365,7 +475,7 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 requires_mfa=False,
                 global_only=False,
                 privileged=False,
-                permissions=_OPERATOR | {Permission.CLIENT_MESSAGES_SEND},
+                permissions=_OPERATOR | {Permission.CLIENT_MESSAGES_SEND} | _CLIENTS_SALES,
             ),
             RoleDefinition(
                 RoleCode.FINANCE,
@@ -376,7 +486,8 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 privileged=False,
                 permissions=frozenset({Permission.OFFICE_OVERVIEW_READ, Permission.TASKS_READ})
                 | _AGENT_OBSERVER
-                | _STOCK_FINANCE,
+                | _STOCK_FINANCE
+                | _CLIENTS_FINANCE,
             ),
             RoleDefinition(
                 RoleCode.VIEWER_AUDITOR,
@@ -390,7 +501,8 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 )
                 | _AGENT_OBSERVER
                 | _MEDIA_VIEWER
-                | _STOCK_VIEWER,
+                | _STOCK_VIEWER
+                | _CLIENTS_SUMMARY,
             ),
         )
     }

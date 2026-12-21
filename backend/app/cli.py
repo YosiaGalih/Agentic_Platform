@@ -46,6 +46,7 @@ DEV_USERS: tuple[tuple[str, str, RoleCode, str | None], ...] = (
     ("admin@kbt.test", "Admin Demo", RoleCode.ADMINISTRATOR, None),
     ("stock@kbt.test", "Stock Operator Demo", RoleCode.STOCK_OPERATOR, "STOCK_VIDEO"),
     ("client@kbt.test", "Client Creative Demo", RoleCode.CREATIVE_OPERATOR, "CLIENT_SERVICES"),
+    ("sales@kbt.test", "Sales Demo", RoleCode.SALES_CS, "CLIENT_SERVICES"),
     ("kopi@kbt.test", "Kopi Marketing Demo", RoleCode.MARKETING_OPERATOR, "KOPI_RETAIL"),
     ("finance@kbt.test", "Finance Demo", RoleCode.FINANCE, None),
     ("auditor@kbt.test", "Auditor Demo", RoleCode.VIEWER_AUDITOR, None),

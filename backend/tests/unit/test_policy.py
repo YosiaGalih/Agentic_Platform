@@ -46,18 +46,65 @@ STOCK_ALL = {
 STOCK_WORKER = {P.STOCK_READ, P.STOCK_EDIT, P.STOCK_ROYALTIES_READ, P.STOCK_ROYALTIES_IMPORT}
 STOCK_FINANCE = {P.STOCK_ROYALTIES_READ, P.STOCK_ROYALTIES_APPROVE}
 STOCK_VIEWER = {P.STOCK_READ, P.STOCK_ROYALTIES_READ}
+# Phase 4 (docs/phase-4/DESIGN.md section 9).
+CLIENTS_ALL = {
+    P.CLIENTS_SUMMARY_READ,
+    P.CLIENTS_READ,
+    P.CLIENTS_EDIT,
+    P.CLIENTS_QUOTES_EDIT,
+    P.CLIENTS_QUOTES_APPROVE,
+    P.CLIENTS_RATE_CARD_MANAGE,
+    P.CLIENTS_PREVIEWS_DOWNLOAD,
+    P.CLIENTS_INVOICES_READ,
+    P.CLIENTS_INVOICES_ISSUE,
+    P.CLIENTS_INVOICES_VOID,
+    P.CLIENTS_PAYMENTS_RECORD,
+    P.CLIENTS_PAYMENTS_VERIFY,
+    P.CLIENTS_REFUNDS_REQUEST,
+    P.CLIENTS_REFUNDS_APPROVE,
+    P.CLIENTS_PROJECTS_CANCEL,
+    P.CLIENTS_REPORTS_READ,
+    P.CLIENTS_OVERRIDES_GRANT,
+}
+CLIENTS_SALES = {
+    P.CLIENTS_SUMMARY_READ,
+    P.CLIENTS_READ,
+    P.CLIENTS_EDIT,
+    P.CLIENTS_QUOTES_EDIT,
+    P.CLIENTS_PREVIEWS_DOWNLOAD,
+    P.CLIENTS_INVOICES_READ,
+    P.CLIENTS_INVOICES_ISSUE,
+    P.CLIENTS_PAYMENTS_RECORD,
+}
+CLIENTS_FINANCE = {
+    P.CLIENTS_SUMMARY_READ,
+    P.CLIENTS_READ,
+    P.CLIENTS_INVOICES_READ,
+    P.CLIENTS_INVOICES_ISSUE,
+    P.CLIENTS_INVOICES_VOID,
+    P.CLIENTS_PAYMENTS_RECORD,
+    P.CLIENTS_PAYMENTS_VERIFY,
+    P.CLIENTS_REFUNDS_REQUEST,
+    P.CLIENTS_REPORTS_READ,
+}
 EXPECTED = {
     RoleCode.OWNER: set(Permission),
-    RoleCode.ADMINISTRATOR: set(Permission) - {P.ROLES_ASSIGN_PRIVILEGED},
-    RoleCode.CREATIVE_OPERATOR: OPERATOR | MEDIA_PRODUCER,
+    # Phase 4: Administrator no longer gets every permission; client data and money stay with Sales/CS,
+    # Finance and the Owner (docs/phase-4/DESIGN.md section 9).
+    RoleCode.ADMINISTRATOR: (set(Permission) - {P.ROLES_ASSIGN_PRIVILEGED} - CLIENTS_ALL)
+    | {P.CLIENTS_SUMMARY_READ},
+    RoleCode.CREATIVE_OPERATOR: OPERATOR
+    | MEDIA_PRODUCER
+    | {P.CLIENTS_SUMMARY_READ, P.CLIENTS_PREVIEWS_DOWNLOAD},
     RoleCode.STOCK_OPERATOR: OPERATOR | MEDIA_PRODUCER | STOCK_WORKER,
     RoleCode.MARKETING_OPERATOR: OPERATOR | {P.SOCIAL_POSTS_PUBLISH} | MEDIA_VIEWER,
-    RoleCode.SALES_CS: OPERATOR | {P.CLIENT_MESSAGES_SEND},
-    RoleCode.FINANCE: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ} | OBSERVER | STOCK_FINANCE,
+    RoleCode.SALES_CS: OPERATOR | {P.CLIENT_MESSAGES_SEND} | CLIENTS_SALES,
+    RoleCode.FINANCE: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ} | OBSERVER | STOCK_FINANCE | CLIENTS_FINANCE,
     RoleCode.VIEWER_AUDITOR: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.AUDIT_READ}
     | OBSERVER
     | MEDIA_VIEWER
-    | STOCK_VIEWER,
+    | STOCK_VIEWER
+    | {P.CLIENTS_SUMMARY_READ},
 }
 UNIT_A, UNIT_B, UNIT_C = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
 NOW = datetime(2026, 12, 11, tzinfo=UTC)
@@ -203,3 +250,63 @@ def test_stock_approval_is_separate_from_editing() -> None:
             continue
         assert not {P.STOCK_EDIT, P.STOCK_APPROVE} <= role.permissions, code
         assert not {P.STOCK_ROYALTIES_IMPORT, P.STOCK_ROYALTIES_APPROVE} <= role.permissions, code
+
+
+# Phase 4: every cell of the client matrix (docs/phase-4/DESIGN.md section 9), allowed and denied.
+_O, _A, _S, _F, _C, _V = (
+    RoleCode.OWNER,
+    RoleCode.ADMINISTRATOR,
+    RoleCode.SALES_CS,
+    RoleCode.FINANCE,
+    RoleCode.CREATIVE_OPERATOR,
+    RoleCode.VIEWER_AUDITOR,
+)
+CLIENTS_MATRIX = {
+    P.CLIENTS_SUMMARY_READ: {_O, _A, _S, _F, _C, _V},
+    P.CLIENTS_READ: {_O, _S, _F},
+    P.CLIENTS_EDIT: {_O, _S},
+    P.CLIENTS_QUOTES_EDIT: {_O, _S},
+    P.CLIENTS_QUOTES_APPROVE: {_O},
+    P.CLIENTS_RATE_CARD_MANAGE: {_O},
+    P.CLIENTS_PREVIEWS_DOWNLOAD: {_O, _S, _C},
+    P.CLIENTS_INVOICES_READ: {_O, _S, _F},
+    P.CLIENTS_INVOICES_ISSUE: {_O, _S, _F},
+    P.CLIENTS_INVOICES_VOID: {_O, _F},
+    P.CLIENTS_PAYMENTS_RECORD: {_O, _S, _F},
+    P.CLIENTS_PAYMENTS_VERIFY: {_O, _F},
+    P.CLIENTS_REFUNDS_REQUEST: {_O, _F},
+    P.CLIENTS_REFUNDS_APPROVE: {_O},
+    P.CLIENTS_PROJECTS_CANCEL: {_O},
+    P.CLIENTS_REPORTS_READ: {_O, _F},
+    P.CLIENTS_OVERRIDES_GRANT: {_O},
+}
+
+
+def test_client_matrix_covers_every_client_permission() -> None:
+    assert set(CLIENTS_MATRIX) == CLIENTS_ALL
+    assert {p for p in Permission if p.value.startswith("clients.")} == CLIENTS_ALL
+
+
+@pytest.mark.parametrize("permission", sorted(CLIENTS_MATRIX))
+@pytest.mark.parametrize("role", sorted(RoleCode))
+def test_client_permission_cell(permission: Permission, role: RoleCode) -> None:
+    allowed = role in CLIENTS_MATRIX[permission]
+    assert (permission in ROLES[role].permissions) is allowed, (role, permission)
+
+
+def test_client_permissions_are_business_unit_scoped() -> None:
+    from app.domains.identity.policy import PermissionScope, permission_scope
+
+    for permission in CLIENTS_ALL:
+        assert permission_scope(permission) is PermissionScope.BUSINESS_UNIT, permission
+
+
+def test_administrator_sees_client_summaries_only() -> None:
+    admin = ROLES[RoleCode.ADMINISTRATOR].permissions
+    assert P.CLIENTS_SUMMARY_READ in admin
+    assert not (admin & (CLIENTS_ALL - {P.CLIENTS_SUMMARY_READ}))
+
+
+def test_sales_gets_no_creative_permissions() -> None:
+    # Sales/CS downloads previews through clients.previews.download, never through creative.read.
+    assert not (ROLES[RoleCode.SALES_CS].permissions & (MEDIA_PRODUCER | MEDIA_VIEWER))

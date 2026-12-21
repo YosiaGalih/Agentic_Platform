@@ -216,10 +216,10 @@ async def _clean_state(request: pytest.FixtureRequest) -> AsyncIterator[None]:
     try:
         # CASCADE also empties every agent table that references tasks/users (runs, steps, approvals,
         # events, ledger, jobs, notifications).
-        # media_jobs references no user or task: it is listed explicitly.
+        # media_jobs and document_counters reference no user or task: they are listed explicitly.
         await conn.execute(
             "TRUNCATE app.tasks, app.user_sessions, app.user_roles, app.users, app.worker_heartbeats, "
-            "app.media_jobs CASCADE"
+            "app.media_jobs, app.document_counters CASCADE"
         )
         await conn.execute(
             "UPDATE app.agent_controls SET all_runs_paused = false, reason = NULL, updated_by = NULL"
