@@ -25,7 +25,8 @@ One job, in order, each step failing closed:
    inputs once more, creates the project's output asset the first time (``RENDER_OUTPUT``, ``RENDERED``),
    adds the version with its inputs (``version_inputs``, with each input's source and licence note as they
    are now), marks the render SUCCEEDED, moves the project from QA to REVIEW, notifies whoever asked for the
-   render and appends the audit event.
+   render, queues the version's client preview when the project is linked to a client video (Phase 4,
+   ``RENDER_PREVIEW``) and appends the audit event.
 
 A render that fails at any point after the request ends FAILED or QA_FAILED with its code: no version, the
 project back to EDITING (back to REVIEW when its latest version is still undecided: the render was requested
@@ -70,6 +71,7 @@ from app.domains.creative.storyboard import (
     validate_storyboard,
 )
 from app.domains.media import magic
+from app.domains.media.client_previews import linked_video, queue_preview
 from app.domains.media.context import MediaContext, all_units, unit_context
 from app.domains.media.declarations import FORMATS
 from app.domains.media.errors import (
@@ -1103,6 +1105,19 @@ class RenderProcessor:
         project.version += 1
         project.updated_at = now
         await session.flush()
+        # A studio project linked to a client video: the version's watermarked preview (Phase 4, section
+        # 5.11), queued with the version. The project row is locked, so a link made meanwhile waits for this
+        # transaction and then queues the preview itself (ClientVideoService).
+        video_id = await linked_video(session, project.id)
+        if video_id is not None:
+            await queue_preview(
+                session,
+                business_unit_id=project.business_unit_id,
+                client_video_id=video_id,
+                asset_version_id=version.id,
+                requested_by=None,
+                now=now,
+            )
         await notify(
             session,
             business_unit_id=project.business_unit_id,

@@ -21,6 +21,7 @@ from app.domains.assets.uploads import UploadService
 from app.domains.audit.service import AuditWriter
 from app.domains.clients.clients import ClientService
 from app.domains.clients.overrides import OverrideService
+from app.domains.clients.previews import PreviewService
 from app.domains.clients.profile import ProfileService
 from app.domains.clients.project_service import ClientProjectService
 from app.domains.clients.quotes import QuoteService
@@ -101,6 +102,7 @@ class Services:
     client_projects: ClientProjectService
     client_videos: ClientVideoService
     client_overrides: OverrideService
+    client_previews: PreviewService
 
     @classmethod
     def build(
@@ -241,6 +243,7 @@ class Services:
             client_overrides=OverrideService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
+            client_previews=PreviewService(authorizer=authorizer, clock=clock, media_urls=media_urls),
         )
 
     async def aclose(self) -> None:

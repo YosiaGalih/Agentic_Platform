@@ -34,6 +34,7 @@ from app.domains.media.context import MediaContext
 from app.domains.media.errors import LeaseLost, TransientMediaError
 from app.domains.media.ingest import IngestProcessor
 from app.domains.media.jobs import ClaimedMediaJob, MediaJobKind
+from app.domains.media.preview import PreviewProcessor
 from app.domains.media.purge import PurgeService
 from app.domains.media.render import RenderProcessor
 from app.domains.media.scanner import ClamdClient
@@ -47,12 +48,13 @@ HEARTBEAT_INTERVAL_SECONDS = 5.0
 LEASE_RENEW_SECONDS = 60.0
 RECLAIM_INTERVAL_SECONDS = 60.0
 READINESS_TTL_SECONDS = 5.0
-SANDBOX_READY = (MediaJobKind.INGEST, MediaJobKind.RENDER, MediaJobKind.PURGE)
+SANDBOX_READY = (MediaJobKind.INGEST, MediaJobKind.RENDER, MediaJobKind.RENDER_PREVIEW, MediaJobKind.PURGE)
 PURGE_ONLY = (MediaJobKind.PURGE,)
 # What a job's target becomes when the job dies: its retries used up (transient) or a bug (buried).
 DEAD_JOB_CODES = {
     MediaJobKind.INGEST: ("INGEST_UNAVAILABLE", "INGEST_FAILED"),
     MediaJobKind.RENDER: ("RENDER_UNAVAILABLE", "RENDER_ERROR"),
+    MediaJobKind.RENDER_PREVIEW: ("PREVIEW_UNAVAILABLE", "PREVIEW_ERROR"),
 }
 
 _NOT_CODE = re.compile(r"[^A-Z0-9_]")
@@ -70,6 +72,7 @@ class MediaWorker:
         self.ctx = ctx
         self.ingest = IngestProcessor(ctx)
         self.render = RenderProcessor(ctx)
+        self.preview = PreviewProcessor(ctx)
         self.purge = PurgeService(ctx)
         self.breaker = CircuitBreaker(name="media")
         self._monotonic = monotonic
@@ -108,9 +111,10 @@ class MediaWorker:
             await session.commit()
 
     async def reclaim(self) -> None:
-        """Requeue the jobs of a worker that died (an upload or a render whose job used every attempt fails),
-        then fail the uploads and renders no job will finish: their job died and the failure that should have
-        followed did not happen (the worker stopped or the database failed in between)."""
+        """Requeue the jobs of a worker that died (an upload, a render or a client preview whose job used
+        every attempt fails), then fail the uploads, renders and previews no job will finish: their job died
+        and the failure that should have followed did not happen (the worker stopped or the database failed in
+        between)."""
         async with self.ctx.database.session() as session:
             expired = await jobs.reclaim_expired_media_leases(session, now=self.ctx.clock.now())
             await session.commit()
@@ -124,11 +128,14 @@ class MediaWorker:
         for unit_id, render_id in await self.render.stranded():
             log.warning("media_render_stranded", render_id=str(render_id))
             await self._fail_target(MediaJobKind.RENDER, unit_id, render_id, transient=True)
+        for unit_id, preview_id in await self.preview.stranded():
+            log.warning("media_preview_stranded", preview_id=str(preview_id))
+            await self._fail_target(MediaJobKind.RENDER_PREVIEW, unit_id, preview_id, transient=True)
 
     # ------------------------------------------------------------------ claiming
     async def ready_kinds(self) -> tuple[MediaJobKind, ...]:
-        """INGEST and RENDER need clamd, the sandbox and a safe spool; PURGE needs none. Cached for a few
-        seconds."""
+        """INGEST, RENDER and RENDER_PREVIEW need clamd, the sandbox and a safe spool; PURGE needs none.
+        Cached for a few seconds."""
         now = self._monotonic()
         if now >= self._ready_until:
             clamd_up = await self.ctx.clamd.ping()
@@ -211,6 +218,8 @@ class MediaWorker:
                 await self.ingest.handle(job)
             elif job.kind is MediaJobKind.RENDER:
                 await self.render.handle(job)
+            elif job.kind is MediaJobKind.RENDER_PREVIEW:
+                await self.preview.handle(job)
             elif job.kind is MediaJobKind.PURGE:
                 await self.purge.sweep()
                 async with self.ctx.database.session() as session:
@@ -244,7 +253,8 @@ class MediaWorker:
         self, kind: MediaJobKind, unit_id: uuid.UUID | None, target_id: uuid.UUID | None, *, transient: bool
     ) -> None:
         """Fail what a dead job was for: an upload's version is rejected, a render fails and its project goes
-        back to EDITING (to REVIEW while its latest version is undecided). PURGE jobs have no target."""
+        back to EDITING (to REVIEW while its latest version is undecided), a client preview fails. PURGE jobs
+        have no target."""
         codes = DEAD_JOB_CODES.get(kind)
         if codes is None or unit_id is None or target_id is None:
             return
@@ -252,8 +262,10 @@ class MediaWorker:
         try:
             if kind is MediaJobKind.INGEST:
                 await self.ingest.fail(business_unit_id=unit_id, version_id=target_id, code=code)
-            else:
+            elif kind is MediaJobKind.RENDER:
                 await self.render.fail(business_unit_id=unit_id, render_id=target_id, code=code)
+            else:
+                await self.preview.fail(business_unit_id=unit_id, preview_id=target_id, code=code)
         except Exception as exc:  # noqa: BLE001 - the next reclaim fails the target (``stranded``)
             log.error(
                 "media_fail_target_error", kind=kind.value, target_id=str(target_id), error=type(exc).__name__

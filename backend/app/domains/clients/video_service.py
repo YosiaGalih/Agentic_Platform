@@ -8,8 +8,10 @@ video's production in one of two ways:
 * ``link_studio_project``: an existing studio project of the same unit that no video has yet.
 Either needs an ``OPEN`` client project and the production gate (``gates.require_production``). A video links
 one studio project and a studio project one video, once (409 ``ALREADY_LINKED``); a studio project of another
-unit, or none, is 404. Audit ``client.video.studio_linked`` names the ids, whether the project was created and
-the override the gate used, if any.
+unit, or none, is 404. A studio project linked with a rendered current version gets that version's watermarked
+preview queued in the same transaction (section 5.11; later versions are queued by the media worker as it
+records them). Audit ``client.video.studio_linked`` names the ids, whether the project was created, the
+override the gate used and the preview queued, if any.
 """
 
 from __future__ import annotations
@@ -39,7 +41,10 @@ from app.domains.creative.projects import NewProject, ProjectService
 from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
+from app.domains.media.client_previews import queue_preview
 from app.infrastructure.models import (
+    Asset,
+    AssetVersion,
     Client,
     ClientOverride,
     ClientProject,
@@ -191,6 +196,17 @@ class ClientVideoService:
         except IntegrityError:
             # Another video linked the same studio project at the same time.
             raise _already_linked() from None
+        preview_id = None
+        current = await _rendered_current_version(session, studio.id)
+        if current is not None:
+            preview_id = await queue_preview(
+                session,
+                business_unit_id=project.business_unit_id,
+                client_video_id=video.id,
+                asset_version_id=current,
+                requested_by=None,
+                now=now,
+            )
         uow.record(
             project_event(
                 principal,
@@ -201,9 +217,26 @@ class ClientVideoService:
                     "creative_project_id": str(studio.id),
                     "created": created,
                     "override_id": None if override is None else str(override.id),
+                    "preview_id": None if preview_id is None else str(preview_id),
                 },
             )
         )
+
+
+async def _rendered_current_version(session: AsyncSession, studio_id: uuid.UUID) -> uuid.UUID | None:
+    """The current version of the studio project's output, when it is a clean render (the only kind an output
+    holds; checked all the same)."""
+    found = await session.scalar(
+        select(AssetVersion.id)
+        .join(Asset, Asset.current_version_id == AssetVersion.id)
+        .join(CreativeProject, CreativeProject.output_asset_id == Asset.id)
+        .where(
+            CreativeProject.id == studio_id,
+            AssetVersion.render_job_id.is_not(None),
+            AssetVersion.scan_status == "CLEAN",
+        )
+    )
+    return found if isinstance(found, uuid.UUID) else None
 
 
 async def _first_brief(

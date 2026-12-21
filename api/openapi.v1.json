@@ -3980,6 +3980,131 @@
         "title": "OverviewTotals",
         "type": "object"
       },
+      "PreviewListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PreviewListOut",
+        "type": "object"
+      },
+      "PreviewOut": {
+        "description": "A watermarked 720p copy of one version of the video, made by the media worker.",
+        "properties": {
+          "asset_version_id": {
+            "format": "uuid",
+            "title": "Asset Version Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it could not be made; set when FAILED.",
+            "title": "Error Code"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who asked again; null when queued by the system."
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when READY.",
+            "title": "Size Bytes"
+          },
+          "status": {
+            "enum": [
+              "QUEUED",
+              "READY",
+              "FAILED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version_number": {
+            "description": "The studio project's version it was made from.",
+            "title": "Version Number",
+            "type": "integer"
+          },
+          "video_id": {
+            "format": "uuid",
+            "title": "Video Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "video_id",
+          "asset_version_id",
+          "version_number",
+          "status",
+          "error_code",
+          "size_bytes",
+          "requested_by",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "PreviewOut",
+        "type": "object"
+      },
+      "PreviewRetry": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_version_id": {
+            "description": "A rendered version of the linked studio project whose preview is not QUEUED or READY.",
+            "format": "uuid",
+            "title": "Asset Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_version_id"
+        ],
+        "title": "PreviewRetry",
+        "type": "object"
+      },
       "ProjectCardOut": {
         "properties": {
           "business_unit_id": {
@@ -15437,6 +15562,188 @@
           }
         },
         "summary": "Link Studio Project",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-projects/{project_id}/videos/{video_id}/previews": {
+      "get": {
+        "description": "The video's watermarked previews, newest first (``clients.summary.read``).",
+        "operationId": "list_previews_api_v1_client_projects__project_id__videos__video_id__previews_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Video Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Previews",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-projects/{project_id}/videos/{video_id}/previews/retry": {
+      "post": {
+        "description": "Ask again for the preview of a rendered version of the linked studio project (``creative.edit``); the\nmedia worker makes it. A version whose preview is QUEUED or READY is 409 ``PREVIEW_EXISTS``.",
+        "operationId": "retry_preview_api_v1_client_projects__project_id__videos__video_id__previews_retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Video Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewRetry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry Preview",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-projects/{project_id}/videos/{video_id}/previews/{preview_id}/download-url": {
+      "post": {
+        "description": "A 5-minute URL that saves a READY preview as ``<video code>-PREVIEW-v<n>.mp4``\n(``clients.previews.download``; no payment needed). Audited; counts against the hourly URL quota.",
+        "operationId": "preview_download_url_api_v1_client_projects__project_id__videos__video_id__previews__preview_id__download_url_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Video Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "preview_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Preview Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedUrlOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Download Url",
         "tags": [
           "clients"
         ]

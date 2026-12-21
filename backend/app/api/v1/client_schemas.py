@@ -577,3 +577,32 @@ class OverrideOut(BaseModel):
 
 class OverrideListOut(BaseModel):
     items: list[OverrideOut]
+
+
+# ---------------------------------------------------------------------- previews
+PreviewStatusName = Literal["QUEUED", "READY", "FAILED"]
+
+
+class PreviewOut(BaseModel):
+    """A watermarked 720p copy of one version of the video, made by the media worker."""
+
+    id: uuid.UUID
+    video_id: uuid.UUID
+    asset_version_id: uuid.UUID
+    version_number: int = Field(description="The studio project's version it was made from.")
+    status: PreviewStatusName
+    error_code: str | None = Field(description="Why it could not be made; set when FAILED.")
+    size_bytes: int | None = Field(description="Set when READY.")
+    requested_by: UserRef | None = Field(description="Who asked again; null when queued by the system.")
+    created_at: datetime
+    updated_at: datetime
+
+
+class PreviewListOut(BaseModel):
+    items: list[PreviewOut]
+
+
+class PreviewRetry(RequestModel):
+    asset_version_id: uuid.UUID = Field(
+        description="A rendered version of the linked studio project whose preview is not QUEUED or READY."
+    )

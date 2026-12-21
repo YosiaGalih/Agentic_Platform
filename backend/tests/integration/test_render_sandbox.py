@@ -1,6 +1,8 @@
 """Renders in the media sandbox container with the real FFmpeg 9.1 (docs/phase-2/DESIGN.md sections 7 and 8),
 driven through the spool like the media worker drives it: a storyboard goes in and an MP4 that passes QA comes
-out, its pictures are where the plan puts them, and a render of black pictures fails QA.
+out, its pictures are where the plan puts them, and a render of black pictures fails QA. A render's client
+preview (docs/phase-4/DESIGN.md section 5.11) is a 720p copy as long as the render, with the watermark drawn
+over its middle.
 
 Needs the test services (``make test-services``): the ``kbt-test-sandbox`` container and its spool."""
 
@@ -12,7 +14,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from app.media_sandbox.protocol import JobLayout, JobResult
+from app.domains.media.preview import PREVIEW_INPUT, judged_preview, preview_steps
+from app.media_sandbox.protocol import PREVIEW_OUTPUT, JobLayout, JobResult
 
 from tests.support import media_files, sandbox
 from tests.support.render_steps import clip, crossfade, music, photo, scene, song, text
@@ -67,11 +70,13 @@ def qa_steps(profile: str, expected_duration_ms: int, still_ms: int) -> list[dic
     ]
 
 
-def frame(layout: JobLayout, seconds: str, width: int, height: int) -> list[list[Pixel]]:
-    """The picture of the render at ``seconds``, scaled down to ``width`` x ``height``: RGB rows, decoded in
-    the sandbox into the job's out/ and read here."""
+def frame(
+    layout: JobLayout, seconds: str, width: int, height: int, *, name: str = "render.mp4"
+) -> list[list[Pixel]]:
+    """The picture of the job's output ``name`` at ``seconds``, scaled down to ``width`` x ``height``: RGB
+    rows, decoded in the sandbox into the job's out/ and read here."""
     inside = f"/spool/{layout.output_dir.relative_to(sandbox.SPOOL_DIR)}"
-    name = f"frame_{seconds}.rgb"
+    picture = f"frame_{name}_{seconds}.rgb"
     decoded = sandbox.docker_exec(
         "/usr/local/bin/ffmpeg",
         "-nostdin",
@@ -80,7 +85,7 @@ def frame(layout: JobLayout, seconds: str, width: int, height: int) -> list[list
         "-ss",
         seconds,
         "-i",
-        f"{inside}/render.mp4",
+        f"{inside}/{name}",
         "-frames:v",
         "1",
         "-vf",
@@ -89,10 +94,10 @@ def frame(layout: JobLayout, seconds: str, width: int, height: int) -> list[list
         "rawvideo",
         "-pix_fmt",
         "rgb24",
-        f"{inside}/{name}",
+        f"{inside}/{picture}",
     )
     assert decoded.returncode == 0, decoded.stderr
-    data = layout.output(name).read_bytes()
+    data = layout.output(picture).read_bytes()
     assert len(data) == width * height * 3
     pixels = [(data[i], data[i + 1], data[i + 2]) for i in range(0, len(data), 3)]
     return [pixels[row * width : (row + 1) * width] for row in range(height)]
@@ -207,3 +212,63 @@ def test_a_render_of_black_pictures_fails_qa(jobs: list[JobLayout]) -> None:
     # blackdetect ends a black interval still open at the end of the file at the start of the last picture
     # (a FIXME in FFmpeg's own source): one frame short.
     assert analysis["black_ms"] == 2967
+
+
+def mean_difference(first: list[list[Pixel]], second: list[list[Pixel]], rows: range) -> float:
+    """The mean absolute difference of the colour values of two pictures of one size, over ``rows``."""
+    values = [
+        abs(one - other)
+        for row in rows
+        for left, right in zip(first[row], second[row], strict=True)
+        for one, other in zip(left, right, strict=True)
+    ]
+    return sum(values) / len(values)
+
+
+# Recorded on the test sandbox (FFmpeg 9.1) for this render at 72 x 128, twice: the watermark band differs
+# from the render by 14.0 (of 255) on average, the top band (no watermark: only the scaling and the lower
+# bitrate) by 0.1. The thresholds leave room on both sides.
+WATERMARK_MIN = 7.0
+NOISE_MAX = 2.0
+
+
+def test_a_render_gets_a_watermarked_720p_preview_as_long_as_itself(jobs: list[JobLayout]) -> None:
+    inputs = [clip("clip_a.mp4", **SMALL), clip("clip_b.mp4", **SMALL)]
+    scenes = [scene("clip_a.mp4", length_ms=2000), scene("clip_b.mp4", length_ms=2000)]
+    rendered = run(
+        jobs, {item["name"]: F / item["name"] for item in inputs}, [render("vertical_1080p", inputs, scenes)]
+    )
+    assert result_of(rendered).steps[0].code == "OK"
+
+    steps = preview_steps("vertical_1080p", "PNW-2026-0001-0001-V01", duration_ms=4000)
+    layout = run(
+        jobs, {PREVIEW_INPUT: rendered.output("render.mp4")}, [step.model_dump(mode="json") for step in steps]
+    )
+    result = result_of(layout)
+
+    assert [(step.op, step.code) for step in result.steps] == [("probe", "OK"), ("preview", "OK")]
+    report = result.steps[1].report
+    assert (report["source"]["width"], report["source"]["height"], report["source"]["rotation"]) == (
+        1080,
+        1920,
+        0,
+    )
+    output = report["output"]
+    assert (output["display_width"], output["display_height"], output["rotation"]) == (720, 1280, 0)
+    assert abs(round(output["duration_s"] * 1000) - 4000) <= 100
+    assert [stream["codec_name"] for stream in output["streams"]] == ["h264", "aac"]
+    # The worker's own check of the answer passes.
+    judged = judged_preview(result, profile="vertical_1080p", version_duration_ms=4000)
+    assert (judged.display_width, judged.display_height) == (720, 1280)
+    (made,) = result.steps[1].outputs
+    assert made.name == PREVIEW_OUTPUT
+    assert layout.output(PREVIEW_OUTPUT).stat().st_size == made.size > 0
+
+    # The middle picture: the big "PREVIEW" lies over rows 56-72 of 128; the top rows carry no watermark.
+    source = frame(rendered, "2.5", 72, 128)
+    preview = frame(layout, "2.5", 72, 128, name=PREVIEW_OUTPUT)
+    watermark = mean_difference(source, preview, range(56, 72))
+    unmarked = mean_difference(source, preview, range(0, 16))
+    assert watermark > WATERMARK_MIN, (watermark, unmarked)
+    assert unmarked < NOISE_MAX, (watermark, unmarked)
+    assert watermark > 3 * unmarked, (watermark, unmarked)

@@ -41,6 +41,7 @@ from pydantic import ValidationError
 from app.core.logging import get_logger
 from app.domains.media.errors import SandboxResultInvalid, SandboxUnavailable, SpoolFull
 from app.media_sandbox import derivatives
+from app.media_sandbox import preview as client_preview
 from app.media_sandbox.protocol import (
     CLAIM_FILE,
     INPUT_DIR,
@@ -48,11 +49,13 @@ from app.media_sandbox.protocol import (
     JOBS_DIR,
     MAX_RESULT_FILE_BYTES,
     OUTPUT_DIR,
+    PREVIEW_OUTPUT,
     RENDER_OUTPUT,
     RESULT_FILE,
     DerivativesStep,
     JobEnvelope,
     JobResult,
+    PreviewStep,
     RenderStep,
 )
 from app.media_sandbox.render import OUTPUT_LIMIT_BYTES
@@ -81,9 +84,14 @@ EXPECTED_OUTPUTS: Mapping[str, frozenset[str]] = MappingProxyType(
     }
 )
 RENDER_OUTPUTS = frozenset({RENDER_OUTPUT})
+PREVIEW_OUTPUTS = frozenset({PREVIEW_OUTPUT})  # a client preview (Phase 4) reports its file alone
 # The most each output may weigh: the derivatives' own caps, and the render's (``-fs``).
 MAX_OUTPUT_BYTES: Mapping[str, int] = MappingProxyType(
-    {**derivatives.MAX_OUTPUT_BYTES, RENDER_OUTPUT: OUTPUT_LIMIT_BYTES}
+    {
+        **derivatives.MAX_OUTPUT_BYTES,
+        RENDER_OUTPUT: OUTPUT_LIMIT_BYTES,
+        PREVIEW_OUTPUT: client_preview.OUTPUT_LIMIT_BYTES,
+    }
 )
 # Room a job with derivatives needs besides its input: the derivatives and their private copies. A render
 # job sizes its own room (``app.domains.media.render``).
@@ -401,6 +409,8 @@ class SpoolClient:
                 expected = EXPECTED_OUTPUTS[asked.kind]
             elif isinstance(asked, RenderStep) and step.ok:
                 expected = RENDER_OUTPUTS
+            elif isinstance(asked, PreviewStep) and step.ok:
+                expected = PREVIEW_OUTPUTS
             if len(names) != len(set(names)) or set(names) != expected:
                 raise SandboxResultInvalid(f"the {step.op} step reports unexpected outputs")
         return result

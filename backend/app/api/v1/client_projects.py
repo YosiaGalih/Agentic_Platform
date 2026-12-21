@@ -13,6 +13,7 @@ from typing import Annotated, cast
 from fastapi import APIRouter, Query, status
 
 from app.api.deps import PrincipalDep, ServicesDep, UowDep
+from app.api.v1.assets import signed_url_out
 from app.api.v1.client_quotes import IdempotencyKey
 from app.api.v1.client_schemas import (
     ClientRef,
@@ -23,6 +24,10 @@ from app.api.v1.client_schemas import (
     OverrideKindName,
     OverrideListOut,
     OverrideOut,
+    PreviewListOut,
+    PreviewOut,
+    PreviewRetry,
+    PreviewStatusName,
     ProjectCardOut,
     ProjectClientOut,
     ProjectLifecycleName,
@@ -37,9 +42,10 @@ from app.api.v1.client_schemas import (
     VersionedCommand,
     VideoRename,
 )
-from app.api.v1.schemas import UserRef
+from app.api.v1.schemas import SignedUrlOut, UserRef
 from app.domains.clients.gates import OverrideKind
 from app.domains.clients.overrides import OverrideView
+from app.domains.clients.previews import PreviewView
 from app.domains.clients.pricing import rupiah_text
 from app.domains.clients.project_service import MilestoneChange, ProjectView, VideoView
 from app.domains.clients.projects import ProjectLifecycle
@@ -329,3 +335,70 @@ async def grant_override(
     )
     await uow.commit()
     return override_out(view)
+
+
+# ---------------------------------------------------------------------- previews
+def preview_out(view: PreviewView) -> PreviewOut:
+    return PreviewOut(
+        id=view.id,
+        video_id=view.video_id,
+        asset_version_id=view.asset_version_id,
+        version_number=view.version_number,
+        status=cast(PreviewStatusName, view.status),
+        error_code=view.error_code,
+        size_bytes=view.size_bytes,
+        requested_by=(
+            None
+            if view.requested_by_id is None
+            else UserRef(id=view.requested_by_id, display_name=view.requested_by_name or "")
+        ),
+        created_at=view.created_at,
+        updated_at=view.updated_at,
+    )
+
+
+@router.get("/{project_id}/videos/{video_id}/previews", response_model=PreviewListOut)
+async def list_previews(
+    project_id: uuid.UUID, video_id: uuid.UUID, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+) -> PreviewListOut:
+    """The video's watermarked previews, newest first (``clients.summary.read``)."""
+    previews = await services.client_previews.list(uow, principal, project_id, video_id)
+    return PreviewListOut(items=[preview_out(view) for view in previews])
+
+
+@router.post(
+    "/{project_id}/videos/{video_id}/previews/retry",
+    response_model=PreviewOut,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def retry_preview(
+    project_id: uuid.UUID,
+    video_id: uuid.UUID,
+    body: PreviewRetry,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+) -> PreviewOut:
+    """Ask again for the preview of a rendered version of the linked studio project (``creative.edit``); the
+    media worker makes it. A version whose preview is QUEUED or READY is 409 ``PREVIEW_EXISTS``."""
+    view = await services.client_previews.retry(uow, principal, project_id, video_id, body.asset_version_id)
+    await uow.commit()
+    return preview_out(view)
+
+
+@router.post(
+    "/{project_id}/videos/{video_id}/previews/{preview_id}/download-url", response_model=SignedUrlOut
+)
+async def preview_download_url(
+    project_id: uuid.UUID,
+    video_id: uuid.UUID,
+    preview_id: uuid.UUID,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+) -> SignedUrlOut:
+    """A 5-minute URL that saves a READY preview as ``<video code>-PREVIEW-v<n>.mp4``
+    (``clients.previews.download``; no payment needed). Audited; counts against the hourly URL quota."""
+    signed = await services.client_previews.download_url(uow, principal, project_id, video_id, preview_id)
+    await uow.commit()
+    return signed_url_out(signed)
