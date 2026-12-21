@@ -1706,6 +1706,394 @@
         "title": "BusinessUnitOut",
         "type": "object"
       },
+      "ClientCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "billing_address": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 500 characters, 10 lines.",
+            "title": "Billing Address"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "contact_name": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 120 characters.",
+            "title": "Contact Name"
+          },
+          "display_name": {
+            "description": "1-120 characters, one line.",
+            "maxLength": 1000,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 254 characters.",
+            "title": "Email"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 2000 characters.",
+            "title": "Note"
+          },
+          "npwp": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "15 or 16 digits; dots and dashes are removed.",
+            "title": "Npwp"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "6-30 of: digits, space, + ( ) -.",
+            "title": "Phone"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "display_name"
+        ],
+        "title": "ClientCreate",
+        "type": "object"
+      },
+      "ClientDetailsOut": {
+        "properties": {
+          "billing_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Billing Address"
+          },
+          "contact_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Name"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "npwp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Npwp"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          }
+        },
+        "required": [
+          "contact_name",
+          "phone",
+          "email",
+          "billing_address",
+          "npwp",
+          "note"
+        ],
+        "title": "ClientDetailsOut",
+        "type": "object"
+      },
+      "ClientOut": {
+        "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClientDetailsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null unless the reader holds clients.read in the client's unit (names-only readers)."
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "ARCHIVED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "display_name",
+          "status",
+          "details",
+          "created_by",
+          "created_at",
+          "updated_at",
+          "archived_at",
+          "version"
+        ],
+        "title": "ClientOut",
+        "type": "object"
+      },
+      "ClientPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ClientOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "ClientPageOut",
+        "type": "object"
+      },
+      "ClientUpdate": {
+        "additionalProperties": false,
+        "description": "Only the fields present in the body change; every field but ``display_name`` may be set to null.",
+        "properties": {
+          "billing_address": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Billing Address"
+          },
+          "contact_name": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Name"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "npwp": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Npwp"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "ClientUpdate",
+        "type": "object"
+      },
       "CommentIn": {
         "additionalProperties": false,
         "description": "A comment on a version, at a moment of it or, without ``at_seconds``, on the whole of it. The moment is\nkept in hundredths of a second, rounded down, and may not be later than the version's end.",
@@ -2448,6 +2836,269 @@
           "next_cursor"
         ],
         "title": "DeliveryLinkPageOut",
+        "type": "object"
+      },
+      "DocumentProfileCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "1-500 characters, 10 lines.",
+            "maxLength": 16000,
+            "title": "Address",
+            "type": "string"
+          },
+          "bank_account_holder": {
+            "description": "1-120 characters.",
+            "maxLength": 1000,
+            "title": "Bank Account Holder",
+            "type": "string"
+          },
+          "bank_account_number": {
+            "description": "6-20 digits, nothing else.",
+            "maxLength": 1000,
+            "title": "Bank Account Number",
+            "type": "string"
+          },
+          "bank_name": {
+            "description": "1-60 characters.",
+            "maxLength": 1000,
+            "title": "Bank Name",
+            "type": "string"
+          },
+          "business_name": {
+            "description": "1-120 characters, one line.",
+            "maxLength": 1000,
+            "title": "Business Name",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "npwp": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "15 or 16 digits; dots and dashes are removed.",
+            "title": "Npwp"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "business_name",
+          "address",
+          "bank_name",
+          "bank_account_number",
+          "bank_account_holder"
+        ],
+        "title": "DocumentProfileCreate",
+        "type": "object"
+      },
+      "DocumentProfileOut": {
+        "properties": {
+          "activated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activated At"
+          },
+          "activated_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "bank_account_holder": {
+            "title": "Bank Account Holder",
+            "type": "string"
+          },
+          "bank_account_number": {
+            "title": "Bank Account Number",
+            "type": "string"
+          },
+          "bank_name": {
+            "title": "Bank Name",
+            "type": "string"
+          },
+          "business_name": {
+            "title": "Business Name",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "npwp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Npwp"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "retired_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retired At"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "RETIRED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "version_number",
+          "status",
+          "business_name",
+          "address",
+          "phone",
+          "email",
+          "npwp",
+          "bank_name",
+          "bank_account_number",
+          "bank_account_holder",
+          "created_by",
+          "activated_by",
+          "activated_at",
+          "retired_at",
+          "created_at",
+          "version"
+        ],
+        "title": "DocumentProfileOut",
+        "type": "object"
+      },
+      "DocumentProfilePageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentProfileOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "DocumentProfilePageOut",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -3292,6 +3943,432 @@
           "still_ms"
         ],
         "title": "QaReportOut",
+        "type": "object"
+      },
+      "RateCardCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "default_dp_percent": {
+            "default": 50,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "multipleOf": 5.0,
+            "title": "Default Dp Percent",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RateCardItemIn"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "max_discount_percent": {
+            "default": 20,
+            "maximum": 50.0,
+            "minimum": 0.0,
+            "title": "Max Discount Percent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "business_unit_id"
+        ],
+        "title": "RateCardCreate",
+        "type": "object"
+      },
+      "RateCardItemIn": {
+        "additionalProperties": false,
+        "properties": {
+          "base_duration_s": {
+            "anyOf": [
+              {
+                "maximum": 3600.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for a package; not allowed for an add-on.",
+            "title": "Base Duration S"
+          },
+          "code": {
+            "pattern": "^[A-Z0-9_]{2,30}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "creates_video": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Always true for a package; an add-on that creates a video is PER_ITEM.",
+            "title": "Creates Video"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 1000 characters.",
+            "title": "Description"
+          },
+          "kind": {
+            "enum": [
+              "PACKAGE",
+              "ADDON"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "description": "1-120 characters, one line.",
+            "maxLength": 1000,
+            "title": "Name",
+            "type": "string"
+          },
+          "revision_allowance": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for a package; 1 by default for an add-on making a video; else not allowed.",
+            "title": "Revision Allowance"
+          },
+          "unit": {
+            "description": "PER_PACKAGE for a package; another unit for an add-on.",
+            "enum": [
+              "PER_PACKAGE",
+              "PER_ITEM",
+              "PER_REVISION",
+              "PER_10_SECONDS"
+            ],
+            "title": "Unit",
+            "type": "string"
+          },
+          "unit_price": {
+            "description": "1 to 1000000000.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Unit Price",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "kind",
+          "name",
+          "unit_price",
+          "unit"
+        ],
+        "title": "RateCardItemIn",
+        "type": "object"
+      },
+      "RateCardItemOut": {
+        "properties": {
+          "base_duration_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Duration S"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "creates_video": {
+            "title": "Creates Video",
+            "type": "boolean"
+          },
+          "currency_code": {
+            "const": "IDR",
+            "title": "Currency Code",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "PACKAGE",
+              "ADDON"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "revision_allowance": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Allowance"
+          },
+          "unit": {
+            "enum": [
+              "PER_PACKAGE",
+              "PER_ITEM",
+              "PER_REVISION",
+              "PER_10_SECONDS"
+            ],
+            "title": "Unit",
+            "type": "string"
+          },
+          "unit_price": {
+            "description": "Whole rupiah as a string, e.g. \"1500000\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Unit Price",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "position",
+          "code",
+          "kind",
+          "name",
+          "description",
+          "unit_price",
+          "currency_code",
+          "unit",
+          "base_duration_s",
+          "revision_allowance",
+          "creates_video"
+        ],
+        "title": "RateCardItemOut",
+        "type": "object"
+      },
+      "RateCardOut": {
+        "properties": {
+          "activated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activated At"
+          },
+          "activated_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "default_dp_percent": {
+            "title": "Default Dp Percent",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RateCardItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "max_discount_percent": {
+            "title": "Max Discount Percent",
+            "type": "integer"
+          },
+          "retired_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retired At"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "RETIRED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "version_number",
+          "status",
+          "max_discount_percent",
+          "default_dp_percent",
+          "items",
+          "created_by",
+          "activated_by",
+          "activated_at",
+          "retired_at",
+          "created_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "RateCardOut",
+        "type": "object"
+      },
+      "RateCardPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RateCardOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "RateCardPageOut",
+        "type": "object"
+      },
+      "RateCardUpdate": {
+        "additionalProperties": false,
+        "description": "Replaces a draft's limits and items whole (409 ``RATE_CARD_LOCKED`` once activated).",
+        "properties": {
+          "default_dp_percent": {
+            "default": 50,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "multipleOf": 5.0,
+            "title": "Default Dp Percent",
+            "type": "integer"
+          },
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RateCardItemIn"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "max_discount_percent": {
+            "default": 20,
+            "maximum": 50.0,
+            "minimum": 0.0,
+            "title": "Max Discount Percent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "expected_version"
+        ],
+        "title": "RateCardUpdate",
         "type": "object"
       },
       "ReadinessOut": {
@@ -9611,6 +10688,21 @@
         "title": "VersionPageOut",
         "type": "object"
       },
+      "VersionedCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "VersionedCommand",
+        "type": "object"
+      },
       "WorkerStatusOut": {
         "properties": {
           "alive": {
@@ -11347,6 +12439,780 @@
         "summary": "Business Units",
         "tags": [
           "me"
+        ]
+      }
+    },
+    "/api/v1/client-document-profiles": {
+      "get": {
+        "description": "Newest version first. Pass ``business_unit_id`` to page one unit's versions.",
+        "operationId": "list_document_profiles_api_v1_client_document_profiles_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "DRAFT",
+                    "ACTIVE",
+                    "RETIRED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentProfilePageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Document Profiles",
+        "tags": [
+          "clients"
+        ]
+      },
+      "post": {
+        "description": "A new DRAFT version (Owner); a correction is another draft. 409 ``NOT_A_CLIENT_UNIT``.",
+        "operationId": "create_document_profile_api_v1_client_document_profiles_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentProfileCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Document Profile",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-document-profiles/{profile_id}/activate": {
+      "post": {
+        "description": "Activate a DRAFT and retire the active version (Owner, step-up). 409 ``RATE_CARD_LOCKED`` otherwise.",
+        "operationId": "activate_document_profile_api_v1_client_document_profiles__profile_id__activate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Profile Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionedCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Activate Document Profile",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-rate-cards": {
+      "get": {
+        "description": "Newest version first. Pass ``business_unit_id`` to page one unit's versions.",
+        "operationId": "list_rate_cards_api_v1_client_rate_cards_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "DRAFT",
+                    "ACTIVE",
+                    "RETIRED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateCardPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Rate Cards",
+        "tags": [
+          "clients"
+        ]
+      },
+      "post": {
+        "description": "A new DRAFT version (Owner). 409 ``NOT_A_CLIENT_UNIT`` outside the Client Services unit.",
+        "operationId": "create_rate_card_api_v1_client_rate_cards_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RateCardCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateCardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Rate Card",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-rate-cards/{card_id}": {
+      "get": {
+        "operationId": "get_rate_card_api_v1_client_rate_cards__card_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Card Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateCardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Rate Card",
+        "tags": [
+          "clients"
+        ]
+      },
+      "put": {
+        "description": "Replace a DRAFT whole. 409: ``RATE_CARD_LOCKED`` once activated, ``VERSION_CONFLICT`` when stale.",
+        "operationId": "replace_rate_card_api_v1_client_rate_cards__card_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Card Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RateCardUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateCardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Replace Rate Card",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-rate-cards/{card_id}/activate": {
+      "post": {
+        "description": "Activate a DRAFT and retire the active version (Owner, step-up).",
+        "operationId": "activate_rate_card_api_v1_client_rate_cards__card_id__activate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Card Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionedCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateCardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Activate Rate Card",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/clients": {
+      "get": {
+        "description": "Newest first. ``clients.summary.read`` is enough; ``details`` is null without ``clients.read``.",
+        "operationId": "list_clients_api_v1_clients_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "ACTIVE",
+                    "ARCHIVED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Clients",
+        "tags": [
+          "clients"
+        ]
+      },
+      "post": {
+        "description": "409 ``NOT_A_CLIENT_UNIT`` outside the Client Services unit.",
+        "operationId": "create_client_api_v1_clients_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Client",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/clients/{client_id}": {
+      "get": {
+        "operationId": "get_client_api_v1_clients__client_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Client",
+        "tags": [
+          "clients"
+        ]
+      },
+      "patch": {
+        "description": "409 ``VERSION_CONFLICT`` when ``expected_version`` is stale.",
+        "operationId": "update_client_api_v1_clients__client_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Client",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/clients/{client_id}/archive": {
+      "post": {
+        "description": "An archived client stays archived; archiving again changes nothing.",
+        "operationId": "archive_client_api_v1_clients__client_id__archive_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionedCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive Client",
+        "tags": [
+          "clients"
         ]
       }
     },

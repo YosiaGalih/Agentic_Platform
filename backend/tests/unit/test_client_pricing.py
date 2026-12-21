@@ -14,6 +14,7 @@ from app.domains.clients.pricing import (
     format_rupiah,
     parse_rupiah,
     price_quote,
+    rupiah_text,
     withholding_reference,
 )
 
@@ -128,3 +129,11 @@ def test_other_strings_are_not_rupiah(text: str) -> None:
 )
 def test_rupiah_formats_with_dots(value: Decimal, text: str) -> None:
     assert format_rupiah(value) == text
+
+
+def test_rupiah_text_is_the_api_string_of_a_stored_amount() -> None:
+    assert rupiah_text(Decimal("1500000.00")) == "1500000"
+    assert rupiah_text(Decimal("0.00")) == "0"
+    assert parse_rupiah(rupiah_text(Decimal("10000000000.00"))) == Decimal(10_000_000_000)
+    with pytest.raises(ValueError, match="not a whole rupiah amount"):
+        rupiah_text(Decimal("1.50"))

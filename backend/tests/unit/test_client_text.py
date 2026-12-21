@@ -5,15 +5,20 @@ from __future__ import annotations
 
 import pytest
 from app.core.errors import FieldError, ValidationFailed
+from app.core.text import TextRejected
 from app.domains.clients.text import (
     clean_client_fields,
     clean_email,
+    clean_item_description,
+    clean_item_name,
     clean_npwp,
     clean_phone,
+    clean_profile_fields,
     clean_reason,
 )
 
 RLO = "\u202e"
+BIDI = RLO
 ZERO_WIDTH_SPACE = "\u200b"
 
 
@@ -116,3 +121,58 @@ def test_a_reason_is_one_to_five_hundred_visible_characters() -> None:
         with pytest.raises(ValidationFailed) as raised:
             clean_reason(reason)
         assert _codes(raised.value) == [("reason", code)]
+
+
+# ---------------------------------------------------------------------- rate card items and document profiles
+def test_item_names_and_descriptions_are_checked_text() -> None:
+    assert clean_item_name("  Revisi tambahan ") == "Revisi tambahan"
+    assert clean_item_description("  ") is None
+    assert clean_item_description("Satu video\n16:9") == "Satu video\n16:9"
+    with pytest.raises(TextRejected) as bidi:
+        clean_item_name(f"Revisi{BIDI}")
+    assert bidi.value.code == "bidi_control_characters"
+    with pytest.raises(TextRejected) as long_name:
+        clean_item_name("A" * 121)
+    assert long_name.value.code == "too_long"
+    with pytest.raises(TextRejected) as long_description:
+        clean_item_description("A" * 1001)
+    assert long_description.value.code == "too_long"
+
+
+def _profile(**overrides: str | None) -> dict[str, str | None]:
+    values: dict[str, str | None] = {
+        "business_name": " KOPI BUKA TUTUP ",
+        "address": "Jl. Braga 10\nBandung",
+        "phone": None,
+        "email": "",
+        "npwp": "01.234.567.8-901.000",
+        "bank_name": "Bank Contoh",
+        "bank_account_number": "1234567890",
+        "bank_account_holder": "KOPI BUKA TUTUP",
+    }
+    values.update(overrides)
+    return values
+
+
+def test_a_document_profile_is_cleaned() -> None:
+    fields = clean_profile_fields(**_profile())
+    assert (fields.business_name, fields.phone, fields.email, fields.npwp, fields.bank_account_number) == (
+        "KOPI BUKA TUTUP",
+        None,
+        None,
+        "012345678901000",
+        "1234567890",
+    )
+
+
+def test_a_document_profile_names_every_bad_field() -> None:
+    with pytest.raises(ValidationFailed) as raised:
+        clean_profile_fields(**_profile(business_name="", bank_account_number="12-34", bank_name=f"B{BIDI}"))
+    assert _codes(raised.value) == [
+        ("business_name", "too_short"),
+        ("bank_name", "bidi_control_characters"),
+        ("bank_account_number", "invalid_bank_account"),
+    ]
+    with pytest.raises(ValidationFailed) as short:
+        clean_profile_fields(**_profile(bank_account_number="12345"))
+    assert _codes(short.value) == [("bank_account_number", "invalid_bank_account")]

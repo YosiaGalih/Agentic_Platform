@@ -117,3 +117,10 @@ def format_rupiah(value: Decimal) -> str:
     if not _is_whole(value):
         raise ValueError("not a whole rupiah amount")
     return "Rp " + f"{int(value):,}".replace(",", ".")
+
+
+def rupiah_text(value: Decimal) -> str:
+    """The API string of a stored amount (``1500000.00`` → ``"1500000"``); a fraction is a bug, not input."""
+    if not _is_whole(value):
+        raise ValueError("not a whole rupiah amount")
+    return str(int(value))

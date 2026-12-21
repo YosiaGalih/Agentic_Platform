@@ -9,6 +9,8 @@ from app.api.v1 import (
     assets,
     audit,
     auth,
+    client_settings,
+    clients,
     creative_projects,
     deliveries,
     me,
@@ -47,7 +49,10 @@ for module in (
     stock_submissions,
     stock_royalties,
     stock_reports,
+    clients,
 ):
     api_router.include_router(module.router)
+api_router.include_router(client_settings.rate_cards)
+api_router.include_router(client_settings.profiles)
 
 __all__ = ["api_router"]

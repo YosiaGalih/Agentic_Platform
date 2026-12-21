@@ -21,11 +21,18 @@ ADDRESS_MAX = 500
 NOTE_MAX = 2000
 REASON_MAX = 500
 ADDRESS_LINES_MAX = 10
+ITEM_NAME_MAX = 120
+ITEM_DESCRIPTION_MAX = 1000
+ITEM_DESCRIPTION_LINES_MAX = 20
+BUSINESS_NAME_MAX = 120
+BANK_NAME_MAX = 60
+ACCOUNT_HOLDER_MAX = 120
 
 _PHONE = re.compile(r"[0-9+() -]{6,30}", re.ASCII)
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 _NPWP = re.compile(r"[0-9]{15,16}", re.ASCII)
 _NPWP_SEPARATORS = str.maketrans("", "", ".-")
+_BANK_ACCOUNT = re.compile(r"[0-9]{6,20}", re.ASCII)
 
 
 class _Rejected(ValueError):
@@ -142,3 +149,95 @@ def clean_client_fields(
     if errors:
         raise ValidationFailed(field_errors=errors)
     return cleaned
+
+
+# ---------------------------------------------------------------------- rate card items
+def clean_item_name(value: str) -> str:
+    """A rate card item's name: one visible line, 1-120 characters (``TextRejected`` otherwise)."""
+    return _line(value, max_length=ITEM_NAME_MAX)
+
+
+def clean_item_description(value: str) -> str | None:
+    """A rate card item's description: at most 1000 characters on 20 lines; blank is ``None``."""
+    if not value.strip():
+        return None
+    return _lines(value, max_length=ITEM_DESCRIPTION_MAX, max_lines=ITEM_DESCRIPTION_LINES_MAX)
+
+
+# ---------------------------------------------------------------------- document profiles
+@dataclass(frozen=True)
+class ProfileFields:
+    business_name: str
+    address: str
+    phone: str | None
+    email: str | None
+    npwp: str | None
+    bank_name: str
+    bank_account_number: str
+    bank_account_holder: str
+
+
+def _bank_account(value: str) -> str:
+    """Digits only, as printed: a separator is refused, not removed, so what the Owner typed prints."""
+    text = value.strip()
+    if _BANK_ACCOUNT.fullmatch(text) is None:
+        raise _Rejected("invalid_bank_account")
+    return text
+
+
+def clean_profile_fields(
+    *,
+    business_name: str,
+    address: str,
+    phone: str | None,
+    email: str | None,
+    npwp: str | None,
+    bank_name: str,
+    bank_account_number: str,
+    bank_account_holder: str,
+) -> ProfileFields:
+    errors: list[FieldError] = []
+
+    def run(field: str, clean: Callable[[str], str], value: str | None, *, required: bool) -> str | None:
+        if value is None or (not required and not value.strip()):
+            return None
+        try:
+            return clean(value)
+        except (TextRejected, _Rejected) as rejected:
+            errors.append(FieldError(field=field, code=rejected.code))
+            return None
+
+    cleaned = ProfileFields(
+        business_name=run(
+            "business_name", lambda v: _line(v, max_length=BUSINESS_NAME_MAX), business_name, required=True
+        )
+        or "",
+        address=run(
+            "address",
+            lambda v: _lines(v, max_length=ADDRESS_MAX, max_lines=ADDRESS_LINES_MAX) or _too_short(),
+            address,
+            required=True,
+        )
+        or "",
+        phone=run("phone", _phone, phone, required=False),
+        email=run("email", _email, email, required=False),
+        npwp=run("npwp", _npwp, npwp, required=False),
+        bank_name=run("bank_name", lambda v: _line(v, max_length=BANK_NAME_MAX), bank_name, required=True)
+        or "",
+        bank_account_number=run("bank_account_number", _bank_account, bank_account_number, required=True)
+        or "",
+        bank_account_holder=run(
+            "bank_account_holder",
+            lambda v: _line(v, max_length=ACCOUNT_HOLDER_MAX),
+            bank_account_holder,
+            required=True,
+        )
+        or "",
+    )
+    if errors:
+        raise ValidationFailed(field_errors=errors)
+    return cleaned
+
+
+def _too_short() -> str:
+    raise TextRejected("too_short")
