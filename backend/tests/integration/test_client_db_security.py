@@ -689,12 +689,13 @@ def _other(seeded: dict[str, Any]) -> dict[str, Any]:
 
 
 async def test_every_client_table_has_row_level_security(admin_db: asyncpg.Connection) -> None:
+    tables = (*CLIENT_TABLES, "client_document_uploads")  # the API may not read staged bytes back
     rows = await admin_db.fetch(
         "SELECT c.relname, c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
         "WHERE n.nspname = 'app' AND c.relname = ANY($1::text[])",
-        list(CLIENT_TABLES),
+        list(tables),
     )
-    assert {row["relname"]: row["relrowsecurity"] for row in rows} == dict.fromkeys(CLIENT_TABLES, True)
+    assert {row["relname"]: row["relrowsecurity"] for row in rows} == dict.fromkeys(tables, True)
 
 
 async def test_client_rows_of_other_units_are_invisible(
@@ -1313,6 +1314,121 @@ async def test_pdf_bytes_cannot_belong_to_a_file_of_another_unit(
         await _insert(app_db, "client_document_files", pdf)
         with pytest.raises(ForeignKeyFailed):
             await _insert(app_db, "client_document_contents", _content(pdf, business_unit_id=mine["unit"]))
+
+
+# --- proofs staged for their scan (client_document_uploads)
+
+
+def _staged_proof(unit: uuid.UUID, user: uuid.UUID, content: bytes, **fields: Any) -> dict[str, Any]:
+    """A SCANNING proof whose row describes ``content``, as the API writes it before the scan."""
+    return _file(
+        unit,
+        user,
+        "PAYMENT_PROOF",
+        mime_type="application/pdf",
+        sha256=hashlib.sha256(content).hexdigest(),
+        size_bytes=len(content),
+        **fields,
+    )
+
+
+def _upload(file: dict[str, Any], content: bytes, **fields: Any) -> dict[str, Any]:
+    return {
+        "file_id": file["id"],
+        "business_unit_id": file["business_unit_id"],
+        "content": content,
+        "created_at": "now",
+        **fields,
+    }
+
+
+async def test_the_api_stages_a_proof_for_its_scan_and_cannot_read_it_back(
+    app_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, content = _mine(seeded), b"%PDF-1.7 staged proof"
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"])
+        proof = _staged_proof(mine["unit"], seeded["user"], content)
+        await _insert(app_db, "client_document_files", proof)
+        await _insert(app_db, "client_document_uploads", _upload(proof, content))
+        for statement in (
+            "SELECT content FROM app.client_document_uploads",
+            "UPDATE app.client_document_uploads SET created_at = now()",
+            "DELETE FROM app.client_document_uploads",
+        ):
+            with pytest.raises(Denied):
+                async with app_db.transaction():
+                    await app_db.execute(statement)
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["other bytes", "generated pdf", "already scanned", "second copy"],
+)
+async def test_staged_bytes_match_a_proof_that_waits_for_its_scan(
+    app_db: asyncpg.Connection, admin_db: asyncpg.Connection, seeded: dict[str, Any], case: str
+) -> None:
+    mine, user, content = _mine(seeded), seeded["user"], b"%PDF-1.7 staged proof"
+    if case == "already scanned":  # only the media worker marks a proof scanned
+        file = _staged_proof(mine["unit"], user, content, scan_status="CLEAN", scanned_at="now")
+        await _insert(admin_db, "client_document_files", file)
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"])
+        if case == "generated pdf":
+            file = _file(mine["unit"], user, "RECEIPT_PDF")
+            content = _pdf_bytes(file["id"])
+        elif case != "already scanned":
+            file = _staged_proof(mine["unit"], user, content)
+        if case != "already scanned":
+            await _insert(app_db, "client_document_files", file)
+        if case == "second copy":
+            await _insert(app_db, "client_document_uploads", _upload(file, content))
+        staged = b"%PDF-1.7 staged proog" if case == "other bytes" else content
+        with pytest.raises((Denied, asyncpg.exceptions.UniqueViolationError)):
+            await _insert(app_db, "client_document_uploads", _upload(file, staged))
+
+
+async def test_staged_bytes_cannot_belong_to_a_file_of_another_unit(
+    app_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, other, content = _mine(seeded), _other(seeded), b"%PDF-1.7 staged proof"
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"], other["unit"])
+        proof = _staged_proof(other["unit"], seeded["user"], content)
+        await _insert(app_db, "client_document_files", proof)
+        with pytest.raises(ForeignKeyFailed):
+            await _insert(
+                app_db, "client_document_uploads", _upload(proof, content, business_unit_id=mine["unit"])
+            )
+
+
+async def test_media_worker_reads_and_removes_staged_bytes_of_its_unit_only(
+    media_db: asyncpg.Connection, admin_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, other, content = _mine(seeded), _other(seeded), b"%PDF-1.7 staged proof"
+    proof = _staged_proof(mine["unit"], seeded["user"], content)
+    await _insert(admin_db, "client_document_files", proof)
+    await _insert(admin_db, "client_document_uploads", _upload(proof, content))
+    async with media_db.transaction():
+        await _in_unit(media_db, other["unit"])
+        assert await media_db.fetchval("SELECT count(*) FROM app.client_document_uploads") == 0
+    async with media_db.transaction():
+        await _in_unit(media_db, mine["unit"])
+        for statement in (
+            "UPDATE app.client_document_uploads SET content = content",
+            "INSERT INTO app.client_document_uploads (file_id) VALUES (gen_random_uuid())",
+        ):
+            with pytest.raises(Denied):
+                async with media_db.transaction():
+                    await media_db.execute(statement)
+        staged = await media_db.fetchrow(
+            "SELECT f.created_at, u.content FROM app.client_document_files f "
+            "JOIN app.client_document_uploads u ON u.file_id = f.id WHERE f.id = $1",
+            proof["id"],
+        )
+        assert bytes(staged["content"]) == content
+        await media_db.execute("DELETE FROM app.client_document_uploads WHERE file_id = $1", proof["id"])
+    assert await admin_db.fetchval("SELECT count(*) FROM app.client_document_uploads") == 0
 
 
 @pytest.mark.parametrize(

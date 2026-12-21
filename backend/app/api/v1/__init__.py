@@ -9,7 +9,9 @@ from app.api.v1 import (
     assets,
     audit,
     auth,
+    client_files,
     client_invoices,
+    client_payments,
     client_projects,
     client_quotes,
     client_settings,
@@ -56,8 +58,11 @@ for module in (
     client_quotes,
     client_projects,
     client_invoices,
+    client_payments,
+    client_files,
 ):
     api_router.include_router(module.router)
+api_router.include_router(client_payments.receipts_router)
 api_router.include_router(client_settings.rate_cards)
 api_router.include_router(client_settings.profiles)
 

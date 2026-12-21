@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from collections.abc import Mapping
 
 import structlog
 from starlette.datastructures import Headers, MutableHeaders
@@ -104,12 +105,20 @@ class BodySizeLimitMiddleware:
     """Rejects bodies above the limit before the application reads them.
 
     Chunked bodies are refused (411): every legitimate client of this API sends Content-Length, and
-    a declared length lets us reject oversized payloads without buffering them.
+    a declared length lets us reject oversized payloads without buffering them. ``overrides`` gives an
+    exact (method, path) its own limit: the routes that take a file (a proof of payment, up to 5 MiB);
+    every other request keeps ``max_bytes``.
     """
 
-    def __init__(self, app: ASGIApp, *, max_bytes: int) -> None:
+    def __init__(
+        self, app: ASGIApp, *, max_bytes: int, overrides: Mapping[tuple[str, str], int] | None = None
+    ) -> None:
+        limits = dict(overrides or {})
+        if max_bytes <= 0 or any(limit <= 0 for limit in limits.values()):
+            raise ValueError("a body size limit is a positive number of bytes")
         self.app = app
         self.max_bytes = max_bytes
+        self.overrides = {(method.upper(), path): limit for (method, path), limit in limits.items()}
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -126,7 +135,8 @@ class BodySizeLimitMiddleware:
             if not declared.isdigit():
                 await error_json(400, "BAD_REQUEST", "The request is invalid.")(scope, receive, send)
                 return
-            if int(declared) > self.max_bytes:
+            limit = self.overrides.get((scope["method"], scope["path"]), self.max_bytes)
+            if int(declared) > limit:
                 await error_json(413, "PAYLOAD_TOO_LARGE", "The request body is too large.")(
                     scope, receive, send
                 )

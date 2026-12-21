@@ -32,6 +32,8 @@ class ErrorResponse(BaseModel):
     message: str
     request_id: str
     field_errors: list[FieldError] | None = None
+    # What a conflict conflicts with, such as document numbers: values the application made, never input.
+    details: dict[str, list[str]] | None = None
 
 
 class AppError(Exception):
@@ -46,11 +48,13 @@ class AppError(Exception):
         code: str | None = None,
         field_errors: Sequence[FieldError] | None = None,
         headers: Mapping[str, str] | None = None,
+        details: Mapping[str, Sequence[str]] | None = None,
     ) -> None:
         self.message = message or type(self).message
         self.code = code or type(self).code
         self.field_errors = list(field_errors) if field_errors else None
         self.headers = dict(headers) if headers else None
+        self.details = {key: list(values) for key, values in details.items()} if details else None
         super().__init__(self.message)
 
 
@@ -126,13 +130,18 @@ class ServiceUnavailable(AppError):
 
 
 def error_payload(
-    code: str, message: str, request_id: str | None, field_errors: Sequence[FieldError] | None = None
+    code: str,
+    message: str,
+    request_id: str | None,
+    field_errors: Sequence[FieldError] | None = None,
+    details: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
     body = ErrorResponse(
         code=code,
         message=message,
         request_id=request_id or "unknown",
         field_errors=list(field_errors) if field_errors else None,
+        details=details,
     )
     return body.model_dump(exclude_none=True)
 
@@ -145,10 +154,11 @@ def error_json(
     request_id: str | None = None,
     field_errors: Sequence[FieldError] | None = None,
     headers: Mapping[str, str] | None = None,
+    details: dict[str, list[str]] | None = None,
 ) -> JSONResponse:
     return JSONResponse(
         status_code=status_code,
-        content=error_payload(code, message, request_id or current_request_id(), field_errors),
+        content=error_payload(code, message, request_id or current_request_id(), field_errors, details),
         headers=dict(headers) if headers else None,
     )
 
@@ -171,7 +181,12 @@ async def _handle_app_error(_: Request, exc: Exception) -> JSONResponse:
     if not isinstance(exc, AppError):  # pragma: no cover - registered for AppError only
         raise exc
     return error_json(
-        exc.status_code, exc.code, exc.message, field_errors=exc.field_errors, headers=exc.headers
+        exc.status_code,
+        exc.code,
+        exc.message,
+        field_errors=exc.field_errors,
+        headers=exc.headers,
+        details=exc.details,
     )
 
 

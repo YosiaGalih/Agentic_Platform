@@ -50,6 +50,7 @@ PAYMENT_STATUSES = "'PENDING_VERIFICATION','VERIFIED','REJECTED','REVERSED'"
 REFUND_STATUSES = "'REQUESTED','APPROVED','COMPLETED','REJECTED','CANCELLED'"
 PROOF_PURPOSES = "'PAYMENT_PROOF','WITHHOLDING_PROOF','ACCEPTANCE_PROOF'"
 PDF_PURPOSES = "'QUOTE_PDF','INVOICE_PDF','RECEIPT_PDF'"
+PROOF_MAX_BYTES = 5 * 1024 * 1024  # an uploaded proof (section 5.8)
 OVERRIDE_KINDS = "'START_PRODUCTION_BEFORE_DP','REVISION_BEYOND_ALLOWANCE','DELIVER_BEFORE_PAYMENT'"
 MESSAGE_KINDS = "'QUOTE_COVER','INVOICE_REMINDER','PROJECT_UPDATE','PREVIEW_COVER','CLARIFICATION'"
 OLD_MEDIA_JOB_KINDS = "'INGEST', 'RENDER', 'PURGE'"
@@ -86,6 +87,7 @@ UNIT_TABLES = (
     "client_rate_card_items",
     "client_document_files",
     "client_document_contents",
+    "client_document_uploads",
     "client_quotes",
     "client_quote_versions",
     "client_quote_lines",
@@ -119,6 +121,7 @@ GUARD_FUNCTIONS = (
     "guard_client_preview_update()",
     "guard_client_document_file_update()",
     "guard_client_document_content_change()",
+    "guard_client_document_upload_change()",
     "guard_client_invoice_update()",
     "guard_client_payment_update()",
     "guard_client_receipt_update()",
@@ -304,7 +307,10 @@ def _create_settings_tables() -> None:
     )
 
     # Uploaded proofs (scanned by the media worker) and the PDFs the API generates (CLEAN from the start).
-    # Never rendered, converted or previewed on the server; only their magic bytes were checked.
+    # Never rendered, converted or previewed on the server; only their magic bytes were checked. A proof ends
+    # CLEAN (moved to kbt-media under storage_key), INFECTED (ClamAV found something) or REJECTED (it could
+    # not be scanned to the end: the scan job died, or the file went past clamd's limits); only CLEAN is
+    # ever handed out.
     op.execute(
         f"""
         CREATE TABLE app.client_document_files (
@@ -315,7 +321,7 @@ def _create_settings_tables() -> None:
             mime_type varchar(30) NOT NULL CHECK (mime_type IN ('image/jpeg', 'image/png', 'application/pdf')),
             sha256 char(64) NOT NULL CHECK (sha256 {SHA256}),
             size_bytes integer NOT NULL CHECK (size_bytes BETWEEN 1 AND 10485760),
-            scan_status varchar(10) NOT NULL CHECK (scan_status IN ('SCANNING', 'CLEAN', 'INFECTED')),
+            scan_status varchar(10) NOT NULL CHECK (scan_status IN ('SCANNING', 'CLEAN', 'INFECTED', 'REJECTED')),
             scanned_at timestamptz,
             uploaded_by uuid NOT NULL REFERENCES app.users (id) ON DELETE RESTRICT,
             idempotency_key varchar(100) CHECK (idempotency_key {IDEMPOTENCY_KEY}),
@@ -329,7 +335,7 @@ def _create_settings_tables() -> None:
             CONSTRAINT ck_client_document_files_scanned CHECK ((scan_status = 'SCANNING') = (scanned_at IS NULL)),
             CONSTRAINT ck_client_document_files_purpose CHECK (
                 CASE WHEN purpose IN ({PDF_PURPOSES}) THEN mime_type = 'application/pdf'
-                     ELSE size_bytes <= 5242880 END
+                     ELSE size_bytes <= {PROOF_MAX_BYTES} END
             ),
             CONSTRAINT ck_client_document_files_stored CHECK ((purpose IN ({PDF_PURPOSES})) = (storage_key IS NULL))
         )
@@ -346,6 +352,23 @@ def _create_settings_tables() -> None:
             content bytea NOT NULL CHECK (octet_length(content) BETWEEN 1 AND 10485760),
             created_at timestamptz NOT NULL,
             CONSTRAINT fk_client_document_contents_file_same_unit FOREIGN KEY (file_id, business_unit_id)
+                REFERENCES app.client_document_files (id, business_unit_id) ON DELETE RESTRICT
+        )
+        """
+    )
+    # The bytes of an uploaded proof between the upload and its scan (Task 12). The API is not on the storage
+    # network, so it hands the file to the media worker here, in the transaction that records the file and
+    # queues its SCAN_DOCUMENT job; the worker scans the bytes, copies a clean file to kbt-media and deletes
+    # the row whatever the verdict. Written once, with the digest and size of its file row
+    # (app.guard_client_document_upload_change), never changed.
+    op.execute(
+        f"""
+        CREATE TABLE app.client_document_uploads (
+            file_id uuid PRIMARY KEY,
+            business_unit_id uuid NOT NULL REFERENCES app.business_units (id) ON DELETE RESTRICT,
+            content bytea NOT NULL CHECK (octet_length(content) BETWEEN 1 AND {PROOF_MAX_BYTES}),
+            created_at timestamptz NOT NULL,
+            CONSTRAINT fk_client_document_uploads_file_same_unit FOREIGN KEY (file_id, business_unit_id)
                 REFERENCES app.client_document_files (id, business_unit_id) ON DELETE RESTRICT
         )
         """
@@ -1283,6 +1306,25 @@ def _create_guards() -> None:
         """,
         declare="described record;",
     )
+    # A proof's bytes are staged once, exactly as its file row describes them, while the file is SCANNING;
+    # the media worker deletes them after the scan (DELETE is its grant alone).
+    _guard(
+        "guard_client_document_upload_change",
+        f"""
+            IF TG_OP <> 'INSERT' THEN
+                {_refuse("a staged upload does not change")}
+            END IF;
+            SELECT purpose, sha256, size_bytes, scan_status INTO described
+                FROM app.client_document_files WHERE id = NEW.file_id;
+            IF NOT FOUND OR described.purpose NOT IN ({PROOF_PURPOSES}) OR described.scan_status <> 'SCANNING'
+                OR described.size_bytes <> octet_length(NEW.content)
+                OR described.sha256 <> encode(sha256(NEW.content), 'hex') THEN
+                {_refuse("the content does not match its document file")}
+            END IF;
+            RETURN NEW;
+        """,
+        declare="described record;",
+    )
     # Money: amounts never change, for anyone; status moves only along the legal transitions.
     _guard(
         "guard_client_invoice_update",
@@ -1376,6 +1418,7 @@ def _create_guards() -> None:
             "BEFORE INSERT OR UPDATE OR DELETE",
             "guard_client_document_content_change",
         ),
+        ("client_document_uploads", "BEFORE INSERT OR UPDATE", "guard_client_document_upload_change"),
         ("client_invoices", "BEFORE UPDATE", "guard_client_invoice_update"),
         ("client_payments", "BEFORE UPDATE", "guard_client_payment_update"),
         ("client_receipts", "BEFORE UPDATE", "guard_client_receipt_update"),
@@ -1443,6 +1486,7 @@ def _runtime_grants(role: str) -> list[str]:
         f"GRANT SELECT, INSERT, DELETE ON app.client_rate_card_items TO {r}",
         f"GRANT SELECT, INSERT ON app.client_document_files TO {r}",
         f"GRANT SELECT, INSERT ON app.client_document_contents TO {r}",
+        f"GRANT INSERT ON app.client_document_uploads TO {r}",
         f"GRANT SELECT, INSERT ON app.client_quotes TO {r}",
         f"GRANT UPDATE (number, status, current_version_id, updated_at, version) ON app.client_quotes TO {r}",
         f"GRANT SELECT, INSERT ON app.client_quote_versions TO {r}",
@@ -1487,13 +1531,15 @@ def _runtime_grants(role: str) -> list[str]:
 
 
 def _media_grants(role: str) -> list[str]:
-    """The media worker: scan uploaded proofs; queue (on a new render of a linked studio project) and render
-    previews. No client, contact, quote or money table."""
+    """The media worker: scan uploaded proofs (read and delete their staged bytes, record the verdict); queue
+    (on a new render of a linked studio project) and render previews. No client, contact, quote or money
+    table."""
     r = f'"{role}"'
     return [
-        "GRANT SELECT (id, business_unit_id, purpose, storage_key, mime_type, sha256, size_bytes, scan_status) "
-        f"ON app.client_document_files TO {r}",
+        "GRANT SELECT (id, business_unit_id, purpose, storage_key, mime_type, sha256, size_bytes, scan_status, "
+        f"created_at) ON app.client_document_files TO {r}",
         f"GRANT UPDATE (scan_status, scanned_at, updated_at) ON app.client_document_files TO {r}",
+        f"GRANT SELECT, DELETE ON app.client_document_uploads TO {r}",
         f"GRANT SELECT (id, business_unit_id, client_project_id, code, creative_project_id) "
         f"ON app.client_project_videos TO {r}",
         f"GRANT SELECT, INSERT ON app.client_video_previews TO {r}",

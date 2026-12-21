@@ -188,6 +188,15 @@ class MediaUrlService:
         await self._take_quota(principal)
         return self._sign(key, _PREVIEW_TYPE, "attachment", filename)
 
+    async def client_document_url(
+        self, principal: Principal, *, key: str, content_type: str, filename: str
+    ) -> SignedUrl:
+        """A clean client proof (payment, withholding, acceptance) saved as ``filename``
+        (``app.domains.clients.proofs``). The caller has checked who may have it and that it is CLEAN, and
+        audits the URL; it takes one unit of the hourly quota like every original file."""
+        await self._take_quota(principal)
+        return self._sign(key, content_type, "attachment", filename)
+
     async def _take_quota(self, principal: Principal) -> None:
         """Full-resolution URLs per user and hour; without Redis no URL is issued (fails closed)."""
         try:

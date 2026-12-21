@@ -1006,6 +1006,17 @@ class ClientDocumentContent(Base):
     created_at: Mapped[datetime] = _ts()
 
 
+class ClientDocumentUpload(Base):
+    """The bytes of an uploaded proof until the media worker has scanned them (it deletes the row)."""
+
+    __tablename__ = "client_document_uploads"
+
+    file_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = _ts()
+
+
 class ClientQuote(Base):
     __tablename__ = "client_quotes"
 

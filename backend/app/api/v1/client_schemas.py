@@ -673,3 +673,166 @@ class InvoiceOut(BaseModel):
 class InvoicePageOut(BaseModel):
     items: list[InvoiceOut]
     next_cursor: str | None
+
+
+# ---------------------------------------------------------------------- proofs
+ProofPurposeName = Literal["PAYMENT_PROOF", "WITHHOLDING_PROOF", "ACCEPTANCE_PROOF"]
+ScanStatusName = Literal["SCANNING", "CLEAN", "INFECTED", "REJECTED"]
+
+
+class DocumentFileOut(BaseModel):
+    """A proof sent in by a person: private, scanned by the media worker, never rendered."""
+
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    purpose: ProofPurposeName
+    mime_type: Literal["image/jpeg", "image/png", "application/pdf"] = Field(
+        description="From the file's magic bytes, never from what the client said."
+    )
+    size_bytes: int
+    sha256: str
+    scan_status: ScanStatusName = Field(
+        description="SCANNING until the media worker has scanned it; only a CLEAN file is handed out."
+    )
+    scanned_at: datetime | None
+    uploaded_by: UserRef
+    created_at: datetime
+
+
+# ---------------------------------------------------------------------- payments and receipts
+PaymentMethodName = Literal["BANK_TRANSFER", "CASH", "LAINNYA"]
+PaymentStateName = Literal["PENDING_VERIFICATION", "VERIFIED", "REJECTED", "REVERSED"]
+ReceiptStatusName = Literal["ISSUED", "VOID"]
+
+
+class PaymentCreate(RequestModel):
+    invoice_id: uuid.UUID = Field(description="An ISSUED invoice.")
+    cash_amount: Money = Field(description="The money received; 0 for an entry of withheld tax only.")
+    withholding_amount: Money = Field(default="0", description="PPh 23 the client withheld.")
+    withholding_ref: _Line | None = Field(
+        default=None, description="The withholding slip number (1-100 characters); may be added later."
+    )
+    received_on: date = Field(description="The day the money came in (Jakarta); not after today.")
+    method: PaymentMethodName
+    note: _Text | None = Field(default=None, description="Up to 1,000 characters and 20 lines.")
+    payment_proof_file_id: uuid.UUID | None = Field(
+        default=None, description="A PAYMENT_PROOF file the person recording sent in."
+    )
+    withholding_proof_file_id: uuid.UUID | None = Field(
+        default=None, description="A WITHHOLDING_PROOF file the person recording sent in."
+    )
+
+
+class PaymentVerify(RequestModel):
+    bank_reference: _Line = Field(
+        description="1-100 characters: the bank or cash statement entry "
+        "(the slip number for withheld tax only)."
+    )
+    acknowledge_duplicate_reference: bool = Field(
+        default=False,
+        description="The same reference is on another verified payment and the verifier says it is not a "
+        "duplicate (for example one transfer paying two invoices).",
+    )
+
+
+class PaymentReason(RequestModel):
+    reason: _Line = Field(description="1-500 characters, one line.")
+
+
+class WithholdingRefAdd(RequestModel):
+    withholding_ref: _Line = Field(description="The withholding slip number, 1-100 characters.")
+    withholding_proof_file_id: uuid.UUID | None = Field(
+        default=None, description="A WITHHOLDING_PROOF file the verifier sent in."
+    )
+
+
+class PaymentInvoiceRef(BaseModel):
+    id: uuid.UUID
+    number: str
+    kind: InvoiceKindName
+
+
+class ProofRefOut(BaseModel):
+    id: uuid.UUID
+    purpose: ProofPurposeName
+    mime_type: Literal["image/jpeg", "image/png", "application/pdf"]
+    scan_status: ScanStatusName
+
+
+class WithholdingReferenceOut(BaseModel):
+    two_percent: Money = Field(description="PPh 23 at 2 % of the applied amount.")
+    four_percent: Money = Field(description="PPh 23 at 4 % of the applied amount.")
+    matches: bool | None = Field(
+        description="Whether the withholding is within Rp 1 of either figure; null when nothing was "
+        "withheld. A warning only: the client's slip decides."
+    )
+
+
+class ReceiptRefOut(BaseModel):
+    id: uuid.UUID
+    number: str
+    status: ReceiptStatusName
+
+
+class PaymentOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    invoice: PaymentInvoiceRef
+    project: ProjectRefOut
+    client: ClientRef
+    cash_amount: Money
+    withholding_amount: Money
+    applied_amount: Money = Field(description="Cash plus withholding: what the payment pays off.")
+    currency_code: Literal["IDR"]
+    received_on: date
+    method: PaymentMethodName
+    note: str | None
+    withholding_ref: str | None
+    withholding_ref_added_by: UserRef | None
+    withholding_ref_added_at: datetime | None
+    withholding_reference: WithholdingReferenceOut
+    payment_proof: ProofRefOut | None
+    withholding_proof: ProofRefOut | None
+    status: PaymentStateName
+    recorded_by: UserRef
+    recorded_at: datetime
+    verified_by: UserRef | None
+    verified_at: datetime | None
+    bank_reference: str | None
+    duplicate_reference_acknowledged: bool
+    rejected_by: UserRef | None
+    rejected_at: datetime | None
+    reject_reason: str | None
+    reversed_by: UserRef | None
+    reversed_at: datetime | None
+    reverse_reason: str | None
+    receipt: ReceiptRefOut | None = Field(description="The receipt of a verified payment with cash.")
+    updated_at: datetime
+    version: int
+
+
+class PaymentPageOut(BaseModel):
+    items: list[PaymentOut]
+    next_cursor: str | None
+
+
+class ReceiptOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    number: str
+    payment_id: uuid.UUID
+    invoice: PaymentInvoiceRef
+    client: ClientRef
+    amount: Money = Field(description="The cash received; withheld tax is printed on the receipt, not in it.")
+    currency_code: Literal["IDR"]
+    issued_on: date
+    status: ReceiptStatusName = Field(description="VOID once its payment is reversed; the number stays used.")
+    issued_by: UserRef
+    issued_at: datetime
+    voided_by: UserRef | None
+    voided_at: datetime | None
+
+
+class ReceiptPageOut(BaseModel):
+    items: list[ReceiptOut]
+    next_cursor: str | None

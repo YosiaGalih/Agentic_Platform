@@ -2893,6 +2893,93 @@
         "title": "DeliveryLinkPageOut",
         "type": "object"
       },
+      "DocumentFileOut": {
+        "description": "A proof sent in by a person: private, scanned by the media worker, never rendered.",
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mime_type": {
+            "description": "From the file's magic bytes, never from what the client said.",
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "application/pdf"
+            ],
+            "title": "Mime Type",
+            "type": "string"
+          },
+          "purpose": {
+            "enum": [
+              "PAYMENT_PROOF",
+              "WITHHOLDING_PROOF",
+              "ACCEPTANCE_PROOF"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          },
+          "scan_status": {
+            "description": "SCANNING until the media worker has scanned it; only a CLEAN file is handed out.",
+            "enum": [
+              "SCANNING",
+              "CLEAN",
+              "INFECTED",
+              "REJECTED"
+            ],
+            "title": "Scan Status",
+            "type": "string"
+          },
+          "scanned_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scanned At"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "uploaded_by": {
+            "$ref": "#/components/schemas/UserRef"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "purpose",
+          "mime_type",
+          "size_bytes",
+          "sha256",
+          "scan_status",
+          "scanned_at",
+          "uploaded_by",
+          "created_at"
+        ],
+        "title": "DocumentFileOut",
+        "type": "object"
+      },
       "DocumentProfileCreate": {
         "additionalProperties": false,
         "properties": {
@@ -4253,6 +4340,506 @@
         "title": "OverviewTotals",
         "type": "object"
       },
+      "PaymentCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "cash_amount": {
+            "description": "The money received; 0 for an entry of withheld tax only.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Cash Amount",
+            "type": "string"
+          },
+          "invoice_id": {
+            "description": "An ISSUED invoice.",
+            "format": "uuid",
+            "title": "Invoice Id",
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "BANK_TRANSFER",
+              "CASH",
+              "LAINNYA"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Up to 1,000 characters and 20 lines.",
+            "title": "Note"
+          },
+          "payment_proof_file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A PAYMENT_PROOF file the person recording sent in.",
+            "title": "Payment Proof File Id"
+          },
+          "received_on": {
+            "description": "The day the money came in (Jakarta); not after today.",
+            "format": "date",
+            "title": "Received On",
+            "type": "string"
+          },
+          "withholding_amount": {
+            "default": "0",
+            "description": "PPh 23 the client withheld.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Withholding Amount",
+            "type": "string"
+          },
+          "withholding_proof_file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A WITHHOLDING_PROOF file the person recording sent in.",
+            "title": "Withholding Proof File Id"
+          },
+          "withholding_ref": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The withholding slip number (1-100 characters); may be added later.",
+            "title": "Withholding Ref"
+          }
+        },
+        "required": [
+          "invoice_id",
+          "cash_amount",
+          "received_on",
+          "method"
+        ],
+        "title": "PaymentCreate",
+        "type": "object"
+      },
+      "PaymentInvoiceRef": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "DP",
+              "FINAL",
+              "ADDITIONAL"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "kind"
+        ],
+        "title": "PaymentInvoiceRef",
+        "type": "object"
+      },
+      "PaymentOut": {
+        "properties": {
+          "applied_amount": {
+            "description": "Cash plus withholding: what the payment pays off.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Applied Amount",
+            "type": "string"
+          },
+          "bank_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Reference"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "cash_amount": {
+            "description": "Whole rupiah as a string, e.g. \"1500000\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Cash Amount",
+            "type": "string"
+          },
+          "client": {
+            "$ref": "#/components/schemas/ClientRef"
+          },
+          "currency_code": {
+            "const": "IDR",
+            "title": "Currency Code",
+            "type": "string"
+          },
+          "duplicate_reference_acknowledged": {
+            "title": "Duplicate Reference Acknowledged",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invoice": {
+            "$ref": "#/components/schemas/PaymentInvoiceRef"
+          },
+          "method": {
+            "enum": [
+              "BANK_TRANSFER",
+              "CASH",
+              "LAINNYA"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "payment_proof": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProofRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project": {
+            "$ref": "#/components/schemas/ProjectRefOut"
+          },
+          "receipt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReceiptRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The receipt of a verified payment with cash."
+          },
+          "received_on": {
+            "format": "date",
+            "title": "Received On",
+            "type": "string"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "recorded_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "reject_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reject Reason"
+          },
+          "rejected_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejected At"
+          },
+          "rejected_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reverse_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reverse Reason"
+          },
+          "reversed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversed At"
+          },
+          "reversed_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "PENDING_VERIFICATION",
+              "VERIFIED",
+              "REJECTED",
+              "REVERSED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "verified_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified At"
+          },
+          "verified_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "withholding_amount": {
+            "description": "Whole rupiah as a string, e.g. \"1500000\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Withholding Amount",
+            "type": "string"
+          },
+          "withholding_proof": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProofRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "withholding_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withholding Ref"
+          },
+          "withholding_ref_added_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withholding Ref Added At"
+          },
+          "withholding_ref_added_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "withholding_reference": {
+            "$ref": "#/components/schemas/WithholdingReferenceOut"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "invoice",
+          "project",
+          "client",
+          "cash_amount",
+          "withholding_amount",
+          "applied_amount",
+          "currency_code",
+          "received_on",
+          "method",
+          "note",
+          "withholding_ref",
+          "withholding_ref_added_by",
+          "withholding_ref_added_at",
+          "withholding_reference",
+          "payment_proof",
+          "withholding_proof",
+          "status",
+          "recorded_by",
+          "recorded_at",
+          "verified_by",
+          "verified_at",
+          "bank_reference",
+          "duplicate_reference_acknowledged",
+          "rejected_by",
+          "rejected_at",
+          "reject_reason",
+          "reversed_by",
+          "reversed_at",
+          "reverse_reason",
+          "receipt",
+          "updated_at",
+          "version"
+        ],
+        "title": "PaymentOut",
+        "type": "object"
+      },
+      "PaymentPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PaymentOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "PaymentPageOut",
+        "type": "object"
+      },
+      "PaymentReason": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "description": "1-500 characters, one line.",
+            "maxLength": 1000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "PaymentReason",
+        "type": "object"
+      },
+      "PaymentVerify": {
+        "additionalProperties": false,
+        "properties": {
+          "acknowledge_duplicate_reference": {
+            "default": false,
+            "description": "The same reference is on another verified payment and the verifier says it is not a duplicate (for example one transfer paying two invoices).",
+            "title": "Acknowledge Duplicate Reference",
+            "type": "boolean"
+          },
+          "bank_reference": {
+            "description": "1-100 characters: the bank or cash statement entry (the slip number for withheld tax only).",
+            "maxLength": 1000,
+            "title": "Bank Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bank_reference"
+        ],
+        "title": "PaymentVerify",
+        "type": "object"
+      },
       "PreviewListOut": {
         "properties": {
           "items": {
@@ -4902,6 +5489,51 @@
           "version"
         ],
         "title": "ProjectVideoOut",
+        "type": "object"
+      },
+      "ProofRefOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mime_type": {
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "application/pdf"
+            ],
+            "title": "Mime Type",
+            "type": "string"
+          },
+          "purpose": {
+            "enum": [
+              "PAYMENT_PROOF",
+              "WITHHOLDING_PROOF",
+              "ACCEPTANCE_PROOF"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          },
+          "scan_status": {
+            "enum": [
+              "SCANNING",
+              "CLEAN",
+              "INFECTED",
+              "REJECTED"
+            ],
+            "title": "Scan Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "purpose",
+          "mime_type",
+          "scan_status"
+        ],
+        "title": "ProofRefOut",
         "type": "object"
       },
       "QaAnalysisOut": {
@@ -6797,6 +7429,164 @@
           }
         },
         "title": "ReasonBody",
+        "type": "object"
+      },
+      "ReceiptOut": {
+        "properties": {
+          "amount": {
+            "description": "The cash received; withheld tax is printed on the receipt, not in it.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "client": {
+            "$ref": "#/components/schemas/ClientRef"
+          },
+          "currency_code": {
+            "const": "IDR",
+            "title": "Currency Code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invoice": {
+            "$ref": "#/components/schemas/PaymentInvoiceRef"
+          },
+          "issued_at": {
+            "format": "date-time",
+            "title": "Issued At",
+            "type": "string"
+          },
+          "issued_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "issued_on": {
+            "format": "date",
+            "title": "Issued On",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "payment_id": {
+            "format": "uuid",
+            "title": "Payment Id",
+            "type": "string"
+          },
+          "status": {
+            "description": "VOID once its payment is reversed; the number stays used.",
+            "enum": [
+              "ISSUED",
+              "VOID"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "voided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided At"
+          },
+          "voided_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "number",
+          "payment_id",
+          "invoice",
+          "client",
+          "amount",
+          "currency_code",
+          "issued_on",
+          "status",
+          "issued_by",
+          "issued_at",
+          "voided_by",
+          "voided_at"
+        ],
+        "title": "ReceiptOut",
+        "type": "object"
+      },
+      "ReceiptPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReceiptOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "ReceiptPageOut",
+        "type": "object"
+      },
+      "ReceiptRefOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ISSUED",
+              "VOID"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "status"
+        ],
+        "title": "ReceiptRefOut",
         "type": "object"
       },
       "RedeemIn": {
@@ -13302,6 +14092,70 @@
         "title": "VideoRename",
         "type": "object"
       },
+      "WithholdingRefAdd": {
+        "additionalProperties": false,
+        "properties": {
+          "withholding_proof_file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A WITHHOLDING_PROOF file the verifier sent in.",
+            "title": "Withholding Proof File Id"
+          },
+          "withholding_ref": {
+            "description": "The withholding slip number, 1-100 characters.",
+            "maxLength": 1000,
+            "title": "Withholding Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "withholding_ref"
+        ],
+        "title": "WithholdingRefAdd",
+        "type": "object"
+      },
+      "WithholdingReferenceOut": {
+        "properties": {
+          "four_percent": {
+            "description": "PPh 23 at 4 % of the applied amount.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Four Percent",
+            "type": "string"
+          },
+          "matches": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the withholding is within Rp 1 of either figure; null when nothing was withheld. A warning only: the client's slip decides.",
+            "title": "Matches"
+          },
+          "two_percent": {
+            "description": "PPh 23 at 2 % of the applied amount.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Two Percent",
+            "type": "string"
+          }
+        },
+        "required": [
+          "two_percent",
+          "four_percent",
+          "matches"
+        ],
+        "title": "WithholdingReferenceOut",
+        "type": "object"
+      },
       "WorkerStatusOut": {
         "properties": {
           "alive": {
@@ -15041,6 +15895,131 @@
         ]
       }
     },
+    "/api/v1/client-document-files": {
+      "post": {
+        "description": "Store a proof, SCANNING until the media worker has scanned it. PAYMENT_PROOF and WITHHOLDING_PROOF need\n``clients.payments.record``, ACCEPTANCE_PROOF ``clients.quotes.edit``, in a Client Services unit (409\n``NOT_A_CLIENT_UNIT``). 400 field ``file`` ``required`` for an empty body; 413 ``PAYLOAD_TOO_LARGE`` above\n5 MiB; 415 ``UNSUPPORTED_MEDIA_TYPE`` for another content type or a file that is not a JPEG, PNG or PDF.\nThe same Idempotency-Key with the same bytes returns the same file (409 ``IDEMPOTENCY_KEY_REUSED``\notherwise).",
+        "operationId": "upload_proof_api_v1_client_document_files_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Unit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "purpose",
+            "required": true,
+            "schema": {
+              "enum": [
+                "PAYMENT_PROOF",
+                "WITHHOLDING_PROOF",
+                "ACCEPTANCE_PROOF"
+              ],
+              "title": "Purpose",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "description": "The proof's bytes: a JPEG, PNG or PDF of at most 5 MiB (5,242,880 bytes).",
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentFileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Proof",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-document-files/{file_id}/download-url": {
+      "post": {
+        "description": "A 5-minute URL that saves a CLEAN proof as ``<purpose>-<id>.<ext>``, for its uploader and for holders\nof ``clients.payments.verify`` in its unit (403 for other readers). 409 ``PROOF_NOT_CLEAN`` while it is\nSCANNING, or when it is INFECTED or REJECTED. Audited; counts against the hourly URL quota.",
+        "operationId": "proof_download_url_api_v1_client_document_files__file_id__download_url_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedUrlOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Proof Download Url",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
     "/api/v1/client-document-profiles": {
       "get": {
         "description": "Newest version first. Pass ``business_unit_id`` to page one unit's versions.",
@@ -15555,6 +16534,453 @@
           }
         },
         "summary": "Void Invoice",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-payments": {
+      "get": {
+        "description": "Newest first.",
+        "operationId": "list_payments_api_v1_client_payments_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "invoice_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Invoice Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "client_project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Client Project Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "PENDING_VERIFICATION",
+                    "VERIFIED",
+                    "REJECTED",
+                    "REVERSED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Payments",
+        "tags": [
+          "clients"
+        ]
+      },
+      "post": {
+        "description": "Waits for verification by another person; a retry with the same key returns the same payment.",
+        "operationId": "record_payment_api_v1_client_payments_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Payment",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-payments/{payment_id}": {
+      "get": {
+        "operationId": "get_payment_api_v1_client_payments__payment_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Payment",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-payments/{payment_id}/reject": {
+      "post": {
+        "operationId": "reject_payment_api_v1_client_payments__payment_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentReason"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject Payment",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-payments/{payment_id}/reverse": {
+      "post": {
+        "description": "Someone other than its verifier, with a step-up; its receipt becomes VOID.",
+        "operationId": "reverse_payment_api_v1_client_payments__payment_id__reverse_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentReason"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reverse Payment",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-payments/{payment_id}/verify": {
+      "post": {
+        "description": "Finance or the Owner, not the person who recorded it, with a step-up; cash gets a receipt.",
+        "operationId": "verify_payment_api_v1_client_payments__payment_id__verify_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentVerify"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Verify Payment",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-payments/{payment_id}/withholding-ref": {
+      "post": {
+        "description": "The withholding slip that came after the payment: added once.",
+        "operationId": "add_withholding_ref_api_v1_client_payments__payment_id__withholding_ref_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithholdingRefAdd"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Withholding Ref",
         "tags": [
           "clients"
         ]
@@ -17481,6 +18907,205 @@
           }
         },
         "summary": "Activate Rate Card",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-receipts": {
+      "get": {
+        "description": "Newest first.",
+        "operationId": "list_receipts_api_v1_client_receipts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "payment_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Payment Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "ISSUED",
+                    "VOID"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Receipts",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-receipts/{receipt_id}": {
+      "get": {
+        "operationId": "get_receipt_api_v1_client_receipts__receipt_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "receipt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Receipt Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Receipt",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-receipts/{receipt_id}/pdf": {
+      "get": {
+        "operationId": "receipt_pdf_api_v1_client_receipts__receipt_id__pdf_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "receipt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Receipt Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "The receipt PDF, as an attachment."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Receipt Pdf",
         "tags": [
           "clients"
         ]

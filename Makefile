@@ -15,7 +15,7 @@ TEST_REDIS_CONTAINER := kbt-test-redis
 .PHONY: help secrets anthropic-key build up up-anthropic down ps logs worker-logs reset audit-verify \
         backup restore-drill backup-storage storage-restore-drill \
         test-services test-services-down test test-backend test-idp test-frontend e2e \
-        lint typecheck scan bundle-check secret-scan unicode-scan check
+        lint typecheck scan bundle-check secret-scan unicode-scan edge-check check
 
 help: ## list the targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-20s %s\n", $$1, $$2}'
@@ -132,4 +132,9 @@ secret-scan: ## gitleaks over the full git history (install gitleaks >= 8.25 fir
 unicode-scan: ## no invisible or bidi-override characters in source files ("Trojan Source")
 	python3 scripts/check-hidden-unicode.py
 
-check: lint typecheck test scan bundle-check secret-scan unicode-scan ## everything CI runs except the end-to-end tests
+edge-check: ## nginx -t on the edge configuration, offline, with the image the stack runs
+	docker run --rm --network none -v $(CURDIR)/infra/edge/nginx.conf:/etc/nginx/nginx.conf:ro \
+		-v $(CURDIR)/infra/edge/kbt-storage-proxy.conf:/etc/nginx/kbt-storage-proxy.conf:ro --tmpfs /tmp \
+		nginx:1.30.9-alpine nginx -t
+
+check: lint typecheck test scan bundle-check secret-scan unicode-scan edge-check ## everything CI runs except the end-to-end tests
