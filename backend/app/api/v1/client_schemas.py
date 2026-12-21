@@ -617,3 +617,59 @@ class PreviewRetry(RequestModel):
     asset_version_id: uuid.UUID = Field(
         description="A rendered version of the linked studio project whose preview is not QUEUED or READY."
     )
+
+
+# ---------------------------------------------------------------------- invoices
+InvoiceKindName = Literal["DP", "FINAL", "ADDITIONAL"]
+InvoiceStateName = Literal["ISSUED", "VOID", "CLOSED"]
+PaymentStatusName = Literal["UNPAID", "PARTIALLY_PAID", "PAID"]
+
+
+class InvoiceCreate(RequestModel):
+    quote_id: uuid.UUID = Field(description="An ACCEPTED quote of an OPEN client project.")
+    kind: InvoiceKindName = Field(
+        description="DP or FINAL for a base quote, ADDITIONAL for an additional one."
+    )
+    due_in_days: Annotated[int, Field(strict=True, ge=-1000, le=1000)] | None = Field(
+        default=None, description="0-30, default 7; ignored for a DP, which is due when issued."
+    )
+
+
+class InvoiceVoid(RequestModel):
+    reason: _Line = Field(description="1-500 characters, one line.")
+
+
+class InvoiceQuoteRef(BaseModel):
+    id: uuid.UUID
+    number: str
+    version_no: int
+
+
+class InvoiceOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    number: str
+    kind: InvoiceKindName
+    state: InvoiceStateName
+    payment_status: PaymentStatusName = Field(description="From the sum of VERIFIED payments.")
+    amount: Money
+    paid_amount: Money = Field(description="Cash received plus PPh 23 withheld, VERIFIED payments only.")
+    outstanding: Money = Field(description="What the invoice still asks for; 0 unless ISSUED.")
+    currency_code: Literal["IDR"]
+    issued_on: date
+    due_on: date
+    quote: InvoiceQuoteRef
+    project: ProjectRefOut
+    client: ClientRef
+    issued_by: UserRef
+    issued_at: datetime
+    voided_by: UserRef | None
+    voided_at: datetime | None
+    void_reason: str | None
+    updated_at: datetime
+    version: int
+
+
+class InvoicePageOut(BaseModel):
+    items: list[InvoiceOut]
+    next_cursor: str | None

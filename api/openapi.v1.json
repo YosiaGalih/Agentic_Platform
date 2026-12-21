@@ -3183,6 +3183,279 @@
         "title": "HealthOut",
         "type": "object"
       },
+      "InvoiceCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "due_in_days": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": -1000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0-30, default 7; ignored for a DP, which is due when issued.",
+            "title": "Due In Days"
+          },
+          "kind": {
+            "description": "DP or FINAL for a base quote, ADDITIONAL for an additional one.",
+            "enum": [
+              "DP",
+              "FINAL",
+              "ADDITIONAL"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "quote_id": {
+            "description": "An ACCEPTED quote of an OPEN client project.",
+            "format": "uuid",
+            "title": "Quote Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "quote_id",
+          "kind"
+        ],
+        "title": "InvoiceCreate",
+        "type": "object"
+      },
+      "InvoiceOut": {
+        "properties": {
+          "amount": {
+            "description": "Whole rupiah as a string, e.g. \"1500000\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "client": {
+            "$ref": "#/components/schemas/ClientRef"
+          },
+          "currency_code": {
+            "const": "IDR",
+            "title": "Currency Code",
+            "type": "string"
+          },
+          "due_on": {
+            "format": "date",
+            "title": "Due On",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "issued_at": {
+            "format": "date-time",
+            "title": "Issued At",
+            "type": "string"
+          },
+          "issued_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "issued_on": {
+            "format": "date",
+            "title": "Issued On",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "DP",
+              "FINAL",
+              "ADDITIONAL"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "outstanding": {
+            "description": "What the invoice still asks for; 0 unless ISSUED.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Outstanding",
+            "type": "string"
+          },
+          "paid_amount": {
+            "description": "Cash received plus PPh 23 withheld, VERIFIED payments only.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Paid Amount",
+            "type": "string"
+          },
+          "payment_status": {
+            "description": "From the sum of VERIFIED payments.",
+            "enum": [
+              "UNPAID",
+              "PARTIALLY_PAID",
+              "PAID"
+            ],
+            "title": "Payment Status",
+            "type": "string"
+          },
+          "project": {
+            "$ref": "#/components/schemas/ProjectRefOut"
+          },
+          "quote": {
+            "$ref": "#/components/schemas/InvoiceQuoteRef"
+          },
+          "state": {
+            "enum": [
+              "ISSUED",
+              "VOID",
+              "CLOSED"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "void_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Reason"
+          },
+          "voided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided At"
+          },
+          "voided_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "number",
+          "kind",
+          "state",
+          "payment_status",
+          "amount",
+          "paid_amount",
+          "outstanding",
+          "currency_code",
+          "issued_on",
+          "due_on",
+          "quote",
+          "project",
+          "client",
+          "issued_by",
+          "issued_at",
+          "voided_by",
+          "voided_at",
+          "void_reason",
+          "updated_at",
+          "version"
+        ],
+        "title": "InvoiceOut",
+        "type": "object"
+      },
+      "InvoicePageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InvoiceOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "InvoicePageOut",
+        "type": "object"
+      },
+      "InvoiceQuoteRef": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "version_no": {
+            "title": "Version No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "version_no"
+        ],
+        "title": "InvoiceQuoteRef",
+        "type": "object"
+      },
+      "InvoiceVoid": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "description": "1-500 characters, one line.",
+            "maxLength": 1000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "InvoiceVoid",
+        "type": "object"
+      },
       "MarkedCount": {
         "properties": {
           "marked": {
@@ -14958,6 +15231,330 @@
           }
         },
         "summary": "Activate Document Profile",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-invoices": {
+      "get": {
+        "description": "Newest first, with the payment status of each invoice.",
+        "operationId": "list_invoices_api_v1_client_invoices_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "client_project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Client Project Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "quote_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Quote Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "ISSUED",
+                    "VOID",
+                    "CLOSED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoicePageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Invoices",
+        "tags": [
+          "clients"
+        ]
+      },
+      "post": {
+        "description": "Issues and numbers the invoice and renders its PDF; a retry with the same key returns it again.",
+        "operationId": "issue_invoice_api_v1_client_invoices_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Issue Invoice",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-invoices/{invoice_id}": {
+      "get": {
+        "operationId": "get_invoice_api_v1_client_invoices__invoice_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Invoice",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-invoices/{invoice_id}/pdf": {
+      "get": {
+        "operationId": "invoice_pdf_api_v1_client_invoices__invoice_id__pdf_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "The invoice PDF, as an attachment."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Invoice Pdf",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-invoices/{invoice_id}/void": {
+      "post": {
+        "description": "Finance or the Owner, with a step-up, while no payment is verified or waiting for verification.",
+        "operationId": "void_invoice_api_v1_client_invoices__invoice_id__void_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceVoid"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Void Invoice",
         "tags": [
           "clients"
         ]

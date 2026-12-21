@@ -20,6 +20,7 @@ from app.domains.assets.media_urls import MediaUrlService
 from app.domains.assets.uploads import UploadService
 from app.domains.audit.service import AuditWriter
 from app.domains.clients.clients import ClientService
+from app.domains.clients.invoices import InvoiceService
 from app.domains.clients.overrides import OverrideService
 from app.domains.clients.previews import PreviewService
 from app.domains.clients.profile import ProfileService
@@ -103,6 +104,7 @@ class Services:
     client_videos: ClientVideoService
     client_overrides: OverrideService
     client_previews: PreviewService
+    client_invoices: InvoiceService
 
     @classmethod
     def build(
@@ -244,6 +246,9 @@ class Services:
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
             client_previews=PreviewService(authorizer=authorizer, clock=clock, media_urls=media_urls),
+            client_invoices=InvoiceService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
         )
 
     async def aclose(self) -> None:

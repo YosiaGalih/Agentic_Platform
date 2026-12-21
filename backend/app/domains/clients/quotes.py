@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import asyncio
 import builtins
-import hashlib
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -56,6 +55,7 @@ from app.domains.clients.documents import (
     render_quote,
 )
 from app.domains.clients.numbering import DocumentKind, jakarta_today, next_number
+from app.domains.clients.pdf_store import pdf_bytes, pdf_filename, store_pdf
 from app.domains.clients.pricing import MAX_QUANTITY, PricingRejected, QuoteTotals, price_quote, rupiah_text
 from app.domains.clients.profile import active_profile
 from app.domains.clients.projects import (
@@ -80,7 +80,6 @@ from app.domains.identity.policy import Permission, RoleCode
 from app.domains.identity.principal import Principal
 from app.infrastructure.models import (
     Client,
-    ClientDocumentContent,
     ClientDocumentFile,
     ClientDocumentProfile,
     ClientProject,
@@ -834,7 +833,14 @@ class QuoteService:
         except DocumentTooLong:
             raise Conflict("The quote does not fit the PDF page limit.", code="DOCUMENT_TOO_LONG") from None
         now = self._clock.now()
-        file = await self._store_pdf(session, principal, quote.business_unit_id, "QUOTE_PDF", pdf, now)
+        file = await store_pdf(
+            session,
+            business_unit_id=quote.business_unit_id,
+            made_by=principal.user_id,
+            purpose="QUOTE_PDF",
+            content=pdf,
+            now=now,
+        )
         version.approved_by = principal.user_id
         version.approved_at = now
         # When the session last proved MFA: within the step-up window (checked above).
@@ -1192,19 +1198,10 @@ class QuoteService:
         version = (await session.execute(statement)).scalar_one_or_none()
         if version is None or version.pdf_file_id is None or quote.number is None:
             raise NotFound()
-        content = (
-            await session.execute(
-                select(ClientDocumentContent.content).where(
-                    ClientDocumentContent.file_id == version.pdf_file_id,
-                    ClientDocumentContent.business_unit_id == quote.business_unit_id,
-                )
-            )
-        ).scalar_one_or_none()
+        content = await pdf_bytes(session, version.pdf_file_id, quote.business_unit_id)
         if content is None:  # pragma: no cover - written with the version's approval
             raise NotFound()
-        return QuotePdf(
-            filename=f"{quote.number.replace('/', '-')}-v{version.version_no}.pdf", content=content
-        )
+        return QuotePdf(filename=pdf_filename(quote.number, f"-v{version.version_no}"), content=content)
 
     # ------------------------------------------------------------------ helpers
     async def _visible(
@@ -1551,41 +1548,6 @@ class QuoteService:
             )
             for position, line in enumerate(priced.lines, start=1)
         )
-
-    async def _store_pdf(
-        self,
-        session: AsyncSession,
-        principal: Principal,
-        business_unit_id: uuid.UUID,
-        purpose: str,
-        content: bytes,
-        now: datetime,
-    ) -> ClientDocumentFile:
-        file = ClientDocumentFile(
-            id=uuid.uuid4(),
-            business_unit_id=business_unit_id,
-            purpose=purpose,
-            storage_key=None,
-            mime_type="application/pdf",
-            sha256=hashlib.sha256(content).hexdigest(),
-            size_bytes=len(content),
-            scan_status="CLEAN",  # made here from stored data, never uploaded
-            scanned_at=now,
-            uploaded_by=principal.user_id,
-            idempotency_key=None,
-            request_fingerprint=None,
-            created_at=now,
-            updated_at=now,
-        )
-        session.add(file)
-        await session.flush()
-        session.add(
-            ClientDocumentContent(
-                file_id=file.id, business_unit_id=business_unit_id, content=content, created_at=now
-            )
-        )
-        await session.flush()
-        return file
 
     @staticmethod
     def _bump(quote: ClientQuote, now: datetime) -> None:

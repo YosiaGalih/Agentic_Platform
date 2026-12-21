@@ -9,6 +9,7 @@ from app.api.v1 import (
     assets,
     audit,
     auth,
+    client_invoices,
     client_projects,
     client_quotes,
     client_settings,
@@ -54,6 +55,7 @@ for module in (
     clients,
     client_quotes,
     client_projects,
+    client_invoices,
 ):
     api_router.include_router(module.router)
 api_router.include_router(client_settings.rate_cards)
