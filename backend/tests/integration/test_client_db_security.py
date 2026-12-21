@@ -12,6 +12,7 @@ roles: ``kbt_test_app`` (API), ``kbt_test_media`` and ``kbt_test_agent_worker``.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import uuid
 from collections.abc import AsyncIterator
@@ -31,6 +32,7 @@ CLIENT_TABLES = (
     "client_rate_cards",
     "client_rate_card_items",
     "client_document_files",
+    "client_document_contents",
     "client_quotes",
     "client_quote_versions",
     "client_quote_lines",
@@ -169,21 +171,37 @@ async def _render_version(admin_db: asyncpg.Connection, unit: uuid.UUID, user: u
     return version
 
 
+def _pdf_bytes(file_id: uuid.UUID) -> bytes:
+    return f"%PDF-1.4 {file_id}".encode()
+
+
 def _file(unit: uuid.UUID, user: uuid.UUID, purpose: str, **fields: Any) -> dict[str, Any]:
+    """A proof in storage, or a generated PDF kept in the database (its bytes: ``_pdf_bytes(id)``)."""
     pdf = purpose.endswith("_PDF")
+    file_id = uuid.uuid4()
     return {
-        "id": uuid.uuid4(),
+        "id": file_id,
         "business_unit_id": unit,
         "purpose": purpose,
-        "storage_key": f"client-documents/{unit}/{uuid.uuid4()}",
+        "storage_key": None if pdf else f"client-documents/{unit}/{uuid.uuid4()}",
         "mime_type": "application/pdf" if pdf else "image/png",
-        "sha256": HASH,
-        "size_bytes": 2048,
+        "sha256": hashlib.sha256(_pdf_bytes(file_id)).hexdigest() if pdf else HASH,
+        "size_bytes": len(_pdf_bytes(file_id)) if pdf else 2048,
         "scan_status": "CLEAN" if pdf else "SCANNING",
         "scanned_at": "now" if pdf else None,
         "uploaded_by": user,
         "created_at": "now",
         "updated_at": "now",
+        **fields,
+    }
+
+
+def _content(file: dict[str, Any], **fields: Any) -> dict[str, Any]:
+    return {
+        "file_id": file["id"],
+        "business_unit_id": file["business_unit_id"],
+        "content": _pdf_bytes(file["id"]),
+        "created_at": "now",
         **fields,
     }
 
@@ -416,6 +434,8 @@ async def _seed_unit(
     }
     for row in files.values():
         await _insert(admin_db, "client_document_files", row)
+        if row["storage_key"] is None:
+            await _insert(admin_db, "client_document_contents", _content(row))
 
     quote = {
         "id": uuid.uuid4(),
@@ -1166,7 +1186,9 @@ async def test_api_does_its_job(
             "UPDATE app.clients SET phone = '0812345678', version = version + 1 WHERE id = $1", client["id"]
         )
         await _insert(app_db, "client_document_files", _file(mine["unit"], user, "PAYMENT_PROOF"))
-        await _insert(app_db, "client_document_files", _file(mine["unit"], user, "INVOICE_PDF"))
+        pdf = _file(mine["unit"], user, "INVOICE_PDF")
+        await _insert(app_db, "client_document_files", pdf)
+        await _insert(app_db, "client_document_contents", _content(pdf))
         await _insert(
             app_db,
             "client_payments",
@@ -1203,6 +1225,81 @@ async def test_api_does_its_job(
             "UPDATE app.client_overrides SET consumed_at = now() WHERE id = $1", mine["override"]
         )
         await app_db.execute("DELETE FROM app.client_task_links WHERE task_id = $1", mine["task"])
+
+
+async def test_a_pdf_is_kept_in_the_database_and_a_proof_in_storage(
+    admin_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, user = _mine(seeded), seeded["user"]
+    with pytest.raises(CheckFailed):
+        await _insert(
+            admin_db, "client_document_files", _file(mine["unit"], user, "QUOTE_PDF", storage_key="k/1")
+        )
+    with pytest.raises(CheckFailed):
+        await _insert(
+            admin_db, "client_document_files", _file(mine["unit"], user, "PAYMENT_PROOF", storage_key=None)
+        )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"content": _pdf_bytes(uuid.uuid4())},  # same size, another digest
+        {"content": b"%PDF-1.4 " + b"x" * 60},  # another size
+    ],
+)
+async def test_stored_pdf_bytes_match_their_file_row(
+    app_db: asyncpg.Connection, seeded: dict[str, Any], change: dict[str, Any]
+) -> None:
+    mine, user = _mine(seeded), seeded["user"]
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"])
+        pdf = _file(mine["unit"], user, "QUOTE_PDF")
+        await _insert(app_db, "client_document_files", pdf)
+        with pytest.raises(Denied):
+            await _insert(app_db, "client_document_contents", _content(pdf, **change))
+
+
+async def test_only_generated_pdfs_have_stored_bytes(
+    app_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, user = _mine(seeded), seeded["user"]
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"])
+        proof = _file(mine["unit"], user, "PAYMENT_PROOF")
+        await _insert(app_db, "client_document_files", proof)
+        with pytest.raises(Denied):
+            await _insert(app_db, "client_document_contents", _content(proof))
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE app.client_document_contents SET content = content",
+        "DELETE FROM app.client_document_contents",
+    ],
+)
+async def test_stored_pdf_bytes_never_change(
+    app_db: asyncpg.Connection, admin_db: asyncpg.Connection, seeded: dict[str, Any], statement: str
+) -> None:
+    async with app_db.transaction():
+        await _in_unit(app_db, _mine(seeded)["unit"])
+        with pytest.raises(Denied):
+            await app_db.execute(statement)
+    with pytest.raises(Denied):  # not even an operator
+        await admin_db.execute(statement)
+
+
+async def test_pdf_bytes_cannot_belong_to_a_file_of_another_unit(
+    app_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, other = _mine(seeded), _other(seeded)
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"], other["unit"])
+        pdf = _file(other["unit"], seeded["user"], "INVOICE_PDF")
+        await _insert(app_db, "client_document_files", pdf)
+        with pytest.raises(ForeignKeyFailed):
+            await _insert(app_db, "client_document_contents", _content(pdf, business_unit_id=mine["unit"]))
 
 
 @pytest.mark.parametrize(
@@ -1357,6 +1454,7 @@ async def test_media_worker_scans_proofs_and_renders_previews(
         "SELECT 1 FROM app.client_quote_versions",
         "SELECT title FROM app.client_project_videos",
         "SELECT uploaded_by FROM app.client_document_files",
+        "SELECT 1 FROM app.client_document_contents",
         "UPDATE app.client_document_files SET purpose = 'QUOTE_PDF'",
         "UPDATE app.client_video_previews SET client_video_id = gen_random_uuid()",
         "DELETE FROM app.client_video_previews",
@@ -1459,6 +1557,7 @@ async def test_agent_worker_reads_the_snapshot_and_drafts(
         "SELECT 1 FROM app.client_quote_lines",
         "SELECT 1 FROM app.client_document_profiles",
         "SELECT 1 FROM app.client_document_files",
+        "SELECT 1 FROM app.client_document_contents",
         "SELECT 1 FROM app.client_overrides",
         "SELECT 1 FROM app.client_video_previews",
         "SELECT 1 FROM app.client_project_milestones",

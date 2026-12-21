@@ -21,6 +21,7 @@ from app.domains.assets.uploads import UploadService
 from app.domains.audit.service import AuditWriter
 from app.domains.clients.clients import ClientService
 from app.domains.clients.profile import ProfileService
+from app.domains.clients.quotes import QuoteService
 from app.domains.clients.rate_card import RateCardService
 from app.domains.creative.briefs import BriefService
 from app.domains.creative.projects import ProjectService
@@ -93,6 +94,7 @@ class Services:
     clients: ClientService
     client_rate_cards: RateCardService
     client_profiles: ProfileService
+    client_quotes: QuoteService
 
     @classmethod
     def build(
@@ -219,6 +221,9 @@ class Services:
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
             client_profiles=ProfileService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            client_quotes=QuoteService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
         )

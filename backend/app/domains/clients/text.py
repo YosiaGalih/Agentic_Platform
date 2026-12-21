@@ -247,5 +247,58 @@ def clean_profile_fields(
     return cleaned
 
 
+@dataclass(frozen=True)
+class QuoteText:
+    title: str
+    scope: str | None
+    exclusions: str | None
+    client_note: str | None
+
+
+def clean_quote_text(
+    *, title: str, scope: str | None, exclusions: str | None, client_note: str | None
+) -> QuoteText:
+    """A quote version's text, printed on its PDF: every bad field named at once."""
+    errors: list[FieldError] = []
+
+    def run(
+        field: str, clean: Callable[[str], str], value: str | None, *, required: bool = False
+    ) -> str | None:
+        if value is None or (not required and not value.strip()):
+            return None
+        try:
+            return clean(value)
+        except TextRejected as rejected:
+            errors.append(FieldError(field=field, code=rejected.code))
+            return None
+
+    cleaned = QuoteText(
+        title=run("title", lambda v: _line(v, max_length=QUOTE_TITLE_MAX), title, required=True) or "",
+        scope=run("scope", lambda v: _lines(v, max_length=SCOPE_MAX, max_lines=SCOPE_LINES_MAX), scope),
+        exclusions=run(
+            "exclusions",
+            lambda v: _lines(v, max_length=EXCLUSIONS_MAX, max_lines=EXCLUSIONS_LINES_MAX),
+            exclusions,
+        ),
+        client_note=run(
+            "client_note",
+            lambda v: _lines(v, max_length=CLIENT_NOTE_MAX, max_lines=CLIENT_NOTE_LINES_MAX),
+            client_note,
+        ),
+    )
+    if errors:
+        raise ValidationFailed(field_errors=errors)
+    return cleaned
+
+
+def clean_note(value: str | None, *, field: str = "note", max_length: int = CLIENT_NOTE_MAX) -> str | None:
+    """A free note on a decision (the client's answer): blank is ``None``."""
+    if value is None or not value.strip():
+        return None
+    return _one(
+        field, lambda text: _lines(text, max_length=max_length, max_lines=CLIENT_NOTE_LINES_MAX), value
+    )
+
+
 def _too_short() -> str:
     raise TextRejected("too_short")

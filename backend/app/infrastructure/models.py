@@ -982,7 +982,7 @@ class ClientDocumentFile(Base):
     id: Mapped[uuid.UUID] = _uuid(primary_key=True)
     business_unit_id: Mapped[uuid.UUID] = _uuid()
     purpose: Mapped[str] = mapped_column(String(20))
-    storage_key: Mapped[str] = mapped_column(String(200))
+    storage_key: Mapped[str | None] = mapped_column(String(200))  # NULL for the PDFs kept in the database
     mime_type: Mapped[str] = mapped_column(String(30))
     sha256: Mapped[str] = mapped_column(CHAR(64))
     size_bytes: Mapped[int] = mapped_column(Integer)
@@ -993,6 +993,17 @@ class ClientDocumentFile(Base):
     request_fingerprint: Mapped[str | None] = mapped_column(CHAR(64))
     created_at: Mapped[datetime] = _ts()
     updated_at: Mapped[datetime] = _ts()
+
+
+class ClientDocumentContent(Base):
+    """The bytes of a PDF the API made (quote, invoice, receipt); written once."""
+
+    __tablename__ = "client_document_contents"
+
+    file_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = _ts()
 
 
 class ClientQuote(Base):
@@ -1377,6 +1388,7 @@ __all__ = [
     "BusinessUnit",
     "Client",
     "ClientAgentDraft",
+    "ClientDocumentContent",
     "ClientDocumentFile",
     "ClientDocumentProfile",
     "ClientInvoice",

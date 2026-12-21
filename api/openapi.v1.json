@@ -1438,6 +1438,29 @@
         "title": "AuditPage",
         "type": "object"
       },
+      "BankOut": {
+        "properties": {
+          "bank_account_holder": {
+            "title": "Bank Account Holder",
+            "type": "string"
+          },
+          "bank_account_number": {
+            "title": "Bank Account Number",
+            "type": "string"
+          },
+          "bank_name": {
+            "title": "Bank Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bank_name",
+          "bank_account_number",
+          "bank_account_holder"
+        ],
+        "title": "BankOut",
+        "type": "object"
+      },
       "BriefApprovalOut": {
         "properties": {
           "brief": {
@@ -1992,6 +2015,25 @@
           "next_cursor"
         ],
         "title": "ClientPageOut",
+        "type": "object"
+      },
+      "ClientRef": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "title": "ClientRef",
         "type": "object"
       },
       "ClientUpdate": {
@@ -3691,6 +3733,25 @@
         "title": "OverviewTotals",
         "type": "object"
       },
+      "ProjectRefOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code"
+        ],
+        "title": "ProjectRefOut",
+        "type": "object"
+      },
       "QaAnalysisOut": {
         "properties": {
           "black_ms": {
@@ -3943,6 +4004,1177 @@
           "still_ms"
         ],
         "title": "QaReportOut",
+        "type": "object"
+      },
+      "QuoteAccept": {
+        "additionalProperties": false,
+        "properties": {
+          "accepted_on": {
+            "format": "date",
+            "title": "Accepted On",
+            "type": "string"
+          },
+          "channel": {
+            "enum": [
+              "WHATSAPP",
+              "EMAIL",
+              "LAINNYA"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 1000 characters.",
+            "title": "Note"
+          },
+          "proof_file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An uploaded ACCEPTANCE_PROOF file.",
+            "title": "Proof File Id"
+          },
+          "version_no": {
+            "description": "The sent version the client accepted (the current one).",
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Version No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version_no",
+          "accepted_on",
+          "channel"
+        ],
+        "title": "QuoteAccept",
+        "type": "object"
+      },
+      "QuoteApprove": {
+        "additionalProperties": false,
+        "properties": {
+          "payload_hash": {
+            "description": "The current version's payload_hash, as reviewed.",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Payload Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "payload_hash"
+        ],
+        "title": "QuoteApprove",
+        "type": "object"
+      },
+      "QuoteCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "client_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for a BASE quote.",
+            "title": "Client Id"
+          },
+          "client_note": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 1000 characters, 20 lines.",
+            "title": "Client Note"
+          },
+          "client_project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for an ADDITIONAL quote.",
+            "title": "Client Project Id"
+          },
+          "delivery_due": {
+            "format": "date",
+            "title": "Delivery Due",
+            "type": "string"
+          },
+          "discount_percent": {
+            "default": 0,
+            "description": "Up to the rate card's max_discount_percent.",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Discount Percent",
+            "type": "integer"
+          },
+          "dp_percent": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A multiple of 5 (default: the rate card's); always 0 on an additional quote.",
+            "title": "Dp Percent"
+          },
+          "exclusions": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 2000 characters, 40 lines.",
+            "title": "Exclusions"
+          },
+          "kind": {
+            "enum": [
+              "BASE",
+              "ADDITIONAL"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteLineIn"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 4000 characters, 80 lines.",
+            "title": "Scope"
+          },
+          "title": {
+            "description": "1-200 characters, one line.",
+            "maxLength": 1000,
+            "title": "Title",
+            "type": "string"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Default: Jakarta today + 14 days.",
+            "title": "Valid Until"
+          }
+        },
+        "required": [
+          "title",
+          "delivery_due",
+          "lines",
+          "kind"
+        ],
+        "title": "QuoteCreate",
+        "type": "object"
+      },
+      "QuoteDecline": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "enum": [
+              "WHATSAPP",
+              "EMAIL",
+              "LAINNYA"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "declined_on": {
+            "format": "date",
+            "title": "Declined On",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 1000 characters.",
+            "title": "Note"
+          },
+          "proof_file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proof File Id"
+          },
+          "version_no": {
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Version No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version_no",
+          "declined_on",
+          "channel"
+        ],
+        "title": "QuoteDecline",
+        "type": "object"
+      },
+      "QuoteLineIn": {
+        "additionalProperties": false,
+        "properties": {
+          "item_code": {
+            "description": "The code of an item of the unit's active rate card; its price is copied, never typed.",
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Item Code",
+            "type": "string"
+          },
+          "quantity": {
+            "description": "1-100.",
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "revision_allowance": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Per video, 0-10; only on lines that make videos (default: the item's).",
+            "title": "Revision Allowance"
+          },
+          "target_video_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required on an extra-revision line of an additional quote: a project video.",
+            "title": "Target Video Id"
+          }
+        },
+        "required": [
+          "item_code",
+          "quantity"
+        ],
+        "title": "QuoteLineIn",
+        "type": "object"
+      },
+      "QuoteLineOut": {
+        "properties": {
+          "creates_video": {
+            "title": "Creates Video",
+            "type": "boolean"
+          },
+          "item_code": {
+            "title": "Item Code",
+            "type": "string"
+          },
+          "item_kind": {
+            "enum": [
+              "PACKAGE",
+              "ADDON"
+            ],
+            "title": "Item Kind",
+            "type": "string"
+          },
+          "item_name": {
+            "title": "Item Name",
+            "type": "string"
+          },
+          "line_total": {
+            "description": "Whole rupiah as a string, e.g. \"1500000\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Line Total",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "revision_allowance": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Allowance"
+          },
+          "target_video": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VideoRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "enum": [
+              "PER_PACKAGE",
+              "PER_ITEM",
+              "PER_REVISION",
+              "PER_10_SECONDS"
+            ],
+            "title": "Unit",
+            "type": "string"
+          },
+          "unit_price": {
+            "description": "Whole rupiah as a string, e.g. \"1500000\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Unit Price",
+            "type": "string"
+          }
+        },
+        "required": [
+          "position",
+          "item_code",
+          "item_kind",
+          "item_name",
+          "unit",
+          "unit_price",
+          "quantity",
+          "line_total",
+          "creates_video",
+          "revision_allowance",
+          "target_video"
+        ],
+        "title": "QuoteLineOut",
+        "type": "object"
+      },
+      "QuoteOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "client": {
+            "$ref": "#/components/schemas/ClientRef"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "current_version": {
+            "$ref": "#/components/schemas/QuoteVersionOut"
+          },
+          "display_status": {
+            "description": "EXPIRED when an open quote is past valid_until.",
+            "enum": [
+              "DRAFT",
+              "PENDING_APPROVAL",
+              "APPROVED",
+              "SENT",
+              "ACCEPTED",
+              "DECLINED",
+              "REJECTED",
+              "WITHDRAWN",
+              "EXPIRED"
+            ],
+            "title": "Display Status",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "BASE",
+              "ADDITIONAL"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "PNW/YYYY/NNNN, given at the first submission.",
+            "title": "Number"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "PENDING_APPROVAL",
+              "APPROVED",
+              "SENT",
+              "ACCEPTED",
+              "DECLINED",
+              "REJECTED",
+              "WITHDRAWN"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "versions": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/QuoteVersionSummaryOut"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "number",
+          "kind",
+          "status",
+          "display_status",
+          "client",
+          "project",
+          "current_version",
+          "versions",
+          "created_by",
+          "created_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "QuoteOut",
+        "type": "object"
+      },
+      "QuotePageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteSummaryOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "QuotePageOut",
+        "type": "object"
+      },
+      "QuoteReject": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "description": "1-500 characters, one line.",
+            "maxLength": 1000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "QuoteReject",
+        "type": "object"
+      },
+      "QuoteSend": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "enum": [
+              "WHATSAPP",
+              "EMAIL",
+              "LAINNYA"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "sent_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Default: Jakarta today; never in the future.",
+            "title": "Sent On"
+          }
+        },
+        "required": [
+          "expected_version",
+          "channel"
+        ],
+        "title": "QuoteSend",
+        "type": "object"
+      },
+      "QuoteSummaryOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "client": {
+            "$ref": "#/components/schemas/ClientRef"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "display_status": {
+            "enum": [
+              "DRAFT",
+              "PENDING_APPROVAL",
+              "APPROVED",
+              "SENT",
+              "ACCEPTED",
+              "DECLINED",
+              "REJECTED",
+              "WITHDRAWN",
+              "EXPIRED"
+            ],
+            "title": "Display Status",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "BASE",
+              "ADDITIONAL"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "PENDING_APPROVAL",
+              "APPROVED",
+              "SENT",
+              "ACCEPTED",
+              "DECLINED",
+              "REJECTED",
+              "WITHDRAWN"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "total": {
+            "description": "Whole rupiah as a string, e.g. \"1500000\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Total",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "valid_until": {
+            "format": "date",
+            "title": "Valid Until",
+            "type": "string"
+          },
+          "version_no": {
+            "title": "Version No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "number",
+          "kind",
+          "status",
+          "display_status",
+          "client",
+          "project",
+          "version_no",
+          "title",
+          "total",
+          "valid_until",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "QuoteSummaryOut",
+        "type": "object"
+      },
+      "QuoteVersionOut": {
+        "properties": {
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "approved_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "bank": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BankOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The bank account bound at submission, printed on the PDF."
+          },
+          "client_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Note"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "currency_code": {
+            "const": "IDR",
+            "title": "Currency Code",
+            "type": "string"
+          },
+          "delivery_due": {
+            "format": "date",
+            "title": "Delivery Due",
+            "type": "string"
+          },
+          "discount_amount": {
+            "description": "Whole rupiah as a string, e.g. \"1500000\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Discount Amount",
+            "type": "string"
+          },
+          "discount_percent": {
+            "title": "Discount Percent",
+            "type": "integer"
+          },
+          "dp_amount": {
+            "description": "Whole rupiah as a string, e.g. \"1500000\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Dp Amount",
+            "type": "string"
+          },
+          "dp_percent": {
+            "title": "Dp Percent",
+            "type": "integer"
+          },
+          "exclusions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exclusions"
+          },
+          "final_amount": {
+            "description": "Whole rupiah as a string, e.g. \"1500000\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Final Amount",
+            "type": "string"
+          },
+          "has_pdf": {
+            "title": "Has Pdf",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteLineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "payload_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set at submission; the Owner approves exactly this.",
+            "title": "Payload Hash"
+          },
+          "rate_card_id": {
+            "format": "uuid",
+            "title": "Rate Card Id",
+            "type": "string"
+          },
+          "rate_card_version_number": {
+            "title": "Rate Card Version Number",
+            "type": "integer"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
+          },
+          "state": {
+            "enum": [
+              "CURRENT",
+              "SUPERSEDED"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "submitted_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subtotal": {
+            "description": "Whole rupiah as a string, e.g. \"1500000\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Subtotal",
+            "type": "string"
+          },
+          "tax_amount": {
+            "description": "Whole rupiah as a string, e.g. \"1500000\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Tax Amount",
+            "type": "string"
+          },
+          "tax_mode": {
+            "const": "NONE",
+            "title": "Tax Mode",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "total": {
+            "description": "Whole rupiah as a string, e.g. \"1500000\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Total",
+            "type": "string"
+          },
+          "valid_until": {
+            "format": "date",
+            "title": "Valid Until",
+            "type": "string"
+          },
+          "version_no": {
+            "title": "Version No",
+            "type": "integer"
+          },
+          "video_count": {
+            "title": "Video Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version_no",
+          "state",
+          "rate_card_id",
+          "rate_card_version_number",
+          "title",
+          "scope",
+          "exclusions",
+          "client_note",
+          "discount_percent",
+          "dp_percent",
+          "delivery_due",
+          "valid_until",
+          "subtotal",
+          "discount_amount",
+          "total",
+          "dp_amount",
+          "final_amount",
+          "tax_mode",
+          "tax_amount",
+          "currency_code",
+          "video_count",
+          "payload_hash",
+          "submitted_by",
+          "submitted_at",
+          "approved_by",
+          "approved_at",
+          "has_pdf",
+          "bank",
+          "lines",
+          "created_by",
+          "created_at"
+        ],
+        "title": "QuoteVersionOut",
+        "type": "object"
+      },
+      "QuoteVersionSave": {
+        "additionalProperties": false,
+        "properties": {
+          "client_note": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 1000 characters, 20 lines.",
+            "title": "Client Note"
+          },
+          "delivery_due": {
+            "format": "date",
+            "title": "Delivery Due",
+            "type": "string"
+          },
+          "discount_percent": {
+            "default": 0,
+            "description": "Up to the rate card's max_discount_percent.",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Discount Percent",
+            "type": "integer"
+          },
+          "dp_percent": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A multiple of 5 (default: the rate card's); always 0 on an additional quote.",
+            "title": "Dp Percent"
+          },
+          "exclusions": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 2000 characters, 40 lines.",
+            "title": "Exclusions"
+          },
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteLineIn"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 4000 characters, 80 lines.",
+            "title": "Scope"
+          },
+          "title": {
+            "description": "1-200 characters, one line.",
+            "maxLength": 1000,
+            "title": "Title",
+            "type": "string"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Default: Jakarta today + 14 days.",
+            "title": "Valid Until"
+          }
+        },
+        "required": [
+          "title",
+          "delivery_due",
+          "lines",
+          "expected_version"
+        ],
+        "title": "QuoteVersionSave",
+        "type": "object"
+      },
+      "QuoteVersionSummaryOut": {
+        "properties": {
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "has_pdf": {
+            "title": "Has Pdf",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "CURRENT",
+              "SUPERSEDED"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "total": {
+            "description": "Whole rupiah as a string, e.g. \"1500000\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Total",
+            "type": "string"
+          },
+          "version_no": {
+            "title": "Version No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version_no",
+          "state",
+          "total",
+          "submitted_at",
+          "approved_at",
+          "has_pdf"
+        ],
+        "title": "QuoteVersionSummaryOut",
         "type": "object"
       },
       "RateCardCreate": {
@@ -10703,6 +11935,25 @@
         "title": "VersionedCommand",
         "type": "object"
       },
+      "VideoRefOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code"
+        ],
+        "title": "VideoRefOut",
+        "type": "object"
+      },
       "WorkerStatusOut": {
         "properties": {
           "alive": {
@@ -12632,6 +13883,739 @@
           }
         },
         "summary": "Activate Document Profile",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-quotes": {
+      "get": {
+        "description": "Newest first. ``status`` filters the stored status (an expired quote keeps its own).",
+        "operationId": "list_quotes_api_v1_client_quotes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "client_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Client Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "client_project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Client Project Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "DRAFT",
+                    "PENDING_APPROVAL",
+                    "APPROVED",
+                    "SENT",
+                    "ACCEPTED",
+                    "DECLINED",
+                    "REJECTED",
+                    "WITHDRAWN"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotePageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Quotes",
+        "tags": [
+          "clients"
+        ]
+      },
+      "post": {
+        "description": "A draft quote (version 1) for a client (``BASE``) or an open client project (``ADDITIONAL``). A retry\nwith the same ``Idempotency-Key`` returns the same quote; another body with it is 409\n``IDEMPOTENCY_KEY_REUSED``.",
+        "operationId": "create_quote_api_v1_client_quotes_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Quote",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-quotes/{quote_id}": {
+      "get": {
+        "operationId": "get_quote_api_v1_client_quotes__quote_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quote_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quote Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Quote",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-quotes/{quote_id}/accept": {
+      "post": {
+        "description": "The client accepted the sent version: a base quote makes its client project and videos, an additional\nquote adds its videos. A retry with the same ``Idempotency-Key`` returns the same result.",
+        "operationId": "accept_quote_api_v1_client_quotes__quote_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quote_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quote Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteAccept"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Accept Quote",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-quotes/{quote_id}/approve": {
+      "post": {
+        "description": "Owner only, with a step-up; the PDF is made and kept. 409 ``QUOTE_CHANGED`` when the content or the\nbank account to be printed is not what ``payload_hash`` covers.",
+        "operationId": "approve_quote_api_v1_client_quotes__quote_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quote_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quote Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteApprove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Quote",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-quotes/{quote_id}/decline": {
+      "post": {
+        "operationId": "decline_quote_api_v1_client_quotes__quote_id__decline_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quote_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quote Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteDecline"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decline Quote",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-quotes/{quote_id}/mark-sent": {
+      "post": {
+        "description": "Records that a person sent the approved PDF; the application sends nothing.",
+        "operationId": "mark_quote_sent_api_v1_client_quotes__quote_id__mark_sent_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quote_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quote Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteSend"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Quote Sent",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-quotes/{quote_id}/pdf": {
+      "get": {
+        "description": "The approved PDF of the current version (or of ``version_no``), as an attachment.",
+        "operationId": "quote_pdf_api_v1_client_quotes__quote_id__pdf_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quote_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quote Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version_no",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1000,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version No"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "The approved quote PDF."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Quote Pdf",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-quotes/{quote_id}/reject": {
+      "post": {
+        "operationId": "reject_quote_api_v1_client_quotes__quote_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quote_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quote Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteReject"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject Quote",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-quotes/{quote_id}/submit": {
+      "post": {
+        "operationId": "submit_quote_api_v1_client_quotes__quote_id__submit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quote_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quote Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionedCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submit Quote",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-quotes/{quote_id}/versions": {
+      "post": {
+        "description": "Replace the draft, or start the next version of a submitted, rejected, sent or declined quote.",
+        "operationId": "save_quote_version_api_v1_client_quotes__quote_id__versions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quote_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quote Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteVersionSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Quote Version",
+        "tags": [
+          "clients"
+        ]
+      }
+    },
+    "/api/v1/client-quotes/{quote_id}/withdraw": {
+      "post": {
+        "operationId": "withdraw_quote_api_v1_client_quotes__quote_id__withdraw_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quote_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quote Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionedCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Withdraw Quote",
         "tags": [
           "clients"
         ]

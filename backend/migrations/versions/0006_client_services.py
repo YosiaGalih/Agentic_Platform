@@ -84,6 +84,7 @@ UNIT_TABLES = (
     "client_rate_cards",
     "client_rate_card_items",
     "client_document_files",
+    "client_document_contents",
     "client_quotes",
     "client_quote_versions",
     "client_quote_lines",
@@ -116,6 +117,7 @@ GUARD_FUNCTIONS = (
     "guard_client_override_update()",
     "guard_client_preview_update()",
     "guard_client_document_file_update()",
+    "guard_client_document_content_change()",
     "guard_client_invoice_update()",
     "guard_client_payment_update()",
     "guard_client_receipt_update()",
@@ -307,7 +309,7 @@ def _create_settings_tables() -> None:
             id uuid PRIMARY KEY,
             business_unit_id uuid NOT NULL REFERENCES app.business_units (id) ON DELETE RESTRICT,
             purpose varchar(20) NOT NULL CHECK (purpose IN ({PROOF_PURPOSES}, {PDF_PURPOSES})),
-            storage_key varchar(200) NOT NULL CHECK (length(storage_key) BETWEEN 1 AND 200),
+            storage_key varchar(200) CHECK (storage_key IS NULL OR length(storage_key) BETWEEN 1 AND 200),
             mime_type varchar(30) NOT NULL CHECK (mime_type IN ('image/jpeg', 'image/png', 'application/pdf')),
             sha256 char(64) NOT NULL CHECK (sha256 {SHA256}),
             size_bytes integer NOT NULL CHECK (size_bytes BETWEEN 1 AND 10485760),
@@ -326,7 +328,23 @@ def _create_settings_tables() -> None:
             CONSTRAINT ck_client_document_files_purpose CHECK (
                 CASE WHEN purpose IN ({PDF_PURPOSES}) THEN mime_type = 'application/pdf'
                      ELSE size_bytes <= 5242880 END
-            )
+            ),
+            CONSTRAINT ck_client_document_files_stored CHECK ((purpose IN ({PDF_PURPOSES})) = (storage_key IS NULL))
+        )
+        """
+    )
+    # The bytes of the PDFs the API makes. They live in the database, not in object storage: the API is not
+    # on the storage network and may not write to kbt-media (ADR-012, ADR-013). Written once, with the
+    # digest and size of their file row (app.guard_client_document_content_change), never changed.
+    op.execute(
+        """
+        CREATE TABLE app.client_document_contents (
+            file_id uuid PRIMARY KEY,
+            business_unit_id uuid NOT NULL REFERENCES app.business_units (id) ON DELETE RESTRICT,
+            content bytea NOT NULL CHECK (octet_length(content) BETWEEN 1 AND 10485760),
+            created_at timestamptz NOT NULL,
+            CONSTRAINT fk_client_document_contents_file_same_unit FOREIGN KEY (file_id, business_unit_id)
+                REFERENCES app.client_document_files (id, business_unit_id) ON DELETE RESTRICT
         )
         """
     )
@@ -1246,6 +1264,23 @@ def _create_guards() -> None:
             {_refuse("a scanned document does not change")}
         """,
     )
+    # A generated PDF is stored once, exactly as its file row describes it, and never rewritten.
+    _guard(
+        "guard_client_document_content_change",
+        f"""
+            IF TG_OP <> 'INSERT' THEN
+                {_refuse("a stored document does not change")}
+            END IF;
+            SELECT purpose, sha256, size_bytes INTO described FROM app.client_document_files WHERE id = NEW.file_id;
+            IF NOT FOUND OR described.purpose NOT IN ({PDF_PURPOSES})
+                OR described.size_bytes <> octet_length(NEW.content)
+                OR described.sha256 <> encode(sha256(NEW.content), 'hex') THEN
+                {_refuse("the content does not match its document file")}
+            END IF;
+            RETURN NEW;
+        """,
+        declare="described record;",
+    )
     # Money: amounts never change, for anyone; status moves only along the legal transitions.
     _guard(
         "guard_client_invoice_update",
@@ -1331,6 +1366,11 @@ def _create_guards() -> None:
         ("client_overrides", "BEFORE UPDATE", "guard_client_override_update"),
         ("client_video_previews", "BEFORE UPDATE", "guard_client_preview_update"),
         ("client_document_files", "BEFORE UPDATE", "guard_client_document_file_update"),
+        (
+            "client_document_contents",
+            "BEFORE INSERT OR UPDATE OR DELETE",
+            "guard_client_document_content_change",
+        ),
         ("client_invoices", "BEFORE UPDATE", "guard_client_invoice_update"),
         ("client_payments", "BEFORE UPDATE", "guard_client_payment_update"),
         ("client_receipts", "BEFORE UPDATE", "guard_client_receipt_update"),
@@ -1394,6 +1434,7 @@ def _runtime_grants(role: str) -> list[str]:
         f"retired_at, updated_at, version) ON app.client_rate_cards TO {r}",
         f"GRANT SELECT, INSERT, DELETE ON app.client_rate_card_items TO {r}",
         f"GRANT SELECT, INSERT ON app.client_document_files TO {r}",
+        f"GRANT SELECT, INSERT ON app.client_document_contents TO {r}",
         f"GRANT SELECT, INSERT ON app.client_quotes TO {r}",
         f"GRANT UPDATE (number, status, current_version_id, updated_at, version) ON app.client_quotes TO {r}",
         f"GRANT SELECT, INSERT ON app.client_quote_versions TO {r}",

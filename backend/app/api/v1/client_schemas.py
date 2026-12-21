@@ -9,7 +9,7 @@ whole rupiah (``^(0|[1-9][0-9]{0,10})$``), never a JSON number.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
@@ -195,4 +195,213 @@ class DocumentProfileOut(BaseModel):
 
 class DocumentProfilePageOut(BaseModel):
     items: list[DocumentProfileOut]
+    next_cursor: str | None
+
+
+# ---------------------------------------------------------------------- quotes
+QuoteKindName = Literal["BASE", "ADDITIONAL"]
+QuoteStatusName = Literal[
+    "DRAFT", "PENDING_APPROVAL", "APPROVED", "SENT", "ACCEPTED", "DECLINED", "REJECTED", "WITHDRAWN"
+]
+QuoteDisplayStatus = Literal[
+    "DRAFT",
+    "PENDING_APPROVAL",
+    "APPROVED",
+    "SENT",
+    "ACCEPTED",
+    "DECLINED",
+    "REJECTED",
+    "WITHDRAWN",
+    "EXPIRED",
+]
+ChannelName = Literal["WHATSAPP", "EMAIL", "LAINNYA"]
+_Percent = Annotated[int, Field(ge=0, le=100, strict=True)]
+_VersionNo = Annotated[int, Field(ge=1, le=1000, strict=True)]
+_Hash = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+
+class QuoteLineIn(RequestModel):
+    item_code: Annotated[str, Field(min_length=1, max_length=30)] = Field(
+        description="The code of an item of the unit's active rate card; its price is copied, never typed."
+    )
+    quantity: Annotated[int, Field(ge=0, le=1000, strict=True)] = Field(description="1-100.")
+    revision_allowance: Annotated[int, Field(ge=0, le=100, strict=True)] | None = Field(
+        default=None, description="Per video, 0-10; only on lines that make videos (default: the item's)."
+    )
+    target_video_id: uuid.UUID | None = Field(
+        default=None,
+        description="Required on an extra-revision line of an additional quote: a project video.",
+    )
+
+
+class QuoteContent(RequestModel):
+    title: _Line = Field(description="1-200 characters, one line.")
+    scope: _Text | None = Field(default=None, description="At most 4000 characters, 80 lines.")
+    exclusions: _Text | None = Field(default=None, description="At most 2000 characters, 40 lines.")
+    client_note: _Text | None = Field(default=None, description="At most 1000 characters, 20 lines.")
+    discount_percent: _Percent = Field(default=0, description="Up to the rate card's max_discount_percent.")
+    dp_percent: _Percent | None = Field(
+        default=None,
+        description="A multiple of 5 (default: the rate card's); always 0 on an additional quote.",
+    )
+    delivery_due: date
+    valid_until: date | None = Field(default=None, description="Default: Jakarta today + 14 days.")
+    lines: Annotated[list[QuoteLineIn], Field(min_length=1, max_length=50)]
+
+
+class QuoteCreate(QuoteContent):
+    kind: QuoteKindName
+    client_id: uuid.UUID | None = Field(default=None, description="Required for a BASE quote.")
+    client_project_id: uuid.UUID | None = Field(default=None, description="Required for an ADDITIONAL quote.")
+
+
+class QuoteVersionSave(QuoteContent):
+    expected_version: _Version
+
+
+class QuoteApprove(RequestModel):
+    payload_hash: _Hash = Field(description="The current version's payload_hash, as reviewed.")
+
+
+class QuoteReject(RequestModel):
+    reason: _Line = Field(description="1-500 characters, one line.")
+
+
+class QuoteSend(RequestModel):
+    expected_version: _Version
+    channel: ChannelName
+    sent_on: date | None = Field(default=None, description="Default: Jakarta today; never in the future.")
+
+
+class QuoteAccept(RequestModel):
+    version_no: _VersionNo = Field(description="The sent version the client accepted (the current one).")
+    accepted_on: date
+    channel: ChannelName
+    note: _Text | None = Field(default=None, description="At most 1000 characters.")
+    proof_file_id: uuid.UUID | None = Field(default=None, description="An uploaded ACCEPTANCE_PROOF file.")
+
+
+class QuoteDecline(RequestModel):
+    version_no: _VersionNo
+    declined_on: date
+    channel: ChannelName
+    note: _Text | None = Field(default=None, description="At most 1000 characters.")
+    proof_file_id: uuid.UUID | None = None
+
+
+class ClientRef(BaseModel):
+    id: uuid.UUID
+    display_name: str
+
+
+class ProjectRefOut(BaseModel):
+    id: uuid.UUID
+    code: str
+
+
+class VideoRefOut(BaseModel):
+    id: uuid.UUID
+    code: str
+
+
+class QuoteLineOut(BaseModel):
+    position: int
+    item_code: str
+    item_kind: ItemKindName
+    item_name: str
+    unit: LineUnitName
+    unit_price: Money
+    quantity: int
+    line_total: Money
+    creates_video: bool
+    revision_allowance: int | None
+    target_video: VideoRefOut | None
+
+
+class BankOut(BaseModel):
+    bank_name: str
+    bank_account_number: str
+    bank_account_holder: str
+
+
+class QuoteVersionOut(BaseModel):
+    id: uuid.UUID
+    version_no: int
+    state: Literal["CURRENT", "SUPERSEDED"]
+    rate_card_id: uuid.UUID
+    rate_card_version_number: int
+    title: str
+    scope: str | None
+    exclusions: str | None
+    client_note: str | None
+    discount_percent: int
+    dp_percent: int
+    delivery_due: date
+    valid_until: date
+    subtotal: Money
+    discount_amount: Money
+    total: Money
+    dp_amount: Money
+    final_amount: Money
+    tax_mode: Literal["NONE"]
+    tax_amount: Money
+    currency_code: Literal["IDR"]
+    video_count: int
+    payload_hash: str | None = Field(description="Set at submission; the Owner approves exactly this.")
+    submitted_by: UserRef | None
+    submitted_at: datetime | None
+    approved_by: UserRef | None
+    approved_at: datetime | None
+    has_pdf: bool
+    bank: BankOut | None = Field(description="The bank account bound at submission, printed on the PDF.")
+    lines: list[QuoteLineOut]
+    created_by: UserRef
+    created_at: datetime
+
+
+class QuoteVersionSummaryOut(BaseModel):
+    version_no: int
+    state: Literal["CURRENT", "SUPERSEDED"]
+    total: Money
+    submitted_at: datetime | None
+    approved_at: datetime | None
+    has_pdf: bool
+
+
+class QuoteOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    number: str | None = Field(description="PNW/YYYY/NNNN, given at the first submission.")
+    kind: QuoteKindName
+    status: QuoteStatusName
+    display_status: QuoteDisplayStatus = Field(description="EXPIRED when an open quote is past valid_until.")
+    client: ClientRef
+    project: ProjectRefOut | None
+    current_version: QuoteVersionOut
+    versions: list[QuoteVersionSummaryOut] = Field(description="Newest first.")
+    created_by: UserRef
+    created_at: datetime
+    updated_at: datetime
+    version: int
+
+
+class QuoteSummaryOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    number: str | None
+    kind: QuoteKindName
+    status: QuoteStatusName
+    display_status: QuoteDisplayStatus
+    client: ClientRef
+    project: ProjectRefOut | None
+    version_no: int
+    title: str
+    total: Money
+    valid_until: date
+    created_at: datetime
+    updated_at: datetime
+
+
+class QuotePageOut(BaseModel):
+    items: list[QuoteSummaryOut]
     next_cursor: str | None

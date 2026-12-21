@@ -137,3 +137,117 @@ async def audit_text(admin_db: asyncpg.Connection) -> str:
     """Every audit row's metadata and reason, as one string: what a reader of the audit log can see."""
     rows = await admin_db.fetch("SELECT action, reason_code, safe_metadata::text AS meta FROM app.audit_logs")
     return "\n".join(f"{row['action']} {row['reason_code']} {row['meta']}" for row in rows)
+
+
+# ---------------------------------------------------------------------- quotes (Task 5)
+QUOTES = "/api/v1/client-quotes"
+
+
+async def activate_setting(http: httpx.AsyncClient, path: str, record: dict[str, Any]) -> dict[str, Any]:
+    response = await http.post(
+        f"{path}/{record['id']}/activate", json={"expected_version": record["version"]}
+    )
+    assert response.status_code == 200, response.text
+    return dict(response.json())
+
+
+async def ready_unit(owner: Member, *, profile: bool = True, **card: Any) -> dict[str, Any]:
+    """The Owner publishes and activates a rate card (and a document profile): what quoting needs."""
+    rate_card = await activate_setting(
+        owner.client, RATE_CARDS, await create_rate_card(owner.client, owner.unit, **card)
+    )
+    if profile:
+        await activate_setting(owner.client, PROFILES, await create_profile(owner.client, owner.unit))
+    return rate_card
+
+
+def quote_content(**overrides: Any) -> dict[str, Any]:
+    """Two 30-second videos and one 9:16 version: 3,250,000 before a 10 % discount."""
+    body: dict[str, Any] = {
+        "title": "Video promosi kedai",
+        "scope": "Dua video 16:9 dan satu versi 9:16.",
+        "exclusions": "Sewa lokasi.",
+        "client_note": "Terima kasih.",
+        "discount_percent": 10,
+        "delivery_due": "2099-01-31",
+        "lines": [
+            {"item_code": "VIDEO_30S", "quantity": 2},
+            {"item_code": "FORMAT_9X16", "quantity": 1},
+        ],
+    }
+    body.update(overrides)
+    return body
+
+
+async def create_quote(
+    http: httpx.AsyncClient,
+    *,
+    client_id: str | None = None,
+    project_id: str | None = None,
+    key: str | None = None,
+    **content: Any,
+) -> dict[str, Any]:
+    response = await post_quote(http, client_id=client_id, project_id=project_id, key=key, **content)
+    assert response.status_code == 201, response.text
+    return dict(response.json())
+
+
+async def post_quote(
+    http: httpx.AsyncClient,
+    *,
+    client_id: str | None = None,
+    project_id: str | None = None,
+    key: str | None = None,
+    **content: Any,
+) -> httpx.Response:
+    body: dict[str, Any] = {
+        "kind": "BASE" if project_id is None else "ADDITIONAL",
+        **quote_content(**content),
+    }
+    if client_id is not None:
+        body["client_id"] = client_id
+    if project_id is not None:
+        body["client_project_id"] = project_id
+    return await http.post(QUOTES, json=body, headers={"Idempotency-Key": key or f"quote-{uuid.uuid4()}"})
+
+
+async def quote_action(
+    http: httpx.AsyncClient, quote: dict[str, Any], action: str, **body: Any
+) -> httpx.Response:
+    headers = {}
+    if action == "accept":
+        headers["Idempotency-Key"] = body.pop("key", None) or f"accept-{uuid.uuid4()}"
+    return await http.post(f"{QUOTES}/{quote['id']}/{action}", json=body, headers=headers)
+
+
+async def submit_quote(http: httpx.AsyncClient, quote: dict[str, Any]) -> dict[str, Any]:
+    response = await quote_action(http, quote, "submit", expected_version=quote["version"])
+    assert response.status_code == 200, response.text
+    return dict(response.json())
+
+
+async def approve_quote(http: httpx.AsyncClient, quote: dict[str, Any]) -> dict[str, Any]:
+    response = await quote_action(
+        http, quote, "approve", payload_hash=quote["current_version"]["payload_hash"]
+    )
+    assert response.status_code == 200, response.text
+    return dict(response.json())
+
+
+async def send_quote(http: httpx.AsyncClient, quote: dict[str, Any]) -> dict[str, Any]:
+    response = await quote_action(
+        http, quote, "mark-sent", expected_version=quote["version"], channel="WHATSAPP"
+    )
+    assert response.status_code == 200, response.text
+    return dict(response.json())
+
+
+def acceptance(quote: dict[str, Any], on: str, **overrides: Any) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "version_no": quote["current_version"]["version_no"],
+        "accepted_on": on,
+        "channel": "WHATSAPP",
+        "note": "Disetujui lewat WhatsApp.",
+    }
+    body.update(overrides)
+    return body
