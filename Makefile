@@ -113,9 +113,11 @@ typecheck: ## mypy --strict (backend, dev-idp) and tsc (frontend)
 	cd tools/dev-idp && uv run --frozen mypy
 	cd frontend && npm run typecheck
 
+# pip-audit has one recorded exception: a Pillow advisory without a fixed release, unreachable here (ADR-018,
+# 2026-12-22). backend/tests/unit/test_pillow_exposure.py guards it and fails once Pillow changes.
 scan: ## bandit and dependency audits
 	cd backend && uv run --frozen bandit -q -r app -c pyproject.toml
-	cd backend && uv run --frozen pip-audit --strict
+	cd backend && uv run --frozen pip-audit --strict --ignore-vuln GHSA-rr9w-vmjp-9cg9
 	cd frontend && npm audit --omit=dev
 
 # Canary values stand in for server-side secrets during the build; none may reach the output.

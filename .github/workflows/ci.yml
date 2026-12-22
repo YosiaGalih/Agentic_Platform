@@ -56,7 +56,9 @@ jobs:
       - name: Bandit
         run: uv run --frozen bandit -q -r app -c pyproject.toml
       - name: Dependency audit
-        run: uv run --frozen pip-audit --strict
+        # One recorded exception: Pillow advisory without a fixed release, unreachable here (ADR-018, 2026-12-22).
+        # tests/unit/test_pillow_exposure.py guards it and fails once Pillow changes.
+        run: uv run --frozen pip-audit --strict --ignore-vuln GHSA-rr9w-vmjp-9cg9
       - name: Wait for the test object storage, clamd and the media sandbox
         run: ../scripts/test-media-services.sh up
       - name: Tests (unit + integration, branch coverage)

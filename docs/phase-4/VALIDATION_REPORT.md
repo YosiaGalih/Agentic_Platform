@@ -1,19 +1,19 @@
 # Laporan Validasi — Phase 4 (Client Video Services)
 
-- **Tanggal:** 2026-12-21.
-- **Kode yang divalidasi:** branch lokal `phase-4` di atas `7ebeb31` (kepala PR #20, Phase 3, yang bertumpu pada PR #9):
-  21 commit kode sampai `d9f1438`, commit dokumentasi `2df1d67`, commit perbaikan review akhir `c33a76d`, dan commit
-  yang memuat laporan ini. Branch ini belum di-push (§8). Angka tes di laporan ini berasal dari kode `c33a76d`, kecuali
-  disebut lain.
+- **Tanggal:** 2026-12-21; diperbarui 2026-12-22 (push, CI pertama, pengecualian audit Pillow).
+- **Kode yang divalidasi:** branch `phase-4` di atas `7ebeb31` (kepala PR #20, Phase 3, yang bertumpu pada PR #9):
+  21 commit kode sampai `d9f1438`, commit dokumentasi `2df1d67`, commit perbaikan review akhir `c33a76d`, commit
+  laporan `75d936f`, dan commit pengecualian audit Pillow. Di GitHub sebagai `claude/phase-4-client-services`, PR #21
+  (§8). Angka tes di laporan ini berasal dari kode `c33a76d`, kecuali disebut lain.
 - **Aturan laporan:** hanya hasil yang benar-benar dijalankan yang ditulis sebagai hasil. Yang belum dijalankan disebut
   di §7. Label keyakinan: **[Pasti]** berarti ada output perintah, **[Kemungkinan Besar]** berarti inferensi kuat,
   **[Menebak]** berarti asumsi.
 
 ## 0. Hal yang perlu diketahui lebih dulu
 
-1. **Phase 4 belum ada di GitHub.** Branch `phase-4` hanya ada di container sesi ini, bertumpuk di atas PR #20
-   (draft) dan PR #9 (belum di-merge). Container ini sementara: sampai branch di-push, pekerjaan bisa hilang. CI GitHub
-   belum pernah menjalankan kode Phase 4.
+1. **Phase 4 ada di GitHub sebagai PR #21 (draft), bertumpuk di atas PR #20 (draft) dan PR #9 (belum di-merge).**
+   CI pertama (`75d936f`) merah hanya di langkah audit dependensi backend (butir 7); tes backend dan E2E belum
+   dijalankan CI. Hasil CI untuk commit perbaikan ada di PR #21, tidak di laporan ini (§8).
 2. **Tidak ada email, WhatsApp, bank, atau payment gateway.** PDF penawaran, invoice, kwitansi dan preview dikirim
    manusia lalu dicatat; pembayaran dicatat dari mutasi rekening dan diverifikasi orang lain (ADR-018, ADR-019).
    Belum ada uji dengan transfer bank nyata atau klien nyata.
@@ -25,6 +25,10 @@
 5. **Kunci Anthropic yang pernah ditempel di percakapan belum terkonfirmasi dicabut.**
 6. **Nama klien non-Latin (CJK, emoji) tercetak kosong di PDF** tanpa peringatan (minor yang ditunda, §6). Nama
    Latin dengan diakritik tercetak benar.
+7. **`pip-audit` mengabaikan satu advisory Pillow (keputusan pemilik, 2026-12-22).** GHSA-rr9w-vmjp-9cg9
+   (CVE-2026-137940) terbit setelah validasi 2026-12-21; belum ada versi Pillow yang memperbaikinya. Pillow masuk
+   lewat reportlab dan tidak pernah diberi gambar. Pengecualian dijaga tes `test_pillow_exposure.py` dan berakhir
+   saat Pillow berubah versi (ADR-018, bagian "Pengecualian audit dependensi").
 
 ## 1. Ringkasan
 
@@ -43,8 +47,9 @@
 | Tool agent `draft_client_intake` dan `draft_client_message`, placeholder diisi dengan izin pembaca | selesai, hanya diuji dengan provider `scripted` | `test_agent_client_tools.py`, tes adversarial, unit `test_client_placeholders.py`; E2E tes terakhir `phase4.spec.ts` |
 | Gate lokal penuh | lulus | `make check` exit 0; E2E 69/69 (§3, §4) |
 
-**[Pasti]** semua gate di §3 dijalankan pada kode `c33a76d` dan lulus. **[Pasti]** Phase 4 belum berjalan di CI
-GitHub (§8). **[Kemungkinan Besar]** alur klien siap dipakai lokal dari penawaran sampai pelunasan dan pembatalan;
+**[Pasti]** semua gate di §3 dijalankan pada kode `c33a76d` dan lulus. **[Pasti]** CI GitHub pertama untuk Phase 4
+berhenti di audit dependensi sebelum tes backend (§8). **[Kemungkinan Besar]** alur klien siap dipakai lokal dari
+penawaran sampai pelunasan dan pembatalan;
 yang belum terbukti adalah pemakaian dengan klien dan rekening nyata, teks hukum, dan mutu draf dari model nyata
 (§0, §7).
 
@@ -78,7 +83,7 @@ kode perbaikan review akhir `c33a76d`, exit 0; angka di tabel dari run terakhir 
 | pytest dev-idp | 36 passed |
 | eslint `--max-warnings=0`, `tsc --noEmit` | lulus |
 | Vitest | **39 file, 594 tes** lulus |
-| pip-audit / npm audit | `No known vulnerabilities found` / `found 0 vulnerabilities` |
+| pip-audit / npm audit | 2026-12-21: `No known vulnerabilities found` / `found 0 vulnerabilities`; 2026-12-22: `No known vulnerabilities found, 1 ignored` (§0 butir 7) |
 | bandit | tidak ada temuan |
 | Bundle canary | 2594 file build dipindai untuk 4 nilai canary; 199 file sumber untuk `NEXT_PUBLIC_*`: bersih |
 | gitleaks | 132 commit dipindai, `no leaks found` |
@@ -122,6 +127,7 @@ Sales.
 | Review M3 (B3, B4, F1, F3, F4, F6) | tiap perbaikan diawali tes yang gagal: pembalikan setelah pembatalan, kuota unggah bukti, angka "500000.00" terbaca ×100, panel basi, muat-lagi daftar pembayaran, alasan yang tidak ditampilkan |
 | Tool agent klien (Task 16) | integrasi RED 21 gagal (route 404, tool belum ada) sebelum implementasi; Vitest panel task RED 6 dari 8 |
 | Review akhir I-1 (filter teks draf) | unit `test_client_placeholders.py` RED 31 gagal (jumlah polos, dengan kata, rekening, telepon, nomor dokumen, tanggal lolos); tiga kasus adversarial baru gagal dengan filter lama (draf tertulis), lulus dengan filter baru |
+| Penjaga pengecualian Pillow (2026-12-22) | tes audit gagal sebelum `--ignore-vuln` ada di Makefile dan CI; `from PIL import ImageMath` disisipkan sementara ke `documents.py` → ketiga tes penjaga gagal; versi Pillow di `uv.lock` diubah sementara ke 13.0.1 → tes kedaluwarsa gagal dengan pesan untuk mencabut pengecualian |
 | Review akhir I-2 (isi dari penawaran belum disetujui) | `test_fill_names_only_a_quote_the_owner_approved_that_is_still_valid` RED (penawaran `DRAFT` terisi 200); Vitest panel RED (5 penawaran ditawarkan, seharusnya 1) |
 
 ## 6. Temuan review dan statusnya
@@ -186,7 +192,7 @@ Semua keputusan pembangun dan minor yang ditunda tercatat di `docs/phase-4/BUILD
 ## 7. Belum divalidasi atau belum dikerjakan
 
 - **Pencabutan kunci Anthropic** yang pernah ditempel di percakapan (belum dikonfirmasi).
-- **Push dan CI GitHub** untuk Phase 4, dan merge PR #9 (§8).
+- **CI GitHub lengkap** (tes backend dan E2E) untuk Phase 4, dan merge PR #9, #20, #21 berurutan (§8).
 - **Pemakaian nyata:** penawaran ke klien sungguhan, transfer bank, bukti potong PPh 23 asli, kwitansi yang diterima
   klien.
 - **Teks hukum dan pajak** di PDF dan keputusan masa simpan dokumen (keputusan pemilik; §0).
@@ -200,12 +206,16 @@ Semua keputusan pembangun dan minor yang ditunda tercatat di `docs/phase-4/BUILD
 
 ## 8. Status GitHub
 
-- **[Pasti]** per 2026-12-21: PR #9 (Phase 2) terbuka, belum di-merge, bisa di-merge, bukan draft, kepala `5316ec4`;
+- **[Pasti]** per 2026-12-22: PR #9 (Phase 2) terbuka, belum di-merge, bisa di-merge, bukan draft, kepala `5316ec4`;
   PR #20 (Phase 3) draft, terbuka, kepala `7ebeb31`, base `claude/vibrant-wozniak-5rf6hg`. `main` di `179196b`.
-- Branch `phase-4` hanya ada lokal; push menunggu persetujuan pemilik. Rencana: push ke
-  `claude/phase-4-client-services` dan PR draft di atas PR #20. Setelah PR #9 di-merge: branch kerja dipindah ke `main`
-  terbaru, `phase-3` dan `phase-4` di-rebase, PR #20 diarahkan ke `main`. Sampai itu terjadi, semua bukti di laporan
-  ini berasal dari lingkungan lokal.
+- **[Pasti]** Phase 4 di-push ke `claude/phase-4-client-services` (persetujuan pemilik, 2026-12-22); PR #21 draft, head
+  `claude/phase-4-client-services`, base `claude/phase-3-stock-video`.
+- **[Pasti]** CI pertama pada `75d936f`: secret scan (gitleaks, seluruh riwayat), dev identity provider, dan frontend
+  (lint, tipe, tes, build, bundle check) lulus; backend lulus ruff, mypy strict, dan bandit lalu gagal di
+  `pip-audit --strict` (advisory Pillow, §0 butir 7), sehingga tes backend dilewati dan E2E tidak dijalankan.
+  Commit pengecualian audit memicu CI ulang; hasilnya dibaca di PR #21.
+- Setelah PR #9 di-merge: branch kerja dipindah ke `main` terbaru, `phase-3` dan `phase-4` di-rebase, PR #20 lalu
+  PR #21 diarahkan ke `main`.
 
 ## 9. Cara mengulang validasi
 

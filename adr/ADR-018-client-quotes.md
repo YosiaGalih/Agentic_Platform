@@ -109,7 +109,8 @@ teks klien yang menyusup ke PDF sebagai markup atau tautan.
      perubahan byte). API tidak berada di jaringan storage (ADR-012), jadi PDF disajikan oleh route terautentikasi
      `GET /client-quotes/{id}/pdf` sebagai attachment, bukan signed URL.
    - Dependensi: `reportlab>=5.1.3,<5.2` (BSD) yang menarik Pillow (MIT-CMU, diimpor tetapi tidak pernah diberi
-     gambar); `pypdf` hanya untuk tes. `pip-audit --strict` bersih saat ditambahkan.
+     gambar); `pypdf` hanya untuk tes. `pip-audit --strict` bersih saat ditambahkan; satu pengecualian sejak
+     2026-12-22 (bagian "Pengecualian audit dependensi" di bawah).
 
 7. **Kirim manual, tanpa egress.** Aplikasi tidak mengirim email, WhatsApp, atau apa pun. Orang yang mengirim
    mengunduh PDF, mengirimnya sendiri, lalu menandai `SENT` dengan saluran (`WHATSAPP`/`EMAIL`/`LAINNYA`) dan
@@ -173,3 +174,27 @@ teks klien yang menyusup ke PDF sebagai markup atau tautan.
   untuk profil dokumen), `CLIENT_ARCHIVED`, `TOO_MANY_VIDEOS`, `VERSION_CONFLICT`.
 - Audit tambahan `client.quote.created` dan `client.quote.revised`.
 - Baris `PER_REVISION` ditolak di penawaran dasar (`needs_project`).
+
+## Pengecualian audit dependensi (2026-12-22)
+
+- Advisory: GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940), Pillow 13.0.0. `ImageMath` membagi atau me-modulo integer
+  `INT32_MIN` dengan `-1` (gambar mode `I`, bisa dari TIFF yang dirakit) dan proses crash. Terbit setelah Phase 4
+  lulus `make check` (2026-12-21); semua versi Pillow terdampak dan belum ada rilis perbaikan, jadi bump tidak
+  mungkin. Pillow masuk hanya lewat reportlab.
+- Keputusan pemilik produk (2026-12-22, "Abaikan dengan penjaga"): `pip-audit --strict --ignore-vuln
+  GHSA-rr9w-vmjp-9cg9` di `Makefile` (`make scan`, bagian dari `make check`) dan CI, hanya ID ini. Alternatif
+  yang ditolak: mengganti reportlab dengan penulis PDF buatan sendiri (perubahan besar pada dokumen keuangan yang
+  sudah lulus review), atau membiarkan CI merah sampai ada rilis perbaikan.
+- Mengapa tidak terjangkau: kode `backend/app` tidak mengimpor Pillow; reportlab hanya mengimpor `PIL.Image` dan
+  tidak pernah diberi gambar; bukti transfer hanya dicek magic bytes dan di-scan ClamAV, tidak pernah dibuka
+  dengan Pillow.
+- Penjaga (`backend/tests/unit/test_pillow_exposure.py`): gagal bila modul `app` mana pun mengimpor `PIL`; gagal
+  bila mengimpor semua modul `app` lalu membuat PDF penawaran, invoice, dan kwitansi memuat `PIL.ImageMath` atau
+  `PIL.TiffImagePlugin`; gagal bila Makefile atau CI mengabaikan ID lain; dan gagal begitu versi Pillow di
+  `uv.lock` bukan 13.0.0.
+- Berakhir: saat Pillow merilis perbaikan, Dependabot (uv, mingguan) membuka bump; tes terakhir di atas gagal di
+  PR itu, lalu `--ignore-vuln`, file tes ini, dan bagian ini dihapus bersama bump. Fitur baru yang memproses
+  gambar dengan Pillow juga mengakhiri pengecualian ini (tes pertama gagal) dan harus memakai versi yang
+  diperbaiki atau pustaka lain.
+- Risiko sisa: penjaga hanya mengawasi modul yang rentan, bukan setiap pemakaian gambar; advisory lain pada
+  Pillow 13.0.0 tetap muncul di audit karena hanya ID ini yang diabaikan.
