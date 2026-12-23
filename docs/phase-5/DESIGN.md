@@ -1,7 +1,9 @@
 # Phase 5 — KOPI BUKA TUTUP Operations: Design
 
 - **Status:** Disetujui pemilik produk 2026-12-23 ("Setuju hingga selesai"), termasuk jawaban putaran kedua (§19).
-  Rencana: `docs/phase-5/IMPLEMENTATION_PLAN.md`.
+  **Dibangun** (2026-12-23) di branch `claude/phase-5-kopi-retail` (PR draft bertumpuk di atas
+  `claude/phase-4-client-services`). Perbedaan dari desain: §21. Rencana: `docs/phase-5/IMPLEMENTATION_PLAN.md`;
+  ruling pembangun: `docs/phase-5/BUILD_RULINGS.md`; validasi: `docs/phase-5/VALIDATION_REPORT.md`.
 - **Tanggal:** 2026-12-22
 - **Dasar:**
   - `docs/END_TO_END_DESIGN.md`: §1 #3, §2 (`KOPI_RETAIL`), §3 E/G/H, §4.3, §5 (Orders & Customer Agent, Finance &
@@ -692,3 +694,97 @@ Bila sebenarnya hanya kopi botol, layar kasir racik dan varian tidak dibutuhkan,
 - **Tumpukan PR empat lapis** (#9 → #20 → #21 → Phase 5). Rebase saat #9 di-merge makin mahal.
 - **Phase 0–4 belum siap produksi** (hosting, IdP dengan MFA, backup). Phase 5 menambah kode yang belum dipakai
   orang sungguhan.
+
+## 21. As-built (2026-12-23): perbedaan dari desain di atas
+
+Setiap butir diputuskan saat implementasi dan dicatat beserta biayanya bila keliru (`BUILD_RULINGS.md`; keputusan
+rencana di `IMPLEMENTATION_PLAN.md`). Yang tidak disebut di sini dibangun seperti tertulis. ADR-021, ADR-022 dan
+addendum #4 ADR-008 menjelaskan alasannya; 30 minor yang ditunda tercatat di `BUILD_RULINGS.md`.
+
+**Katalog dan resep**
+- Setiap produk `STOK` otomatis punya barang `PRODUK_JADI` (`PJ_<kode produk>`, `PCS`; awalan `PJ_` dicadangkan).
+  Resep produksi milik barang (`/kopi/items/{id}/recipes`), tanpa grup pilihan dan tanpa waste %; susut terlihat dari
+  hasil nyata. HPP resep dibaca lewat `GET /kopi/recipes/{id}/cost`.
+- Jam batas hari bisnis 0–6 WIB, berlaku pada baca berikutnya tanpa penjaga (bisa memindahkan tanggal bisnis
+  berjalan), jadi ubah hanya tepat setelah tutup hari. Promo kanal bisa diakhiri lebih awal.
+
+**Stok, HPP dan opname**
+- Penerimaan bersumber `KAS_LACI` juga butuh `kopi.cash.record`. `POST /kopi/receipts/preview` menandai `cost_jump`
+  (faktor 3 dari rata-rata); layar meminta konfirmasi kedua dengan biaya per satuan dasar, juga bagi pencatat tanpa
+  `kopi.costs.read`.
+- Tidak ada void penerimaan. Stok awal dicatat sebagai penerimaan `LAINNYA`: opname di atas nol untuk barang yang belum
+  pernah diterima atau diproduksi (rata-rata 0) ditolak `no_opening_cost`; penerimaan salah dikoreksi dengan opname ke
+  0 lalu penerimaan `LAINNYA`. Stok juga boleh negatif lewat waste dan produksi, bukan hanya pesanan.
+- Satu barang hanya di satu opname `PENDING` (409 `ITEM_IN_PENDING_COUNT`); form opname tidak menampilkan saldo
+  sistem. Yang diposting = hasil hitung − saldo pada `counted_at`, jadi pergerakan sesudah hitung tetap berlaku. Batch
+  dan opname dibaca dengan `kopi.inventory.record`, opname juga `kopi.inventory.approve`; nilai: `kopi.costs.read`.
+
+**Pesanan dan diskon**
+- Tanggal bisnis pesanan ditetapkan saat draf dibuat; konfirmasi di tanggal lain ditolak `ORDER_DAY_PASSED` (draf tidak
+  dibatalkan otomatis). Draf di tanggal tertutup membeku (ubah, konfirmasi, batal: `DAY_CLOSED`) dan tidak dihitung di
+  tutup hari, laporan, atau kartu dasbor.
+- Konfirmasi membawa `expected_total` (beda: 409 `ORDER_TOTAL_CHANGED`). Server tidak mengisi pilihan bawaan (setiap
+  grup `PILIH_SATU` harus disebut, `PILIH_SATU_MISSING`), dan setiap pilihan terpilih butuh tambahan harga di versi
+  harga berjalan, 0 termasuk (409 `OPTION_PRICE_MISSING`).
+- Diskon persen dibandingkan dengan batas seperti diketik (bukan dari pembulatan rupiahnya), diskon rupiah sebagai
+  bagian dari subtotal − promo. Draf di atas batas langsung `MENUNGGU_DISKON` dan tetap begitu sesudah disetujui
+  sampai dikonfirmasi; catatan tidak masuk `payload_hash`.
+- Batal ditolak selama ada pembayaran (409 `ORDER_HAS_PAYMENTS`); `PEMBALIKAN` stok bertanggal hari pembatalan.
+  `BAYAR_NANTI` dipilih saat pesanan ditandai selesai (pelanggan wajib, boleh disebut saat itu) dan ditolak di kanal
+  marketplace. Pelanggan bisa diarsip; menu kasir per kanal dari `GET /kopi/menu`.
+
+**Pembayaran dan refund**
+- Pembalikan yang membuat uang diterima kurang dari refund yang diminta, disetujui atau selesai ditolak (409
+  `PAYMENT_NOT_REVERSIBLE`). Refund boleh QRIS, bisa dibatalkan sebelum selesai (`POST /kopi/refunds/{id}/cancel`) dan
+  hanya ditolak dengan alasan. Antrean `REQUESTED`/`APPROVED` urut terlama dulu; yang menunggu tidak dinotifikasi.
+
+**Kas laci dan tutup hari**
+- Entri kas dibalik (`DIBALIK`, `POST /kopi/cash-movements/{id}/reverse`) dengan izin jenisnya selama harinya terbuka;
+  kas keluar dari penerimaan `KAS_LACI` dikoreksi dengan setoran Owner. Kas laci dan waste juga wajib `Idempotency-Key`.
+- Pratinjau tutup hari butuh `kopi.dayclose.manage` (kasir tidak melihat harapan); penutup melihat harapan saat
+  menghitung, bukan hitung buta, dan jumlah yang dihitung melintasi step-up lewat alamat (masuk log akses).
+  "Ditutup oleh pencatat" = penutup mencatat pembayaran atau entri kas tanggal itu (refund tidak dihitung).
+- Hari yang hanya berisi pergerakan stok tidak diminta ditutup; perintah ke hari tertutup diaudit `kopi.day.denied`.
+
+**Pencairan dan laporan**
+- Pencairan tanpa step-up, boleh oleh pencatat pembayaran; periode 1–62 hari, tidak melewati hari ini, tidak tumpang
+  tindih per kanal. Harapan dihitung saat dibaca, tidak disimpan; audit menyimpan harapan dan selisih saat dicatat.
+- Promo, diskon dan potongan dialokasikan ke baris (sisa terbesar). Laporan sesudah hari ini: 400 `in_future`. CSV
+  satu baris per tanggal, produk dan kanal, HPP rupiah bulat per baris (bisa beda serupiah dari ringkasan). Kartu
+  dasbor juga menghitung diskon, opname dan refund yang menunggu bagi penyetujunya.
+
+**Agent**
+- Tanpa `kopi_task_links` dan `POST /tasks/{id}/kopi-link` (cukup unit task); draf lewat `GET /kopi-drafts?task_id=`
+  dan `POST /kopi-drafts/{id}/fill`.
+- `request_hpp_preview` hanya menyimpan skenario; angkanya dihitung `costing.py` saat pembaca menekan "Hitung", dari
+  data saat itu, dan tidak disimpan. Harga baru per kanal = `new_price` + tambahan pilihan (harga kanal diabaikan);
+  pilihan = kode yang disebut + bawaan grup lain; tak cocok lagi dengan resep aktif: 409 `DRAFT_STALE`. Margin tanpa
+  promo; kanal tanpa versi potongan menampilkan `fee_percent` null dan kedua margin null, bukan potongan 0.
+- `kopi_catalog` masuk snapshot hanya bila peminta memegang `kopi.catalog.read` dan `kopi.costs.read` atau
+  `kopi.reports.read`; dibatasi 30 produk utuh, 96 pilihan, 50 barang, 10 kanal (`truncated`). Narasi menolak setiap
+  angka di luar placeholder, juga angka atau persen dalam kata, `%` dan angka aksara lain (`MONEY_IN_TEXT`).
+- Snapshot juga membawa grup pilihan resep jual (kode, aturan, `max_select`); prompt mencantumkan tiap pilihan di dalam
+  `<group>`-nya. Pilihan yang tak dijual resep (dua di grup `PILIH_SATU`, tambahan melebihi `max_select`) ditolak saat
+  perencanaan dan lagi saat langkah jalan (`option_selection_invalid`), dari snapshot; worker tidak membaca aturan
+  resep. Resep yang berubah setelah run diminta menghasilkan draf yang diisi sebagai `DRAFT_STALE` (temuan review I-2).
+- `send_client_message` kini juga ditolak untuk task KOPI_RETAIL selain CLIENT_SERVICES, jadi hanya task Stock Video
+  yang masih menawarkannya; tes Phase 1 dan E2E `phase1.spec.ts` untuk alur itu pindah dari KOPI_RETAIL ke STOCK_VIDEO.
+- Finance tidak bisa memulai run (tanpa `tasks.create`/`agent_runs.create`) dan kasir tidak memegang `kopi.costs.read`
+  maupun `kopi.reports.read`, jadi dengan role bawaan dan data dev praktis hanya Owner yang menjalankan draf agent
+  Kopi; Finance tetap bisa membaca dan mengisinya.
+
+**Frontend**
+- Kasir: draf dibuat di server pada baris pertama dan tiap perubahan dikirim (`PUT`); semua angka dari API, tanpa angka
+  selama sinkronisasi. Kanal terkunci setelah ada isi; id draf di alamat (`?order=`) agar muat ulang melanjutkan
+  pesanan; tambahan "Tunda, pesanan baru", "Batalkan pesanan", "Hapus baris yang tidak dijual"; kembalian tak dihitung.
+- Halaman Kopi membaca tanggal bisnis dari `GET /kopi/settings` (tanggal Jakarta bila gagal). "Marketing & Social
+  Media" pindah ke fase 6; "Orders & Customers", "Sales & Finance" dan "Reports & Analytics" jadi pintasan ke Kopi.
+- Panel "Draf agent Kopi" di task Kopi Retail tampil bagi pemegang `kopi.costs.read` atau `kopi.reports.read` di unit
+  task; "Hitung" butuh `kopi.costs.read`, "Isi angka" dan "Salin" butuh `kopi.reports.read`. Tabel pratinjau tanpa
+  kolom "Harga baru" bila tidak ada harga baru yang diminta.
+
+**Pengujian dan E2E**
+- E2E #3 (§16) memesan 2 × Kopi Susu (Besar, Susu oat) karena resep M1 tanpa grup suhu; total tetap Rp 151.000.
+  E2E #4 diuji pada pesanan hari bisnis yang sama (jam server tidak bisa dimajukan); lintas tanggal di tes integrasi.
+- `phase5.spec.ts` menutup hari bisnis unit Kopi dev, jadi jalan sekali per hari bisnis per database. Narasi agent
+  di E2E #6 diganti tes integrasi `test_agent_kopi_tools.py`, tes adversarial dan Vitest panel task.

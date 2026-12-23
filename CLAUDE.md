@@ -174,3 +174,35 @@ For each task:
 - Operations (first rate card, payment checks, PPh 23, refunds, previews, scans): `docs/runbooks/CLIENT_OPERATIONS.md`.
 - Read first for Phase 4 decisions: `docs/phase-4/DESIGN.md`, `adr/ADR-018`...`ADR-020`, ADR-008 addendum #3,
   `security/THREAT_MODEL_PHASE4.md`.
+
+## Phase 5 additions to the repository map (the rules above are unchanged)
+- KOPI BUKA TUTUP domain: `backend/app/domains/kopi/` - `units.py` (only the `KOPI_RETAIL` unit), `business_day.py`
+  (Jakarta date with the unit's cutoff hour), `catalog.py` + `prices.py` + `recipes.py` + `channels.py` +
+  `settings.py` (versioned prices, recipes, channel fees and promos; an active version never changes), `costing.py`
+  (the money and cost arithmetic and its precision constants), `quantities.py`, `inventory.py` (movements only,
+  moving average, negative stock allowed), `receipts.py`, `production.py`, `waste.py`, `adjustments.py` (stock counts),
+  `customers.py`, `menu.py`, `orders.py` + `order_status.py` + `numbering.py`, `discounts.py`, `money.py`,
+  `payments.py`, `refunds.py` + `refund_status.py`, `cash.py`, `day_close.py`, `payouts.py`, `reports.py` +
+  `report_csv.py`, `cards.py`, `records.py`, `text.py`, `placeholders.py` + `drafts.py`. Routes `api/v1/kopi_*.py`;
+  migration `0007_kopi_retail`.
+- Stock is a ledger of movements: no balance is edited by hand, and a wrong receipt is corrected by a stock count.
+  HPP is snapshot on each order line at confirmation; counts, above-policy discounts and refunds are decided by another
+  person with step-up (the global Owner is exempt and audited `own_request`). `python -m app.cli kopi-verify-stock`
+  re-derives every balance from its movements (ADR-021).
+- Money: rupiah in `numeric(14, 2)`, costs `numeric(18, 6)`, values and HPP `numeric(18, 4)`, strings at the API,
+  `Decimal`/`ROUND_HALF_UP` with the precisions in `costing.py`. Prices come from the price list, never the client;
+  the client's `expected_total` must match. A closed business date takes no new or changed order, payment, refund,
+  cash entry or stock movement: `ensure_open` in every writer and the `guard_kopi_day_open` trigger for every role
+  (ADR-022). No marketplace, payment or messaging egress: payouts and statements are recorded by hand.
+- Agent: `request_hpp_preview` (`kopi.costs.read`) and `draft_kopi_daily_summary` (`kopi.reports.read`),
+  `orchestrator.v5`. The snapshot carries codes, names and option-group rules only (no cost, price, fee, stock, order
+  or customer), and a preview must name a selection the recipe sells; the narrative refuses every numeral, number or
+  percentage words, `%` and unknown placeholders; figures are computed when a person opens
+  `POST /kopi-drafts/{id}/fill` with their own permissions. `send_client_message` is refused in Kopi tasks as in
+  Client Services (ADR-008 addendum #4).
+- `frontend/e2e/phase5.spec.ts` closes the business day it runs on, so it runs once per business day per database;
+  reset the dev data (`docs/runbooks/KOPI_OPERATIONS.md`) to run it again.
+- Operations (first setup, cashier, counts, cash drawer, day close, forgotten dates, payouts, error codes):
+  `docs/runbooks/KOPI_OPERATIONS.md`.
+- Read first for Phase 5 decisions: `docs/phase-5/DESIGN.md`, `adr/ADR-021`, `adr/ADR-022`, ADR-008 addendum #4,
+  `security/THREAT_MODEL_PHASE5.md`.
