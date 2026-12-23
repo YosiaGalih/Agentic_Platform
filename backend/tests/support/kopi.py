@@ -360,3 +360,180 @@ async def movements(admin_db: asyncpg.Connection, item_id: uuid.UUID | str) -> l
 # ---------------------------------------------------------------------- production and stock counts (Task 6)
 PRODUCTION = f"{KOPI}/production-batches"
 STOCK_COUNTS = f"{KOPI}/stock-counts"
+
+
+# ---------------------------------------------------------------------- orders (Task 9)
+MENU = f"{KOPI}/menu"
+ORDERS = f"{KOPI}/orders"
+CUSTOMERS = f"{KOPI}/customers"
+
+# Kopi Susu sells at 25000; Besar adds 5000 and Oat 3000, so Besar/Es/Oat is 33000 (section 12).
+KOPI_SUSU_ADD_ONS = {
+    "REGULER": "0",
+    "BESAR": "5000",
+    "PANAS": "0",
+    "ES": "0",
+    "SAPI": "0",
+    "OAT": "3000",
+    "EXTRA_SHOT": "4000",
+    "KURANG_MANIS": "0",
+}
+# The averages of the worked example (plan Task 2): one Kopi Susu Besar/Es/Oat costs 13800.0000.
+SALE_STOCK = {
+    "KOPI": ("1000", "250"),
+    "SUSU_SAPI": ("5000", "20"),
+    "SUSU_OAT": ("3000", "32"),
+    "SIRUP_AREN": ("2000", "15"),
+    "GELAS_12OZ": ("100", "800"),
+    "GELAS_16OZ": ("100", "1000"),
+    "PJ_KOPI_BOTOL_1L": ("10", "30000"),
+}
+
+
+@dataclass(frozen=True)
+class SaleMenu:
+    """Kopi Susu (RACIK, four option groups) and Kopi Botol 1L (STOK), priced, on two channels."""
+
+    unit: uuid.UUID
+    items: dict[str, str]
+    kopi_susu: dict[str, Any]
+    botol: dict[str, Any]
+    recipe: dict[str, Any]
+    options: dict[str, str]
+    langsung: dict[str, Any]
+    pesan_antar: dict[str, Any]
+
+    def picks(self, *codes: str) -> list[str]:
+        return [self.options[code] for code in codes]
+
+
+async def sale_menu(
+    owner: Member,
+    unit: uuid.UUID,
+    admin_db: asyncpg.Connection,
+    *,
+    stock: dict[str, tuple[str, str] | None] | None = None,
+) -> SaleMenu:
+    """The section 12 menu with the balances of ``SALE_STOCK``; ``stock`` overrides an item's balance
+    (``None`` leaves it empty)."""
+    menu, recipe = await kopi_menu_with_recipe(owner, unit)
+    botol = await create_product(owner.client, unit, "KOPI_BOTOL_1L", kind="STOK", name="Kopi Botol 1L")
+    await publish_price(owner.client, menu.product["id"], "25000", option_add_ons=KOPI_SUSU_ADD_ONS)
+    await publish_price(owner.client, botol["id"], "85000")
+    items = dict(menu.items) | {"PJ_KOPI_BOTOL_1L": str(botol["stock_item_id"])}
+    balances: dict[str, tuple[str, str] | None] = dict(SALE_STOCK) | (stock or {})
+    for code, seeded in balances.items():
+        if seeded is not None:
+            await seed_balance(admin_db, items[code], *seeded)
+    options = {option["code"]: option["id"] for group in recipe["groups"] for option in group["options"]}
+    return SaleMenu(
+        unit=unit,
+        items=items,
+        kopi_susu=menu.product,
+        botol=botol,
+        recipe=recipe,
+        options=options,
+        langsung=menu.langsung,
+        pesan_antar=menu.pesan_antar,
+    )
+
+
+def order_line(product_id: str, quantity: int = 1, option_ids: list[str] | None = None) -> dict[str, Any]:
+    return {"product_id": product_id, "quantity": quantity, "option_ids": list(option_ids or [])}
+
+
+def susu(menu: SaleMenu, quantity: int = 2, *codes: str) -> dict[str, Any]:
+    """A Kopi Susu line; Besar/Es/Oat unless ``codes`` say otherwise."""
+    return order_line(menu.kopi_susu["id"], quantity, menu.picks(*(codes or ("BESAR", "ES", "OAT"))))
+
+
+def botol(menu: SaleMenu, quantity: int = 1) -> dict[str, Any]:
+    return order_line(menu.botol["id"], quantity)
+
+
+def order_body(
+    unit: uuid.UUID,
+    channel: dict[str, Any],
+    *lines: dict[str, Any],
+    discount: tuple[str, str] | None = None,
+    customer_id: str | None = None,
+    note: str | None = None,
+) -> dict[str, Any]:
+    body: dict[str, Any] = {"business_unit_id": str(unit), "channel_id": channel["id"], "lines": list(lines)}
+    if discount is not None:
+        body["discount"] = {"kind": discount[0], "value": discount[1]}
+    if customer_id is not None:
+        body["customer_id"] = customer_id
+    if note is not None:
+        body["note"] = note
+    return body
+
+
+def update_body(order: dict[str, Any], **changes: Any) -> dict[str, Any]:
+    """The PUT body that keeps ``order`` as it is except for ``changes``."""
+    body: dict[str, Any] = {
+        "channel_id": order["channel_id"],
+        "customer_id": order["customer_id"],
+        "lines": [
+            {
+                "product_id": line["product_id"],
+                "quantity": line["quantity"],
+                "option_ids": [option["option_id"] for option in line["options"]],
+            }
+            for line in order["lines"]
+        ],
+        "discount": order["discount"],
+        "note": order["note"],
+        "expected_version": order["version"],
+    }
+    body.update(changes)
+    return body
+
+
+async def create_order(http: httpx.AsyncClient, body: dict[str, Any]) -> dict[str, Any]:
+    response = await http.post(ORDERS, json=body)
+    assert response.status_code == 201, response.text
+    return dict(response.json())
+
+
+async def get_order(http: httpx.AsyncClient, order: dict[str, Any]) -> dict[str, Any]:
+    response = await http.get(f"{ORDERS}/{order['id']}")
+    assert response.status_code == 200, response.text
+    return dict(response.json())
+
+
+async def confirm(
+    http: httpx.AsyncClient, order: dict[str, Any], expected_total: str, idempotency_key: str
+) -> httpx.Response:
+    return await http.post(
+        f"{ORDERS}/{order['id']}/confirm",
+        json={"expected_total": expected_total},
+        headers=key(idempotency_key),
+    )
+
+
+async def confirmed(
+    http: httpx.AsyncClient, order: dict[str, Any], expected_total: str, idempotency_key: str
+) -> dict[str, Any]:
+    response = await confirm(http, order, expected_total, idempotency_key)
+    assert response.status_code == 200, response.text
+    return dict(response.json())
+
+
+async def create_customer(http: httpx.AsyncClient, unit: uuid.UUID, name: str) -> dict[str, Any]:
+    response = await http.post(CUSTOMERS, json={"business_unit_id": str(unit), "name": name})
+    assert response.status_code == 201, response.text
+    return dict(response.json())
+
+
+async def order_moves(admin_db: asyncpg.Connection, order_id: str, source_type: str = "ORDER") -> list[Any]:
+    """The stock movements an order (or its cancellation) posted: (item code, kind, quantity, unit_cost)."""
+    return list(
+        await admin_db.fetch(
+            "SELECT i.code, m.kind, m.quantity, m.unit_cost FROM app.kopi_stock_movements m "
+            "JOIN app.kopi_items i ON i.id = m.item_id WHERE m.source_type = $2 AND m.source_id = $1 "
+            "ORDER BY i.code",
+            uuid.UUID(order_id),
+            source_type,
+        )
+    )

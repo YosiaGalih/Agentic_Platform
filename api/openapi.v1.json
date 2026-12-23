@@ -3512,6 +3512,137 @@
         "title": "DeliveryLinkPageOut",
         "type": "object"
       },
+      "DiscountDecisionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "APPROVED",
+              "REJECTED"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "payload_hash": {
+            "description": "The order's payload_hash as the decider saw it.",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Payload Hash",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for a rejection; 1-200 characters.",
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "decision",
+          "payload_hash"
+        ],
+        "title": "DiscountDecisionIn",
+        "type": "object"
+      },
+      "DiscountDecisionOut": {
+        "properties": {
+          "decided_at": {
+            "format": "date-time",
+            "title": "Decided At",
+            "type": "string"
+          },
+          "decided_by": {
+            "format": "uuid",
+            "title": "Decided By",
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "APPROVED",
+              "REJECTED"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "own_request": {
+            "title": "Own Request",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "decision",
+          "reason",
+          "decided_by",
+          "decided_at",
+          "own_request"
+        ],
+        "title": "DiscountDecisionOut",
+        "type": "object"
+      },
+      "DiscountIn": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "default": "NONE",
+            "enum": [
+              "NONE",
+              "PERSEN",
+              "RUPIAH"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "value": {
+            "default": "0",
+            "description": "Whole rupiah (RUPIAH) or a whole percentage (PERSEN).",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "title": "DiscountIn",
+        "type": "object"
+      },
+      "DiscountOut": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "NONE",
+              "PERSEN",
+              "RUPIAH"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "value"
+        ],
+        "title": "DiscountOut",
+        "type": "object"
+      },
       "DiscountPolicyCreate": {
         "additionalProperties": false,
         "properties": {
@@ -6040,6 +6171,188 @@
         "title": "MeUser",
         "type": "object"
       },
+      "MenuGroupOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "max_select": {
+            "title": "Max Select",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/MenuOptionOut"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "rule": {
+            "enum": [
+              "PILIH_SATU",
+              "TAMBAHAN"
+            ],
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "rule",
+          "max_select",
+          "options"
+        ],
+        "title": "MenuGroupOut",
+        "type": "object"
+      },
+      "MenuOptionOut": {
+        "properties": {
+          "add_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whole rupiah; null when the price list names no add-on for it.",
+            "title": "Add On"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_default": {
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "is_default",
+          "add_on"
+        ],
+        "title": "MenuOptionOut",
+        "type": "object"
+      },
+      "MenuOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "channel_id": {
+            "format": "uuid",
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/MenuProductOut"
+            },
+            "title": "Products",
+            "type": "array"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "channel_id",
+          "products"
+        ],
+        "title": "MenuOut",
+        "type": "object"
+      },
+      "MenuProductOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/MenuGroupOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "RACIK",
+              "STOK"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "on_hand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "STOK only: the finished goods on hand.",
+            "title": "On Hand"
+          },
+          "sellable": {
+            "title": "Sellable",
+            "type": "boolean"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whole rupiah on the channel now; null when unpriced.",
+            "title": "Unit Price"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "kind",
+          "unit_price",
+          "sellable",
+          "on_hand",
+          "groups"
+        ],
+        "title": "MenuProductOut",
+        "type": "object"
+      },
       "MilestoneCreate": {
         "additionalProperties": false,
         "properties": {
@@ -6786,6 +7099,926 @@
           "deltas"
         ],
         "title": "OptionOut",
+        "type": "object"
+      },
+      "OrderCancelIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "description": "1-200 characters, one line.",
+            "maxLength": 1000,
+            "title": "Reason",
+            "type": "string"
+          },
+          "stock": {
+            "anyOf": [
+              {
+                "enum": [
+                  "BELUM_DIBUAT",
+                  "SUDAH_DIBUAT"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for a confirmed order: whether it was made already.",
+            "title": "Stock"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "OrderCancelIn",
+        "type": "object"
+      },
+      "OrderConfirmIn": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_total": {
+            "description": "The total the cashier showed the customer.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Expected Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_total"
+        ],
+        "title": "OrderConfirmIn",
+        "type": "object"
+      },
+      "OrderCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "channel_id": {
+            "format": "uuid",
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "customer_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Id"
+          },
+          "discount": {
+            "$ref": "#/components/schemas/DiscountIn"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/OrderLineIn"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional: at most 500 characters and 10 lines.",
+            "title": "Note"
+          }
+        },
+        "required": [
+          "channel_id",
+          "lines",
+          "business_unit_id"
+        ],
+        "title": "OrderCreate",
+        "type": "object"
+      },
+      "OrderFulfilIn": {
+        "additionalProperties": false,
+        "properties": {
+          "customer_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The customer who pays later.",
+            "title": "Customer Id"
+          },
+          "pay_later": {
+            "default": false,
+            "title": "Pay Later",
+            "type": "boolean"
+          }
+        },
+        "title": "OrderFulfilIn",
+        "type": "object"
+      },
+      "OrderLineIn": {
+        "additionalProperties": false,
+        "properties": {
+          "option_ids": {
+            "description": "Every PILIH_SATU choice and any TAMBAHAN.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 30,
+            "title": "Option Ids",
+            "type": "array"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "quantity": {
+            "maximum": 999.0,
+            "minimum": 1.0,
+            "title": "Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "product_id",
+          "quantity"
+        ],
+        "title": "OrderLineIn",
+        "type": "object"
+      },
+      "OrderLineOut": {
+        "properties": {
+          "hpp_total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Shown only with kopi.costs.read.",
+            "title": "Hpp Total"
+          },
+          "hpp_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Shown only with kopi.costs.read.",
+            "title": "Hpp Unit"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "line_discount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Discount"
+          },
+          "line_fee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Fee"
+          },
+          "line_net": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Net"
+          },
+          "line_no": {
+            "title": "Line No",
+            "type": "integer"
+          },
+          "line_promo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Promo"
+          },
+          "line_total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Total"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/OrderOptionOut"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "product_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Code"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "product_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "RACIK",
+                  "STOK"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Kind"
+          },
+          "product_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Name"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Price"
+          }
+        },
+        "required": [
+          "id",
+          "line_no",
+          "product_id",
+          "product_code",
+          "product_name",
+          "product_kind",
+          "quantity",
+          "options",
+          "unit_price",
+          "line_total",
+          "line_promo",
+          "line_discount",
+          "line_net",
+          "line_fee",
+          "hpp_unit",
+          "hpp_total"
+        ],
+        "title": "OrderLineOut",
+        "type": "object"
+      },
+      "OrderListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OrderSummaryOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "OrderListOut",
+        "type": "object"
+      },
+      "OrderOptionOut": {
+        "properties": {
+          "add_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Add On"
+          },
+          "group_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Name"
+          },
+          "option_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Code"
+          },
+          "option_id": {
+            "format": "uuid",
+            "title": "Option Id",
+            "type": "string"
+          },
+          "option_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Name"
+          }
+        },
+        "required": [
+          "option_id",
+          "option_code",
+          "option_name",
+          "group_name",
+          "add_on"
+        ],
+        "title": "OrderOptionOut",
+        "type": "object"
+      },
+      "OrderOut": {
+        "properties": {
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "cancel_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Reason"
+          },
+          "cancel_stock": {
+            "anyOf": [
+              {
+                "enum": [
+                  "BELUM_DIBUAT",
+                  "SUDAH_DIBUAT"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Stock"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
+          "channel_id": {
+            "format": "uuid",
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
+          "confirmed_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed By"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "format": "uuid",
+            "title": "Created By",
+            "type": "string"
+          },
+          "customer_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Id"
+          },
+          "customer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Name"
+          },
+          "discount": {
+            "$ref": "#/components/schemas/DiscountOut"
+          },
+          "discount_decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiscountDecisionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fulfilled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fulfilled At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_preview": {
+            "description": "True for a draft: its prices are worked out again on every read.",
+            "title": "Is Preview",
+            "type": "boolean"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/OrderLineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "needs_discount_approval": {
+            "title": "Needs Discount Approval",
+            "type": "boolean"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "pay_later": {
+            "title": "Pay Later",
+            "type": "boolean"
+          },
+          "payload_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A draft's content hash, bound by a discount decision.",
+            "title": "Payload Hash"
+          },
+          "pricing_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a draft cannot be priced now; null otherwise.",
+            "title": "Pricing Error"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "MENUNGGU_DISKON",
+              "DIKONFIRMASI",
+              "SELESAI",
+              "DIBATALKAN"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "stock_warnings": {
+            "items": {
+              "$ref": "#/components/schemas/StockWarningOut"
+            },
+            "title": "Stock Warnings",
+            "type": "array"
+          },
+          "totals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrderTotalsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "number",
+          "business_date",
+          "status",
+          "channel_id",
+          "customer_id",
+          "customer_name",
+          "pay_later",
+          "discount",
+          "note",
+          "is_preview",
+          "pricing_error",
+          "lines",
+          "totals",
+          "needs_discount_approval",
+          "payload_hash",
+          "stock_warnings",
+          "discount_decision",
+          "created_by",
+          "created_at",
+          "confirmed_by",
+          "confirmed_at",
+          "fulfilled_at",
+          "cancelled_at",
+          "cancel_reason",
+          "cancel_stock",
+          "updated_at",
+          "version"
+        ],
+        "title": "OrderOut",
+        "type": "object"
+      },
+      "OrderSummaryOut": {
+        "properties": {
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "channel_id": {
+            "format": "uuid",
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "customer_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "MENUNGGU_DISKON",
+              "DIKONFIRMASI",
+              "SELESAI",
+              "DIBATALKAN"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Confirmed orders only.",
+            "title": "Total"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "number",
+          "business_date",
+          "status",
+          "channel_id",
+          "customer_id",
+          "total",
+          "created_at",
+          "version"
+        ],
+        "title": "OrderSummaryOut",
+        "type": "object"
+      },
+      "OrderTotalsOut": {
+        "properties": {
+          "discount": {
+            "title": "Discount",
+            "type": "string"
+          },
+          "fee_percent": {
+            "title": "Fee Percent",
+            "type": "string"
+          },
+          "hpp_total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Shown only with kopi.costs.read.",
+            "title": "Hpp Total"
+          },
+          "platform_fee": {
+            "title": "Platform Fee",
+            "type": "string"
+          },
+          "promo": {
+            "title": "Promo",
+            "type": "string"
+          },
+          "promo_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Promo Percent"
+          },
+          "subtotal": {
+            "title": "Subtotal",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subtotal",
+          "promo_percent",
+          "promo",
+          "discount",
+          "total",
+          "fee_percent",
+          "platform_fee",
+          "hpp_total"
+        ],
+        "title": "OrderTotalsOut",
+        "type": "object"
+      },
+      "OrderUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "channel_id": {
+            "format": "uuid",
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "customer_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Id"
+          },
+          "discount": {
+            "$ref": "#/components/schemas/DiscountIn"
+          },
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/OrderLineIn"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional: at most 500 characters and 10 lines.",
+            "title": "Note"
+          }
+        },
+        "required": [
+          "channel_id",
+          "lines",
+          "expected_version"
+        ],
+        "title": "OrderUpdate",
         "type": "object"
       },
       "OriginalUrlIn": {
@@ -16606,6 +17839,46 @@
           "params"
         ],
         "title": "StockTimelineEntryOut",
+        "type": "object"
+      },
+      "StockWarningOut": {
+        "properties": {
+          "after": {
+            "description": "The stock the item would have after this order.",
+            "title": "After",
+            "type": "string"
+          },
+          "base_unit": {
+            "enum": [
+              "GRAM",
+              "ML",
+              "PCS"
+            ],
+            "title": "Base Unit",
+            "type": "string"
+          },
+          "item_code": {
+            "title": "Item Code",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "item_name": {
+            "title": "Item Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "item_code",
+          "item_name",
+          "base_unit",
+          "after"
+        ],
+        "title": "StockWarningOut",
         "type": "object"
       },
       "StoryboardCreatedOut": {
@@ -27573,6 +28846,513 @@
           }
         },
         "summary": "Create Item Recipe",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/menu": {
+      "get": {
+        "description": "The products to sell on a channel now, with their options and prices.",
+        "operationId": "read_menu_api_v1_kopi_menu_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Unit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Channel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MenuOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Menu",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/orders": {
+      "get": {
+        "description": "The orders of a business day (today's by default), newest first.",
+        "operationId": "list_orders_api_v1_kopi_orders_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "business_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "DRAFT",
+                    "MENUNGGU_DISKON",
+                    "DIKONFIRMASI",
+                    "SELESAI",
+                    "DIBATALKAN"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Orders",
+        "tags": [
+          "kopi"
+        ]
+      },
+      "post": {
+        "description": "Take an order as a draft; a discount above the policy makes it wait for the Owner.",
+        "operationId": "create_order_api_v1_kopi_orders_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Order",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/orders/{order_id}": {
+      "get": {
+        "operationId": "read_order_api_v1_kopi_orders__order_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Order",
+        "tags": [
+          "kopi"
+        ]
+      },
+      "put": {
+        "description": "Replace what a draft holds; a decided discount lapses with any change.",
+        "operationId": "update_order_api_v1_kopi_orders__order_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Order",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/orders/{order_id}/cancel": {
+      "post": {
+        "description": "Cancel a draft, or a confirmed order with its stock back (not made yet) or not (already made).",
+        "operationId": "cancel_order_api_v1_kopi_orders__order_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderCancelIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Order",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/orders/{order_id}/confirm": {
+      "post": {
+        "description": "Confirm a draft at the total the cashier showed: number it, take its stock and keep its prices.",
+        "operationId": "confirm_order_api_v1_kopi_orders__order_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderConfirmIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm Order",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/orders/{order_id}/discount-approval": {
+      "post": {
+        "description": "Approve or reject a discount above the policy on the order as its payload_hash describes it.",
+        "operationId": "decide_discount_api_v1_kopi_orders__order_id__discount_approval_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscountDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide Discount",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/orders/{order_id}/fulfil": {
+      "post": {
+        "description": "Finish a confirmed order: paid, paid later by a named customer, or sold on a marketplace.",
+        "operationId": "fulfil_order_api_v1_kopi_orders__order_id__fulfil_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderFulfilIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fulfil Order",
         "tags": [
           "kopi"
         ]

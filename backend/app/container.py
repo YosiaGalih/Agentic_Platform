@@ -53,7 +53,10 @@ from app.domains.kopi.adjustments import StockCountService
 from app.domains.kopi.catalog import CatalogService
 from app.domains.kopi.channels import ChannelService
 from app.domains.kopi.customers import CustomerService
+from app.domains.kopi.discounts import DiscountService
 from app.domains.kopi.inventory import StockService
+from app.domains.kopi.menu import MenuService
+from app.domains.kopi.orders import OrderService
 from app.domains.kopi.prices import PriceService
 from app.domains.kopi.production import ProductionService
 from app.domains.kopi.receipts import ReceiptService as KopiReceiptService
@@ -143,6 +146,9 @@ class Services:
     kopi_waste: WasteService
     kopi_production: ProductionService
     kopi_stock_counts: StockCountService
+    kopi_menu: MenuService
+    kopi_orders: OrderService
+    kopi_discounts: DiscountService
 
     @classmethod
     def build(
@@ -325,6 +331,11 @@ class Services:
             kopi_waste=WasteService(authorizer=authorizer, clock=clock),
             kopi_production=ProductionService(authorizer=authorizer, clock=clock),
             kopi_stock_counts=StockCountService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            kopi_menu=MenuService(authorizer=authorizer),
+            kopi_orders=OrderService(authorizer=authorizer, clock=clock),
+            kopi_discounts=DiscountService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
         )

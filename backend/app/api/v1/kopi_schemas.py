@@ -700,3 +700,203 @@ class KopiStockCountSummaryOut(BaseModel):
 class KopiStockCountListOut(BaseModel):
     counts: list[KopiStockCountSummaryOut]
     truncated: bool
+
+
+# ---------------------------------------------------------------------- menu and orders
+OrderStatusName = Literal["DRAFT", "MENUNGGU_DISKON", "DIKONFIRMASI", "SELESAI", "DIBATALKAN"]
+DiscountKindName = Literal["NONE", "PERSEN", "RUPIAH"]
+CancelStockName = Literal["BELUM_DIBUAT", "SUDAH_DIBUAT"]
+DecisionName = Literal["APPROVED", "REJECTED"]
+_Hash = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+
+class MenuOptionOut(BaseModel):
+    id: uuid.UUID
+    code: str
+    name: str
+    is_default: bool
+    add_on: str | None = Field(description="Whole rupiah; null when the price list names no add-on for it.")
+
+
+class MenuGroupOut(BaseModel):
+    code: str
+    name: str
+    rule: GroupRuleName
+    max_select: int
+    options: list[MenuOptionOut]
+
+
+class MenuProductOut(BaseModel):
+    id: uuid.UUID
+    code: str
+    name: str
+    kind: ProductKindName
+    unit_price: str | None = Field(description="Whole rupiah on the channel now; null when unpriced.")
+    sellable: bool
+    on_hand: str | None = Field(description="STOK only: the finished goods on hand.")
+    groups: list[MenuGroupOut]
+
+
+class MenuOut(BaseModel):
+    business_unit_id: uuid.UUID
+    channel_id: uuid.UUID
+    products: list[MenuProductOut]
+
+
+class OrderLineIn(RequestModel):
+    product_id: uuid.UUID
+    quantity: int = Field(ge=1, le=999, strict=True)
+    option_ids: list[uuid.UUID] = Field(
+        default_factory=list, max_length=30, description="Every PILIH_SATU choice and any TAMBAHAN."
+    )
+
+
+class DiscountIn(RequestModel):
+    kind: DiscountKindName = "NONE"
+    value: Money = Field(default="0", description="Whole rupiah (RUPIAH) or a whole percentage (PERSEN).")
+
+
+class OrderContentIn(RequestModel):
+    channel_id: uuid.UUID
+    customer_id: uuid.UUID | None = None
+    lines: list[OrderLineIn] = Field(min_length=1, max_length=50)
+    discount: DiscountIn = Field(default_factory=DiscountIn)
+    note: _Text | None = Field(default=None, description="Optional: at most 500 characters and 10 lines.")
+
+
+class OrderCreate(OrderContentIn):
+    business_unit_id: uuid.UUID
+
+
+class OrderUpdate(OrderContentIn):
+    expected_version: _Version
+
+
+class OrderConfirmIn(RequestModel):
+    expected_total: Money = Field(description="The total the cashier showed the customer.")
+
+
+class OrderFulfilIn(RequestModel):
+    pay_later: bool = False
+    customer_id: uuid.UUID | None = Field(default=None, description="The customer who pays later.")
+
+
+class OrderCancelIn(RequestModel):
+    reason: _Line = Field(description="1-200 characters, one line.")
+    stock: CancelStockName | None = Field(
+        default=None, description="Required for a confirmed order: whether it was made already."
+    )
+
+
+class DiscountDecisionIn(RequestModel):
+    decision: DecisionName
+    payload_hash: _Hash = Field(description="The order's payload_hash as the decider saw it.")
+    reason: _Line | None = Field(default=None, description="Required for a rejection; 1-200 characters.")
+
+
+class DiscountOut(BaseModel):
+    kind: DiscountKindName
+    value: str
+
+
+class OrderOptionOut(BaseModel):
+    option_id: uuid.UUID
+    option_code: str | None
+    option_name: str | None
+    group_name: str | None
+    add_on: str | None
+
+
+class OrderLineOut(BaseModel):
+    id: uuid.UUID | None
+    line_no: int
+    product_id: uuid.UUID
+    product_code: str | None
+    product_name: str | None
+    product_kind: ProductKindName | None
+    quantity: int
+    options: list[OrderOptionOut]
+    unit_price: str | None
+    line_total: str | None
+    line_promo: str | None
+    line_discount: str | None
+    line_net: str | None
+    line_fee: str | None
+    hpp_unit: str | None = Field(description="Shown only with kopi.costs.read.")
+    hpp_total: str | None = Field(description="Shown only with kopi.costs.read.")
+
+
+class OrderTotalsOut(BaseModel):
+    subtotal: str
+    promo_percent: int | None
+    promo: str
+    discount: str
+    total: str
+    fee_percent: str
+    platform_fee: str
+    hpp_total: str | None = Field(description="Shown only with kopi.costs.read.")
+
+
+class StockWarningOut(BaseModel):
+    item_id: uuid.UUID
+    item_code: str
+    item_name: str
+    base_unit: BaseUnitName
+    after: str = Field(description="The stock the item would have after this order.")
+
+
+class DiscountDecisionOut(BaseModel):
+    decision: DecisionName
+    reason: str | None
+    decided_by: uuid.UUID
+    decided_at: datetime
+    own_request: bool
+
+
+class OrderOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    number: str | None
+    business_date: date
+    status: OrderStatusName
+    channel_id: uuid.UUID
+    customer_id: uuid.UUID | None
+    customer_name: str | None
+    pay_later: bool
+    discount: DiscountOut
+    note: str | None
+    is_preview: bool = Field(description="True for a draft: its prices are worked out again on every read.")
+    pricing_error: str | None = Field(description="Why a draft cannot be priced now; null otherwise.")
+    lines: list[OrderLineOut]
+    totals: OrderTotalsOut | None
+    needs_discount_approval: bool
+    payload_hash: str | None = Field(description="A draft's content hash, bound by a discount decision.")
+    stock_warnings: list[StockWarningOut]
+    discount_decision: DiscountDecisionOut | None
+    created_by: uuid.UUID
+    created_at: datetime
+    confirmed_by: uuid.UUID | None
+    confirmed_at: datetime | None
+    fulfilled_at: datetime | None
+    cancelled_at: datetime | None
+    cancel_reason: str | None
+    cancel_stock: CancelStockName | None
+    updated_at: datetime
+    version: int
+
+
+class OrderSummaryOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    number: str | None
+    business_date: date
+    status: OrderStatusName
+    channel_id: uuid.UUID
+    customer_id: uuid.UUID | None
+    total: str | None = Field(description="Confirmed orders only.")
+    created_at: datetime
+    version: int
+
+
+class OrderListOut(BaseModel):
+    items: list[OrderSummaryOut]
