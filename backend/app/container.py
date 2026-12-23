@@ -52,6 +52,7 @@ from app.domains.identity.sessions import SessionPolicy, SessionService
 from app.domains.kopi.catalog import CatalogService
 from app.domains.kopi.channels import ChannelService
 from app.domains.kopi.prices import PriceService
+from app.domains.kopi.recipes import RecipeService
 from app.domains.kopi.settings import KopiSettingsService
 from app.domains.office.overview import OfficeOverviewService
 from app.domains.stock.ideas import IdeaService
@@ -129,6 +130,7 @@ class Services:
     kopi_catalog: CatalogService
     kopi_channels: ChannelService
     kopi_prices: PriceService
+    kopi_recipes: RecipeService
 
     @classmethod
     def build(
@@ -304,6 +306,7 @@ class Services:
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
             kopi_prices=PriceService(authorizer=authorizer, clock=clock),
+            kopi_recipes=RecipeService(authorizer=authorizer, clock=clock),
         )
 
     async def aclose(self) -> None:

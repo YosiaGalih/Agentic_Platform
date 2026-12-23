@@ -5212,6 +5212,244 @@
         "title": "OptionAddOnOut",
         "type": "object"
       },
+      "OptionCostOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "hpp_delta": {
+            "description": "What choosing the option adds to (or takes from) the HPP, waste included.",
+            "title": "Hpp Delta",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "hpp_delta"
+        ],
+        "title": "OptionCostOut",
+        "type": "object"
+      },
+      "OptionDeltaIn": {
+        "additionalProperties": false,
+        "properties": {
+          "delta": {
+            "description": "A signed change in base units, e.g. \"-150\" or \"60.5\"; never 0.",
+            "pattern": "^-?(0|[1-9][0-9]{0,10})(\\.[0-9]{1,3})?$",
+            "title": "Delta",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "delta"
+        ],
+        "title": "OptionDeltaIn",
+        "type": "object"
+      },
+      "OptionDeltaOut": {
+        "properties": {
+          "delta": {
+            "title": "Delta",
+            "type": "string"
+          },
+          "item_code": {
+            "title": "Item Code",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "item_code",
+          "delta"
+        ],
+        "title": "OptionDeltaOut",
+        "type": "object"
+      },
+      "OptionGroupIn": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 64,
+            "title": "Code",
+            "type": "string"
+          },
+          "max_select": {
+            "description": "1 for PILIH_SATU; 1-10 for TAMBAHAN.",
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Max Select",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 1000,
+            "title": "Name",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/OptionIn"
+            },
+            "maxItems": 12,
+            "title": "Options",
+            "type": "array"
+          },
+          "rule": {
+            "enum": [
+              "PILIH_SATU",
+              "TAMBAHAN"
+            ],
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "rule",
+          "max_select"
+        ],
+        "title": "OptionGroupIn",
+        "type": "object"
+      },
+      "OptionGroupOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "max_select": {
+            "title": "Max Select",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/OptionOut"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "rule": {
+            "enum": [
+              "PILIH_SATU",
+              "TAMBAHAN"
+            ],
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "rule",
+          "max_select",
+          "position",
+          "options"
+        ],
+        "title": "OptionGroupOut",
+        "type": "object"
+      },
+      "OptionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 64,
+            "title": "Code",
+            "type": "string"
+          },
+          "deltas": {
+            "items": {
+              "$ref": "#/components/schemas/OptionDeltaIn"
+            },
+            "maxItems": 30,
+            "title": "Deltas",
+            "type": "array"
+          },
+          "is_default": {
+            "default": false,
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 1000,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "OptionIn",
+        "type": "object"
+      },
+      "OptionOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "deltas": {
+            "items": {
+              "$ref": "#/components/schemas/OptionDeltaOut"
+            },
+            "title": "Deltas",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_default": {
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "is_default",
+          "position",
+          "deltas"
+        ],
+        "title": "OptionOut",
+        "type": "object"
+      },
       "OriginalUrlIn": {
         "additionalProperties": false,
         "properties": {
@@ -9300,6 +9538,444 @@
           "clients"
         ],
         "title": "ReceivablesOut",
+        "type": "object"
+      },
+      "RecipeContentIn": {
+        "additionalProperties": false,
+        "description": "A recipe's whole content: a draft is saved and replaced as one.",
+        "properties": {
+          "groups": {
+            "description": "Option groups; a production recipe has none.",
+            "items": {
+              "$ref": "#/components/schemas/OptionGroupIn"
+            },
+            "maxItems": 8,
+            "title": "Groups",
+            "type": "array"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/RecipeLineIn"
+            },
+            "maxItems": 30,
+            "title": "Lines",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "standard_yield": {
+            "anyOf": [
+              {
+                "description": "Base units with at most 3 decimals, e.g. \"150\" or \"0.5\".",
+                "pattern": "^(0|[1-9][0-9]{0,10})(\\.[0-9]{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What one batch makes; required for a production recipe, refused otherwise.",
+            "title": "Standard Yield"
+          },
+          "waste_percent": {
+            "default": "0",
+            "description": "0-50; a production recipe takes 0 only.",
+            "pattern": "^(0|[1-9][0-9]?)(\\.[0-9]{1,2})?$",
+            "title": "Waste Percent",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "title": "RecipeContentIn",
+        "type": "object"
+      },
+      "RecipeCostLineOut": {
+        "properties": {
+          "avg_cost": {
+            "description": "The item's moving average now (6 decimals).",
+            "title": "Avg Cost",
+            "type": "string"
+          },
+          "item_code": {
+            "title": "Item Code",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "quantity": {
+            "description": "With the default options, before waste.",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "value": {
+            "description": "Quantity with waste at the average (4 decimals).",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "item_code",
+          "quantity",
+          "avg_cost",
+          "value"
+        ],
+        "title": "RecipeCostLineOut",
+        "type": "object"
+      },
+      "RecipeCostOut": {
+        "properties": {
+          "base_hpp": {
+            "description": "One product (or one batch) with the default options, computed now.",
+            "title": "Base Hpp",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/RecipeCostLineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/OptionCostOut"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "recipe_id": {
+            "format": "uuid",
+            "title": "Recipe Id",
+            "type": "string"
+          },
+          "standard_unit_cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Production only: the batch cost over its standard yield.",
+            "title": "Standard Unit Cost"
+          }
+        },
+        "required": [
+          "recipe_id",
+          "base_hpp",
+          "standard_unit_cost",
+          "lines",
+          "options"
+        ],
+        "title": "RecipeCostOut",
+        "type": "object"
+      },
+      "RecipeLineIn": {
+        "additionalProperties": false,
+        "properties": {
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "quantity": {
+            "description": "Per product (sale) or per batch (production); more than 0.",
+            "pattern": "^(0|[1-9][0-9]{0,10})(\\.[0-9]{1,3})?$",
+            "title": "Quantity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "quantity"
+        ],
+        "title": "RecipeLineIn",
+        "type": "object"
+      },
+      "RecipeLineOut": {
+        "properties": {
+          "item_code": {
+            "title": "Item Code",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "item_code",
+          "quantity",
+          "position"
+        ],
+        "title": "RecipeLineOut",
+        "type": "object"
+      },
+      "RecipeListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RecipeOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "RecipeListOut",
+        "type": "object"
+      },
+      "RecipeOut": {
+        "properties": {
+          "activated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activated At"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/OptionGroupOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/RecipeLineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "output_item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Item Id"
+          },
+          "product_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Id"
+          },
+          "purpose": {
+            "enum": [
+              "PENJUALAN",
+              "PRODUKSI"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          },
+          "retired_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retired At"
+          },
+          "standard_yield": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standard Yield"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "RETIRED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          },
+          "waste_percent": {
+            "title": "Waste Percent",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "purpose",
+          "product_id",
+          "output_item_id",
+          "version_number",
+          "status",
+          "waste_percent",
+          "standard_yield",
+          "note",
+          "lines",
+          "groups",
+          "created_at",
+          "activated_at",
+          "retired_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "RecipeOut",
+        "type": "object"
+      },
+      "RecipeReplace": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "groups": {
+            "description": "Option groups; a production recipe has none.",
+            "items": {
+              "$ref": "#/components/schemas/OptionGroupIn"
+            },
+            "maxItems": 8,
+            "title": "Groups",
+            "type": "array"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/RecipeLineIn"
+            },
+            "maxItems": 30,
+            "title": "Lines",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "standard_yield": {
+            "anyOf": [
+              {
+                "description": "Base units with at most 3 decimals, e.g. \"150\" or \"0.5\".",
+                "pattern": "^(0|[1-9][0-9]{0,10})(\\.[0-9]{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What one batch makes; required for a production recipe, refused otherwise.",
+            "title": "Standard Yield"
+          },
+          "waste_percent": {
+            "default": "0",
+            "description": "0-50; a production recipe takes 0 only.",
+            "pattern": "^(0|[1-9][0-9]?)(\\.[0-9]{1,2})?$",
+            "title": "Waste Percent",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lines",
+          "expected_version"
+        ],
+        "title": "RecipeReplace",
         "type": "object"
       },
       "RedeemIn": {
@@ -25167,6 +25843,102 @@
         ]
       }
     },
+    "/api/v1/kopi/items/{item_id}/recipes": {
+      "get": {
+        "description": "The versions of a produced item's batch recipe, newest first.",
+        "operationId": "list_item_recipes_api_v1_kopi_items__item_id__recipes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Item Recipes",
+        "tags": [
+          "kopi"
+        ]
+      },
+      "post": {
+        "description": "A new draft production recipe of a ``BAHAN_OLAHAN`` item or a ``STOK`` product's finished goods.",
+        "operationId": "create_item_recipe_api_v1_kopi_items__item_id__recipes_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipeContentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Item Recipe",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
     "/api/v1/kopi/products": {
       "get": {
         "description": "By position, then code.",
@@ -25422,6 +26194,295 @@
           }
         },
         "summary": "Publish Price",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/products/{product_id}/recipes": {
+      "get": {
+        "description": "The versions of a made-to-order product's recipe, newest first.",
+        "operationId": "list_product_recipes_api_v1_kopi_products__product_id__recipes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Product Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Product Recipes",
+        "tags": [
+          "kopi"
+        ]
+      },
+      "post": {
+        "description": "A new draft sale recipe of a ``RACIK`` product, with its option groups.",
+        "operationId": "create_product_recipe_api_v1_kopi_products__product_id__recipes_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Product Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipeContentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Product Recipe",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/recipes/{recipe_id}": {
+      "get": {
+        "operationId": "get_recipe_api_v1_kopi_recipes__recipe_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recipe_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Recipe Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Recipe",
+        "tags": [
+          "kopi"
+        ]
+      },
+      "put": {
+        "description": "Replace a draft's whole content.",
+        "operationId": "replace_recipe_api_v1_kopi_recipes__recipe_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recipe_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Recipe Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipeReplace"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Replace Recipe",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/recipes/{recipe_id}/activate": {
+      "post": {
+        "description": "Activate a draft; the active version of the same product or item is retired.",
+        "operationId": "activate_recipe_api_v1_kopi_recipes__recipe_id__activate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recipe_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Recipe Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionedCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Activate Recipe",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/recipes/{recipe_id}/cost": {
+      "get": {
+        "description": "The recipe's HPP now, from the items' moving averages (``kopi.costs.read``).",
+        "operationId": "recipe_cost_api_v1_kopi_recipes__recipe_id__cost_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recipe_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Recipe Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeCostOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Recipe Cost",
         "tags": [
           "kopi"
         ]

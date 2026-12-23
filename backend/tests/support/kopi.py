@@ -179,3 +179,96 @@ async def kopi_menu(owner: Member, unit: uuid.UUID) -> KopiMenu:
         owner.client, unit, "PESAN_ANTAR", kind="MARKETPLACE", fee_percent="20"
     )
     return KopiMenu(unit=unit, items=items, product=product, langsung=langsung, pesan_antar=pesan_antar)
+
+
+RECIPES = f"{KOPI}/recipes"
+
+
+def delta(items: dict[str, str], **changes: str) -> list[dict[str, str]]:
+    return [{"item_id": items[code], "delta": value} for code, value in changes.items()]
+
+
+def option(code: str, items: dict[str, str], *, default: bool = False, **changes: str) -> dict[str, Any]:
+    return {
+        "code": code,
+        "name": code.replace("_", " ").title(),
+        "is_default": default,
+        "deltas": delta(items, **changes),
+    }
+
+
+def kopi_susu_recipe(items: dict[str, str], *, waste_percent: str = "0") -> dict[str, Any]:
+    """Kopi Susu: base {KOPI 18, SUSU_SAPI 150, SIRUP_AREN 20, GELAS_12OZ 1} and four option groups."""
+    return {
+        "waste_percent": waste_percent,
+        "note": "Resep dasar",
+        "lines": [
+            {"item_id": items["KOPI"], "quantity": "18"},
+            {"item_id": items["SUSU_SAPI"], "quantity": "150"},
+            {"item_id": items["SIRUP_AREN"], "quantity": "20"},
+            {"item_id": items["GELAS_12OZ"], "quantity": "1"},
+        ],
+        "groups": [
+            {
+                "code": "UKURAN",
+                "name": "Ukuran",
+                "rule": "PILIH_SATU",
+                "max_select": 1,
+                "options": [
+                    option("REGULER", items, default=True),
+                    option("BESAR", items, KOPI="8", SUSU_SAPI="60", GELAS_12OZ="-1", GELAS_16OZ="1"),
+                ],
+            },
+            {
+                "code": "SUHU",
+                "name": "Suhu",
+                "rule": "PILIH_SATU",
+                "max_select": 1,
+                "options": [option("PANAS", items, default=True), option("ES", items)],
+            },
+            {
+                "code": "SUSU",
+                "name": "Susu",
+                "rule": "PILIH_SATU",
+                "max_select": 1,
+                "options": [
+                    option("SAPI", items, default=True),
+                    option("OAT", items, SUSU_SAPI="-150", SUSU_OAT="150"),
+                ],
+            },
+            {
+                "code": "TAMBAHAN",
+                "name": "Tambahan",
+                "rule": "TAMBAHAN",
+                "max_select": 2,
+                "options": [
+                    option("EXTRA_SHOT", items, KOPI="18"),
+                    option("KURANG_MANIS", items, SIRUP_AREN="-10"),
+                ],
+            },
+        ],
+    }
+
+
+async def create_recipe(http: httpx.AsyncClient, owner_path: str, body: dict[str, Any]) -> dict[str, Any]:
+    """``owner_path`` is ``products/{id}`` or ``items/{id}``."""
+    response = await http.post(f"{KOPI}/{owner_path}/recipes", json=body)
+    assert response.status_code == 201, response.text
+    created: dict[str, Any] = response.json()
+    return created
+
+
+async def activate_recipe(http: httpx.AsyncClient, recipe: dict[str, Any]) -> dict[str, Any]:
+    response = await http.post(
+        f"{RECIPES}/{recipe['id']}/activate", json={"expected_version": recipe["version"]}
+    )
+    assert response.status_code == 200, response.text
+    activated: dict[str, Any] = response.json()
+    return activated
+
+
+async def kopi_menu_with_recipe(owner: Member, unit: uuid.UUID) -> tuple[KopiMenu, dict[str, Any]]:
+    """The Kopi Susu fixture with its four-group recipe active."""
+    menu = await kopi_menu(owner, unit)
+    recipe = await create_recipe(owner.client, f"products/{menu.product['id']}", kopi_susu_recipe(menu.items))
+    return menu, await activate_recipe(owner.client, recipe)

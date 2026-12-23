@@ -20,6 +20,7 @@ from app.api.v1.schemas import RequestModel
 MONEY_PATTERN = r"^(0|[1-9][0-9]{0,10})$"
 QUANTITY_PATTERN = r"^(0|[1-9][0-9]{0,10})(\.[0-9]{1,3})?$"
 PERCENT_PATTERN = r"^(0|[1-9][0-9]?)(\.[0-9]{1,2})?$"
+DELTA_PATTERN = r"^-?(0|[1-9][0-9]{0,10})(\.[0-9]{1,3})?$"
 
 Money = Annotated[str, Field(pattern=MONEY_PATTERN, description='Whole rupiah as a string, e.g. "25000".')]
 Quantity = Annotated[
@@ -29,12 +30,21 @@ Quantity = Annotated[
 Percent = Annotated[
     str, Field(pattern=PERCENT_PATTERN, description='A percentage with at most 2 decimals, e.g. "20".')
 ]
+Delta = Annotated[
+    str,
+    Field(
+        pattern=DELTA_PATTERN, description='A signed change in base units, e.g. "-150" or "60.5"; never 0.'
+    ),
+]
 StatusName = Literal["ACTIVE", "ARCHIVED"]
 ItemKindName = Literal["BAHAN", "BAHAN_OLAHAN", "KEMASAN", "PRODUK_JADI"]
 BaseUnitName = Literal["GRAM", "ML", "PCS"]
 ProductKindName = Literal["RACIK", "STOK"]
 ChannelKindName = Literal["LANGSUNG", "MARKETPLACE"]
 PromoStatusName = Literal["ACTIVE", "ENDED"]
+RecipePurposeName = Literal["PENJUALAN", "PRODUKSI"]
+RecipeStatusName = Literal["DRAFT", "ACTIVE", "RETIRED"]
+GroupRuleName = Literal["PILIH_SATU", "TAMBAHAN"]
 
 _Code = Annotated[str, Field(max_length=64)]
 _Line = Annotated[str, Field(max_length=1000)]
@@ -287,3 +297,128 @@ class PriceOut(BaseModel):
 
 class PriceListOut(BaseModel):
     items: list[PriceOut]
+
+
+# ---------------------------------------------------------------------- recipes
+class RecipeLineIn(RequestModel):
+    item_id: uuid.UUID
+    quantity: Quantity = Field(description="Per product (sale) or per batch (production); more than 0.")
+
+
+class OptionDeltaIn(RequestModel):
+    item_id: uuid.UUID
+    delta: Delta
+
+
+class OptionIn(RequestModel):
+    code: _Code
+    name: _Line
+    is_default: bool = Field(default=False, strict=True)
+    deltas: list[OptionDeltaIn] = Field(default_factory=list, max_length=30)
+
+
+class OptionGroupIn(RequestModel):
+    code: _Code
+    name: _Line
+    rule: GroupRuleName
+    max_select: int = Field(ge=1, le=10, strict=True, description="1 for PILIH_SATU; 1-10 for TAMBAHAN.")
+    options: list[OptionIn] = Field(default_factory=list, max_length=12)
+
+
+class RecipeContentIn(RequestModel):
+    """A recipe's whole content: a draft is saved and replaced as one."""
+
+    waste_percent: Percent = Field(default="0", description="0-50; a production recipe takes 0 only.")
+    standard_yield: Quantity | None = Field(
+        default=None, description="What one batch makes; required for a production recipe, refused otherwise."
+    )
+    note: _Text | None = None
+    lines: list[RecipeLineIn] = Field(max_length=30)
+    groups: list[OptionGroupIn] = Field(
+        default_factory=list, max_length=8, description="Option groups; a production recipe has none."
+    )
+
+
+class RecipeReplace(RecipeContentIn):
+    expected_version: _Version
+
+
+class RecipeLineOut(BaseModel):
+    item_id: uuid.UUID
+    item_code: str
+    quantity: str
+    position: int
+
+
+class OptionDeltaOut(BaseModel):
+    item_id: uuid.UUID
+    item_code: str
+    delta: str
+
+
+class OptionOut(BaseModel):
+    id: uuid.UUID
+    code: str
+    name: str
+    is_default: bool
+    position: int
+    deltas: list[OptionDeltaOut]
+
+
+class OptionGroupOut(BaseModel):
+    id: uuid.UUID
+    code: str
+    name: str
+    rule: GroupRuleName
+    max_select: int
+    position: int
+    options: list[OptionOut]
+
+
+class RecipeOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    purpose: RecipePurposeName
+    product_id: uuid.UUID | None
+    output_item_id: uuid.UUID | None
+    version_number: int
+    status: RecipeStatusName
+    waste_percent: str
+    standard_yield: str | None
+    note: str | None
+    lines: list[RecipeLineOut]
+    groups: list[OptionGroupOut]
+    created_at: datetime
+    activated_at: datetime | None
+    retired_at: datetime | None
+    updated_at: datetime
+    version: int
+
+
+class RecipeListOut(BaseModel):
+    items: list[RecipeOut]
+
+
+class RecipeCostLineOut(BaseModel):
+    item_id: uuid.UUID
+    item_code: str
+    quantity: str = Field(description="With the default options, before waste.")
+    avg_cost: str = Field(description="The item's moving average now (6 decimals).")
+    value: str = Field(description="Quantity with waste at the average (4 decimals).")
+
+
+class OptionCostOut(BaseModel):
+    code: str
+    hpp_delta: str = Field(
+        description="What choosing the option adds to (or takes from) the HPP, waste included."
+    )
+
+
+class RecipeCostOut(BaseModel):
+    recipe_id: uuid.UUID
+    base_hpp: str = Field(description="One product (or one batch) with the default options, computed now.")
+    standard_unit_cost: str | None = Field(
+        description="Production only: the batch cost over its standard yield."
+    )
+    lines: list[RecipeCostLineOut]
+    options: list[OptionCostOut]
