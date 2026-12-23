@@ -41,7 +41,7 @@ from app.domains.identity.principal import Principal
 from app.domains.kopi import costing, inventory
 from app.domains.kopi.business_day import current_business_date
 from app.domains.kopi.cash import record_receipt_cash_out
-from app.domains.kopi.catalog import RecordStatus
+from app.domains.kopi.catalog import ItemKind, RecordStatus
 from app.domains.kopi.quantities import quantity_text
 from app.domains.kopi.records import check_idempotency_key, check_period, event, key_reused
 from app.domains.kopi.text import clean_note
@@ -406,6 +406,9 @@ class ReceiptService:
                 continue
             if item.status != RecordStatus.ACTIVE:
                 errors.append(FieldError(field=f"{where}.item_id", code="inactive"))
+                continue
+            if item.kind == ItemKind.PRODUK_JADI:  # finished goods enter stock by production only
+                errors.append(FieldError(field=f"{where}.item_id", code="produced_item"))
                 continue
             if line.entered_in == EnteredIn.PURCHASE:
                 if item.purchase_factor is None:

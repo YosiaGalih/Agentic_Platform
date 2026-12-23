@@ -32,7 +32,8 @@ export function KopiFieldErrors({ error, shown = [] }: { error: unknown; shown?:
   if (!(error instanceof ApiError) || error.fieldErrors.length === 0) {
     return null;
   }
-  const rest = error.fieldErrors.filter((item) => !shown.includes(item.field.replace(/^body\./, '')));
+  // The API names a line `lines[0].quantity`; forms name it `lines.0.quantity` (see fieldCode).
+  const rest = error.fieldErrors.filter((item) => !shown.includes(item.field.replace(/^body\./, '').replace(/\[(\d+)\]/g, '.$1')));
   if (rest.length === 0) {
     return null;
   }

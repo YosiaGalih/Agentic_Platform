@@ -216,6 +216,29 @@ describe('stock counts', () => {
     expect(keyOf(api, 'POST', `${KOPI}/stock-counts`)).toMatch(/^[0-9a-f-]{36}$/);
   });
 
+  it('shows a refused line next to the item it names, not as a raw field path (M1 review #2)', async () => {
+    const user = userEvent.setup();
+    renderWith(kasir, <StockCountForm businessUnitId={BU.kopi.id} onSubmitted={vi.fn()} />, {
+      [`GET ${KOPI}/stock`]: () =>
+        jsonResponse({ items: [stockRowFixture(), stockRowFixture({ item_id: ITEM_IDS.gula, code: 'GULA_AREN', name: 'Gula aren', base_unit: 'GRAM' })] }),
+      [`POST ${KOPI}/stock-counts`]: () =>
+        jsonResponse(
+          { code: 'VALIDATION_FAILED', message: 'x', request_id: 'req-1', field_errors: [{ field: 'lines[0].counted_quantity', code: 'no_opening_cost' }] },
+          { status: 400 },
+        ),
+    });
+
+    await user.type(await screen.findByLabelText('Hitungan GULA_AREN (g)'), '3000');
+    await user.click(screen.getByRole('button', { name: 'Ajukan opname' }));
+
+    const sugar = screen.getByLabelText('Hitungan GULA_AREN (g)').closest('[data-testid="kopi-count-input"]');
+    expect(sugar).not.toBeNull();
+    expect(await within(sugar as HTMLElement).findByText(/belum pernah diterima/)).toBeInTheDocument();
+    const milk = screen.getByLabelText('Hitungan SUSU_SAPI (ml)').closest('[data-testid="kopi-count-input"]');
+    expect(within(milk as HTMLElement).queryByText(/belum pernah diterima/)).toBeNull();
+    expect(screen.getByTestId('kopi-count-form')).not.toHaveTextContent('lines[0]');
+  });
+
   it("lets Finance approve another person's count with no body", async () => {
     const user = userEvent.setup();
     const api = renderWith(finance, <StockCountReview countId={COUNT_ID} />, {

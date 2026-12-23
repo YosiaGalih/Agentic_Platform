@@ -20,6 +20,7 @@ from tests.support.clients import client_events, stale
 from tests.support.creative import Member, member
 from tests.support.kopi import (
     ITEMS,
+    RECEIPTS,
     STOCK_COUNTS,
     WASTE,
     balance,
@@ -27,6 +28,8 @@ from tests.support.kopi import (
     key,
     kopi_menu,
     movements,
+    receipt_body,
+    receipt_line,
     seed_balance,
 )
 
@@ -425,3 +428,52 @@ async def test_two_counts_of_the_same_item_at_once_leave_one_pending(
         "ITEM_IN_PENDING_COUNT"
     }
     assert await admin_db.fetchval("SELECT count(*) FROM app.kopi_stock_counts WHERE status = 'PENDING'") == 1
+
+
+# ---------------------------------------------------------------------- M1 review
+async def test_the_same_count_sent_twice_at_once_records_one_count(
+    owner: Member, kasir: Member, unit: uuid.UUID, admin_db: asyncpg.Connection
+) -> None:
+    """A double tap sends one key twice before the first answer: both get the one count (M1 review #1)."""
+    menu = await kopi_menu(owner, unit)
+    milk = menu.items["SUSU_SAPI"]
+    await seed_balance(admin_db, milk, "1000", "20")
+    body = count_body(unit, (milk, "990"))
+    responses = await asyncio.gather(
+        *(kasir.client.post(STOCK_COUNTS, json=body, headers=key("opname-ketuk-dua")) for _ in range(2))
+    )
+    assert [response.status_code for response in responses] == [201, 201], [r.text for r in responses]
+    assert responses[0].json() == responses[1].json()
+    assert await admin_db.fetchval("SELECT count(*) FROM app.kopi_stock_counts") == 1
+
+
+async def test_an_item_never_received_is_not_counted_up_from_nothing(
+    owner: Member, kasir: Member, unit: uuid.UUID, admin_db: asyncpg.Connection
+) -> None:
+    """Stock that never came in by a receipt or production has no cost, so a count may not create it: the
+    opening stock is recorded as a receipt (M1 review #2). A count of zero, or of an item received at no
+    cost, is still accepted."""
+    menu = await kopi_menu(owner, unit)
+    coffee, milk, cups = menu.items["KOPI"], menu.items["SUSU_SAPI"], menu.items["GELAS_12OZ"]
+    await seed_balance(admin_db, milk, "1000", "20")
+    refused = await kasir.client.post(
+        STOCK_COUNTS, json=count_body(unit, (milk, "990"), (coffee, "3000")), headers=key("opname-stok-awal")
+    )
+    assert field_errors(refused) == [("lines[1].counted_quantity", "no_opening_cost")]
+    assert await admin_db.fetchval("SELECT count(*) FROM app.kopi_stock_counts") == 0
+
+    zero = await kasir.client.post(
+        STOCK_COUNTS, json=count_body(unit, (coffee, "0")), headers=key("opname-nol-1")
+    )
+    assert zero.status_code == 201, zero.text
+    today = await business_day(kasir.client, unit)
+    sample = await kasir.client.post(
+        RECEIPTS,
+        json=receipt_body(unit, [receipt_line(cups, "50", "BASE", "0")], received_on=today),
+        headers=key("terima-contoh-01"),
+    )
+    assert sample.status_code == 201, sample.text
+    found = await kasir.client.post(
+        STOCK_COUNTS, json=count_body(unit, (cups, "60")), headers=key("opname-gelas")
+    )
+    assert found.status_code == 201, found.text

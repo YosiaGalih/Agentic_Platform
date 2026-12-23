@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/lib/api';
 import {
   describeKopiError,
+  kopiFieldErrorText,
   formatPercent,
   formatQuantity,
   formatUnitCost,
@@ -83,6 +84,20 @@ describe('kopi errors', () => {
     );
     expect(recipeProblemText('ITEM_INACTIVE item=SUSU_OAT')).toBe('Barang SUSU_OAT sudah diarsipkan.');
     expect(recipeProblemText('SOMETHING_NEW item=X')).toBe('SOMETHING_NEW item=X');
+  });
+
+  it('warns that a reused key may mean the earlier attempt was saved, instead of inviting a resend (M1 review #3)', () => {
+    const text = describeKopiError(new ApiError(409, 'IDEMPOTENCY_KEY_REUSED', 'x', null, []));
+    expect(text).toContain('mungkin sudah tersimpan');
+    expect(text).not.toContain('coba lagi');
+  });
+
+  it('explains why finished goods and never-received items are refused (M1 review #2, #4)', () => {
+    const none = () => undefined;
+    expect(kopiFieldErrorText('produced_item', none)).toBe('Barang produk jadi masuk lewat Produksi, bukan Pembelian.');
+    expect(kopiFieldErrorText('no_opening_cost', none)).toBe(
+      'Barang ini belum pernah diterima. Catat stok awalnya lewat Pembelian (sumber uang Lainnya), lalu hitung lagi.',
+    );
   });
 
   it('explains the Kopi refusals people meet in Indonesian', () => {

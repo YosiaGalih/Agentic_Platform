@@ -410,3 +410,18 @@ async def test_kopi_verify_stock_finds_balances_that_disagree_with_their_movemen
     result = await run_cli("kopi-verify-stock", env=env)
     assert result.code == 1, result.output
     assert result.report["mismatched_item_ids"] == [cups]
+
+
+async def test_the_same_waste_sent_twice_at_once_is_recorded_once(
+    owner: Member, kasir: Member, unit: uuid.UUID, admin_db: asyncpg.Connection
+) -> None:
+    ice = await create_item(owner.client, unit, "ES_KRISTAL")
+    responses = await asyncio.gather(
+        *(
+            kasir.client.post(WASTE, json=waste(ice["id"], "2", "Mencair"), headers=key("waste-ketuk-dua"))
+            for _ in range(2)
+        )
+    )
+    assert [response.status_code for response in responses] == [201, 201], [r.text for r in responses]
+    assert responses[0].json() == responses[1].json()
+    assert await balance(admin_db, ice["id"]) == (Decimal("-2.000"), Decimal("0.000000"))

@@ -202,7 +202,12 @@ class StockCountService:
         await self._check_items(session, data)
         # Locking the balances serialises counts of the same items, so the pending check below cannot race.
         current = await inventory.balances(session, ids, lock=True)
+        # A request with the same key that held the lock has committed by now: answer with its count.
+        replay = await self._replay(session, principal, idempotency_key, fingerprint)
+        if replay is not None:
+            return replay
         await self._check_not_pending(session, data.business_unit_id, ids)
+        await self._check_opening_cost(session, data, current)
         today = await current_business_date(session, data.business_unit_id, self._clock)
         now = self._clock.now()  # after the lock: every movement already applied is older than the count
         count = KopiStockCount(
@@ -504,6 +509,39 @@ class StockCountService:
                 errors.append(FieldError(field=f"lines[{index}].item_id", code="unknown"))
             elif found != RecordStatus.ACTIVE:
                 errors.append(FieldError(field=f"lines[{index}].item_id", code="inactive"))
+        if errors:
+            raise ValidationFailed(field_errors=errors)
+
+    @staticmethod
+    async def _check_opening_cost(
+        session: AsyncSession, data: CountInput, current: dict[uuid.UUID, costing.Balance]
+    ) -> None:
+        """An item with no cost basis (never received or produced, average 0) is not counted above zero: the
+        adjustment would create stock at Rp 0 and pull every later average down. Its opening stock is recorded
+        as a receipt instead (M1 review #2)."""
+        suspects = {
+            line.item_id
+            for line in data.lines
+            if line.counted_quantity > 0
+            and (line.item_id not in current or current[line.item_id].avg_cost == 0)
+        }
+        if not suspects:
+            return
+        inbound = (inventory.MovementKind.PENERIMAAN.value, inventory.MovementKind.PRODUKSI_HASIL.value)
+        costed = set(
+            (
+                await session.execute(
+                    select(KopiStockMovement.item_id)
+                    .where(KopiStockMovement.item_id.in_(suspects), KopiStockMovement.kind.in_(inbound))
+                    .distinct()
+                )
+            ).scalars()
+        )
+        errors = [
+            FieldError(field=f"lines[{index}].counted_quantity", code="no_opening_cost")
+            for index, line in enumerate(data.lines)
+            if line.item_id in suspects and line.item_id not in costed
+        ]
         if errors:
             raise ValidationFailed(field_errors=errors)
 

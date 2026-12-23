@@ -4,6 +4,7 @@ cost in a sale recipe, idempotency and who may record."""
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from decimal import Decimal
 from typing import Any
@@ -273,3 +274,25 @@ async def test_bottled_coffee_is_produced_into_its_finished_goods_from_an_active
     )
     assert await balance(admin_db, bottle["id"]) == (Decimal("10.000"), Decimal("0.000000"))
     assert (await outsider.client.get(PRODUCTION, params={"business_unit_id": str(unit)})).status_code == 403
+
+
+async def test_the_same_batch_sent_twice_at_once_is_recorded_once(
+    owner: Member, kasir: Member, unit: uuid.UUID, admin_db: asyncpg.Connection
+) -> None:
+    menu = await kopi_menu(owner, unit)
+    syrup = menu.items["SIRUP_AREN"]
+    recipe, sugar, water = await syrup_recipe(owner, unit, syrup)
+    await seed_balance(admin_db, sugar, "5000", "30")
+    await seed_balance(admin_db, water, "10000", "0")
+    responses = await asyncio.gather(
+        *(
+            kasir.client.post(
+                PRODUCTION, json=batch(recipe["id"], "1", "1150"), headers=key("produksi-ketuk-dua")
+            )
+            for _ in range(2)
+        )
+    )
+    assert [response.status_code for response in responses] == [201, 201], [r.text for r in responses]
+    assert responses[0].json() == responses[1].json()
+    assert await balance(admin_db, sugar) == (Decimal("4000.000"), Decimal("30.000000"))
+    assert await balance(admin_db, syrup) == (Decimal("1150.000"), Decimal("26.086957"))

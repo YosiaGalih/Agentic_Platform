@@ -289,7 +289,8 @@ const KOPI_ERRORS: Record<string, string> = {
   STOCK_COUNT_NOT_PENDING: 'Stock opname ini sudah diputuskan.',
   SELF_APPROVAL: 'Pengajuan Anda sendiri harus disetujui orang lain.',
   VERSION_CONFLICT: 'Data ini telah diubah orang lain. Muat ulang untuk melihat versi terbaru.',
-  IDEMPOTENCY_KEY_REUSED: 'Permintaan ini sudah pernah dikirim dengan isi berbeda. Muat ulang halaman lalu coba lagi.',
+  IDEMPOTENCY_KEY_REUSED:
+    'Isian berubah setelah dikirim, dan kiriman sebelumnya mungkin sudah tersimpan. Periksa daftar di halaman ini sebelum mencatat lagi.',
   STEP_UP_REQUIRED: 'Masuk ulang dengan MFA terlebih dahulu (verifikasi terakhir lebih dari 15 menit lalu).',
   PERIOD_TOO_LONG: 'Rentang tanggal terlalu panjang.',
   FEE_NOT_ALLOWED: 'Kanal langsung tidak memakai potongan platform; isi 0.',
@@ -319,6 +320,8 @@ const KOPI_FIELD_ERRORS: Record<string, string> = {
   not_allowed: 'Tidak berlaku untuk resep atau barang ini.',
   invalid_choice: 'Pilihan tidak valid.',
   out_of_range: 'Nilai di luar rentang yang diizinkan.',
+  produced_item: 'Barang produk jadi masuk lewat Produksi, bukan Pembelian.',
+  no_opening_cost: 'Barang ini belum pernah diterima. Catat stok awalnya lewat Pembelian (sumber uang Lainnya), lalu hitung lagi.',
 };
 
 /** Kopi wording for a field error code, falling back to the shared texts. */

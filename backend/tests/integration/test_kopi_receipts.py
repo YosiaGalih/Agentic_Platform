@@ -4,6 +4,7 @@ in the total, idempotency and who may record."""
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
@@ -21,6 +22,7 @@ from tests.support.kopi import (
     balance,
     business_day,
     create_item,
+    create_product,
     create_supplier,
     key,
     kopi_menu,
@@ -396,3 +398,38 @@ async def test_only_people_who_record_stock_may_receive_goods_in_the_kopi_unit(
     )
     assert await admin_db.fetchval("SELECT count(*) FROM app.kopi_purchase_receipts") == 0
     assert await admin_db.fetchval("SELECT count(*) FROM app.kopi_stock_movements") == 0
+
+
+# ---------------------------------------------------------------------- M1 review
+async def test_finished_goods_come_in_by_production_and_are_never_received(
+    owner: Member, kasir: Member, unit: uuid.UUID, admin_db: asyncpg.Connection
+) -> None:
+    """A STOK product's PJ_ item enters stock by production only (DESIGN 5.1 #2, 18 #29; M1 review #4)."""
+    await create_product(owner.client, unit, "KOPI_BOTOL_1L", kind="STOK", name="Kopi Botol 1 Liter")
+    items = (await owner.client.get(ITEMS, params={"business_unit_id": str(unit)})).json()["items"]
+    bottle = next(row for row in items if row["code"] == "PJ_KOPI_BOTOL_1L")
+    today = await business_day(kasir.client, unit)
+    body = receipt_body(unit, [receipt_line(bottle["id"], "10", "BASE", "500000")], received_on=today)
+    for path in (f"{RECEIPTS}/preview", RECEIPTS):
+        refused = await kasir.client.post(path, json=body, headers=key("terima-botol-01"))
+        assert field_errors(refused) == [("lines[0].item_id", "produced_item")]
+    assert await movements(admin_db, bottle["id"]) == []
+    assert await cash_rows(admin_db, unit) == []
+
+
+async def test_the_same_receipt_sent_twice_at_once_is_recorded_once(
+    owner: Member, kasir: Member, unit: uuid.UUID, admin_db: asyncpg.Connection
+) -> None:
+    menu = await kopi_menu(owner, unit)
+    cups = menu.items["GELAS_12OZ"]
+    today = await business_day(kasir.client, unit)
+    body = receipt_body(
+        unit, [receipt_line(cups, "100", "BASE", "80000")], received_on=today, payment_source="KAS_LACI"
+    )
+    responses = await asyncio.gather(
+        *(kasir.client.post(RECEIPTS, json=body, headers=key("terima-ketuk-dua")) for _ in range(2))
+    )
+    assert [response.status_code for response in responses] == [201, 201], [r.text for r in responses]
+    assert responses[0].json() == responses[1].json()
+    assert await balance(admin_db, cups) == (Decimal("100.000"), Decimal("800.000000"))
+    assert len(await cash_rows(admin_db, unit)) == 1
