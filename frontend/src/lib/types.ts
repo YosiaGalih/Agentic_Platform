@@ -2646,8 +2646,12 @@ export interface KopiDailyReport {
   waste: { source: 'WASTE' | 'ORDER_CANCEL'; item_code: string; item_name: string; base_unit: KopiBaseUnit; quantity: string; value: string }[];
   adjustments: { item_code: string; item_name: string; base_unit: KopiBaseUnit; quantity: string; value: string }[];
   current_stock: { as_of: string; low_stock: KopiReportStockLevel[]; negative_stock: KopiReportStockLevel[] };
+  /** The lists cut at 200 rows; the totals in summary and payments_by_method stay complete. */
+  truncated: KopiReportList[];
   caveat: string;
 }
+
+export type KopiReportList = 'cash_movements' | 'unpaid_orders' | 'refunds_completed' | 'waste' | 'adjustments' | 'current_stock';
 
 export interface KopiPeriodReport {
   business_unit_id: string;

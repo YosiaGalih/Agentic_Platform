@@ -16,7 +16,7 @@ import asyncpg
 import httpx
 import pytest
 
-from tests.conftest import Harness, SeedUser, login
+from tests.conftest import Harness, SeedUser, TestDatabase, login
 from tests.support.assets import error_of, field_errors, last_denial
 from tests.support.clients import client_events, stale
 from tests.support.creative import Member, member
@@ -578,6 +578,85 @@ async def test_two_people_closing_at_once_close_the_day_once(
     assert sorted(response.status_code for response in responses) == [201, 409], [r.text for r in responses]
     assert {error_of(r) for r in responses if r.status_code == 409} == {(409, "DAY_ALREADY_CLOSED")}
     assert await admin_db.fetchval("SELECT count(*) FROM app.kopi_day_closes") == 1
+
+
+# ------------------------------------------------- M3 review I-5: a writer racing the close
+async def _lock_waiters(admin_db: asyncpg.Connection) -> int:
+    return int(
+        await admin_db.fetchval("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")
+    )
+
+
+async def test_a_writer_still_open_when_the_close_starts_is_counted_by_it(
+    finance: Member,
+    kasir: Member,
+    unit: uuid.UUID,
+    admin_db: asyncpg.Connection,
+    test_database: TestDatabase,
+) -> None:
+    """A write that only the trigger guards (here a superuser's INSERT) holds the day open until it commits;
+    the close waits for it and then counts it, so nothing lands in a closed day unseen."""
+    today = await business_day(finance.client, unit)
+    writer = await asyncpg.connect(test_database.admin_url)
+    try:
+        transaction = writer.transaction()
+        await transaction.start()
+        await writer.execute(
+            "INSERT INTO app.kopi_cash_movements (id, business_unit_id, business_date, kind, amount,"
+            " currency_code, reason, status, recorded_by, recorded_at, idempotency_key,"
+            " request_fingerprint, updated_at, version)"
+            " VALUES ($1, $2, $3, 'MODAL_AWAL', 70000, 'IDR', 'Modal awal', 'TERCATAT', $4, now(),"
+            " 'balap-tulis-modal', repeat('a', 64), now(), 1)",
+            uuid.uuid4(),
+            unit,
+            date.fromisoformat(today),
+            kasir.user.id,
+        )
+        closing = asyncio.create_task(
+            close(
+                finance.client, unit, today, {"cash": "70000", "qris": "0", "transfer": "0"}, "balap-tulis-01"
+            )
+        )
+        for _ in range(100):
+            if await _lock_waiters(admin_db) or closing.done():
+                break
+            await asyncio.sleep(0.05)
+        assert not closing.done(), closing.result().text
+        assert await _lock_waiters(admin_db) == 1
+        await transaction.commit()
+        response = await closing
+    finally:
+        await writer.close()
+    assert response.status_code == 201, response.text
+    assert (response.json()["expected"]["cash"], response.json()["difference"]["cash"]) == ("70000", "0")
+
+
+async def test_cash_recorded_while_the_day_closes_is_either_counted_or_refused(
+    finance: Member, kasir: Member, unit: uuid.UUID, admin_db: asyncpg.Connection
+) -> None:
+    today = await business_day(finance.client, unit)
+    await cashed(kasir.client, unit, "MODAL_AWAL", "100000", "Modal awal", "balap-kas-01")
+    for attempt in range(5):
+        cash_out, day = await asyncio.gather(
+            cash(kasir.client, unit, "KAS_KELUAR", "5000", "Es batu", f"balap-kas-keluar-{attempt}"),
+            close(finance.client, unit, today, ZERO, f"balap-kas-tutup-{attempt}", note="Uji balapan"),
+        )
+        if day.status_code == 201:
+            break
+        assert error_of(day) == (409, "DAY_ALREADY_CLOSED") or day.status_code == 201, day.text
+    assert day.status_code == 201, day.text
+    recorded = await admin_db.fetchval(
+        "SELECT coalesce(sum(amount), 0) FROM app.kopi_cash_movements"
+        " WHERE business_unit_id = $1 AND business_date = $2 AND kind = 'KAS_KELUAR'",
+        unit,
+        date.fromisoformat(today),
+    )
+    expected = 100000 - int(recorded)
+    assert day.json()["expected"]["cash"] == str(expected)
+    if cash_out.status_code == 201:
+        assert int(recorded) == 5000
+    else:
+        assert (error_of(cash_out), int(recorded)) == ((409, "DAY_CLOSED"), 0)
 
 
 # ------------------------------------------------- Review Focus 3: closing before the cut-off

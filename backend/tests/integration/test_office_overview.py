@@ -36,6 +36,7 @@ from tests.support.kopi import (
     order_body,
     sale_menu,
     susu,
+    update_body,
 )
 
 OVERVIEW = "/api/v1/office/overview"
@@ -312,3 +313,63 @@ async def test_kopi_cards_show_each_reader_only_what_they_may_act_on(
         low_stock=1,
         pending_stock_counts=1,
     )
+
+
+async def test_the_discount_card_counts_only_orders_still_waiting_for_a_decision(
+    harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID], admin_db: asyncpg.Connection
+) -> None:
+    """A decided discount leaves the card and comes back when the order changes; a waiting draft of a closed
+    day can never be confirmed, so it is not counted either (M3 review I-1)."""
+    unit = business_units["KOPI_RETAIL"]
+    owner = await member(harness, seed_user, business_units, "pemilik", "owner", "KOPI_RETAIL")
+    kasir = await member(harness, seed_user, business_units, "kasir", "sales_cs", "KOPI_RETAIL")
+    finance = await member(harness, seed_user, business_units, "keuangan", "finance", "KOPI_RETAIL")
+    menu = await sale_menu(owner, unit, admin_db)
+
+    def over_policy(*lines: dict[str, Any], percent: str = "15") -> dict[str, Any]:
+        return order_body(unit, menu.langsung, *lines, discount=("PERSEN", percent))
+
+    harness.clock.offset = -timedelta(days=1)  # yesterday: a customer walked away from a waiting discount
+    yesterday = await business_day(kasir.client, unit)
+    abandoned = await create_order(kasir.client, over_policy(botol(menu)))
+    assert abandoned["status"] == "MENUNGGU_DISKON"
+
+    harness.clock.offset = timedelta(0)
+    people = []
+    for person in (owner, kasir, finance):
+        http = harness.client()
+        await login(harness, http, person.user)
+        people.append(Member(person.user, http, person.unit))
+    owner, kasir, finance = people
+    closed = await finance.client.post(
+        "/api/v1/kopi/day-closes",
+        json={
+            "business_unit_id": str(unit),
+            "business_date": yesterday,
+            "counted": {"cash": "0", "qris": "0", "transfer": "0"},
+        },
+        headers=key("kartu-diskon-tutup-01"),
+    )
+    assert closed.status_code == 201, closed.text
+
+    async def decide(order: dict[str, Any], decision: str, **extra: str) -> dict[str, Any]:
+        body = {"decision": decision, "payload_hash": order["payload_hash"], **extra}
+        response = await owner.client.post(f"{ORDERS}/{order['id']}/discount-approval", json=body)
+        assert response.status_code == 200, response.text
+        return dict(response.json())
+
+    await decide(await create_order(kasir.client, over_policy(botol(menu))), "APPROVED")
+    await decide(
+        await create_order(kasir.client, over_policy(botol(menu))), "REJECTED", reason="Terlalu besar"
+    )
+    await create_order(kasir.client, over_policy(botol(menu)))  # still waiting
+    changed = await decide(
+        await create_order(kasir.client, over_policy(susu(menu), percent="20")), "APPROVED"
+    )
+    moved = await kasir.client.put(
+        f"{ORDERS}/{changed['id']}", json=update_body(changed, lines=[susu(menu, 1)])
+    )
+    assert moved.status_code == 200, moved.text
+    assert (moved.json()["status"], moved.json()["discount_decision"]) == ("MENUNGGU_DISKON", None)
+
+    assert (await kopi_cards_of(owner))["KOPI_RETAIL"]["pending_discounts"] == 2

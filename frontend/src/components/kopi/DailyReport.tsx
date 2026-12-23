@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useApiResource } from '@/lib/hooks';
 import { BASE_UNIT_LABELS, CASH_KIND_LABELS, CASH_STATUS_LABELS, describeKopiError, differenceText, formatQuantity, formatValue, labelOf, PAYMENT_METHOD_LABELS } from '@/lib/kopiFormat';
 import { visibleText } from '@/lib/safeText';
-import type { KopiDailyReport, KopiReportMethod, KopiReportStockLevel } from '@/lib/types';
+import type { KopiDailyReport, KopiReportList, KopiReportMethod, KopiReportStockLevel } from '@/lib/types';
 
 import { EmptyState, ErrorBanner, LoadingState, Panel } from '../ui';
 import { GrossProfitNote, moneyCells, ProductTable, StatusChip, SummaryFacts, Table } from './ReportParts';
@@ -15,6 +15,16 @@ const WASTE_SOURCES = { WASTE: 'Pemborosan', ORDER_CANCEL: 'Pesanan batal' } as 
 function payoutText(method: KopiReportMethod): string {
   if (method.method !== 'MARKETPLACE') return '';
   return method.verified_by_payout ? 'Sudah ada pencairan yang mencakup tanggal ini' : 'Belum ada pencairan yang mencakup tanggal ini';
+}
+
+/** Said under a list the API cut at its row limit (M3 review I-4): the totals are complete, the list is not. */
+function Truncated({ data, list }: { data: KopiDailyReport; list: KopiReportList }) {
+  if (!data.truncated.includes(list)) return null;
+  return (
+    <p className="mt-2 text-xs text-amber-200" data-testid={`kopi-report-truncated-${list}`}>
+      Hanya 200 baris pertama yang ditampilkan; jumlah di ringkasan dan per metode tetap lengkap.
+    </p>
+  );
 }
 
 function StockLevels({ levels, testId, empty }: { levels: KopiReportStockLevel[]; testId: string; empty: string }) {
@@ -97,6 +107,7 @@ export function DailyReport({ businessUnitId, businessDate }: { businessUnitId: 
               ))}
             </ul>
           )}
+          <Truncated data={data} list="cash_movements" />
         </Panel>
         <Panel title="Belum lunas">
           {data.unpaid_orders.length === 0 ? (
@@ -113,6 +124,7 @@ export function DailyReport({ businessUnitId, businessDate }: { businessUnitId: 
               ))}
             </ul>
           )}
+          <Truncated data={data} list="unpaid_orders" />
         </Panel>
         <Panel title="Refund selesai">
           {data.refunds_completed.length === 0 ? (
@@ -126,6 +138,7 @@ export function DailyReport({ businessUnitId, businessDate }: { businessUnitId: 
               ))}
             </ul>
           )}
+          <Truncated data={data} list="refunds_completed" />
         </Panel>
         <Panel title="Pemborosan dan selisih opname">
           <ul className="space-y-1 text-sm" data-testid="kopi-report-waste">
@@ -136,6 +149,7 @@ export function DailyReport({ businessUnitId, businessDate }: { businessUnitId: 
             ))}
             {data.waste.length === 0 ? <li className="text-slate-400">Tidak ada pemborosan.</li> : null}
           </ul>
+          <Truncated data={data} list="waste" />
           <ul className="mt-2 space-y-1 text-sm" data-testid="kopi-report-adjustments">
             {data.adjustments.map((entry, index) => (
               <li key={`adjustment-${index}`}>
@@ -143,6 +157,7 @@ export function DailyReport({ businessUnitId, businessDate }: { businessUnitId: 
               </li>
             ))}
           </ul>
+          <Truncated data={data} list="adjustments" />
         </Panel>
       </div>
       <Panel title="Stok saat ini">
@@ -157,6 +172,7 @@ export function DailyReport({ businessUnitId, businessDate }: { businessUnitId: 
             <StockLevels levels={data.current_stock.negative_stock} testId="kopi-report-negative-stock" empty="Tidak ada stok minus." />
           </div>
         </div>
+        <Truncated data={data} list="current_stock" />
       </Panel>
     </div>
   );

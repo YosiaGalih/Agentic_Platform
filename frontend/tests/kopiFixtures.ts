@@ -6,6 +6,7 @@ import type {
   KopiDrawer,
   KopiPayout,
   KopiPeriodReport,
+  KopiSettings,
   KopiCustomer,
   KopiItem,
   KopiMenu,
@@ -643,9 +644,14 @@ export function dailyReportFixture(overrides: Partial<KopiDailyReport> = {}): Ko
       low_stock: [{ item_code: 'KOPI', item_name: 'Kopi', base_unit: 'GRAM', on_hand: '948.000', min_stock: '2000.000' }],
       negative_stock: [{ item_code: 'PJ_KOPI_BOTOL_1L', item_name: 'Kopi Botol 1L', base_unit: 'PCS', on_hand: '-2.000', min_stock: '0.000' }],
     },
+    truncated: [],
     caveat: 'server caveat',
     ...overrides,
   };
+}
+
+export function kopiSettingsFixture(overrides: Partial<KopiSettings> = {}): KopiSettings {
+  return { business_unit_id: BU.kopi.id, day_cutoff_hour: 4, business_date: TODAY, ...overrides };
 }
 
 export function periodReportFixture(overrides: Partial<KopiPeriodReport> = {}): KopiPeriodReport {

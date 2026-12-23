@@ -206,7 +206,11 @@ describe('kopi cash, day close and reports (milestone 3)', () => {
     const text = (code: string) => describeKopiError(new ApiError(409, code, 'server text', null, []));
     expect(text('NOTE_REQUIRED')).toBe('Ada selisih: tulis catatan penjelasannya sebelum menutup hari.');
     expect(text('OPEN_ORDERS')).toBe('Masih ada pesanan dikonfirmasi yang belum selesai atau dibatalkan di hari ini.');
-    expect(text('DAY_CLOSED')).toBe('Hari usaha ini sudah ditutup. Catat koreksinya di hari usaha berjalan.');
+    expect(text('DAY_CLOSED')).toBe('Hari usaha ini sudah ditutup. Koreksi untuk tanggal yang sudah lewat dicatat di hari usaha berjalan; bila yang ditutup hari usaha berjalan, pesanan, pembayaran dan kas baru bisa dicatat lagi saat hari usaha berikutnya dimulai.');
+    const dated = new ApiError(409, 'DAY_CLOSED', 'server text', 'req-9', [], { business_date: ['2026-12-19'] });
+    expect(describeKopiError(dated)).toBe('Hari usaha 2026-12-19 sudah ditutup. Koreksi untuk tanggal yang sudah lewat dicatat di hari usaha berjalan; bila yang ditutup hari usaha berjalan, pesanan, pembayaran dan kas baru bisa dicatat lagi saat hari usaha berikutnya dimulai. (ID permintaan: req-9)');
+    const odd = new ApiError(409, 'DAY_CLOSED', 'server text', null, [], { business_date: ['<b>kemarin</b>'] });
+    expect(describeKopiError(odd)).toBe('Hari usaha ini sudah ditutup. Koreksi untuk tanggal yang sudah lewat dicatat di hari usaha berjalan; bila yang ditutup hari usaha berjalan, pesanan, pembayaran dan kas baru bisa dicatat lagi saat hari usaha berikutnya dimulai.');
     for (const code of [
       'CASH_NOT_REVERSIBLE',
       'DAY_ALREADY_CLOSED',

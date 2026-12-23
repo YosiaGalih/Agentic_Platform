@@ -127,6 +127,8 @@ async def test_the_drawer_takes_the_float_and_cash_paid_out_on_the_business_day(
         ("0", "Parkir", [("amount", "string_pattern_mismatch")]),
         ("1500.5", "Parkir", [("amount", "string_pattern_mismatch")]),
         ("-5000", "Parkir", [("amount", "string_pattern_mismatch")]),
+        ("100000001", "Parkir", [("amount", "out_of_range")]),
+        ("50000000000", "Modal awal", [("amount", "out_of_range")]),
         ("5000", "   ", [("reason", "too_short")]),
         ("5000", "x" * 201, [("reason", "too_long")]),
     ],
@@ -137,6 +139,13 @@ async def test_an_entry_is_whole_rupiah_above_zero_with_a_reason(
     response = await record(kasir.client, unit, "KAS_KELUAR", amount, reason, f"laci-bentuk-{uuid.uuid4()}")
     assert field_errors(response) == expected
     assert (await drawer(kasir.client, unit))["movements"] == []
+
+
+async def test_an_entry_is_at_most_one_hundred_million_rupiah(kasir: Member, unit: uuid.UUID) -> None:
+    """The plan's bound for the drawer (1 to 100.000.000): a float typed with extra zeros is refused before it
+    puts the expected cash off by billions (M3 review I-2)."""
+    top = await recorded(kasir.client, unit, "MODAL_AWAL", "100000000", "Modal awal", "laci-batas-01")
+    assert summary(top) == ("MODAL_AWAL", "100000000", "Modal awal", "TERCATAT")
 
 
 async def test_owner_deposits_and_drawings_are_for_finance_or_the_owner(

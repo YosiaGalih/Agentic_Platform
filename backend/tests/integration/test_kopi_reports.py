@@ -431,6 +431,27 @@ async def test_the_daily_report_lists_the_drawer_unpaid_orders_refunds_and_stock
     assert report["current_stock"]["as_of"] is not None
 
 
+async def test_a_list_cut_at_the_row_limit_says_so(
+    kasir: Member, finance: Member, unit: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Totals come from their own sums, but a list that stops at the row limit is named in ``truncated``, so a
+    final report is never read as complete when it is not (M3 review I-4)."""
+    monkeypatch.setattr("app.domains.kopi.reports.ROWS_LIMIT", 2)
+    today = await business_day(kasir.client, unit)
+    for index, (kind, amount) in enumerate((("MODAL_AWAL", "200000"), ("KAS_KELUAR", "10000"))):
+        body = {"business_unit_id": str(unit), "kind": kind, "amount": amount, "reason": "Laci pagi"}
+        recorded = await kasir.client.post(CASH, json=body, headers=key(f"laporan-batas-{index}"))
+        assert recorded.status_code == 201, recorded.text
+    whole = await daily_report(finance.client, unit, today)
+    assert (len(whole["cash_movements"]), whole["truncated"]) == (2, [])
+
+    body = {"business_unit_id": str(unit), "kind": "KAS_KELUAR", "amount": "5000", "reason": "Es batu"}
+    recorded = await kasir.client.post(CASH, json=body, headers=key("laporan-batas-2"))
+    assert recorded.status_code == 201, recorded.text
+    cut = await daily_report(finance.client, unit, today)
+    assert (len(cut["cash_movements"]), cut["truncated"]) == (2, ["cash_movements"])
+
+
 async def test_a_later_price_or_cost_never_changes_an_old_daily_report(
     harness: Harness,
     owner: Member,

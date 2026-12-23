@@ -1298,6 +1298,13 @@ class KopiDailyReportOut(BaseModel):
     waste: list[ReportWasteOut]
     adjustments: list[ReportAdjustmentOut]
     current_stock: ReportCurrentStockOut
+    truncated: list[
+        Literal[
+            "cash_movements", "unpaid_orders", "refunds_completed", "waste", "adjustments", "current_stock"
+        ]
+    ] = Field(
+        description="The lists cut at 200 rows; their totals in summary and payments_by_method stay complete."
+    )
     caveat: str
 
 

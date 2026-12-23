@@ -181,6 +181,7 @@ class DailyReport:
     waste: tuple[StockUse, ...]
     adjustments: tuple[StockUse, ...]
     current_stock: CurrentStock
+    truncated: tuple[str, ...] = ()  # the lists above cut at ROWS_LIMIT rows, by field name
     caveat: str = CAVEAT
 
 
@@ -479,8 +480,11 @@ async def _methods(
     return tuple(drawer)
 
 
-async def _rows(session: AsyncSession, query: Any, unit: uuid.UUID, day: date) -> Sequence[Any]:
-    return (await session.execute(query, {"unit": unit, "day": day, "limit": ROWS_LIMIT})).all()
+async def _rows(session: AsyncSession, query: Any, unit: uuid.UUID, day: date) -> tuple[Sequence[Any], bool]:
+    """At most ``ROWS_LIMIT`` rows, and whether there were more."""
+    limit = ROWS_LIMIT
+    rows = (await session.execute(query, {"unit": unit, "day": day, "limit": limit + 1})).all()
+    return rows[:limit], len(rows) > limit
 
 
 def _use(row: Any, source: str | None) -> StockUse:
@@ -504,14 +508,16 @@ def _level(row: Any) -> StockLevel:
     )
 
 
-async def _current_stock(session: AsyncSession, unit: uuid.UUID, now: datetime) -> CurrentStock:
-    rows = (await session.execute(_STOCK, {"unit": unit, "limit": ROWS_LIMIT})).all()
-    levels = [_level(row) for row in rows]
-    return CurrentStock(
+async def _current_stock(session: AsyncSession, unit: uuid.UUID, now: datetime) -> tuple[CurrentStock, bool]:
+    limit = ROWS_LIMIT
+    rows = (await session.execute(_STOCK, {"unit": unit, "limit": limit + 1})).all()
+    levels = [_level(row) for row in rows[:limit]]
+    stock = CurrentStock(
         as_of=now,
         low_stock=tuple(level for level in levels if level.on_hand >= 0),
         negative_stock=tuple(level for level in levels if level.on_hand < 0),
     )
+    return stock, len(rows) > limit
 
 
 def _in_future(field: str) -> ValidationFailed:
@@ -547,6 +553,23 @@ class ReportService:
                 )
             )
         ).scalar_one_or_none()
+        cut: list[str] = []
+
+        async def rows(name: str, query: Any) -> Sequence[Any]:
+            found, more = await _rows(session, query, unit, day)
+            if more:
+                cut.append(name)
+            return found
+
+        cash, unpaid, refunds = (
+            await rows("cash_movements", _CASH),
+            await rows("unpaid_orders", _UNPAID),
+            await rows("refunds_completed", _REFUNDS),
+        )
+        waste, adjustments = await rows("waste", _WASTE), await rows("adjustments", _ADJUSTMENTS)
+        stock, more_stock = await _current_stock(session, unit, self._clock.now())
+        if more_stock:
+            cut.append("current_stock")
         return DailyReport(
             business_unit_id=unit,
             business_date=day,
@@ -564,7 +587,7 @@ class ReportService:
                     status=row.status,
                     recorded_at=row.recorded_at,
                 )
-                for row in await _rows(session, _CASH, unit, day)
+                for row in cash
             ),
             unpaid_orders=tuple(
                 UnpaidOrder(
@@ -575,7 +598,7 @@ class ReportService:
                     received=Decimal(row.received),
                     pay_later=bool(row.pay_later),
                 )
-                for row in await _rows(session, _UNPAID, unit, day)
+                for row in unpaid
             ),
             refunds_completed=tuple(
                 CompletedRefund(
@@ -585,11 +608,12 @@ class ReportService:
                     amount=Decimal(row.amount),
                     reason=row.reason,
                 )
-                for row in await _rows(session, _REFUNDS, unit, day)
+                for row in refunds
             ),
-            waste=tuple(_use(row, row.source) for row in await _rows(session, _WASTE, unit, day)),
-            adjustments=tuple(_use(row, None) for row in await _rows(session, _ADJUSTMENTS, unit, day)),
-            current_stock=await _current_stock(session, unit, self._clock.now()),
+            waste=tuple(_use(row, row.source) for row in waste),
+            adjustments=tuple(_use(row, None) for row in adjustments),
+            current_stock=stock,
+            truncated=tuple(cut),
         )
 
     async def _period_span(

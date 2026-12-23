@@ -9,7 +9,7 @@ import { SessionProvider } from '@/lib/session';
 import type { KopiDayClose, KopiDayClosePreview, Me } from '@/lib/types';
 
 import { jsonResponse, NO_NOTIFICATIONS, stubApi } from './fixtures';
-import { dayClosePreviewFixture, drawerFixture, FINANCE_ID, finance, kasir, KOPI, ORDER_ID, TODAY } from './kopiFixtures';
+import { dayClosePreviewFixture, drawerFixture, FINANCE_ID, finance, kasir, KOPI, kopiSettingsFixture, ORDER_ID, TODAY } from './kopiFixtures';
 import { schemaErrors } from './openapiSchema';
 
 const search = vi.hoisted(() => ({ current: '' }));
@@ -46,6 +46,7 @@ function renderPanel(me: Me, routes: Routes) {
     'GET /api/v1/me': () => jsonResponse(me),
     'GET /api/v1/notifications/summary': () => jsonResponse(NO_NOTIFICATIONS),
     [`GET ${KOPI}/cash-movements`]: () => jsonResponse(drawerFixture()),
+    [`GET ${KOPI}/settings`]: () => jsonResponse(kopiSettingsFixture()),
     ...routes,
   });
   render(
@@ -188,6 +189,9 @@ describe('DayClosePanel', () => {
     await user.click(screen.getByRole('button', { name: 'Tutup hari…' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Hari usaha yang sudah ditutup tidak bisa dibuka lagi');
+    expect(within(dialog).getByTestId('kopi-day-close-current')).toHaveTextContent(
+      'Ini hari usaha berjalan: setelah ditutup, tidak ada pesanan, pembayaran, refund atau kas laci yang bisa dicatat sampai hari usaha berikutnya dimulai pukul 04.00 WIB.',
+    );
     expect(within(dialog).getByRole('button', { name: 'Batal' })).toHaveFocus();
     await user.click(within(dialog).getByRole('button', { name: 'Tutup hari' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -254,6 +258,35 @@ describe('DayClosePanel', () => {
     expect(screen.getByTestId('kopi-close-recorder')).toHaveTextContent('ditutup oleh pencatat');
     expect(screen.queryByLabelText('Tunai dihitung (Rp)')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Tutup hari…' })).toBeNull();
+  });
+
+  it('takes the current business date from the unit settings, so the night before the cut-off is still that day', async () => {
+    const night = `${KOPI}/day-closes/2026-12-19/preview`;
+    const api = renderPanel(finance, {
+      [`GET ${KOPI}/settings`]: () => jsonResponse(kopiSettingsFixture({ business_date: '2026-12-19' })),
+      [`GET ${night}`]: () => jsonResponse(dayClosePreviewFixture({ business_date: '2026-12-19' })),
+    });
+    expect(await screen.findByRole('heading', { name: 'Tutup hari 2026-12-19' })).toBeInTheDocument();
+    expect(previewCalls(api, night)).not.toHaveLength(0);
+    expect(previewCalls(api)).toHaveLength(0);
+  });
+
+  it('does not warn about stopping sales when an earlier date is closed', async () => {
+    const earlier = `${KOPI}/day-closes/2026-12-19/preview`;
+    search.current = 'date=2026-12-19&cash=0&qris=0&transfer=0&close=1';
+    renderPanel(finance, {
+      [`GET ${earlier}`]: () =>
+        jsonResponse(
+          dayClosePreviewFixture({
+            business_date: '2026-12-19',
+            counted: { cash: '0', qris: '0', transfer: '0' },
+            differences: { cash: '0', qris: '0', transfer: '0' },
+          }),
+        ),
+    });
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Hari usaha yang sudah ditutup tidak bisa dibuka lagi');
+    expect(within(dialog).queryByTestId('kopi-day-close-current')).toBeNull();
   });
 
   it('lists earlier dates still open, each opening its own preview', async () => {

@@ -5193,6 +5193,22 @@
           "summary": {
             "$ref": "#/components/schemas/ReportSummaryOut"
           },
+          "truncated": {
+            "description": "The lists cut at 200 rows; their totals in summary and payments_by_method stay complete.",
+            "items": {
+              "enum": [
+                "cash_movements",
+                "unpaid_orders",
+                "refunds_completed",
+                "waste",
+                "adjustments",
+                "current_stock"
+              ],
+              "type": "string"
+            },
+            "title": "Truncated",
+            "type": "array"
+          },
           "unpaid_orders": {
             "items": {
               "$ref": "#/components/schemas/ReportUnpaidOut"
@@ -5222,6 +5238,7 @@
           "waste",
           "adjustments",
           "current_stock",
+          "truncated",
           "caveat"
         ],
         "title": "KopiDailyReportOut",

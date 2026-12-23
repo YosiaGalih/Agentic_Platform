@@ -179,6 +179,7 @@ async def daily_report(
             low_stock=[_level(level) for level in report.current_stock.low_stock],
             negative_stock=[_level(level) for level in report.current_stock.negative_stock],
         ),
+        truncated=list(report.truncated),  # names fixed in ReportService.daily
         caveat=report.caveat,
     )
 

@@ -5,6 +5,7 @@ One list per business date and unit, every entry with a reason, on the business 
 * ``MODAL_AWAL`` (the opening float) and ``KAS_KELUAR`` (cash paid from the drawer) need
   ``kopi.cash.record``; ``SETORAN_OWNER`` and ``PENGAMBILAN_OWNER`` need ``kopi.dayclose.manage`` (Finance,
   the Owner), to record and to reverse.
+* An entry recorded here is 1 to ``AMOUNT_MAX`` (100.000.000) whole rupiah (400 ``amount`` ``out_of_range``).
 * An entry is never edited: a wrong one is reversed once (``DIBALIK``, with a reason) before its day closes.
 * A goods receipt paid from the drawer writes its own ``KAS_KELUAR`` in the receipt's transaction. It carries
   the receipt as its source (at most one per receipt, ``uq_kopi_cash_movements_source``) and no idempotency
@@ -25,7 +26,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import Clock
-from app.core.errors import Conflict
+from app.core.errors import Conflict, FieldError, ValidationFailed
 from app.domains.agents.canonical import payload_hash
 from app.domains.audit.service import AuditEvent
 from app.domains.audit.unit_of_work import UnitOfWork
@@ -43,6 +44,7 @@ from app.infrastructure.models import KopiCashMovement
 RECEIPT_REASON = "Pembelian barang"
 RESOURCE_TYPE = "kopi_cash_movement"
 LIST_LIMIT = 500
+AMOUNT_MAX = Decimal(100_000_000)  # IMPLEMENTATION_PLAN.md Global Constraints: kas laci 1-100.000.000
 
 
 class CashKind(StrEnum):
@@ -182,13 +184,15 @@ class CashService:
     async def record(
         self, uow: UnitOfWork, principal: Principal, data: CashInput, *, idempotency_key: str
     ) -> CashMovementView:
-        """Key (400) → permission for the kind (403) → unit (409) → reason (400) → replay."""
+        """Key (400) → permission for the kind (403) → unit (409) → amount and reason (400) → replay."""
         action = "kopi.cash.record"
         check_idempotency_key(idempotency_key)
         session = uow.session
         unit = data.business_unit_id
         await self._authorizer.units_for(principal, permission_for(data.kind), unit, action=action)
         await require_kopi_unit(session, unit)
+        if data.amount > AMOUNT_MAX:
+            raise ValidationFailed(field_errors=[FieldError(field="amount", code="out_of_range")])
         reason = clean_reason(data.reason)
         fingerprint = payload_hash(
             {

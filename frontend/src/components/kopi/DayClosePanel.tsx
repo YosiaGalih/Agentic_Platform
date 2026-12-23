@@ -13,7 +13,7 @@ import { visibleText } from '@/lib/safeText';
 import type { KopiAmounts, KopiDayClose, KopiDayClosePreview } from '@/lib/types';
 
 import { buttonClass, ErrorBanner, Forbidden, LoadingState, PageHeader, Panel, SuccessBanner } from '../ui';
-import { useCurrentBusinessDate } from './businessDate';
+import { useBusinessDay } from './businessDate';
 import { DayCloseDialog, METHODS } from './DayCloseDialog';
 import { TextField } from './fields';
 import { KopiUnitSelect, useKopiUnit } from './KopiUnit';
@@ -95,7 +95,7 @@ export function DayClosePanel() {
   const params = useSearchParams();
   const { units, unitId, setUnitId } = useKopiUnit(PERMISSIONS.kopiDaycloseManage);
   const selectId = useId();
-  const today = useCurrentBusinessDate(unitId);
+  const { date: today, cutoffHour } = useBusinessDay(unitId);
   const addressDate = params.get('date');
   const [chosenDate, setChosenDate] = useState<string | null>(addressDate && DATE.test(addressDate) ? addressDate : null);
   const day = chosenDate ?? today;
@@ -286,6 +286,8 @@ export function DayClosePanel() {
         <DayCloseDialog
           businessUnitId={unitId}
           businessDate={day}
+          isCurrentDay={day === today}
+          cutoffHour={cutoffHour}
           counted={complete}
           differences={view.differences}
           note={note}

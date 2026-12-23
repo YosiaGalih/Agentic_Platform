@@ -408,6 +408,11 @@ export function recipeProblems(error: unknown): string[] {
   return [];
 }
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** Closing the current business day early stops sales until the cut-off (M3 review I-3), so DAY_CLOSED says both. */
+const DAY_CLOSED_REST =
+  'sudah ditutup. Koreksi untuk tanggal yang sudah lewat dicatat di hari usaha berjalan; bila yang ditutup hari usaha berjalan, pesanan, pembayaran dan kas baru bisa dicatat lagi saat hari usaha berikutnya dimulai.';
+
 const KOPI_ERRORS: Record<string, string> = {
   NOT_A_KOPI_UNIT: 'Data Kopi hanya ada di unit KOPI BUKA TUTUP.',
   CODE_TAKEN: 'Kode ini sudah dipakai di unit ini.',
@@ -451,7 +456,7 @@ const KOPI_ERRORS: Record<string, string> = {
   INVALID_REFUND_TRANSITION: 'Refund dalam status ini tidak bisa diproses begitu. Muat ulang untuk melihat statusnya.',
   // Milestone 3: the cash drawer, the day close and marketplace payouts.
   CASH_NOT_REVERSIBLE: 'Entri ini tidak bisa dibalik (sudah dibalik, atau dibuat otomatis oleh penerimaan barang).',
-  DAY_CLOSED: 'Hari usaha ini sudah ditutup. Catat koreksinya di hari usaha berjalan.',
+  DAY_CLOSED: `Hari usaha ini ${DAY_CLOSED_REST}`,
   DAY_ALREADY_CLOSED: 'Hari usaha ini sudah ditutup orang lain. Muat ulang untuk melihat hasilnya.',
   DAY_NOT_STARTED: 'Hari usaha ini belum dimulai.',
   NOTE_REQUIRED: 'Ada selisih: tulis catatan penjelasannya sebelum menutup hari.',
@@ -462,10 +467,11 @@ const KOPI_ERRORS: Record<string, string> = {
   PAYOUT_PERIOD_INVALID: 'Periode pencairan 1 sampai 62 hari dan tidak boleh melewati hari usaha berjalan.',
 };
 
-/** Fixed Indonesian message for a Kopi refusal; never echoes server-provided text. */
+/** Fixed Indonesian message for a Kopi refusal; never echoes server-provided text (a date only when it is one). */
 export function describeKopiError(error: unknown): string {
   if (error instanceof ApiError) {
-    const known = own(KOPI_ERRORS, error.code);
+    const day = error.code === 'DAY_CLOSED' ? error.details.business_date?.[0] : undefined;
+    const known = day !== undefined && ISO_DATE.test(day) ? `Hari usaha ${day} ${DAY_CLOSED_REST}` : own(KOPI_ERRORS, error.code);
     if (known !== undefined) {
       return error.requestId ? `${known} (ID permintaan: ${error.requestId})` : known;
     }

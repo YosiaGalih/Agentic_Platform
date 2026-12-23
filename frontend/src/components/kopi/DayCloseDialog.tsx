@@ -25,6 +25,8 @@ export const METHODS = [
 export function DayCloseDialog({
   businessUnitId,
   businessDate,
+  isCurrentDay,
+  cutoffHour,
   counted,
   differences,
   note,
@@ -33,6 +35,9 @@ export function DayCloseDialog({
 }: {
   businessUnitId: string;
   businessDate: string;
+  /** The date is the unit's current business date: closing it stops every sale until the cut-off. */
+  isCurrentDay: boolean;
+  cutoffHour: number | null;
   counted: KopiAmounts;
   differences: KopiMaybeAmounts | null;
   note: string;
@@ -64,6 +69,13 @@ export function DayCloseDialog({
           <p className="text-slate-300">
             Hari usaha yang sudah ditutup tidak bisa dibuka lagi: pembayaran, refund dan kas laci tanggal itu terkunci, dan koreksinya dicatat di hari usaha berjalan.
           </p>
+          {isCurrentDay ? (
+            <p className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-amber-200" data-testid="kopi-day-close-current">
+              {`Ini hari usaha berjalan: setelah ditutup, tidak ada pesanan, pembayaran, refund atau kas laci yang bisa dicatat sampai hari usaha berikutnya dimulai ${
+                cutoffHour === null ? '(jam pergantian hari di Pengaturan Kopi)' : `pukul ${String(cutoffHour).padStart(2, '0')}.00 WIB`
+              }.`}
+            </p>
+          ) : null}
           <ul className="space-y-1">
             {METHODS.map((method) => (
               <li key={method.key} className="flex justify-between gap-3">

@@ -19,6 +19,7 @@ import {
   finance,
   kasir,
   KOPI,
+  kopiSettingsFixture,
   langsung,
   MARKETPLACE_ID,
   ORDER_ID,
@@ -47,6 +48,7 @@ function renderWith(me: Me, node: React.ReactNode, routes: Routes) {
     'GET /api/v1/me': () => jsonResponse(me),
     'GET /api/v1/notifications/summary': () => jsonResponse(NO_NOTIFICATIONS),
     [`GET ${KOPI}/cash-movements`]: () => jsonResponse(drawerFixture()),
+    [`GET ${KOPI}/settings`]: () => jsonResponse(kopiSettingsFixture()),
     ...routes,
   });
   render(
@@ -116,6 +118,16 @@ describe('KopiReports — daily', () => {
     expect(screen.getByTestId('kopi-report-adjustments')).toHaveTextContent('Gelas 12oz');
     expect(screen.getByTestId('kopi-report-low-stock')).toHaveTextContent('Kopi');
     expect(screen.getByTestId('kopi-report-negative-stock')).toHaveTextContent('Kopi Botol 1L');
+  });
+
+  it('says which lists stop at 200 rows, so a final report is not read as complete', async () => {
+    renderWith(finance, <KopiReports />, {
+      [`GET ${DAILY}`]: () => jsonResponse(dailyReportFixture({ status: 'final', truncated: ['unpaid_orders', 'cash_movements'] })),
+    });
+    const note = 'Hanya 200 baris pertama yang ditampilkan; jumlah di ringkasan dan per metode tetap lengkap.';
+    expect(await screen.findByTestId('kopi-report-truncated-unpaid_orders')).toHaveTextContent(note);
+    expect(screen.getByTestId('kopi-report-truncated-cash_movements')).toHaveTextContent(note);
+    expect(screen.queryByTestId('kopi-report-truncated-refunds_completed')).toBeNull();
   });
 
   it('tells a reader without kopi.reports.read that the reports are not theirs', async () => {
