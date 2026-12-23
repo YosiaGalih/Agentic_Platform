@@ -872,6 +872,31 @@ async def order_view(
 
 
 # ---------------------------------------------------------------------- service
+def record_transition(
+    session: AsyncSession,
+    principal: Principal,
+    order: KopiOrder,
+    before: OrderStatus | None,
+    after: OrderStatus,
+    now: datetime,
+    *,
+    reason: str | None = None,
+) -> None:
+    """Appends one row to the order's status history (``kopi_order_transitions`` takes no update)."""
+    session.add(
+        KopiOrderTransition(
+            id=uuid.uuid4(),
+            business_unit_id=order.business_unit_id,
+            order_id=order.id,
+            from_status=None if before is None else before.value,
+            to_status=after.value,
+            actor_id=principal.user_id,
+            reason=reason,
+            created_at=now,
+        )
+    )
+
+
 class OrderService:
     def __init__(self, *, authorizer: Authorizer, clock: Clock) -> None:
         self._authorizer = authorizer
@@ -1337,18 +1362,7 @@ class OrderService:
         *,
         reason: str | None = None,
     ) -> None:
-        session.add(
-            KopiOrderTransition(
-                id=uuid.uuid4(),
-                business_unit_id=order.business_unit_id,
-                order_id=order.id,
-                from_status=None if before is None else before.value,
-                to_status=after.value,
-                actor_id=principal.user_id,
-                reason=reason,
-                created_at=now,
-            )
-        )
+        record_transition(session, principal, order, before, after, now, reason=reason)
 
     @staticmethod
     def _event(

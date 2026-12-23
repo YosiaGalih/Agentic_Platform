@@ -83,6 +83,22 @@ export function toOrderInput(cart: Cart, channelId: string, discount: CartDiscou
   };
 }
 
+/**
+ * The lines the menu still sells as they were chosen: a product gone from the menu or no longer sellable, or an
+ * option it no longer offers, takes its line out (the API would refuse the whole cart for it).
+ */
+export function linesOnMenu(cart: Cart, products: readonly KopiMenuProduct[]): Cart {
+  const known = new Map(products.map((product) => [product.id, product]));
+  return cart.filter((line) => {
+    const product = known.get(line.productId);
+    if (!product?.sellable) {
+      return false;
+    }
+    const offered = new Set(product.groups.flatMap((group) => group.options.map((option) => option.id)));
+    return line.optionIds.every((id) => offered.has(id));
+  });
+}
+
 /** The cart a stored draft holds, so a reloaded cashier screen carries on with it. */
 export function cartFromOrder(
   lines: readonly { product_id: string; quantity: number; options: readonly { option_id: string }[] }[],

@@ -112,6 +112,15 @@ describe('OrderDetail', () => {
     expect(screen.queryByTestId('kopi-order-hpp')).not.toBeInTheDocument();
   });
 
+  it('shows the channel and customer names as text, hidden characters made visible (M2 review)', async () => {
+    const hidden = String.fromCodePoint(0x202e);
+    renderWith(kasir, <OrderDetail orderId={ORDER_ID} />, {
+      [`GET ${KOPI}/channels`]: () => jsonResponse({ items: [{ ...langsung(), name: `Langsung${hidden}` }] }),
+      [`GET ${ORDER}`]: () => jsonResponse(orderFixture({ customer_name: `Budi${hidden}` })),
+    });
+    expect(await screen.findByText(/Langsung\u27e6U\+202E\u27e7 · Budi\u27e6U\+202E\u27e7/)).toBeInTheDocument();
+  });
+
   it('shows the HPP column to finance', async () => {
     const costed = paidOrderFixture({
       lines: [orderLineFixture({ hpp_unit: '9300.0000', hpp_total: '18600.0000' })],
@@ -225,6 +234,28 @@ describe('Discount approval', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Tolak diskon' }));
     await waitFor(() => expect(callsTo(api, 'POST', `${ORDER}/discount-approval`)).toHaveLength(1));
     expect(bodyOf(api, 'POST', `${ORDER}/discount-approval`)).toEqual({ decision: 'REJECTED', payload_hash: 'a'.repeat(64), reason: 'Terlalu besar' });
+  });
+
+  it('offers the decision on a saved draft that comes to need an approval (M2 review I1)', async () => {
+    const draft = () => ({ ...waiting(), status: 'DRAFT' as const });
+    const api = renderWith(kopiOwner, <OrderDetail orderId={ORDER_ID} />, {
+      [`GET ${ORDER}`]: () => jsonResponse(draft()),
+      [`POST ${ORDER}/discount-approval`]: () =>
+        jsonResponse({ ...waiting(), discount_decision: { decision: 'APPROVED', reason: null, decided_by: 'x', decided_at: '2026-12-20T03:05:00Z', own_request: false } }),
+    });
+    expect(await screen.findByText('Menunggu persetujuan diskon Owner')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Putuskan diskon' }));
+    const dialog = await screen.findByTestId('kopi-discount-dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Setujui diskon' }));
+    await waitFor(() => expect(callsTo(api, 'POST', `${ORDER}/discount-approval`)).toHaveLength(1));
+    expect(await screen.findByText('Diskon disetujui Owner.')).toBeInTheDocument();
+  });
+
+  it('shows no decision on a waiting order whose discount no longer needs one (M2 review I1)', async () => {
+    renderWith(kopiOwner, <OrderDetail orderId={ORDER_ID} />, { [`GET ${ORDER}`]: () => jsonResponse({ ...waiting(), needs_discount_approval: false }) });
+    expect(await screen.findByText('Isi pesanan')).toBeInTheDocument();
+    expect(screen.queryByText('Persetujuan diskon')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Putuskan diskon' })).not.toBeInTheDocument();
   });
 
   it('offers no decision to the kasir who took the order', async () => {

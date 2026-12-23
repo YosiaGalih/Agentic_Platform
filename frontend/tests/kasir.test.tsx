@@ -27,10 +27,11 @@ import {
 import { schemaErrors } from './openapiSchema';
 
 const replace = vi.fn();
+let search = '';
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace }),
   usePathname: () => '/kopi/kasir',
-  useSearchParams: () => new URLSearchParams(''),
+  useSearchParams: () => new URLSearchParams(search),
 }));
 
 type Routes = Parameters<typeof stubApi>[0];
@@ -77,6 +78,7 @@ afterEach(() => {
   setCsrfToken(null);
   setNavigateForTesting(null);
   replace.mockReset();
+  search = '';
 });
 
 describe('Kasir: adding lines', () => {
@@ -89,6 +91,7 @@ describe('Kasir: adding lines', () => {
       business_unit_id: kasir.business_units[0]!.id,
       channel_id: LANGSUNG_ID,
       customer_id: null,
+      note: null,
       lines: [{ product_id: BOTTLE_ID, quantity: 1, option_ids: [] }],
       discount: { kind: 'NONE', value: '0' },
     });
@@ -150,6 +153,69 @@ describe('Kasir: adding lines', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Kurangi 1 × Kopi Botol 1L' }));
     await waitFor(() => expect(callsTo(api, 'PUT', ORDER)).toHaveLength(2));
     expect((bodiesOf(api, 'PUT', ORDER)[1] as { lines: { product_id: string }[] }).lines.map((line) => line.product_id)).toEqual([PRODUCT_ID]);
+  });
+});
+
+describe('Kasir: a menu that changed (M2 review I2)', () => {
+  function unsellableBottle() {
+    return menuFixture(menuFixture().products.map((entry) => (entry.id === BOTTLE_ID ? { ...entry, sellable: false, unit_price: null } : entry)));
+  }
+
+  it('reloads the menu when the API refuses the cart for it, and takes out the lines it no longer sells', async () => {
+    let menus = 0;
+    const api = renderKasir({
+      [`GET ${KOPI}/menu`]: () => {
+        menus += 1;
+        return jsonResponse(menus === 1 ? menuFixture() : unsellableBottle());
+      },
+      [`POST ${KOPI}/orders`]: () => jsonResponse(orderFixture(), { status: 201 }),
+      [`PUT ${ORDER}`]: () => jsonResponse({ code: 'PRODUCT_NOT_SELLABLE', message: 'x', request_id: 'r', details: { product_ids: [BOTTLE_ID] } }, { status: 409 }),
+    });
+    await userEvent.click(await product(/^Kopi Botol 1L/));
+    await screen.findByTestId('kopi-order-total');
+    await userEvent.click(await product(/^Kopi Botol 1L/));
+    await waitFor(() => expect(callsTo(api, 'GET', `${KOPI}/menu`)).toHaveLength(2));
+    expect(await screen.findByText('Menu berubah: 1 baris tidak dijual lagi.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Konfirmasi' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Hapus baris yang tidak dijual' }));
+    expect(screen.getByText('Ketuk produk untuk menambah pesanan.')).toBeInTheDocument();
+    expect(screen.queryByText('Menu berubah: 1 baris tidak dijual lagi.')).not.toBeInTheDocument();
+  });
+
+  it('reads the menu again for the next order', async () => {
+    const api = renderKasir({ [`POST ${KOPI}/orders`]: () => jsonResponse(orderFixture(), { status: 201 }) });
+    await userEvent.click(await product(/^Kopi Botol 1L/));
+    await screen.findByTestId('kopi-order-total');
+    expect(callsTo(api, 'GET', `${KOPI}/menu`)).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Tunda, pesanan baru' }));
+    await waitFor(() => expect(callsTo(api, 'GET', `${KOPI}/menu`)).toHaveLength(2));
+  });
+});
+
+describe('Kasir: the order note (M2 review)', () => {
+  it('saves the note on request and keeps it with every later save', async () => {
+    const api = renderKasir({
+      [`POST ${KOPI}/orders`]: () => jsonResponse(orderFixture(), { status: 201 }),
+      [`PUT ${ORDER}`]: () => jsonResponse(orderFixture({ note: 'Tanpa gula', version: 2 })),
+    });
+    await userEvent.click(await product(/^Kopi Botol 1L/));
+    await screen.findByTestId('kopi-order-total');
+    expect((bodiesOf(api, 'POST', `${KOPI}/orders`)[0] as { note: unknown }).note).toBeNull();
+    await userEvent.type(screen.getByLabelText('Catatan (opsional)'), 'Tanpa gula');
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan catatan' }));
+    await waitFor(() => expect(callsTo(api, 'PUT', ORDER)).toHaveLength(1));
+    const [saved] = bodiesOf(api, 'PUT', ORDER);
+    expect((saved as { note: unknown }).note).toBe('Tanpa gula');
+    expect(schemaErrors('OrderUpdate', saved)).toEqual([]);
+    await userEvent.click(await product(/^Kopi Botol 1L/));
+    await waitFor(() => expect(callsTo(api, 'PUT', ORDER)).toHaveLength(2));
+    expect((bodiesOf(api, 'PUT', ORDER)[1] as { note: unknown }).note).toBe('Tanpa gula');
+  });
+
+  it('carries on with the note of a draft opened from the order list', async () => {
+    search = `order=${ORDER_ID}`;
+    renderKasir({ [`GET ${ORDER}`]: () => jsonResponse(orderFixture({ note: 'Tanpa gula' })) });
+    await waitFor(() => expect(screen.getByLabelText('Catatan (opsional)')).toHaveValue('Tanpa gula'));
   });
 });
 
@@ -249,6 +315,26 @@ describe('Kasir: confirming', () => {
     expect(await screen.findByText('Menunggu persetujuan diskon Owner')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Konfirmasi' })).toBeDisabled();
   });
+  it('waits for the Owner when a saved draft comes to need an approval (M2 review I1)', async () => {
+    // A price, a promo or the policy changed after the draft was saved: the API keeps it a DRAFT but says it needs one.
+    renderKasir({
+      [`POST ${KOPI}/orders`]: () => jsonResponse(orderFixture({ status: 'DRAFT', needs_discount_approval: true }), { status: 201 }),
+    });
+    await userEvent.click(await product(/^Kopi Botol 1L/));
+    expect(await screen.findByText('Menunggu persetujuan diskon Owner')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Konfirmasi' })).toBeDisabled();
+  });
+
+  it('confirms a waiting draft once the discount no longer needs an approval (M2 review I1)', async () => {
+    // The Owner raised the policy: the order still reads MENUNGGU_DISKON, and the API confirms it as it stands.
+    renderKasir({
+      [`POST ${KOPI}/orders`]: () => jsonResponse(orderFixture({ status: 'MENUNGGU_DISKON', needs_discount_approval: false }), { status: 201 }),
+    });
+    await userEvent.click(await product(/^Kopi Botol 1L/));
+    await screen.findByTestId('kopi-order-total');
+    expect(screen.queryByText('Menunggu persetujuan diskon Owner')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Konfirmasi' })).toBeEnabled();
+  });
 });
 
 describe('Kasir: a draft waiting for the Owner', () => {
@@ -278,6 +364,29 @@ describe('Kasir: paying', () => {
     await screen.findByText('PSN/20261220/0001');
     return api;
   }
+
+  it('retries a payment lost to the network under the same Idempotency-Key (Review Focus 2)', async () => {
+    let attempts = 0;
+    const api = await confirmed({
+      [`POST ${ORDER}/payments`]: () => {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new TypeError('Failed to fetch');
+        }
+        return jsonResponse(confirmedOrderFixture({ money: { received: '151000', refunded: '0', remaining: '0', refundable: '151000', status: 'LUNAS' }, payments: [paymentFixture()] }), { status: 201 });
+      },
+    });
+    const bar = screen.getByTestId('kopi-payment-bar');
+    await userEvent.click(within(bar).getByRole('button', { name: 'Tunai' }));
+    await userEvent.click(within(bar).getByRole('button', { name: 'Catat pembayaran' }));
+    await waitFor(() => expect(callsTo(api, 'POST', `${ORDER}/payments`)).toHaveLength(1));
+    await userEvent.click(within(bar).getByRole('button', { name: 'Catat pembayaran' }));
+    await waitFor(() => expect(callsTo(api, 'POST', `${ORDER}/payments`)).toHaveLength(2));
+    const [first, second] = keysOf(api, 'POST', `${ORDER}/payments`);
+    expect(first).toMatch(/^[0-9a-f-]{36}$/);
+    expect(second).toBe(first);
+    expect(await within(bar).findByText('Lunas')).toBeInTheDocument();
+  });
 
   it('offers Tunai, QRIS and Transfer on a direct channel, and QRIS asks for its reference', async () => {
     const api = await confirmed({

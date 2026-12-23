@@ -305,7 +305,8 @@ class RefundService:
         business_unit_id: uuid.UUID | None,
         status: RefundStatus | None = None,
     ) -> builtins.list[RefundView]:
-        """The refunds of every unit the person reads orders of, oldest first (the queue of what waits)."""
+        """The refunds of every unit the person reads orders of. The queues of what waits (REQUESTED,
+        APPROVED) read oldest first; every other list newest first, so the cap drops the oldest rows."""
         units = await self._authorizer.units_for(
             principal, Permission.KOPI_ORDERS_READ, business_unit_id, action="kopi.refund.list"
         )
@@ -318,11 +319,11 @@ class RefundService:
         )
         if status is not None:
             statement = statement.where(KopiRefund.status == status.value)
-        rows = (
-            await uow.session.execute(
-                statement.order_by(KopiRefund.requested_at, KopiRefund.id).limit(LIST_LIMIT)
-            )
-        ).all()
+        if status in (RefundStatus.REQUESTED, RefundStatus.APPROVED):
+            statement = statement.order_by(KopiRefund.requested_at, KopiRefund.id)
+        else:
+            statement = statement.order_by(KopiRefund.requested_at.desc(), KopiRefund.id.desc())
+        rows = (await uow.session.execute(statement.limit(LIST_LIMIT))).all()
         return [_view(refund, number) for refund, number in rows]
 
     # ------------------------------------------------------------------ helpers

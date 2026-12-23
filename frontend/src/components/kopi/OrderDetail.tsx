@@ -35,6 +35,7 @@ import { RefundDialog } from './RefundDialog';
 import { RefundTable } from './RefundList';
 
 const OPEN_STATUSES = new Set(['DRAFT', 'MENUNGGU_DISKON', 'DIKONFIRMASI']);
+const DRAFT_STATUSES = new Set(['DRAFT', 'MENUNGGU_DISKON']);
 const PAYABLE_STATUSES = new Set(['DIKONFIRMASI', 'SELESAI']);
 
 /** A recorded payment taken back, with its reason (kopi.orders.manage); refunds that hold the money come first. */
@@ -137,7 +138,7 @@ export function OrderDetail({ orderId }: { orderId: string }) {
     <div className="space-y-4">
       <PageHeader
         title={order.number ?? 'Draf pesanan'}
-        description={`Hari usaha ${order.business_date}${channel ? ` · ${channel.name}` : ''}${order.customer_name ? ` · ${order.customer_name}` : ''}`}
+        description={`Hari usaha ${order.business_date}${channel ? ` · ${visibleText(channel.name)}` : ''}${order.customer_name ? ` · ${visibleText(order.customer_name)}` : ''}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Chip tone={ORDER_STATUS_TONES[order.status]}>{ORDER_STATUS_LABELS[order.status]}</Chip>
@@ -196,7 +197,9 @@ export function OrderDetail({ orderId }: { orderId: string }) {
         </div>
       </Panel>
 
-      {order.status === 'MENUNGGU_DISKON' ? (
+      {/* The API says whether the order as it stands needs the Owner: a saved draft can come to need one, and a
+          waiting order can stop needing one, when a price, a promo or the policy changes. */}
+      {DRAFT_STATUSES.has(order.status) && order.needs_discount_approval ? (
         <Panel title="Persetujuan diskon">
           <div className="flex flex-wrap items-center gap-3 text-sm">
             {decision === 'APPROVED' ? (

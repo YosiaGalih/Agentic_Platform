@@ -161,7 +161,7 @@ const STATUS_FILTERS: { value: '' | KopiRefundStatus; label: string }[] = [
   ...(Object.keys(REFUND_STATUS_LABELS) as KopiRefundStatus[]).map((status) => ({ value: status, label: REFUND_STATUS_LABELS[status] })),
 ];
 
-/** The refunds of a KOPI BUKA TUTUP unit, newest first, with a status filter (DESIGN section 5.5). */
+/** The refunds of a KOPI BUKA TUTUP unit with a status filter (DESIGN section 5.5): the waiting queues oldest first, the rest newest first. */
 export function RefundList() {
   const { units, unitId, setUnitId } = useKopiUnit(PERMISSIONS.kopiOrdersRead);
   const [status, setStatus] = useState<'' | KopiRefundStatus>('REQUESTED');

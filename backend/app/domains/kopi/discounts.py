@@ -27,13 +27,14 @@ from app.domains.clients.pricing import rupiah_text
 from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission, RoleCode
 from app.domains.identity.principal import Principal
-from app.domains.kopi.order_status import OrderStatus
+from app.domains.kopi.order_status import DRAFT_STATUSES, OrderStatus
 from app.domains.kopi.orders import (
     RESOURCE_TYPE,
     OrderView,
     invalid_transition,
     order_view,
     price_order,
+    record_transition,
     stored_input,
 )
 from app.domains.kopi.records import event
@@ -90,7 +91,9 @@ class DiscountService:
         if decision is Decision.REJECTED and reason is None:
             raise ValidationFailed(field_errors=[FieldError(field="reason", code="required")])
         cleaned = clean_reason(reason) if reason is not None else None
-        if order.status != OrderStatus.MENUNGGU_DISKON:
+        # A draft saved within the policy can come to need an approval when a price, a promo or the policy
+        # changes (confirmation then refuses it): the decision is on the order as it stands.
+        if OrderStatus(order.status) not in DRAFT_STATUSES:
             raise invalid_transition()
         own = order.created_by == principal.user_id
         if own and not principal.holds_global_role(RoleCode.OWNER):
@@ -116,6 +119,10 @@ class DiscountService:
             raise Conflict(
                 "The order has changed since it was shown. Reload it and decide again.", code="ORDER_CHANGED"
             )
+        before = OrderStatus(order.status)
+        if before is OrderStatus.DRAFT and not pricing.needs_approval:
+            raise invalid_transition()
+        now = self._clock.now()
         decided = (
             await session.execute(
                 select(KopiDiscountApproval.id).where(
@@ -135,11 +142,16 @@ class DiscountService:
                 decision=decision.value,
                 reason=cleaned,
                 decided_by=principal.user_id,
-                decided_at=self._clock.now(),
+                decided_at=now,
                 step_up_at=principal.session.auth_time,
                 own_request=own,
             )
         )
+        if before is OrderStatus.DRAFT:
+            order.status = OrderStatus.MENUNGGU_DISKON.value
+            order.updated_at = now
+            order.version += 1
+            record_transition(session, principal, order, before, OrderStatus.MENUNGGU_DISKON, now)
         await session.flush()
         discount_value = order.discount_value if order.discount_value is not None else Decimal(0)
         uow.record(

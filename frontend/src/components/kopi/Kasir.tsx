@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { parseRupiahInput } from '@/lib/clientFormat';
 import { useApiResource } from '@/lib/hooks';
-import { addLine, cartFromOrder, changeQuantity, toOrderInput, type Cart as CartLines, type CartDiscount } from '@/lib/kopiCart';
+import { addLine, cartFromOrder, changeQuantity, linesOnMenu, toOrderInput, type Cart as CartLines, type CartDiscount } from '@/lib/kopiCart';
 import { DISCOUNT_KIND_LABELS, describeKopiError, labelOf, ORDER_STATUS_LABELS, orderLineLabel, stockWarningText } from '@/lib/kopiFormat';
 import { PERMISSIONS } from '@/lib/permissions';
 import { isUuid, visibleText } from '@/lib/safeText';
@@ -31,6 +31,14 @@ interface Content {
   cart: CartLines;
   discount: CartDiscount;
   customerId: string | null;
+  note: string | null;
+}
+
+/** Refusals that mean the menu on screen is older than the API's prices, options or products: read it again. */
+const STALE_MENU_CODES = new Set(['ORDER_TOTAL_CHANGED', 'OPTION_SELECTION_INVALID', 'PRODUCT_NOT_SELLABLE', 'OPTION_PRICE_MISSING']);
+
+function menuIsStale(caught: unknown): boolean {
+  return caught instanceof ApiError && STALE_MENU_CODES.has(caught.code);
 }
 
 function pricingErrorText(code: string): string {
@@ -86,6 +94,9 @@ function KasirScreen({ unitId, units, onUnit, resumeId }: { unitId: string; unit
   const [discountText, setDiscountText] = useState('');
   const [discountError, setDiscountError] = useState<unknown>(undefined);
   const [customer, setCustomer] = useState<PickedCustomer | null>(null);
+  // The note as typed, and the one every save sends (DESIGN section 5.3: an optional note on the order).
+  const [noteText, setNoteText] = useState('');
+  const [note, setNote] = useState<string | null>(null);
   const [order, setOrder] = useState<KopiOrder | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<unknown>(undefined);
@@ -100,7 +111,7 @@ function KasirScreen({ unitId, units, onUnit, resumeId }: { unitId: string; unit
   const orderRef = useRef<KopiOrder | null>(null);
   const pending = useRef<Content | null>(null);
   const running = useRef(false);
-  const ids = { channel: useId(), kind: useId(), value: useId(), unit: useId() };
+  const ids = { channel: useId(), kind: useId(), value: useId(), unit: useId(), note: useId() };
 
   function keep(next: KopiOrder) {
     orderRef.current = next;
@@ -128,11 +139,22 @@ function KasirScreen({ unitId, units, onUnit, resumeId }: { unitId: string; unit
           setDiscountKind(found.discount.kind);
           setDiscountText(found.discount.kind === 'NONE' ? '' : found.discount.value);
           setCustomer(found.customer_id ? { id: found.customer_id, name: found.customer_name ?? '', phone: null } : null);
+          setNote(found.note);
+          setNoteText(found.note ?? '');
         }
       })
       .catch(() => undefined);
     return () => controller.abort();
   }, [resumeId, unitId]);
+
+  // A stored draft the API can no longer price for the menu's sake: the menu on screen is older than the API's.
+  const pricingError = order?.pricing_error ?? null;
+  const reloadMenu = menu.reload;
+  useEffect(() => {
+    if (pricingError && STALE_MENU_CODES.has(pricingError)) {
+      reloadMenu();
+    }
+  }, [pricingError, reloadMenu]);
 
   async function flush() {
     if (running.current) {
@@ -143,7 +165,7 @@ function KasirScreen({ unitId, units, onUnit, resumeId }: { unitId: string; unit
       while (pending.current && channelId) {
         const next = pending.current;
         pending.current = null;
-        const body = { ...toOrderInput(next.cart, channelId, next.discount), customer_id: next.customerId };
+        const body = { ...toOrderInput(next.cart, channelId, next.discount), customer_id: next.customerId, note: next.note };
         const current = orderRef.current;
         const saved = current
           ? await api.put<KopiOrder>(`/api/v1/kopi/orders/${current.id}`, { ...body, expected_version: current.version })
@@ -158,6 +180,9 @@ function KasirScreen({ unitId, units, onUnit, resumeId }: { unitId: string; unit
     } catch (caught) {
       pending.current = null;
       setSyncError(caught);
+      if (menuIsStale(caught)) {
+        menu.reload();
+      }
     } finally {
       running.current = false;
       setSyncing(false);
@@ -179,7 +204,7 @@ function KasirScreen({ unitId, units, onUnit, resumeId }: { unitId: string; unit
 
   function change(nextCart: CartLines) {
     setCart(nextCart);
-    save({ cart: nextCart, discount, customerId: customer?.id ?? null });
+    save({ cart: nextCart, discount, customerId: customer?.id ?? null, note });
   }
 
   function pick(product: KopiMenuProduct) {
@@ -198,12 +223,18 @@ function KasirScreen({ unitId, units, onUnit, resumeId }: { unitId: string; unit
     }
     setDiscountError(undefined);
     setDiscount(read);
-    save({ cart, discount: read, customerId: customer?.id ?? null });
+    save({ cart, discount: read, customerId: customer?.id ?? null, note });
   }
 
   function chooseCustomer(next: PickedCustomer | null) {
     setCustomer(next);
-    save({ cart, discount, customerId: next?.id ?? null });
+    save({ cart, discount, customerId: next?.id ?? null, note });
+  }
+
+  function saveNote() {
+    const next = noteText.trim() === '' ? null : noteText;
+    setNote(next);
+    save({ cart, discount, customerId: customer?.id ?? null, note: next });
   }
 
   async function reload() {
@@ -220,7 +251,7 @@ function KasirScreen({ unitId, units, onUnit, resumeId }: { unitId: string; unit
   }
 
   function retrySave() {
-    void reload().then(() => save({ cart, discount, customerId: customer?.id ?? null }));
+    void reload().then(() => save({ cart, discount, customerId: customer?.id ?? null, note }));
   }
 
   function reset(message: string | null) {
@@ -232,6 +263,8 @@ function KasirScreen({ unitId, units, onUnit, resumeId }: { unitId: string; unit
     setDiscountKind('NONE');
     setDiscountText('');
     setCustomer(null);
+    setNote(null);
+    setNoteText('');
     setPayLater(false);
     setPayLaterCustomer(null);
     setSyncError(undefined);
@@ -239,18 +272,29 @@ function KasirScreen({ unitId, units, onUnit, resumeId }: { unitId: string; unit
     setPanel(null);
     setNotice(message);
     renewConfirmKey();
+    // The next customer is served from the menu as it is now (prices, promos and options change during the day).
+    menu.reload();
     router.replace('/kopi/kasir');
   }
 
+  // Lines the menu as read now no longer sells (a product or option taken off, or no price any more): the API
+  // refuses the whole cart for them, so the cashier is told and takes them out with one tap.
+  const menuProducts = menu.data && menu.data.channel_id === channelId ? menu.data.products : null;
+  const onMenu = menuProducts ? linesOnMenu(cart, menuProducts) : cart;
+  const offMenu = cart.length - onMenu.length;
   const current = !syncing && !syncError ? order : null;
   const decision = current?.discount_decision?.decision ?? null;
-  const waiting = current?.status === 'MENUNGGU_DISKON' && decision !== 'APPROVED';
+  // The API says whether the order as it stands needs the Owner (a price, promo or policy can change after the
+  // draft was saved); the status alone does not, so a DRAFT can wait and a MENUNGGU_DISKON can be confirmed.
+  const needsApproval = current !== null && DRAFT_STATUSES.has(current.status) && current.needs_discount_approval;
+  const waiting = needsApproval && decision !== 'APPROVED';
   const canConfirm =
     current !== null &&
     DRAFT_STATUSES.has(current.status) &&
     cart.length > 0 &&
     current.totals !== null &&
     current.pricing_error === null &&
+    offMenu === 0 &&
     !waiting &&
     !busy;
 
@@ -265,6 +309,9 @@ function KasirScreen({ unitId, units, onUnit, resumeId }: { unitId: string; unit
       renewConfirmKey();
     } catch (caught) {
       setActionError(caught);
+      if (menuIsStale(caught)) {
+        menu.reload();
+      }
       if (caught instanceof ApiError && (caught.code === 'ORDER_TOTAL_CHANGED' || caught.code === 'DISCOUNT_ABOVE_POLICY')) {
         await reload();
       }
@@ -372,6 +419,20 @@ function KasirScreen({ unitId, units, onUnit, resumeId }: { unitId: string; unit
                 </div>
               </div>
               <CustomerPicker businessUnitId={unitId} value={customer} onChange={chooseCustomer} />
+              <div className="space-y-2">
+                <TextField id={ids.note} label="Catatan (opsional)" value={noteText} onChange={setNoteText} multiline rows={2} maxLength={500} error={kopiFieldText(syncError, 'note')} />
+                <button type="button" className={buttonClass.secondary} disabled={cart.length === 0 || busy || noteText === (note ?? '')} onClick={saveNote}>
+                  Simpan catatan
+                </button>
+              </div>
+              {offMenu > 0 ? (
+                <div className="flex flex-wrap items-center gap-3 text-sm text-amber-200">
+                  <span>{`Menu berubah: ${offMenu} baris tidak dijual lagi.`}</span>
+                  <button type="button" className={buttonClass.secondary} disabled={busy} onClick={() => change(onMenu)}>
+                    Hapus baris yang tidak dijual
+                  </button>
+                </div>
+              ) : null}
               {syncing ? <p className="text-sm text-slate-400">Menghitung ulang…</p> : null}
               {syncError ? (
                 <div className="space-y-2">
@@ -396,7 +457,7 @@ function KasirScreen({ unitId, units, onUnit, resumeId }: { unitId: string; unit
               {order && cart.length === 0 && DRAFT_STATUSES.has(order.status) ? (
                 <p className="text-sm text-slate-400">Draf pesanan masih tersimpan dengan isi terakhirnya. Tambah produk, atau tekan Batal untuk membatalkannya.</p>
               ) : null}
-              {current?.status === 'MENUNGGU_DISKON' ? (
+              {needsApproval && current ? (
                 decision === 'APPROVED' ? (
                   <p className="text-sm text-emerald-200">Diskon disetujui Owner. Pesanan bisa dikonfirmasi.</p>
                 ) : decision === 'REJECTED' ? (

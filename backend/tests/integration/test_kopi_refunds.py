@@ -370,8 +370,10 @@ async def test_the_refund_queue_and_who_reads_it(
     queue = await owner.client.get(REFUNDS, params={"status": "REQUESTED"})
     assert queue.status_code == 200, queue.text
     assert [refund["id"] for refund in queue.json()["refunds"]] == [waiting["id"]]
+    # The queues (REQUESTED, APPROVED) read oldest first; every other list newest first, so the cap of 200
+    # drops the oldest rows and never the newest.
     everything = await owner.client.get(REFUNDS)
-    assert {refund["id"] for refund in everything.json()["refunds"]} == {waiting["id"], approved["id"]}
+    assert [refund["id"] for refund in everything.json()["refunds"]] == [approved["id"], waiting["id"]]
     of_order = await finance.client.get(f"{ORDERS}/{order['id']}/refunds")
     assert of_order.status_code == 200, of_order.text
     assert [refund["id"] for refund in of_order.json()["refunds"]] == [waiting["id"], approved["id"]]

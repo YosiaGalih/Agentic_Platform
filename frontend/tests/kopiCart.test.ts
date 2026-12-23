@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { addLine, cartFromOrder, changeQuantity, defaultOptionIds, MAX_QUANTITY, toOrderInput, type Cart } from '@/lib/kopiCart';
+import { addLine, cartFromOrder, changeQuantity, defaultOptionIds, linesOnMenu, MAX_QUANTITY, toOrderInput, type Cart } from '@/lib/kopiCart';
 import type { KopiMenuProduct } from '@/lib/types';
+
+import { BOTTLE_ID, menuFixture, OPTION_IDS, PRODUCT_ID } from './kopiFixtures';
 
 const SUSU = '20000000-0000-4000-8000-000000000001';
 const BOTOL = '20000000-0000-4000-8000-000000000002';
@@ -81,5 +83,28 @@ describe('kopiCart', () => {
       { productId: SUSU, optionIds: [BESAR, OAT].sort(), quantity: 2 },
       { productId: BOTOL, optionIds: [], quantity: 1 },
     ]);
+  });
+});
+
+describe('linesOnMenu (M2 review I2)', () => {
+  const menu = menuFixture().products;
+  const susu = menu.find((product) => product.id === PRODUCT_ID)!;
+  const cart: Cart = [
+    { productId: PRODUCT_ID, optionIds: [OPTION_IDS.besar, OPTION_IDS.oat].sort(), quantity: 1 },
+    { productId: BOTTLE_ID, optionIds: [], quantity: 2 },
+  ];
+
+  it('keeps every line the menu still sells as chosen', () => {
+    expect(linesOnMenu(cart, menu)).toEqual(cart);
+  });
+
+  it('takes out a line whose option the menu no longer offers', () => {
+    const withoutOat = { ...susu, groups: susu.groups.map((group) => ({ ...group, options: group.options.filter((option) => option.id !== OPTION_IDS.oat) })) };
+    expect(linesOnMenu(cart, menu.map((product) => (product.id === PRODUCT_ID ? withoutOat : product)))).toEqual([cart[1]]);
+  });
+
+  it('takes out a line whose product left the menu or has no price any more', () => {
+    expect(linesOnMenu(cart, menu.filter((product) => product.id !== BOTTLE_ID))).toEqual([cart[0]]);
+    expect(linesOnMenu(cart, menu.map((product) => (product.id === PRODUCT_ID ? { ...product, sellable: false } : product)))).toEqual([cart[1]]);
   });
 });

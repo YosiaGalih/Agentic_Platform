@@ -14,6 +14,7 @@ from tests.support.assets import error_of, field_errors, last_denial
 from tests.support.clients import client_events, stale
 from tests.support.creative import Member, member
 from tests.support.kopi import (
+    DISCOUNT_POLICY,
     ORDERS,
     SaleMenu,
     botol,
@@ -268,3 +269,50 @@ async def test_the_owner_may_approve_their_own_order_and_it_is_recorded_as_such(
     done = await confirmed(owner.client, order, "42500", "konfirmasi-pemilik-01")
     assert done["status"] == "DIKONFIRMASI"
     assert (await get_order(owner.client, done))["discount_decision"]["decision"] == "APPROVED"
+
+
+async def test_a_saved_discount_that_comes_to_need_approval_can_be_decided_and_confirmed(
+    owner: Member, kasir: Member, menu: SaleMenu, admin_db: asyncpg.Connection
+) -> None:
+    """A discount within the policy when the draft was saved goes above it when the Owner lowers the policy
+    (or a price or promo changes): confirmation asks for an approval, and the Owner gives it on that draft."""
+    order = await create_order(
+        kasir.client, order_body(menu.unit, menu.langsung, susu(menu), botol(menu), discount=("PERSEN", "8"))
+    )
+    assert (order["status"], order["needs_discount_approval"]) == ("DRAFT", False)
+    lowered = await owner.client.post(
+        DISCOUNT_POLICY, json={"business_unit_id": str(menu.unit), "max_manual_percent": 5}
+    )
+    assert lowered.status_code == 201, lowered.text
+
+    waiting = await get_order(kasir.client, order)
+    assert (waiting["status"], waiting["needs_discount_approval"]) == ("DRAFT", True)
+    assert error_of(await confirm(kasir.client, waiting, "138920", "konfirmasi-turun-01")) == (
+        409,
+        "DISCOUNT_ABOVE_POLICY",
+    )
+
+    approved = await decide(owner, waiting, approval(waiting))
+    assert approved.status_code == 200, approved.text
+    assert (approved.json()["status"], approved.json()["discount_decision"]["decision"]) == (
+        "MENUNGGU_DISKON",
+        "APPROVED",
+    )
+    moved = await admin_db.fetch(
+        "SELECT from_status, to_status FROM app.kopi_order_transitions "
+        "WHERE order_id = $1 ORDER BY created_at",
+        uuid.UUID(order["id"]),
+    )
+    assert [(row["from_status"], row["to_status"]) for row in moved][-1] == ("DRAFT", "MENUNGGU_DISKON")
+    done = await confirmed(kasir.client, approved.json(), "138920", "konfirmasi-turun-02")
+    assert done["status"] == "DIKONFIRMASI"
+
+
+async def test_a_draft_that_needs_no_approval_has_nothing_to_decide(
+    owner: Member, kasir: Member, menu: SaleMenu
+) -> None:
+    order = await create_order(
+        kasir.client, order_body(menu.unit, menu.langsung, susu(menu), botol(menu), discount=("PERSEN", "8"))
+    )
+    assert (order["status"], order["needs_discount_approval"]) == ("DRAFT", False)
+    assert error_of(await decide(owner, order, approval(order))) == (409, "INVALID_ORDER_TRANSITION")
