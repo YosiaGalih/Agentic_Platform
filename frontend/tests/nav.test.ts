@@ -192,7 +192,17 @@ describe('navigationFor', () => {
       global_permissions: [],
       business_units: [unit(BU.kopi, ['kopi.catalog.read', 'kopi.inventory.record', 'kopi.orders.read', 'kopi.cash.record'])],
     });
-    expect(kopi(kasir)).toEqual(['/kopi/products', '/kopi/items', '/kopi/receipts', '/kopi/production', '/kopi/stock-counts', '/kopi/waste']);
+    // Reading orders lists the orders and refunds; only kopi.orders.manage opens the cashier screen.
+    expect(kopi(kasir)).toEqual([
+      '/kopi/orders',
+      '/kopi/refunds',
+      '/kopi/products',
+      '/kopi/items',
+      '/kopi/receipts',
+      '/kopi/production',
+      '/kopi/stock-counts',
+      '/kopi/waste',
+    ]);
     const finance = makeMe({
       global_permissions: [],
       business_units: [unit(BU.kopi, ['kopi.catalog.read', 'kopi.costs.read', 'kopi.inventory.approve', 'kopi.reports.read'])],
@@ -283,26 +293,54 @@ describe('navigationFor', () => {
         unit(BU.kopi, ['kopi.catalog.read', 'kopi.inventory.record', 'kopi.orders.read', 'kopi.orders.manage', 'kopi.cash.record']),
       ],
     });
-    // Sales/CS records stock but does not see the Kopi settings.
+    // Sales/CS sells at the cashier screen and records stock, but does not see the Kopi settings.
     expect(kopi(sales)).toEqual({
       href: '/kopi',
-      children: ['/kopi/products', '/kopi/items', '/kopi/receipts', '/kopi/production', '/kopi/stock-counts', '/kopi/waste'],
+      children: [
+        '/kopi/kasir',
+        '/kopi/orders',
+        '/kopi/refunds',
+        '/kopi/products',
+        '/kopi/items',
+        '/kopi/receipts',
+        '/kopi/production',
+        '/kopi/stock-counts',
+        '/kopi/waste',
+      ],
     });
     const finance = makeMe({
       global_permissions: [],
-      business_units: [unit(BU.kopi, ['kopi.catalog.read', 'kopi.costs.read', 'kopi.inventory.approve', 'kopi.reports.read'])],
+      business_units: [
+        unit(BU.kopi, ['kopi.catalog.read', 'kopi.costs.read', 'kopi.inventory.approve', 'kopi.orders.read', 'kopi.refunds.request', 'kopi.reports.read']),
+      ],
     });
-    expect(kopi(finance)).toEqual({ href: '/kopi', children: ['/kopi/products', '/kopi/items', '/kopi/stock-counts'] });
+    // Finance reads orders and asks for refunds, but takes no order.
+    expect(kopi(finance)).toEqual({
+      href: '/kopi',
+      children: ['/kopi/orders', '/kopi/refunds', '/kopi/products', '/kopi/items', '/kopi/stock-counts'],
+    });
     // The Administrator (and Marketing, Viewer) only read the catalogue.
     const administrator = makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['kopi.catalog.read'])] });
     expect(kopi(administrator)).toEqual({ href: '/kopi', children: ['/kopi/products', '/kopi/items'] });
     const owner = makeMe({
       global_permissions: [],
-      business_units: [unit(BU.kopi, ['kopi.catalog.read', 'kopi.catalog.manage', 'kopi.inventory.record', 'kopi.inventory.approve'])],
+      business_units: [
+        unit(BU.kopi, [
+          'kopi.catalog.read',
+          'kopi.catalog.manage',
+          'kopi.inventory.record',
+          'kopi.inventory.approve',
+          'kopi.orders.read',
+          'kopi.orders.manage',
+        ]),
+      ],
     });
     expect(kopi(owner)).toEqual({
       href: '/kopi',
       children: [
+        '/kopi/kasir',
+        '/kopi/orders',
+        '/kopi/refunds',
         '/kopi/products',
         '/kopi/items',
         '/kopi/receipts',
@@ -317,6 +355,18 @@ describe('navigationFor', () => {
     expect(kopi(elsewhere)).toBe('locked');
     expect(kopi(makeMe({ global_permissions: ['kopi.catalog.read'], business_units: [] }))).toBe('locked');
     expect(kopi(null)).toBe('locked');
+  });
+
+  it('makes Orders & Customers a shortcut to the Kopi orders for kopi.orders.read in a KOPI_RETAIL unit', () => {
+    const orders = (me: Me | null) => {
+      const entry = navigationFor(me).find((module) => module.key === 'orders');
+      return entry?.locked ? 'locked' : entry?.href;
+    };
+    expect(NAV_MODULES.find((module) => module.key === 'orders')?.href).toBe('/kopi/orders');
+    expect(orders(makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['kopi.orders.read'])] }))).toBe('/kopi/orders');
+    expect(orders(makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['kopi.catalog.read'])] }))).toBe('locked');
+    expect(orders(makeMe({ global_permissions: [], business_units: [unit(BU.client, ['kopi.orders.read'])] }))).toBe('locked');
+    expect(orders(null)).toBe('locked');
   });
 
   it('does not mutate the module definitions', () => {

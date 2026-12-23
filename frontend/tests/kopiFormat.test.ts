@@ -13,7 +13,9 @@ import {
   formatValue,
   isKopiQuantity,
   kopiUnitLabel,
+  orderLineLabel,
   recipeProblemText,
+  stockWarningText,
 } from '@/lib/kopiFormat';
 
 describe('kopi quantities and money', () => {
@@ -122,5 +124,55 @@ describe('kopi errors', () => {
     expect(describeKopiError(new ApiError(401, 'STEP_UP_REQUIRED', 'x', null, []))).toBe(
       'Masuk ulang dengan MFA terlebih dahulu (verifikasi terakhir lebih dari 15 menit lalu).',
     );
+  });
+});
+
+describe('kopi order texts', () => {
+  it('warns of a stock that an order would take below zero, in the base unit', () => {
+    expect(
+      stockWarningText({ item_id: 'x', item_code: 'SUSU_OAT', item_name: 'Susu Oat', base_unit: 'ML', after: '-120.000' }),
+    ).toBe('Stok Susu Oat akan negatif (\u2212120 ml)');
+  });
+
+  it('names an order line with its quantity and its options, as text', () => {
+    const line = {
+      quantity: 2,
+      product_name: 'Kopi Susu',
+      product_code: 'KOPI_SUSU',
+      options: [
+        { option_id: 'a', option_code: 'BESAR', option_name: 'Besar', group_name: 'Ukuran', add_on: '5000' },
+        { option_id: 'b', option_code: 'OAT', option_name: 'Susu oat', group_name: 'Susu', add_on: '6000' },
+      ],
+    };
+    expect(orderLineLabel(line)).toBe('2 \u00d7 Kopi Susu (Besar, Susu oat)');
+    expect(orderLineLabel({ ...line, options: [], product_name: null })).toBe('2 \u00d7 KOPI_SUSU');
+  });
+
+  it('explains the order, payment and refund refusals in Indonesian', () => {
+    const text = (code: string) => describeKopiError(new ApiError(409, code, 'server text', null, []));
+    expect(text('ORDER_TOTAL_CHANGED')).toBe('Harga berubah, periksa total baru bersama pelanggan lalu konfirmasi lagi.');
+    expect(text('DISCOUNT_ABOVE_POLICY')).toBe('Diskon di atas batas kebijakan menunggu persetujuan Owner.');
+    expect(text('OVERPAYMENT')).toBe('Jumlah bayar melebihi sisa tagihan pesanan.');
+    expect(text('REFUND_EXCEEDS_RECEIVED')).toBe('Refund melebihi uang yang diterima dikurangi refund lain pesanan ini.');
+    for (const code of [
+      'ORDER_DAY_PASSED',
+      'ORDER_CHANGED',
+      'ORDER_HAS_PAYMENTS',
+      'ORDER_NOT_PAYABLE',
+      'UNPAID_ORDER',
+      'PAY_LATER_NEEDS_CUSTOMER',
+      'PRODUCT_NOT_SELLABLE',
+      'OPTION_PRICE_MISSING',
+      'OPTION_SELECTION_INVALID',
+      'METHOD_NOT_FOR_CHANNEL',
+      'PAYMENT_NOT_REVERSIBLE',
+      'DISCOUNT_ALREADY_DECIDED',
+      'INVALID_ORDER_TRANSITION',
+      'INVALID_REFUND_TRANSITION',
+      'STALE_ORDER',
+    ]) {
+      expect(text(code), code).not.toContain('server text');
+      expect(text(code), code).not.toBe(describeKopiError(new ApiError(409, 'NOT_A_REAL_CODE', 'x', null, [])));
+    }
   });
 });

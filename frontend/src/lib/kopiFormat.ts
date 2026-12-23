@@ -4,15 +4,24 @@ import { visibleText } from './safeText';
 import { own } from './studioFormat';
 import type {
   KopiBaseUnit,
+  KopiCancelStock,
   KopiChannelKind,
   KopiCountStatus,
+  KopiDiscountKind,
   KopiGroupRule,
   KopiItemKind,
+  KopiOrderLine,
+  KopiOrderStatus,
+  KopiPaymentMethod,
+  KopiPaymentRecordStatus,
   KopiPaymentSource,
+  KopiPaymentStatus,
   KopiProductKind,
   KopiRecipePurpose,
   KopiRecipeStatus,
   KopiRecordStatus,
+  KopiRefundStatus,
+  KopiStockWarning,
 } from './types';
 
 /**
@@ -218,6 +227,88 @@ const MOVEMENT_LABELS: Record<string, string> = {
   PEMBALIKAN: 'Pembalikan',
 };
 
+// ------------------------------------------------------------------------------------------------ orders
+export const ORDER_STATUS_LABELS: Record<KopiOrderStatus, string> = {
+  DRAFT: 'Draf',
+  MENUNGGU_DISKON: 'Menunggu diskon',
+  DIKONFIRMASI: 'Dikonfirmasi',
+  SELESAI: 'Selesai',
+  DIBATALKAN: 'Dibatalkan',
+};
+
+export const ORDER_STATUS_TONES: Record<KopiOrderStatus, Tone> = {
+  DRAFT: 'neutral',
+  MENUNGGU_DISKON: 'warning',
+  DIKONFIRMASI: 'info',
+  SELESAI: 'success',
+  DIBATALKAN: 'danger',
+};
+
+export const PAYMENT_STATUS_LABELS: Record<KopiPaymentStatus, string> = {
+  BELUM_BAYAR: 'Belum lunas',
+  LUNAS: 'Lunas',
+  REFUND_SEBAGIAN: 'Refund sebagian',
+  REFUND_PENUH: 'Refund penuh',
+};
+
+export const PAYMENT_STATUS_TONES: Record<KopiPaymentStatus, Tone> = {
+  BELUM_BAYAR: 'warning',
+  LUNAS: 'success',
+  REFUND_SEBAGIAN: 'info',
+  REFUND_PENUH: 'neutral',
+};
+
+export const PAYMENT_METHOD_LABELS: Record<KopiPaymentMethod, string> = {
+  TUNAI: 'Tunai',
+  QRIS: 'QRIS',
+  TRANSFER: 'Transfer',
+  MARKETPLACE: 'Marketplace',
+};
+
+/** Methods whose payment needs a reference (docs/phase-5/DESIGN.md section 5.4). */
+export const REFERENCE_METHODS: ReadonlySet<KopiPaymentMethod> = new Set(['QRIS', 'TRANSFER']);
+
+export const PAYMENT_RECORD_LABELS: Record<KopiPaymentRecordStatus, string> = { TERCATAT: 'Tercatat', DIBALIK: 'Dibalik' };
+
+export const REFUND_STATUS_LABELS: Record<KopiRefundStatus, string> = {
+  REQUESTED: 'Menunggu persetujuan',
+  APPROVED: 'Disetujui, belum dibayar',
+  REJECTED: 'Ditolak',
+  COMPLETED: 'Selesai dibayar',
+  CANCELLED: 'Dibatalkan',
+};
+
+export const REFUND_STATUS_TONES: Record<KopiRefundStatus, Tone> = {
+  REQUESTED: 'warning',
+  APPROVED: 'info',
+  REJECTED: 'danger',
+  COMPLETED: 'success',
+  CANCELLED: 'neutral',
+};
+
+export const DISCOUNT_KIND_LABELS: Record<KopiDiscountKind, string> = { NONE: 'Tanpa diskon', PERSEN: 'Persen (%)', RUPIAH: 'Rupiah' };
+
+export const CANCEL_STOCK_LABELS: Record<KopiCancelStock, string> = {
+  BELUM_DIBUAT: 'Belum dibuat (stok kembali)',
+  SUDAH_DIBUAT: 'Sudah dibuat (dicatat sebagai waste pesanan batal)',
+};
+
+/** "Stok Susu Oat akan negatif (−120 ml)": an item the order would take below zero. */
+export function stockWarningText(warning: KopiStockWarning): string {
+  return `Stok ${visibleText(warning.item_name)} akan negatif (${formatQuantity(warning.after, warning.base_unit)})`;
+}
+
+/** "2 × Kopi Susu (Besar, Susu oat)": names and codes are shown as text, the product code when it has no name. */
+export function orderLineLabel(
+  line: Pick<KopiOrderLine, 'quantity' | 'product_name' | 'product_code'> & {
+    options: readonly Pick<KopiOrderLine['options'][number], 'option_name' | 'option_code'>[];
+  },
+): string {
+  const name = visibleText(line.product_name ?? line.product_code ?? 'Produk');
+  const options = line.options.map((option) => visibleText(option.option_name ?? option.option_code ?? '')).filter(Boolean);
+  return `${line.quantity} \u00d7 ${name}${options.length > 0 ? ` (${options.join(', ')})` : ''}`;
+}
+
 /** A stock movement kind in Indonesian; an unknown kind is shown as text. */
 export function movementLabel(kind: string): string {
   return own(MOVEMENT_LABELS, kind) ?? visibleText(kind);
@@ -297,6 +388,26 @@ const KOPI_ERRORS: Record<string, string> = {
   UNKNOWN_OPTION_CODE: 'Tambahan harga menyebut pilihan yang tidak ada di resep aktif atau draf produk ini.',
   CODE_RESERVED: 'Awalan PJ_ dipakai untuk barang produk jadi.',
   OPTIONS_NOT_ALLOWED: 'Resep produksi tidak punya grup pilihan.',
+  // Milestone 2: orders, payments and refunds.
+  ORDER_TOTAL_CHANGED: 'Harga berubah, periksa total baru bersama pelanggan lalu konfirmasi lagi.',
+  DISCOUNT_ABOVE_POLICY: 'Diskon di atas batas kebijakan menunggu persetujuan Owner.',
+  ORDER_DAY_PASSED: 'Hari usaha pesanan ini sudah lewat. Batalkan lalu buat pesanan baru.',
+  ORDER_CHANGED: 'Pesanan berubah setelah Anda membukanya. Muat ulang lalu periksa diskon dan totalnya lagi.',
+  STALE_ORDER: 'Pesanan ini diubah di layar lain. Muat ulang untuk melihat isinya sekarang.',
+  ORDER_HAS_PAYMENTS: 'Pesanan ini sudah punya pembayaran. Balik pembayarannya dulu, atau ajukan refund.',
+  ORDER_NOT_PAYABLE: 'Pembayaran hanya dicatat untuk pesanan yang sudah dikonfirmasi atau selesai.',
+  UNPAID_ORDER: 'Pesanan belum lunas. Catat pembayarannya, atau tandai bayar nanti dengan pelanggan tercatat.',
+  PAY_LATER_NEEDS_CUSTOMER: 'Bayar nanti memerlukan pelanggan tercatat.',
+  PRODUCT_NOT_SELLABLE: 'Produk ini belum bisa dijual di kanal ini (belum ada resep aktif atau harga).',
+  OPTION_PRICE_MISSING: 'Harga tambahan untuk pilihan ini belum diterbitkan. Minta Owner menerbitkannya.',
+  OPTION_SELECTION_INVALID: 'Pilihan produk tidak lengkap atau sudah tidak berlaku. Pilih ulang produknya.',
+  METHOD_NOT_FOR_CHANNEL: 'Metode Marketplace hanya untuk kanal marketplace, dan kanal marketplace dibayar lewat Marketplace.',
+  OVERPAYMENT: 'Jumlah bayar melebihi sisa tagihan pesanan.',
+  PAYMENT_NOT_REVERSIBLE: 'Pembayaran ini tidak bisa dibalik (sudah dibalik, atau uangnya masih menanggung refund).',
+  REFUND_EXCEEDS_RECEIVED: 'Refund melebihi uang yang diterima dikurangi refund lain pesanan ini.',
+  DISCOUNT_ALREADY_DECIDED: 'Diskon pesanan ini sudah diputuskan.',
+  INVALID_ORDER_TRANSITION: 'Pesanan dalam status ini tidak bisa diproses begitu. Muat ulang untuk melihat statusnya.',
+  INVALID_REFUND_TRANSITION: 'Refund dalam status ini tidak bisa diproses begitu. Muat ulang untuk melihat statusnya.',
 };
 
 /** Fixed Indonesian message for a Kopi refusal; never echoes server-provided text. */

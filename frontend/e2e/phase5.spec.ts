@@ -13,6 +13,13 @@ import { signIn } from './support';
  * naming the cost per base unit, then a syrup batch and a bottle batch, and submits a stock count. Finance, who
  * cannot record any of it, approves the count with a fresh MFA, and the stock card shows the adjustment.
  *
+ * Milestone 2, at the cashier screen: Sales/CS takes a direct order of 2 × Kopi Susu (Besar, Susu oat) and a Kopi
+ * Botol 1L, priced by the API at Rp 151.000 and paid in cash; a Pesan antar order with the channel's promo paid
+ * through the marketplace; an order with a 20 % discount, above the policy, that waits for the Owner; and a
+ * confirmed order cancelled "belum dibuat", which puts its stock back. Sales/CS asks for a refund on the first
+ * order; the Owner approves the discount and the refund with a fresh MFA; Sales/CS confirms the discounted order
+ * and records the refund as paid out.
+ *
  * The dev stack keeps its database between runs, so every code carries this run's suffix.
  */
 
@@ -34,6 +41,8 @@ interface Created {
 const ids: Record<string, string> = {};
 let unitId = '';
 let countId = '';
+/** Orders of milestone 2: the paid direct order (refunded later) and the order waiting for its discount. */
+const orders = { paid: '', paidNumber: '', discounted: '' };
 
 /** An id the Owner's test recorded; a missing one is a failure of that test, not of this one. */
 function idOf(name: string): string {
@@ -206,10 +215,22 @@ test('The Owner sets the cutoff and the channels, and builds the catalog and its
   await page.getByLabel(`Harga ${PESAN_ANTAR} (Rp, opsional)`).fill('26000');
   await page.getByLabel('Tambahan BESAR (Rp)').fill('5000');
   await page.getByLabel('Tambahan EXTRA_SHOT (Rp)').fill('5000');
+  await page.getByLabel('Tambahan OAT (Rp)').fill('6000');
   await page.getByRole('button', { name: 'Terbitkan harga' }).click();
   await expect(page.getByTestId('kopi-current-price')).toContainText('Rp 22.000');
   // The Owner holds kopi.costs.read: the HPP of the active recipe is computed by the API.
   await expect(page.getByTestId('kopi-recipe-cost')).toContainText('HPP per unit');
+
+  // For milestone 2: the bottle's price, and a 10 % promo on Pesan antar for today's business day.
+  await created<Created>(page, `${KOPI}/products/${botol.id}/prices`, { base_price: '85000', channel_prices: [], option_add_ons: [] });
+  const settings = await api<{ business_date: string }>(page, 'GET', `${KOPI}/settings?business_unit_id=${unitId}`);
+  const channels = await api<{ items: { id: string; code: string }[] }>(page, 'GET', `${KOPI}/channels?business_unit_id=${unitId}`);
+  const pesanAntarId = channels.body.items.find((channel) => channel.code === code('PESAN_ANTAR'))!.id;
+  await created<Created>(page, `${KOPI}/channels/${pesanAntarId}/promos`, {
+    promo_percent: 10,
+    starts_on: settings.body.business_date,
+    ends_on: settings.body.business_date,
+  });
 });
 
 test('Sales/CS records a receipt after the second confirmation, two batches and a stock count', async ({ page }) => {
@@ -297,3 +318,171 @@ test('Finance approves the count with a fresh MFA and the stock card shows the a
   await expect(page.getByTestId('kopi-item-balance')).toContainText('9.300 ml');
   await expect(page.locator('[data-testid="kopi-movement"][data-kind="PENYESUAIAN"]')).toContainText('\u2212100 ml');
 });
+
+// ---------------------------------------------------------------------------------------------- milestone 2
+function productButton(page: Page, name: string) {
+  return page.getByTestId('kopi-product-grid').getByRole('button', { name: new RegExp(`^${name} ${SFX}`) });
+}
+
+/** Taps a product with options, picks the given choices (the defaults stay for the rest) and adds it. */
+async function addWithOptions(page: Page, name: string, choices: RegExp[] = []) {
+  await productButton(page, name).click();
+  const panel = page.getByTestId('kopi-option-panel');
+  for (const choice of choices) {
+    await panel.getByRole('radio', { name: choice }).check();
+  }
+  await panel.getByRole('button', { name: 'Tambah ke pesanan' }).click();
+  await expect(panel).toHaveCount(0);
+}
+
+/** The draft the screen created, named in the address so a reloaded tablet carries on with it. */
+async function draftId(page: Page): Promise<string> {
+  await page.waitForURL(/[?&]order=[0-9a-f-]{36}/);
+  return new URL(page.url()).searchParams.get('order')!;
+}
+
+async function confirmOrder(page: Page): Promise<string> {
+  await page.getByRole('button', { name: 'Konfirmasi' }).click();
+  const number = page.getByTestId('kopi-order-number');
+  await expect(number).toHaveText(/^PSN\//);
+  return (await number.textContent())!;
+}
+
+async function payAndFinish(page: Page, method: 'Tunai' | 'Marketplace', amount: string) {
+  const bar = page.getByTestId('kopi-payment-bar');
+  await bar.getByRole('button', { name: method }).click();
+  await expect(bar.getByLabel('Jumlah (Rp)')).toHaveValue(amount);
+  await bar.getByRole('button', { name: 'Catat pembayaran' }).click();
+  await expect(bar.getByText('Lunas', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Tandai selesai' }).click();
+  await expect(page.getByText(/^Pesanan PSN\/.+ selesai\.$/)).toBeVisible();
+}
+
+async function onHand(page: Page, itemId: string): Promise<number> {
+  const stock = await api<{ items: { item_id: string; on_hand: string }[] }>(page, 'GET', `${KOPI}/stock?business_unit_id=${unitId}`);
+  return Number(stock.body.items.find((row) => row.item_id === itemId)!.on_hand);
+}
+
+test('Sales/CS takes orders at the cashier screen and asks for a refund', async ({ page }) => {
+  test.setTimeout(240_000);
+  expect(unitId).not.toBe('');
+  await signIn(page, 'kasir@kbt.test', 'Kasir Demo');
+  await page.goto('/kopi/kasir');
+  await expect(page.getByRole('heading', { name: 'Kasir' })).toBeVisible();
+  await expect(mainNav(page).getByRole('link', { name: 'Kasir' })).toBeVisible();
+  const channel = page.getByLabel('Kanal', { exact: true });
+
+  // 1. Direct: 2 × Kopi Susu (Besar, Susu oat) and a Kopi Botol 1L; the API prices it at Rp 151.000.
+  await channel.selectOption({ label: `Langsung ${SFX}` });
+  await addWithOptions(page, 'Kopi Susu', [/^Besar/, /^Susu oat/]);
+  orders.paid = await draftId(page);
+  await page.getByRole('button', { name: new RegExp(`^Tambah 1 \u00d7 Kopi Susu ${SFX}`) }).click();
+  await productButton(page, 'Kopi Botol 1L').click();
+  await expect(page.getByTestId('kopi-order-total')).toHaveText('Rp 151.000');
+  // No oat milk was ever received: the order still goes through, with a warning.
+  await expect(page.getByTestId('kopi-stock-warnings')).toContainText('akan negatif (\u2212300 ml)');
+  orders.paidNumber = await confirmOrder(page);
+  await payAndFinish(page, 'Tunai', '151.000');
+
+  // 2. Pesan antar: its own price (Rp 26.000), the 10 % promo and the platform fee, paid through the marketplace.
+  await channel.selectOption({ label: PESAN_ANTAR });
+  await addWithOptions(page, 'Kopi Susu');
+  const totals = page.getByTestId('kopi-order-totals');
+  await expect(page.getByTestId('kopi-order-total')).toHaveText('Rp 23.400');
+  await expect(totals).toContainText('Promo kanal 10%');
+  await expect(totals).toContainText('Potongan platform 20%');
+  await confirmOrder(page);
+  await expect(page.getByTestId('kopi-payment-bar').getByRole('button', { name: 'Tunai' })).toHaveCount(0);
+  await payAndFinish(page, 'Marketplace', '23.400');
+
+  // 3. A 20 % discount is above the policy (10 %): the order waits for the Owner; the cashier moves on.
+  await channel.selectOption({ label: `Langsung ${SFX}` });
+  await addWithOptions(page, 'Kopi Susu');
+  orders.discounted = await draftId(page);
+  await expect(page.getByTestId('kopi-order-total')).toHaveText('Rp 22.000');
+  await page.getByLabel('Diskon', { exact: true }).selectOption('PERSEN');
+  await page.getByLabel('Nilai diskon (%)').fill('20');
+  await page.getByRole('button', { name: 'Terapkan diskon' }).click();
+  await expect(page.getByText('Menunggu persetujuan diskon Owner')).toBeVisible();
+  await expect(page.getByTestId('kopi-order-total')).toHaveText('Rp 17.600');
+  await expect(page.getByRole('button', { name: 'Konfirmasi' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Tunda, pesanan baru' }).click();
+  await expect(page.getByText('Draf disimpan; buka lagi dari daftar Pesanan.')).toBeVisible();
+
+  // 4. A confirmed order cancelled before it was made puts its stock back.
+  await channel.selectOption({ label: `Langsung ${SFX}` });
+  await addWithOptions(page, 'Kopi Susu');
+  await expect(page.getByTestId('kopi-order-total')).toHaveText('Rp 22.000');
+  const before = await onHand(page, idOf('SUSU_SAPI'));
+  await confirmOrder(page);
+  expect(await onHand(page, idOf('SUSU_SAPI'))).toBe(before - 150);
+  await page.getByRole('button', { name: 'Batalkan pesanan' }).click();
+  const cancel = page.getByTestId('kopi-cancel-order-dialog');
+  await cancel.getByLabel('Alasan pembatalan').fill('Pelanggan tidak jadi');
+  await cancel.getByRole('radio', { name: /^Belum dibuat/ }).check();
+  await cancel.getByRole('button', { name: 'Batalkan pesanan' }).click();
+  await expect(page.getByText('Pesanan dibatalkan.')).toBeVisible();
+  expect(await onHand(page, idOf('SUSU_SAPI'))).toBe(before);
+
+  // 5. A refund on the paid order waits for the Owner.
+  await page.goto(`/kopi/orders/${orders.paid}`);
+  await expect(page.getByRole('heading', { name: orders.paidNumber })).toBeVisible();
+  // Sales/CS sees no HPP.
+  await expect(page.getByRole('columnheader', { name: 'HPP' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Minta refund' }).click();
+  const refund = page.getByTestId('kopi-refund-dialog');
+  await expect(refund).toContainText('Bisa direfund: Rp 151.000');
+  await refund.getByLabel('Jumlah refund (Rp)').fill('33.000');
+  await refund.getByLabel('Alasan').fill('Satu minuman tumpah');
+  await refund.getByRole('button', { name: 'Kirim permintaan' }).click();
+  await expect(page.getByText('Refund diminta; menunggu persetujuan Owner.')).toBeVisible();
+  await expect(page.getByTestId('kopi-refund-row')).toContainText('Menunggu persetujuan');
+});
+
+test('The Owner approves the discount and the refund with a fresh MFA', async ({ page }) => {
+  test.setTimeout(120_000);
+  expect(orders.discounted).not.toBe('');
+  await signIn(page, 'owner@kbt.test', 'Owner Demo');
+
+  await page.goto(`/kopi/orders/${orders.discounted}`);
+  await page.getByRole('button', { name: 'Putuskan diskon' }).click();
+  const decision = page.getByTestId('kopi-discount-dialog');
+  await expect(decision.getByRole('button', { name: 'Batal' })).toBeFocused();
+  await expect(decision).toContainText('Diskon 20%');
+  await expect(decision).toContainText('Rp 4.400');
+  await expect(decision).toContainText('Rp 17.600');
+  await decision.getByRole('button', { name: 'Setujui diskon' }).click();
+  await expect(page.getByText('Diskon disetujui Owner.')).toBeVisible();
+
+  await page.goto('/kopi/refunds');
+  const row = page.getByTestId('kopi-refund-row').filter({ hasText: orders.paidNumber });
+  await expect(row).toContainText('Rp 33.000');
+  const approved = page.waitForResponse((r) => r.request().method() === 'POST' && /\/refunds\/[0-9a-f-]{36}\/approve$/.test(new URL(r.url()).pathname));
+  await row.getByRole('button', { name: 'Setujui refund' }).click();
+  expect((await approved).status()).toBe(200);
+  await page.getByLabel('Status').selectOption('APPROVED');
+  await expect(row).toContainText('Disetujui, belum dibayar');
+});
+
+test('Sales/CS confirms the approved discount and records the refund as paid out', async ({ page }) => {
+  test.setTimeout(120_000);
+  expect(orders.discounted).not.toBe('');
+  await signIn(page, 'kasir@kbt.test', 'Kasir Demo');
+
+  await page.goto(`/kopi/kasir?order=${orders.discounted}`);
+  await expect(page.getByText('Diskon disetujui Owner. Pesanan bisa dikonfirmasi.')).toBeVisible();
+  await expect(page.getByTestId('kopi-order-total')).toHaveText('Rp 17.600');
+  await confirmOrder(page);
+  await payAndFinish(page, 'Tunai', '17.600');
+
+  await page.goto('/kopi/refunds');
+  await page.getByLabel('Status').selectOption('APPROVED');
+  const row = page.getByTestId('kopi-refund-row').filter({ hasText: orders.paidNumber });
+  await row.getByRole('button', { name: 'Sudah dibayar' }).click();
+  const completed = page.waitForResponse((r) => r.request().method() === 'POST' && /\/refunds\/[0-9a-f-]{36}\/complete$/.test(new URL(r.url()).pathname));
+  await row.getByRole('button', { name: 'Catat sudah dibayar' }).click();
+  expect((await completed).status()).toBe(200);
+  await page.getByLabel('Status').selectOption('COMPLETED');
+  await expect(row).toContainText('Selesai dibayar');
+});
+

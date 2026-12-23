@@ -1,10 +1,17 @@
 import type {
   KopiChannel,
+  KopiCustomer,
   KopiItem,
+  KopiMenu,
+  KopiMenuProduct,
+  KopiOrder,
+  KopiOrderLine,
+  KopiPayment,
   KopiPrice,
   KopiProduct,
   KopiRecipe,
   KopiRecipeCost,
+  KopiRefund,
   KopiStockCount,
   KopiStockRow,
   Me,
@@ -301,4 +308,221 @@ export function stockCountFixture(overrides: Partial<KopiStockCount> = {}): Kopi
     ],
     ...overrides,
   };
+}
+
+// ---------------------------------------------------------------------------------------------- milestone 2
+export const LANGSUNG_ID = '40000000-0000-4000-8000-000000000002';
+export const ORDER_ID = '70000000-0000-4000-8000-000000000001';
+export const PAYMENT_ID = '71000000-0000-4000-8000-000000000001';
+export const REFUND_ID = '72000000-0000-4000-8000-000000000001';
+export const CUSTOMER_ID = '73000000-0000-4000-8000-000000000001';
+export const BOTTLE_ID = '20000000-0000-4000-8000-000000000002';
+export const OPTION_IDS = {
+  reguler: '60000000-0000-4000-8000-000000000001',
+  besar: '60000000-0000-4000-8000-000000000002',
+  sapi: '60000000-0000-4000-8000-000000000003',
+  oat: '60000000-0000-4000-8000-000000000004',
+  shot: '60000000-0000-4000-8000-000000000005',
+} as const;
+
+export const langsung = (): KopiChannel => channelFixture({ id: LANGSUNG_ID, code: 'LANGSUNG', name: 'Langsung', kind: 'LANGSUNG', fee_percent: '0.00' });
+
+export function menuFixture(products?: KopiMenuProduct[]): KopiMenu {
+  return {
+    business_unit_id: BU.kopi.id,
+    channel_id: LANGSUNG_ID,
+    products: products ?? [
+      {
+        id: PRODUCT_ID,
+        code: 'KOPI_SUSU',
+        name: 'Kopi Susu',
+        kind: 'RACIK',
+        unit_price: '22000',
+        sellable: true,
+        on_hand: null,
+        groups: [
+          { code: 'UKURAN', name: 'Ukuran', rule: 'PILIH_SATU', max_select: 1, options: [
+            { id: OPTION_IDS.reguler, code: 'REGULER', name: 'Reguler', is_default: true, add_on: null },
+            { id: OPTION_IDS.besar, code: 'BESAR', name: 'Besar', is_default: false, add_on: '5000' },
+          ] },
+          { code: 'SUSU', name: 'Susu', rule: 'PILIH_SATU', max_select: 1, options: [
+            { id: OPTION_IDS.sapi, code: 'SAPI', name: 'Susu sapi', is_default: true, add_on: null },
+            { id: OPTION_IDS.oat, code: 'OAT', name: 'Susu oat', is_default: false, add_on: '6000' },
+          ] },
+          { code: 'TAMBAHAN', name: 'Tambahan', rule: 'TAMBAHAN', max_select: 1, options: [
+            { id: OPTION_IDS.shot, code: 'EXTRA_SHOT', name: 'Extra shot', is_default: false, add_on: '5000' },
+          ] },
+        ],
+      },
+      { id: BOTTLE_ID, code: 'KOPI_BOTOL_1L', name: 'Kopi Botol 1L', kind: 'STOK', unit_price: '85000', sellable: true, on_hand: '12.000', groups: [] },
+    ],
+  };
+}
+
+export function orderLineFixture(overrides: Partial<KopiOrderLine> = {}): KopiOrderLine {
+  return {
+    id: null,
+    line_no: 1,
+    product_id: PRODUCT_ID,
+    product_code: 'KOPI_SUSU',
+    product_name: 'Kopi Susu',
+    product_kind: 'RACIK',
+    quantity: 2,
+    options: [
+      { option_id: OPTION_IDS.besar, option_code: 'BESAR', option_name: 'Besar', group_name: 'Ukuran', add_on: '5000' },
+      { option_id: OPTION_IDS.oat, option_code: 'OAT', option_name: 'Susu oat', group_name: 'Susu', add_on: '6000' },
+    ],
+    unit_price: '33000',
+    line_total: '66000',
+    line_promo: '0',
+    line_discount: '0',
+    line_net: '66000',
+    line_fee: '0',
+    hpp_unit: null,
+    hpp_total: null,
+    ...overrides,
+  };
+}
+
+const bottleLine = () =>
+  orderLineFixture({
+    line_no: 2,
+    product_id: BOTTLE_ID,
+    product_code: 'KOPI_BOTOL_1L',
+    product_name: 'Kopi Botol 1L',
+    product_kind: 'STOK',
+    quantity: 1,
+    options: [],
+    unit_price: '85000',
+    line_total: '85000',
+    line_net: '85000',
+  });
+
+/** A priced draft: 2 × Kopi Susu (Besar, Susu oat) and a Kopi Botol 1L, Rp 151.000 on the direct channel. */
+export function orderFixture(overrides: Partial<KopiOrder> = {}): KopiOrder {
+  return {
+    id: ORDER_ID,
+    business_unit_id: BU.kopi.id,
+    number: null,
+    business_date: '2026-12-20',
+    status: 'DRAFT',
+    channel_id: LANGSUNG_ID,
+    customer_id: null,
+    customer_name: null,
+    pay_later: false,
+    discount: { kind: 'NONE', value: '0' },
+    note: null,
+    is_preview: true,
+    pricing_error: null,
+    lines: [orderLineFixture(), bottleLine()],
+    totals: { subtotal: '151000', promo_percent: null, promo: '0', discount: '0', total: '151000', fee_percent: '0.00', platform_fee: '0', hpp_total: null },
+    needs_discount_approval: false,
+    payload_hash: 'a'.repeat(64),
+    stock_warnings: [],
+    discount_decision: null,
+    money: { received: '0', refunded: '0', remaining: null, refundable: '0', status: 'BELUM_BAYAR' },
+    payments: [],
+    created_by: KASIR_ID,
+    created_at: STAMP,
+    confirmed_by: null,
+    confirmed_at: null,
+    fulfilled_at: null,
+    cancelled_at: null,
+    cancel_reason: null,
+    cancel_stock: null,
+    updated_at: STAMP,
+    version: 1,
+    ...overrides,
+  };
+}
+
+/** The same order once confirmed: numbered, priced for good, nothing paid yet. */
+export function confirmedOrderFixture(overrides: Partial<KopiOrder> = {}): KopiOrder {
+  return orderFixture({
+    number: 'PSN/20261220/0001',
+    status: 'DIKONFIRMASI',
+    is_preview: false,
+    payload_hash: null,
+    confirmed_by: KASIR_ID,
+    confirmed_at: STAMP,
+    money: { received: '0', refunded: '0', remaining: '151000', refundable: '0', status: 'BELUM_BAYAR' },
+    version: 2,
+    ...overrides,
+  });
+}
+
+export function paymentFixture(overrides: Partial<KopiPayment> = {}): KopiPayment {
+  return {
+    id: PAYMENT_ID,
+    order_id: ORDER_ID,
+    business_date: '2026-12-20',
+    method: 'TUNAI',
+    amount: '151000',
+    reference: null,
+    status: 'TERCATAT',
+    recorded_by: KASIR_ID,
+    recorded_at: STAMP,
+    reversed_by: null,
+    reversed_at: null,
+    reverse_reason: null,
+    ...overrides,
+  };
+}
+
+/** The confirmed order paid in full in cash. */
+export function paidOrderFixture(overrides: Partial<KopiOrder> = {}): KopiOrder {
+  return confirmedOrderFixture({
+    money: { received: '151000', refunded: '0', remaining: '0', refundable: '151000', status: 'LUNAS' },
+    payments: [paymentFixture()],
+    version: 3,
+    ...overrides,
+  });
+}
+
+export function customerFixture(overrides: Partial<KopiCustomer> = {}): KopiCustomer {
+  return {
+    id: CUSTOMER_ID,
+    business_unit_id: BU.kopi.id,
+    name: 'Kantor Sebelah',
+    phone: '0812 3456 789',
+    status: 'ACTIVE',
+    created_at: STAMP,
+    updated_at: STAMP,
+    version: 1,
+    ...overrides,
+  };
+}
+
+export function refundFixture(overrides: Partial<KopiRefund> = {}): KopiRefund {
+  return {
+    id: REFUND_ID,
+    business_unit_id: BU.kopi.id,
+    order_id: ORDER_ID,
+    order_number: 'PSN/20261220/0001',
+    amount: '33000',
+    method: 'TUNAI',
+    reason: 'Minuman tumpah',
+    status: 'REQUESTED',
+    requested_by: KASIR_ID,
+    requested_at: STAMP,
+    decided_by: null,
+    decided_at: null,
+    decision_reason: null,
+    own_request: false,
+    completed_by: null,
+    completed_at: null,
+    completed_business_date: null,
+    reference: null,
+    cancelled_by: null,
+    cancelled_at: null,
+    cancel_reason: null,
+    version: 1,
+    ...overrides,
+  };
+}
+
+
+/** The body of GET /kopi/refunds and GET /kopi/orders/{id}/refunds. */
+export function refundListBody(refunds: KopiRefund[]) {
+  return { refunds };
 }

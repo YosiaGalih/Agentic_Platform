@@ -158,6 +158,24 @@ export const NAV_MODULES: readonly NavModule[] = [
     requires: { kopiUnitAnyOf: [PERMISSIONS.kopiCatalogRead] },
     children: [
       {
+        key: 'kopi-kasir',
+        label: 'Kasir',
+        href: '/kopi/kasir',
+        requires: { kopiUnitAnyOf: [PERMISSIONS.kopiOrdersManage] },
+      },
+      {
+        key: 'kopi-orders',
+        label: 'Pesanan',
+        href: '/kopi/orders',
+        requires: { kopiUnitAnyOf: [PERMISSIONS.kopiOrdersRead] },
+      },
+      {
+        key: 'kopi-refunds',
+        label: 'Refund Kopi',
+        href: '/kopi/refunds',
+        requires: { kopiUnitAnyOf: [PERMISSIONS.kopiOrdersRead] },
+      },
+      {
         key: 'kopi-products',
         label: 'Produk & Harga',
         href: '/kopi/products',
@@ -202,9 +220,16 @@ export const NAV_MODULES: readonly NavModule[] = [
     ],
   },
   // docs/phase-5/IMPLEMENTATION_PLAN.md decision 15: marketing is Phase 6; orders, finance and reports become
-  // shortcuts to the Kopi pages once those pages exist (Tasks 11 and 14), until then they are listed as being built.
+  // shortcuts to the Kopi pages once those pages exist (orders in Task 11, finance and reports in Task 14), until
+  // then they are listed as being built.
   { key: 'marketing', label: 'Marketing & Social Media', phase: 6 },
-  { key: 'orders', label: 'Orders & Customers', phase: 5 },
+  {
+    key: 'orders',
+    label: 'Orders & Customers',
+    href: '/kopi/orders',
+    phase: 5,
+    requires: { kopiUnitAnyOf: [PERMISSIONS.kopiOrdersRead] },
+  },
   { key: 'finance', label: 'Sales & Finance', phase: 5 },
   { key: 'reports', label: 'Reports & Analytics', phase: 5 },
   {
