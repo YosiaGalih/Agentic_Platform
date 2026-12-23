@@ -56,6 +56,7 @@ from app.domains.kopi.channels import ChannelService
 from app.domains.kopi.customers import CustomerService
 from app.domains.kopi.day_close import DayCloseService
 from app.domains.kopi.discounts import DiscountService
+from app.domains.kopi.drafts import KopiDraftService
 from app.domains.kopi.inventory import StockService
 from app.domains.kopi.menu import MenuService
 from app.domains.kopi.orders import OrderService
@@ -161,6 +162,7 @@ class Services:
     kopi_day_closes: DayCloseService
     kopi_payouts: PayoutService
     kopi_reports: KopiReportService
+    kopi_drafts: KopiDraftService
 
     @classmethod
     def build(
@@ -360,6 +362,7 @@ class Services:
             ),
             kopi_payouts=PayoutService(authorizer=authorizer, clock=clock),
             kopi_reports=KopiReportService(authorizer=authorizer, clock=clock),
+            kopi_drafts=KopiDraftService(authorizer=authorizer, clock=clock),
         )
 
     async def aclose(self) -> None:

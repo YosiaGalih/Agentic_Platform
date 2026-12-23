@@ -47,7 +47,8 @@ _MAGNITUDE = r"(?:juta|jt|ribu|rb|miliar|milyar|triliun)(?![a-z])"
 _NUMBER_WORD = (
     r"\b(?:satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh|sebelas|belas|puluh|ratus|seratus|se)"
 )
-_MONEY = re.compile(
+# Public: the Kopi daily summary filter refuses the same amounts (kopi/placeholders.py).
+MONEY_PATTERN = re.compile(
     "|".join(
         (
             r"(?<![a-z])(?:rp|idr|usd|sgd|eur|rupiah)(?![a-z])|[$\u20ac\u00a3\u00a5]",  # any currency
@@ -118,7 +119,7 @@ def _check(text: str, *, max_length: int, multi_line: bool, placeholders: bool) 
         _check_placeholders(value)
     rest = _PLACEHOLDER.sub(" ", value)
     if (
-        _MONEY.search(rest)
+        MONEY_PATTERN.search(rest)
         or _has_long_number(rest, MESSAGE_LONG_NUMBER if placeholders else INTAKE_LONG_NUMBER)
         or (placeholders and _MESSAGE_ONLY.search(rest))
     ):

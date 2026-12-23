@@ -2674,3 +2674,46 @@ export interface KopiCards {
   pending_stock_counts: number | null;
   pending_refunds: number | null;
 }
+
+// ------------------------------------------------------------------------------- Phase 5: Kopi agent drafts
+// docs/phase-5/DESIGN.md section 10. `content` is untrusted model output (codes, percentages, a price, a text
+// with placeholders), shown as text. Every figure comes from `POST /kopi-drafts/{id}/fill`, never from the model.
+
+export type KopiDraftKind = 'HPP_PREVIEW' | 'DAILY_SUMMARY';
+
+export interface KopiDraft {
+  id: string;
+  kind: KopiDraftKind;
+  business_date: string;
+  content: Record<string, unknown>;
+  created_by_run_id: string;
+  created_at: string;
+}
+
+/** One channel of a preview: whole-rupiah prices, 4-place margins, a 2-place fee; null when unknown. */
+export interface KopiPreviewChannel {
+  code: string;
+  name: string;
+  fee_percent: string | null;
+  price_now: string | null;
+  price_new: string | null;
+  margin_now: string | null;
+  margin_new: string | null;
+}
+
+export interface KopiPreview {
+  product: { code: string; name: string; kind: KopiProductKind };
+  options: { code: string; name: string; group: string }[];
+  cost_changes: { item_code: string; item_name: string; percent: number }[];
+  new_price: string | null;
+  current_hpp: string;
+  what_if_hpp: string;
+  channels: KopiPreviewChannel[];
+  computed_at: string;
+}
+
+export interface KopiFilledDraft {
+  kind: KopiDraftKind;
+  preview: KopiPreview | null;
+  summary: FilledDraft | null;
+}

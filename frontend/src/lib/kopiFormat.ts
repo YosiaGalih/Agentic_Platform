@@ -465,6 +465,9 @@ const KOPI_ERRORS: Record<string, string> = {
   NOT_A_MARKETPLACE_CHANNEL: 'Pencairan hanya dicatat untuk kanal marketplace.',
   PAYOUT_PERIOD_OVERLAP: 'Kanal ini sudah punya pencairan untuk sebagian tanggal tersebut.',
   PAYOUT_PERIOD_INVALID: 'Periode pencairan 1 sampai 62 hari dan tidak boleh melewati hari usaha berjalan.',
+  // Milestone 4: agent drafts.
+  DRAFT_STALE:
+    'Menu sudah berubah sejak draf ini ditulis (produk, pilihan, atau barangnya tidak aktif lagi). Jalankan agent lagi untuk task ini.',
 };
 
 /** Fixed Indonesian message for a Kopi refusal; never echoes server-provided text (a date only when it is one). */

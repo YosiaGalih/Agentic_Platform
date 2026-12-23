@@ -30,12 +30,14 @@ async def _items(client: httpx.AsyncClient, **params: Any) -> dict[str, Any]:
     return dict(response.json())
 
 
+# Stock Video: in Client Services and KOPI BUKA TUTUP the agent only drafts and a person sends
+# (docs/phase-4/DESIGN.md and docs/phase-5/DESIGN.md section 10).
 async def _request_approvals(
     harness: Harness, client: httpx.AsyncClient, business_units: dict[str, uuid.UUID], count: int
 ) -> None:
     worker = make_worker(harness, FakeProvider(plan(MESSAGE)))
     for index in range(count):
-        task = await create_task(client, business_units["KOPI_RETAIL"], f"Pesan klien {index}")
+        task = await create_task(client, business_units["STOCK_VIDEO"], f"Pesan klien {index}")
         assert (await start_run(client, task["id"])).status_code == 202
     assert await drain(worker) == count
 
@@ -43,10 +45,10 @@ async def _request_approvals(
 async def test_notifications_reach_eligible_deciders_only(
     harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]
 ) -> None:
-    _, sales = await signed_in(harness, seed_user, "sales", ("sales_cs", "KOPI_RETAIL"))
+    _, sales = await signed_in(harness, seed_user, "sales", ("sales_cs", "STOCK_VIDEO"))
     _, owner = await signed_in(harness, seed_user, "owner", ("owner", None))
-    _, creative = await signed_in(harness, seed_user, "creative", ("creative_operator", "KOPI_RETAIL"))
-    _, viewer = await signed_in(harness, seed_user, "viewer", ("viewer_auditor", "KOPI_RETAIL"))
+    _, creative = await signed_in(harness, seed_user, "creative", ("creative_operator", "STOCK_VIDEO"))
+    _, viewer = await signed_in(harness, seed_user, "viewer", ("viewer_auditor", "STOCK_VIDEO"))
     await _request_approvals(harness, sales, business_units, 1)
 
     for client in (sales, owner):
@@ -66,7 +68,7 @@ async def test_notifications_reach_eligible_deciders_only(
 async def test_users_can_only_mark_their_own_notifications(
     harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]
 ) -> None:
-    _, sales = await signed_in(harness, seed_user, "sales", ("sales_cs", "KOPI_RETAIL"))
+    _, sales = await signed_in(harness, seed_user, "sales", ("sales_cs", "STOCK_VIDEO"))
     _, owner = await signed_in(harness, seed_user, "owner", ("owner", None))
     await _request_approvals(harness, sales, business_units, 1)
     [mine] = (await _items(sales))["items"]
@@ -89,7 +91,7 @@ async def test_users_can_only_mark_their_own_notifications(
 async def test_paging_unread_filter_and_read_all(
     harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]
 ) -> None:
-    _, sales = await signed_in(harness, seed_user, "sales", ("sales_cs", "KOPI_RETAIL"))
+    _, sales = await signed_in(harness, seed_user, "sales", ("sales_cs", "STOCK_VIDEO"))
     _, owner = await signed_in(harness, seed_user, "owner", ("owner", None))
     await _request_approvals(harness, sales, business_units, 5)
 
@@ -119,7 +121,7 @@ async def test_notifications_need_a_session_and_csrf(
 ) -> None:
     anonymous = harness.client()
     assert (await anonymous.get("/api/v1/notifications")).status_code == 401
-    _, sales = await signed_in(harness, seed_user, "sales", ("sales_cs", "KOPI_RETAIL"))
+    _, sales = await signed_in(harness, seed_user, "sales", ("sales_cs", "STOCK_VIDEO"))
     await _request_approvals(harness, sales, business_units, 1)
     token = sales.headers.pop("X-CSRF-Token")
     assert _error(await sales.post("/api/v1/notifications/read-all")) == (403, "CSRF_FAILED")

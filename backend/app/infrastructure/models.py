@@ -2012,6 +2012,22 @@ class KopiMarketplacePayout(Base):
     request_fingerprint: Mapped[str] = mapped_column(CHAR(64))
 
 
+class KopiAgentDraft(Base):
+    """An orchestrator draft on a Kopi task (docs/phase-5/DESIGN.md section 10): appended by the agent worker,
+    read by people through ``kopi/drafts.py``, never changed."""
+
+    __tablename__ = "kopi_agent_drafts"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    kind: Mapped[str] = mapped_column(String(13))
+    task_id: Mapped[uuid.UUID] = _uuid()
+    created_by_run_id: Mapped[uuid.UUID] = _uuid()
+    content: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    business_date: Mapped[date] = mapped_column(Date)
+    created_at: Mapped[datetime] = _ts()
+
+
 __all__ = [
     "SCHEMA",
     "AgentControl",
@@ -2053,6 +2069,7 @@ __all__ = [
     "DeliveryDownload",
     "DeliveryLink",
     "DocumentCounter",
+    "KopiAgentDraft",
     "KopiCashMovement",
     "KopiChannel",
     "KopiChannelFee",

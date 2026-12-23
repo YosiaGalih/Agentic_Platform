@@ -15,13 +15,14 @@ import {
   TASK_TRANSITIONS,
 } from '@/lib/format';
 import { useApiResource } from '@/lib/hooks';
-import { businessUnitName, canReadClientSummary, PERMISSIONS } from '@/lib/permissions';
+import { businessUnitName, canKopi, canReadClientSummary, PERMISSIONS } from '@/lib/permissions';
 import { isUuid, visibleText } from '@/lib/safeText';
 import { useMe, useSession } from '@/lib/session';
 import type { Task, TaskStatus } from '@/lib/types';
 
 import { RunsList } from '../agents/RunsList';
 import { ClientTaskPanels } from '../clients/ClientTaskPanel';
+import { KopiTaskPanel } from '../kopi/KopiTaskPanel';
 import { StartRunForm } from '../agents/StartRunForm';
 import {
   buttonClass,
@@ -228,6 +229,9 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
   const canReadRuns = hasInBu(PERMISSIONS.agentRunsRead, unit);
   // Client Services tasks only, for people who see client names in that unit (docs/phase-4/DESIGN.md section 10).
   const showClient = canReadClientSummary(me, unit);
+  // Kopi tasks only, for readers of costs (HPP previews) or reports (daily summaries) there (docs/phase-5 section 10).
+  const canKopiCosts = canKopi(me, PERMISSIONS.kopiCostsRead, unit);
+  const canKopiReports = canKopi(me, PERMISSIONS.kopiReportsRead, unit);
   const saved = (updated: Task) => setOverride(updated);
 
   return (
@@ -307,6 +311,9 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
       ) : null}
 
       {showClient ? <ClientTaskPanels taskId={task.id} unitId={unit} /> : null}
+      {canKopiCosts || canKopiReports ? (
+        <KopiTaskPanel taskId={task.id} canCompute={canKopiCosts} canFill={canKopiReports} />
+      ) : null}
 
       {canReadRuns ? (
         <Panel title="Run agent untuk task ini" titleId="task-runs-heading">

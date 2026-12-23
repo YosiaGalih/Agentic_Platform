@@ -22,8 +22,8 @@ REFERENCE_MAX = 64
 UNIT_NAME_MAX = 20
 RESERVED_PREFIX = "PJ_"
 
-_CODE = re.compile(r"[A-Z][A-Z0-9_]{1,29}", re.ASCII)
-_PRODUCT_CODE = re.compile(r"[A-Z][A-Z0-9_]{1,26}", re.ASCII)
+CODE_PATTERN = re.compile(r"[A-Z][A-Z0-9_]{1,29}", re.ASCII)
+PRODUCT_CODE_PATTERN = re.compile(r"[A-Z][A-Z0-9_]{1,26}", re.ASCII)
 
 
 class CodeReserved(ValidationFailed):
@@ -44,7 +44,7 @@ def _line(value: str, *, max_length: int) -> str:
 
 def clean_code(value: str, *, field: str, product: bool = False) -> str:
     text = value.strip()
-    if (_PRODUCT_CODE if product else _CODE).fullmatch(text) is None:
+    if (PRODUCT_CODE_PATTERN if product else CODE_PATTERN).fullmatch(text) is None:
         raise ValidationFailed(field_errors=[FieldError(field=field, code="invalid_code")])
     if text.startswith(RESERVED_PREFIX):
         raise CodeReserved(field_errors=[FieldError(field=field, code="reserved")])

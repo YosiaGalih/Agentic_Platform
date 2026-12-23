@@ -23,6 +23,14 @@ task's link (the run's snapshot), never from the model. No text holds an amount;
 document numbers, dates and the bank account only as placeholders (``clients/placeholders.py``), filled from
 data for the person who copies it. ``send_client_message`` is never offered for a Client Services task: there,
 a person sends.
+
+Phase 5 adds two drafting tools for KOPI BUKA TUTUP (docs/phase-5/DESIGN.md section 10):
+``request_hpp_preview`` asks for an HPP and margin what-if (a product with options, cost changes in percent, a
+new price) that the backend computes from today's figures for a person with ``kopi.costs.read``, and
+``draft_kopi_daily_summary`` drafts a daily summary whose every figure is a placeholder
+(``kopi/placeholders.py``), filled from the daily report for a person with ``kopi.reports.read``. Codes come
+from the run's catalog snapshot; nothing is priced, costed, ordered or stored but the draft.
+``send_client_message`` is never offered for a Kopi task either.
 """
 
 from __future__ import annotations
@@ -33,7 +41,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Annotated, Any, Literal, Protocol, get_args
@@ -54,6 +62,12 @@ from app.domains.creative.profiles import RenderProfile
 from app.domains.creative.storyboard import MAX_SCENES, StoryboardInvalid, StoryboardSpec
 from app.domains.creative.storyboards import storyboard_created_metadata
 from app.domains.identity.policy import Permission
+from app.domains.kopi import drafts as kopi_drafts
+from app.domains.kopi import placeholders as kopi_placeholders
+from app.domains.kopi.prices import MAX_PRICE as KOPI_MAX_PRICE
+from app.domains.kopi.text import CODE_PATTERN as KOPI_CODE
+from app.domains.kopi.text import PRODUCT_CODE_PATTERN as KOPI_PRODUCT_CODE
+from app.domains.kopi.units import KOPI_UNIT_CODE
 from app.domains.media.limits import MediaLimits
 from app.domains.stock import drafts as stock_drafts
 from app.domains.stock import ideas as stock_ideas
@@ -361,6 +375,79 @@ class DraftClientMessageArgs(ToolArgs):
     text: Annotated[str, Field(max_length=8000), AfterValidator(_message_text)]
 
 
+def _kopi_code(pattern: re.Pattern[str]) -> AfterValidator:
+    def validate(value: str) -> str:
+        if not pattern.fullmatch(value):
+            raise PydanticCustomError("INVALID_CODE", "invalid code")
+        return value
+
+    return AfterValidator(validate)
+
+
+def _unique_codes(values: list[str]) -> list[str]:
+    if len(set(values)) != len(values):
+        raise PydanticCustomError("DUPLICATE_OPTION", "an option is named twice")
+    return values
+
+
+def _not_zero(value: int) -> int:
+    if value == 0:
+        raise PydanticCustomError("ZERO_PERCENT", "a cost change is not 0 %")
+    return value
+
+
+def _summary_text(value: str) -> str:
+    try:
+        return kopi_placeholders.check_summary_text(value)
+    except kopi_placeholders.DraftTextRejected as exc:
+        raise PydanticCustomError(exc.code, "text rejected") from exc
+
+
+class KopiCostChangeArgs(ToolArgs):
+    item_code: Annotated[str, Field(max_length=100), _kopi_code(KOPI_CODE)]
+    percent: Annotated[
+        int,
+        Field(ge=kopi_drafts.MIN_CHANGE_PERCENT, le=kopi_drafts.MAX_CHANGE_PERCENT),
+        AfterValidator(_not_zero),
+    ]
+
+
+def _unique_items(values: list[KopiCostChangeArgs]) -> list[KopiCostChangeArgs]:
+    codes = [change.item_code for change in values]
+    if len(set(codes)) != len(codes):
+        raise PydanticCustomError("DUPLICATE_ITEM", "an item is changed twice")
+    return values
+
+
+_KopiOptionCode = Annotated[str, Field(max_length=100), _kopi_code(KOPI_CODE)]
+
+
+class RequestHppPreviewArgs(ToolArgs):
+    """An HPP and margin what-if for one product of the run's catalog: codes, percentages and a price only."""
+
+    product_code: Annotated[str, Field(max_length=100), _kopi_code(KOPI_PRODUCT_CODE)]
+    option_codes: Annotated[
+        list[_KopiOptionCode],
+        Field(max_length=100),
+        _at_most(kopi_drafts.MAX_PREVIEW_OPTIONS),
+        AfterValidator(_unique_codes),
+    ]
+    cost_changes: Annotated[
+        list[KopiCostChangeArgs],
+        Field(max_length=100),
+        _at_most(kopi_drafts.MAX_COST_CHANGES),
+        AfterValidator(_unique_items),
+    ]
+    new_price: Annotated[int | None, Field(ge=1, le=int(KOPI_MAX_PRICE))]
+
+
+class DraftKopiDailySummaryArgs(ToolArgs):
+    """A daily summary for a person to read: every figure of the day is one of the placeholders."""
+
+    business_date: date
+    text: Annotated[str, Field(max_length=8000), AfterValidator(_summary_text)]
+
+
 # ---------------------------------------------------------------------- execution
 @dataclass(frozen=True)
 class ToolContext:
@@ -610,6 +697,85 @@ async def _draft_client_message(ctx: ToolContext, args: DraftClientMessageArgs) 
     return {"draft_id": str(drafted.id)}
 
 
+def _kopi_draft_event(ctx: ToolContext, drafted: kopi_drafts.Drafted) -> None:
+    ctx.audit.append(
+        AuditEvent(
+            action="kopi.draft.created",
+            resource_type=kopi_drafts.RESOURCE_TYPE,
+            resource_id=str(drafted.id),
+            outcome=Outcome.SUCCESS,
+            actor_type=ActorType.AGENT,
+            actor_user_id=ctx.run.requested_by,
+            business_unit_id=ctx.run.business_unit_id,
+            run_id=ctx.run.id,
+            metadata={"kind": drafted.kind.value, "task_id": str(ctx.run.task_id)},
+        )
+    )
+
+
+async def _request_hpp_preview(ctx: ToolContext, args: RequestHppPreviewArgs) -> dict[str, Any]:
+    _snapshot_checked("request_hpp_preview", ctx, args)
+    with _domain_rules():
+        drafted = await kopi_drafts.draft_preview(
+            ctx.session, run=ctx.run, content=args.model_dump(mode="json"), now=ctx.now
+        )
+    _kopi_draft_event(ctx, drafted)
+    return {"draft_id": str(drafted.id)}
+
+
+async def _draft_kopi_daily_summary(ctx: ToolContext, args: DraftKopiDailySummaryArgs) -> dict[str, Any]:
+    _snapshot_checked("draft_kopi_daily_summary", ctx, args)
+    with _domain_rules():
+        drafted = await kopi_drafts.draft_summary(
+            ctx.session, run=ctx.run, day=args.business_date, text=args.text, now=ctx.now
+        )
+    _kopi_draft_event(ctx, drafted)
+    return {"draft_id": str(drafted.id)}
+
+
+def _needs_kopi_catalog(snapshot: Mapping[str, Any]) -> str | None:
+    """Planning-time check: a Kopi task whose requester may read the catalog and costs or reports (the
+    handler checks the unit again)."""
+    if snapshot.get("kopi_unit") is not True:
+        return "not_a_kopi_task"
+    return None if isinstance(snapshot.get("kopi_catalog"), Mapping) else "no_kopi_catalog"
+
+
+def _shown_codes(catalog: Mapping[str, Any], key: str) -> dict[Any, Mapping[str, Any]]:
+    rows = catalog.get(key)
+    return (
+        {row.get("code"): row for row in rows if isinstance(row, Mapping)} if isinstance(rows, list) else {}
+    )
+
+
+def _shown_product(args: RequestHppPreviewArgs, snapshot: Mapping[str, Any]) -> str | None:
+    """The product, its options and the changed items are ones the run was shown (the handler checks the
+    catalog again)."""
+    catalog = snapshot.get("kopi_catalog")
+    if not isinstance(catalog, Mapping):
+        return "no_kopi_catalog"
+    product = _shown_codes(catalog, "products").get(args.product_code)
+    if product is None:
+        return "unknown_product"
+    if any(code not in _shown_codes(product, "options") for code in args.option_codes):
+        return "unknown_option"
+    items = _shown_codes(catalog, "items")
+    return None if all(change.item_code in items for change in args.cost_changes) else "unknown_item"
+
+
+def _summary_day(args: DraftKopiDailySummaryArgs, snapshot: Mapping[str, Any]) -> str | None:
+    """Today's business date or one of the 31 before it, as the run was shown (the handler checks again at
+    the unit's cut-off)."""
+    catalog = snapshot.get("kopi_catalog")
+    if not isinstance(catalog, Mapping):
+        return "no_kopi_catalog"
+    try:
+        today = date.fromisoformat(str(catalog.get("business_date")))
+    except ValueError:
+        return "no_kopi_catalog"
+    return None if kopi_drafts.in_summary_range(args.business_date, today) else "date_out_of_range"
+
+
 def _needs_linked_client(snapshot: Mapping[str, Any]) -> str | None:
     """Planning-time check: a Client Services task the requester may edit clients for, linked to a client
     (the handler checks the link again)."""
@@ -619,11 +785,13 @@ def _needs_linked_client(snapshot: Mapping[str, Any]) -> str | None:
 
 
 def _not_a_client_services_task(snapshot: Mapping[str, Any]) -> str | None:
-    """In Client Services the agent drafts and a person sends (docs/phase-4/DESIGN.md section 10)."""
+    """In Client Services and KOPI BUKA TUTUP the agent drafts and a person sends (docs/phase-4/DESIGN.md and
+    docs/phase-5/DESIGN.md section 10)."""
     unit = snapshot.get("business_unit")
-    return (
-        "client_services_task" if isinstance(unit, Mapping) and unit.get("code") == CLIENT_UNIT_CODE else None
-    )
+    code = unit.get("code") if isinstance(unit, Mapping) else None
+    if code == CLIENT_UNIT_CODE:
+        return "client_services_task"
+    return "kopi_task" if code == KOPI_UNIT_CODE else None
 
 
 def _shown_packages(args: DraftClientIntakeArgs, snapshot: Mapping[str, Any]) -> str | None:
@@ -1183,6 +1351,90 @@ _DEFINITIONS = (
         summarize=lambda a: _clip(f"Susun draf pesan klien ({a.kind}): " + _one_line(a.text, 200)),
         precondition=_needs_linked_client,
         snapshot_rule=_message_subject,
+    ),
+    ToolDefinition(
+        name="request_hpp_preview",
+        version=1,
+        description=(
+            "Ask for an HPP and margin what-if for one product of <kopi_context>, which the application "
+            "computes from today's costs and prices for a person to read; you never write a figure. "
+            "product_code and option_codes from <kopi_context> only (up to 10 options of that product; a "
+            "group you leave out takes its default; a STOK product has none); up to 5 cost_changes, each an "
+            "item_code from <kopi_context> and a whole percent from -50 to 200, not 0; new_price a whole "
+            "rupiah base price from 1 to 10000000, or null to keep today's prices. Nothing is priced, costed "
+            "or stored: a person decides."
+        ),
+        risk=RiskLevel.LOW,
+        permission=Permission.KOPI_COSTS_READ,
+        args_model=RequestHppPreviewArgs,
+        input_schema=_schema(
+            {
+                "product_code": {"type": "string", "description": "A product code from <kopi_context>."},
+                "option_codes": {
+                    **_STRING_LIST,
+                    "description": "Option codes of that product, each once (may be empty).",
+                },
+                "cost_changes": {
+                    "type": "array",
+                    "items": _schema(
+                        {
+                            "item_code": {
+                                "type": "string",
+                                "description": "An item code from <kopi_context>.",
+                            },
+                            "percent": {
+                                "type": "integer",
+                                "description": "Whole percent, -50 to 200, not 0.",
+                            },
+                        }
+                    ),
+                    "description": "Up to 5 items whose average cost changes (may be empty).",
+                },
+                "new_price": {
+                    "anyOf": [{"type": "integer"}, {"type": "null"}],
+                    "description": "A new base price in whole rupiah, or null.",
+                },
+            }
+        ),
+        handler=_request_hpp_preview,
+        summarize=lambda a: _clip(
+            f"Hitung pratinjau HPP {a.product_code}"
+            + (f" ({', '.join(a.option_codes)})" if a.option_codes else "")
+            + (f", {len(a.cost_changes)} perubahan biaya" if a.cost_changes else "")
+            + (", dengan harga baru" if a.new_price is not None else "")
+        ),
+        precondition=_needs_kopi_catalog,
+        snapshot_rule=_shown_product,
+    ),
+    ToolDefinition(
+        name="draft_kopi_daily_summary",
+        version=1,
+        description=(
+            "Write a daily summary DRAFT for KOPI BUKA TUTUP that a person reads; the application fills the "
+            "figures from the day's report. business_date YYYY-MM-DD, the business_date of <kopi_context> "
+            "or one of the 31 days before it. text at most 1500 characters on at most 30 lines, with every "
+            "figure as a placeholder: "
+            + ", ".join("{{" + name + "}}" for name in kopi_placeholders.PLACEHOLDERS)
+            + ". No other {{...}} and no digit at all, not even a count or a percentage."
+        ),
+        risk=RiskLevel.LOW,
+        permission=Permission.KOPI_REPORTS_READ,
+        args_model=DraftKopiDailySummaryArgs,
+        input_schema=_schema(
+            {
+                "business_date": {"type": "string", "format": "date", "description": "The day (YYYY-MM-DD)."},
+                "text": {
+                    "type": "string",
+                    "description": "The summary (<= 1500 chars), figures only as placeholders.",
+                },
+            }
+        ),
+        handler=_draft_kopi_daily_summary,
+        summarize=lambda a: _clip(
+            f"Susun draf ringkasan harian {a.business_date.isoformat()}: " + _one_line(a.text, 200)
+        ),
+        precondition=_needs_kopi_catalog,
+        snapshot_rule=_summary_day,
     ),
 )
 

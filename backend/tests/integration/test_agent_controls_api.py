@@ -57,9 +57,15 @@ async def test_every_role_can_read_the_registry_and_controls(
         "draft_stock_metadata": "LOW",
         "draft_client_intake": "LOW",
         "draft_client_message": "LOW",
+        "request_hpp_preview": "LOW",
+        "draft_kopi_daily_summary": "LOW",
     }
     permissions = {t["name"]: t["permission"] for t in orchestrator["tools"]}
     assert permissions["draft_storyboard"] == "creative.edit + assets.read"
+    assert (permissions["request_hpp_preview"], permissions["draft_kopi_daily_summary"]) == (
+        "kopi.costs.read",
+        "kopi.reports.read",
+    )
     assert permissions["draft_creative_brief"] == "creative.edit"
     assert permissions["create_stock_idea_draft"] == "stock.edit"
     assert permissions["draft_stock_metadata"] == "stock.edit + stock.read"
@@ -180,9 +186,9 @@ async def test_stopping_agents_fails_runs_that_wait_for_approval(
 ) -> None:
     """A run waiting for approval has no worker checkpoint, so stopping the agents must fail it at once:
     otherwise an action approved before the stop would run after a later restart and one more approval."""
-    _, sales = await signed_in(harness, seed_user, "sales", ("sales_cs", "KOPI_RETAIL"))
+    _, sales = await signed_in(harness, seed_user, "sales", ("sales_cs", "STOCK_VIDEO"))
     owner_user, owner = await signed_in(harness, seed_user, "owner", ("owner", None))
-    task = await create_task(sales, business_units["KOPI_RETAIL"], "Kirim dua pesan ke klien")
+    task = await create_task(sales, business_units["STOCK_VIDEO"], "Kirim dua pesan ke klien")
     run_id = (await start_run(sales, task["id"])).json()["id"]
     worker = make_worker(harness, FakeProvider(plan(MESSAGE, MESSAGE)))
     await drain(worker)

@@ -5531,6 +5531,68 @@
         "title": "KopiDayClosePreviewOut",
         "type": "object"
       },
+      "KopiDraftListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/KopiDraftOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "KopiDraftListOut",
+        "type": "object"
+      },
+      "KopiDraftOut": {
+        "properties": {
+          "business_date": {
+            "description": "The day a summary is about; the drafting day of a preview.",
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "content": {
+            "additionalProperties": true,
+            "description": "Untrusted model output: render as text, never as HTML.",
+            "title": "Content",
+            "type": "object"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by_run_id": {
+            "format": "uuid",
+            "title": "Created By Run Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "HPP_PREVIEW or DAILY_SUMMARY.",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "business_date",
+          "content",
+          "created_by_run_id",
+          "created_at"
+        ],
+        "title": "KopiDraftOut",
+        "type": "object"
+      },
       "KopiDrawerOut": {
         "properties": {
           "business_date": {
@@ -5562,6 +5624,47 @@
           "truncated"
         ],
         "title": "KopiDrawerOut",
+        "type": "object"
+      },
+      "KopiFillIn": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "KopiFillIn",
+        "type": "object"
+      },
+      "KopiFilledOut": {
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KopiPreviewOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KopiSummaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "preview",
+          "summary"
+        ],
+        "title": "KopiFilledOut",
         "type": "object"
       },
       "KopiMaybeAmountsOut": {
@@ -6055,6 +6158,225 @@
           "caveat"
         ],
         "title": "KopiPeriodReportOut",
+        "type": "object"
+      },
+      "KopiPreviewChannelOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "fee_percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Today's fee, 2 decimals; null when the channel has none.",
+            "title": "Fee Percent"
+          },
+          "margin_new": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "New (or today's) price after the fee, less the what-if HPP.",
+            "title": "Margin New"
+          },
+          "margin_now": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Price after the fee, less today's HPP.",
+            "title": "Margin Now"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price_new": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The new base price with the same add-ons, or null.",
+            "title": "Price New"
+          },
+          "price_now": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Today's price with the chosen add-ons; null when unpriced.",
+            "title": "Price Now"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "fee_percent",
+          "price_now",
+          "price_new",
+          "margin_now",
+          "margin_new"
+        ],
+        "title": "KopiPreviewChannelOut",
+        "type": "object"
+      },
+      "KopiPreviewCostChangeOut": {
+        "properties": {
+          "item_code": {
+            "title": "Item Code",
+            "type": "string"
+          },
+          "item_name": {
+            "title": "Item Name",
+            "type": "string"
+          },
+          "percent": {
+            "title": "Percent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "item_code",
+          "item_name",
+          "percent"
+        ],
+        "title": "KopiPreviewCostChangeOut",
+        "type": "object"
+      },
+      "KopiPreviewOptionOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "group"
+        ],
+        "title": "KopiPreviewOptionOut",
+        "type": "object"
+      },
+      "KopiPreviewOut": {
+        "properties": {
+          "channels": {
+            "items": {
+              "$ref": "#/components/schemas/KopiPreviewChannelOut"
+            },
+            "title": "Channels",
+            "type": "array"
+          },
+          "computed_at": {
+            "format": "date-time",
+            "title": "Computed At",
+            "type": "string"
+          },
+          "cost_changes": {
+            "items": {
+              "$ref": "#/components/schemas/KopiPreviewCostChangeOut"
+            },
+            "title": "Cost Changes",
+            "type": "array"
+          },
+          "current_hpp": {
+            "description": "One unit at today's average costs, 4 decimals.",
+            "title": "Current Hpp",
+            "type": "string"
+          },
+          "new_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Price"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/KopiPreviewOptionOut"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "product": {
+            "$ref": "#/components/schemas/KopiPreviewProductOut"
+          },
+          "what_if_hpp": {
+            "description": "One unit with the cost changes, 4 decimals.",
+            "title": "What If Hpp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product",
+          "options",
+          "cost_changes",
+          "new_price",
+          "current_hpp",
+          "what_if_hpp",
+          "channels",
+          "computed_at"
+        ],
+        "title": "KopiPreviewOut",
+        "type": "object"
+      },
+      "KopiPreviewProductOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "kind": {
+            "description": "RACIK or STOK.",
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "kind"
+        ],
+        "title": "KopiPreviewProductOut",
         "type": "object"
       },
       "KopiProductionBatchIn": {
@@ -7608,6 +7930,35 @@
           "value"
         ],
         "title": "KopiStockRowOut",
+        "type": "object"
+      },
+      "KopiSummaryOut": {
+        "properties": {
+          "filled": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Filled",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "unfilled": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unfilled",
+            "type": "array"
+          }
+        },
+        "required": [
+          "text",
+          "filled",
+          "unfilled"
+        ],
+        "title": "KopiSummaryOut",
         "type": "object"
       },
       "KopiUnpaidOrderOut": {
@@ -30304,6 +30655,104 @@
         "summary": "Redeem Delivery",
         "tags": [
           "deliveries"
+        ]
+      }
+    },
+    "/api/v1/kopi-drafts": {
+      "get": {
+        "description": "The task's drafts the caller can fill, newest first (at most 50).",
+        "operationId": "list_kopi_drafts_api_v1_kopi_drafts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiDraftListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Kopi Drafts",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi-drafts/{draft_id}/fill": {
+      "post": {
+        "description": "A preview from today's figures, or a summary from its day's report. Reads only: nothing is stored.\n409 ``DRAFT_STALE`` when the menu no longer has the preview's product, options or items.",
+        "operationId": "fill_kopi_draft_api_v1_kopi_drafts__draft_id__fill_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KopiFillIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiFilledOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fill Kopi Draft",
+        "tags": [
+          "kopi"
         ]
       }
     },

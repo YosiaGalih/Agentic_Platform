@@ -2,8 +2,9 @@
 versioned fees and promos, the versioned discount policy, versioned prices, versioned recipes with option groups,
 stock movements, goods received, waste, production batches, stock counts and cash drawer entries; customers,
 orders with their lines, chosen options, transitions, discount decisions and daily order counters; payments,
-refunds and their transitions (+RLS); and the least-privilege grants of the API role (docs/phase-5/DESIGN.md
-section 8, docs/phase-5/IMPLEMENTATION_PLAN.md).
+refunds and their transitions; the drafts the orchestrator writes on a Kopi task (+RLS); and the
+least-privilege grants of the API role and of the agent worker (docs/phase-5/DESIGN.md sections 8 and 10,
+docs/phase-5/IMPLEMENTATION_PLAN.md).
 
 Revision ID: 0007_kopi_retail
 Revises: 0006_client_services
@@ -172,6 +173,7 @@ UNIT_TABLES = (
     "kopi_refund_transitions",
     "kopi_day_closes",
     "kopi_marketplace_payouts",
+    "kopi_agent_drafts",
 )
 # The records of a business day that its close freezes, and the column that dates each (section 5.6).
 DAY_DATED = (
@@ -211,13 +213,15 @@ GUARD_FUNCTIONS = (
 
 
 def upgrade() -> None:
-    runtime = context.config.attributes["runtime_role"]  # a validated identifier (see env.py)
+    attributes = context.config.attributes  # validated, distinct identifiers (see env.py)
+    runtime, agent = attributes["runtime_role"], attributes["agent_worker_role"]
     _create_catalog_tables()
     _create_recipe_tables()
     _create_inventory_tables()
     _create_cash_tables()
     _create_order_tables()
     _create_money_tables()
+    _create_agent_tables()
     _create_guards()
 
     for table in UNIT_TABLES:
@@ -227,7 +231,7 @@ def upgrade() -> None:
             f"USING ({IN_UNIT}) WITH CHECK ({IN_UNIT})"
         )
     _create_insert_policies(runtime)
-    for statement in _runtime_grants(runtime):
+    for statement in _runtime_grants(runtime) + _agent_worker_grants(agent):
         op.execute(statement)
 
 
@@ -1226,6 +1230,31 @@ def _create_money_tables() -> None:
     )
 
 
+def _create_agent_tables() -> None:
+    # What the orchestrator drafts on a Kopi task (section 10): an HPP what-if to compute, or a daily summary
+    # whose figures are placeholders. Content is the tool's validated arguments; the backend fills it for the
+    # reader. Appended by the agent worker, never changed or deleted by any role.
+    op.execute(
+        """
+        CREATE TABLE app.kopi_agent_drafts (
+            id uuid PRIMARY KEY,
+            business_unit_id uuid NOT NULL REFERENCES app.business_units (id) ON DELETE RESTRICT,
+            kind varchar(13) NOT NULL CHECK (kind IN ('HPP_PREVIEW', 'DAILY_SUMMARY')),
+            task_id uuid NOT NULL,
+            created_by_run_id uuid NOT NULL,
+            content jsonb NOT NULL CHECK (jsonb_typeof(content) = 'object' AND length(content::text) <= 8192),
+            business_date date NOT NULL,
+            created_at timestamptz NOT NULL,
+            CONSTRAINT fk_kopi_agent_drafts_task_same_unit FOREIGN KEY (task_id, business_unit_id)
+                REFERENCES app.tasks (id, business_unit_id) ON DELETE RESTRICT,
+            CONSTRAINT fk_kopi_agent_drafts_run_same_unit FOREIGN KEY (created_by_run_id, business_unit_id)
+                REFERENCES app.agent_runs (id, business_unit_id) ON DELETE RESTRICT
+        )
+        """
+    )
+    op.execute("CREATE INDEX ix_kopi_agent_drafts_task ON app.kopi_agent_drafts (task_id, created_at DESC)")
+
+
 def _guard(name: str, body: str, declare: str = "") -> None:
     op.execute(
         f"""
@@ -1547,6 +1576,7 @@ def _create_guards() -> None:
         "kopi_refund_transitions",
         "kopi_day_closes",
         "kopi_marketplace_payouts",
+        "kopi_agent_drafts",
     )
     triggers = [(table, "BEFORE UPDATE OR DELETE", "guard_kopi_append_only") for table in append_only] + [
         ("kopi_stock_balances", "BEFORE UPDATE OR DELETE", "guard_kopi_balance_change"),
@@ -1736,6 +1766,23 @@ def _runtime_grants(role: str) -> list[str]:
         "GRANT UPDATE (status, decided_by, decided_at, decision_reason, step_up_at, own_request, completed_by, "
         "completed_at, completed_business_date, reference, cancelled_by, cancelled_at, cancel_reason, "
         f"updated_at, version) ON app.kopi_refunds TO {r}",
+        f"GRANT SELECT ON app.kopi_agent_drafts TO {r}",
+    ]
+
+
+def _agent_worker_grants(role: str) -> list[str]:
+    """The agent worker's Kopi drafting tools (section 10): the codes, kinds and states a draft is re-checked
+    against when the run executes (a product still sold, its options, an item still active), the cut-off hour
+    for the business date, and inserting drafts of its run without reading them back. No name, cost, price,
+    stock level, order, payment or customer."""
+    r = f'"{role}"'
+    return [
+        f"GRANT SELECT (id, business_unit_id, code, kind, status) ON app.kopi_products TO {r}",
+        f"GRANT SELECT (id, business_unit_id, code, status) ON app.kopi_items TO {r}",
+        f"GRANT SELECT (id, business_unit_id, product_id, purpose, status) ON app.kopi_recipes TO {r}",
+        f"GRANT SELECT (id, business_unit_id, recipe_id, code) ON app.kopi_options TO {r}",
+        f"GRANT SELECT (business_unit_id, day_cutoff_hour) ON app.kopi_settings TO {r}",
+        f"GRANT INSERT ON app.kopi_agent_drafts TO {r}",
     ]
 
 

@@ -76,7 +76,18 @@ KOPI_TABLES = (
     "kopi_refund_transitions",
     "kopi_day_closes",
     "kopi_marketplace_payouts",
+    "kopi_agent_drafts",
 )
+# What the agent worker reads (docs/phase-5/IMPLEMENTATION_PLAN.md Task 15): the codes, kinds and states the
+# drafting tools re-check, and the cut-off hour for the business date. No name, cost, price, stock or person:
+# the run's snapshot (made by the API) already holds the names the model was shown.
+AGENT_COLUMNS = {
+    "kopi_products": ("id", "business_unit_id", "code", "kind", "status"),
+    "kopi_items": ("id", "business_unit_id", "code", "status"),
+    "kopi_recipes": ("id", "business_unit_id", "product_id", "purpose", "status"),
+    "kopi_options": ("id", "business_unit_id", "recipe_id", "code"),
+    "kopi_settings": ("business_unit_id", "day_cutoff_hour"),
+}
 CLOSED = DAY - timedelta(days=1)  # the day every seeded unit has closed; the seeded rows of DAY stay open
 Denied = asyncpg.exceptions.InsufficientPrivilegeError
 CheckFailed = asyncpg.exceptions.CheckViolationError
@@ -572,7 +583,48 @@ async def _seed_unit(admin: asyncpg.Connection, unit: uuid.UUID, user: uuid.UUID
     payout = _payout(unit, ids["channel"], user)
     await _insert(admin, "kopi_marketplace_payouts", payout)
     ids["payout"] = payout["id"]
+    await _seed_agent_draft(admin, ids, user)
     return ids
+
+
+async def _seed_agent_draft(admin: asyncpg.Connection, ids: dict[str, uuid.UUID], user: uuid.UUID) -> None:
+    """A task, an agent run on it and the HPP preview draft the run wrote."""
+    unit = ids["unit"]
+    ids["task"], ids["run"], ids["agent_draft"] = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    await admin.execute(
+        "INSERT INTO app.tasks (id, business_unit_id, title, task_type, status, priority, requested_by) "
+        "VALUES ($1, $2, 'Hitung HPP', 'GENERAL', 'ASSIGNED', 3, $3)",
+        ids["task"],
+        unit,
+        user,
+    )
+    await admin.execute(
+        "INSERT INTO app.agent_runs (id, business_unit_id, task_id, agent_key, agent_version, mode, status, "
+        "requested_by, requester_mfa, idempotency_key, request_fingerprint, model_alias, prompt_version, "
+        "prompt_sha256, input_snapshot, created_at, updated_at) VALUES ($1, $2, $3, 'orchestrator', 5, "
+        "'PLAN_AND_EXECUTE', 'RUNNING', $4, false, $5, $6, 'planner', 'orchestrator.v5', $6, '{}'::jsonb, "
+        "now(), now())",
+        ids["run"],
+        unit,
+        ids["task"],
+        user,
+        f"key-{ids['run']}",
+        HASH,
+    )
+    await _insert(admin, "kopi_agent_drafts", _agent_draft(ids, id=ids["agent_draft"]))
+
+
+def _agent_draft(ids: dict[str, uuid.UUID], **overrides: Any) -> dict[str, Any]:
+    return {
+        "id": uuid.uuid4(),
+        "business_unit_id": ids["unit"],
+        "kind": "HPP_PREVIEW",
+        "task_id": ids["task"],
+        "created_by_run_id": ids["run"],
+        "content": {"product_code": "KOPI_SUSU", "option_codes": [], "cost_changes": [], "new_price": None},
+        "business_date": DAY,
+        "created_at": "now",
+    } | overrides
 
 
 async def _seed_order(admin: asyncpg.Connection, ids: dict[str, uuid.UUID], user: uuid.UUID) -> None:
@@ -1237,15 +1289,96 @@ async def test_api_inserts_only_what_a_command_starts_with(
         )
 
 
-async def test_workers_read_no_kopi_table(
-    media_db: asyncpg.Connection, agent_db: asyncpg.Connection, seeded: dict[str, Any]
+async def test_the_media_worker_reads_no_kopi_table(
+    media_db: asyncpg.Connection, seeded: dict[str, Any]
 ) -> None:
-    for conn in (media_db, agent_db):
-        for table in KOPI_TABLES:
-            async with conn.transaction():
-                await _in_unit(conn, seeded["mine"]["unit"])
-                with pytest.raises(Denied):
-                    await conn.fetch(f"SELECT 1 FROM app.{table} LIMIT 1")
+    for table in KOPI_TABLES:
+        async with media_db.transaction():
+            await _in_unit(media_db, seeded["mine"]["unit"])
+            with pytest.raises(Denied):
+                await media_db.fetch(f"SELECT 1 FROM app.{table} LIMIT 1")
+
+
+async def test_the_agent_worker_reads_only_codes_names_and_states_of_its_unit(
+    agent_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine = seeded["mine"]
+    for table, columns in AGENT_COLUMNS.items():
+        async with agent_db.transaction():
+            await _in_unit(agent_db, mine["unit"])
+            rows = await agent_db.fetch(f"SELECT {', '.join(columns)} FROM app.{table}")
+            assert rows, table
+            assert {row["business_unit_id"] for row in rows} == {mine["unit"]}, table
+        async with agent_db.transaction():  # any other column of the table: refused
+            await _in_unit(agent_db, mine["unit"])
+            with pytest.raises(Denied):
+                await agent_db.fetch(f"SELECT * FROM app.{table} LIMIT 1")
+    for table in KOPI_TABLES:
+        if table in AGENT_COLUMNS:
+            continue
+        async with agent_db.transaction():
+            await _in_unit(agent_db, mine["unit"])
+            with pytest.raises(Denied):
+                await agent_db.fetch(f"SELECT 1 FROM app.{table} LIMIT 1")
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SELECT avg_cost FROM app.kopi_stock_balances",
+        "SELECT on_hand FROM app.kopi_stock_balances",
+        "SELECT min_stock FROM app.kopi_items",
+        "SELECT base_price FROM app.kopi_product_prices",
+        "SELECT number, total FROM app.kopi_orders",
+        "SELECT name, phone FROM app.kopi_customers",
+        "SELECT waste_percent FROM app.kopi_recipes",
+        "SELECT rule, max_select FROM app.kopi_option_groups",
+        "SELECT name FROM app.kopi_products",
+        "SELECT code, name FROM app.kopi_channels",
+        "SELECT content FROM app.kopi_agent_drafts",
+    ],
+)
+async def test_the_agent_worker_never_reads_a_cost_price_stock_order_or_customer(
+    agent_db: asyncpg.Connection, seeded: dict[str, Any], query: str
+) -> None:
+    async with agent_db.transaction():
+        await _in_unit(agent_db, seeded["mine"]["unit"])
+        with pytest.raises(Denied):
+            await agent_db.fetch(query)
+
+
+async def test_the_agent_worker_only_appends_drafts_of_its_unit(
+    agent_db: asyncpg.Connection, admin_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, other = seeded["mine"], seeded["other"]
+    draft = _agent_draft(mine, kind="DAILY_SUMMARY", content={"text": "Hari ini {{jumlah_pesanan}} pesanan."})
+    async with agent_db.transaction():
+        await _in_unit(agent_db, mine["unit"])
+        await _insert(agent_db, "kopi_agent_drafts", draft)
+    assert await admin_db.fetchval("SELECT kind FROM app.kopi_agent_drafts WHERE id = $1", draft["id"]) == (
+        "DAILY_SUMMARY"
+    )
+    async with agent_db.transaction():  # another unit's draft: refused by row-level security
+        await _in_unit(agent_db, mine["unit"])
+        with pytest.raises(Denied):
+            await _insert(agent_db, "kopi_agent_drafts", _agent_draft(other))
+    for statement in (
+        "UPDATE app.kopi_agent_drafts SET kind = 'DAILY_SUMMARY' WHERE id = $1",
+        "DELETE FROM app.kopi_agent_drafts WHERE id = $1",
+    ):
+        async with agent_db.transaction():
+            await _in_unit(agent_db, mine["unit"])
+            with pytest.raises(Denied):
+                await agent_db.execute(statement, mine["agent_draft"])
+    for write in (
+        "INSERT INTO app.kopi_items (id) VALUES (gen_random_uuid())",
+        "UPDATE app.kopi_products SET name = 'Gratis'",
+        "UPDATE app.kopi_stock_balances SET avg_cost = 1",
+    ):
+        async with agent_db.transaction():
+            await _in_unit(agent_db, mine["unit"])
+            with pytest.raises(Denied):
+                await agent_db.execute(write)
 
 
 # --- orders (Task 8)
@@ -1968,3 +2101,50 @@ async def test_a_payout_names_a_channel_of_its_own_unit(
         period_end=DAY,
     )
     await _insert(admin_db, "kopi_marketplace_payouts", sixty_two)
+
+
+# --- agent drafts (Task 15)
+
+
+async def test_an_agent_draft_is_never_changed_or_removed_by_any_role(
+    app_db: asyncpg.Connection, admin_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine = seeded["mine"]
+    for statement in (
+        "UPDATE app.kopi_agent_drafts SET content = '{}'::jsonb WHERE id = $1",
+        "DELETE FROM app.kopi_agent_drafts WHERE id = $1",
+    ):
+        for conn in (app_db, admin_db):
+            async with conn.transaction():
+                await _in_unit(conn, mine["unit"])
+                with pytest.raises(Denied):
+                    await conn.execute(statement, mine["agent_draft"])
+    async with app_db.transaction():  # the API reads drafts and never writes one
+        await _in_unit(app_db, mine["unit"])
+        assert await app_db.fetchval("SELECT count(*) FROM app.kopi_agent_drafts") == 1
+        with pytest.raises(Denied):
+            await _insert(app_db, "kopi_agent_drafts", _agent_draft(mine))
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"kind": "PRICE_CHANGE"},
+        {"content": ["KOPI_SUSU"]},
+        {"content": {"text": "x" * 8200}},
+    ],
+)
+async def test_an_agent_draft_is_one_of_two_kinds_and_a_small_object(
+    admin_db: asyncpg.Connection, seeded: dict[str, Any], fields: dict[str, Any]
+) -> None:
+    with pytest.raises(CheckFailed):
+        await _insert(admin_db, "kopi_agent_drafts", _agent_draft(seeded["mine"], **fields))
+
+
+async def test_an_agent_draft_names_a_task_and_a_run_of_its_own_unit(
+    admin_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, other = seeded["mine"], seeded["other"]
+    for fields in ({"task_id": other["task"]}, {"created_by_run_id": other["run"]}):
+        with pytest.raises(ForeignKeyFailed):
+            await _insert(admin_db, "kopi_agent_drafts", _agent_draft(mine, **fields))

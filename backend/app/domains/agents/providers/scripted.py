@@ -54,6 +54,7 @@ class ScriptedProvider:
         proposals.extend(p for p in _creative(request.snapshot, title) if p.name in offered)
         proposals.extend(p for p in _stock(request.snapshot, title) if p.name in offered)
         proposals.extend(p for p in _client(request.snapshot) if p.name in offered)
+        proposals.extend(p for p in _kopi(request.snapshot) if p.name in offered)
         if any(word in haystack for word in _BRIEF_WORDS):
             proposals.append(
                 ToolProposal(
@@ -250,6 +251,42 @@ def _stock(snapshot: Mapping[str, Any], title: str) -> list[ToolProposal]:
             },
         )
     ]
+
+
+def _kopi(snapshot: Mapping[str, Any]) -> list[ToolProposal]:
+    """For a Kopi task: today's HPP of the first made-to-order product on the menu, at its default options,
+    and a summary of the catalog's business date. Codes from the snapshot only; every figure a
+    placeholder."""
+    catalog = snapshot.get("kopi_catalog")
+    if snapshot.get("kopi_unit") is not True or not isinstance(catalog, Mapping):
+        return []
+    proposals: list[ToolProposal] = []
+    products = [p for p in catalog.get("products") or [] if isinstance(p, Mapping) and p.get("code")]
+    racik = [p for p in products if p.get("kind") == "RACIK"]
+    if racik:
+        proposals.append(
+            ToolProposal(
+                "request_hpp_preview",
+                {
+                    "product_code": str(racik[0]["code"]),
+                    "option_codes": [],
+                    "cost_changes": [],
+                    "new_price": None,
+                },
+            )
+        )
+    text = (
+        "Ringkasan hari ini: {{jumlah_pesanan}} pesanan, penjualan bersih {{penjualan_bersih}}, potongan "
+        "platform {{potongan_platform}}, HPP {{hpp}}, laba kotor {{laba_kotor}}.\n"
+        "Produk terlaris: {{produk_terlaris}}. Kanal terbesar: {{kanal_terbesar}}.\n"
+        "Selisih kas: {{selisih_kas}}. Stok menipis: {{stok_menipis}}. Waste: {{waste}}."
+    )
+    proposals.append(
+        ToolProposal(
+            "draft_kopi_daily_summary", {"business_date": str(catalog.get("business_date")), "text": text}
+        )
+    )
+    return proposals
 
 
 def _client(snapshot: Mapping[str, Any]) -> list[ToolProposal]:

@@ -43,6 +43,7 @@ from app.domains.creative.drafts import agent_context
 from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
+from app.domains.kopi import drafts as kopi_drafts
 from app.domains.stock import drafts as stock_drafts
 from app.domains.tasks.service import CLOSED_STATUSES
 from app.infrastructure.models import (
@@ -271,6 +272,23 @@ async def client_snapshot(session: AsyncSession, principal: Principal, task: Tas
     )
 
 
+async def kopi_snapshot(
+    session: AsyncSession, principal: Principal, task: Task, now: datetime
+) -> dict[str, Any]:
+    """Whether the task is KOPI BUKA TUTUP work, and the codes and names a draft may name when the requester
+    may read the catalog and either costs or reports in that unit, frozen at request time
+    (docs/phase-5/DESIGN.md section 10). Never a cost, price, fee, stock level, order or customer."""
+    unit = task.business_unit_id
+    can = principal.can_in_business_unit
+    return await kopi_drafts.kopi_context(
+        session,
+        business_unit_id=unit,
+        can_draft=can(Permission.KOPI_CATALOG_READ, unit)
+        and (can(Permission.KOPI_COSTS_READ, unit) or can(Permission.KOPI_REPORTS_READ, unit)),
+        now=now,
+    )
+
+
 class RunService:
     def __init__(
         self,
@@ -395,6 +413,7 @@ class RunService:
             | await creative_snapshot(session, principal, task)
             | await stock_snapshot(session, principal, task)
             | await client_snapshot(session, principal, task)
+            | await kopi_snapshot(session, principal, task, now)
         )
         run = AgentRun(
             id=uuid.uuid4(),
