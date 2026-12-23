@@ -2976,6 +2976,121 @@
         "title": "CreativeProjectUpdate",
         "type": "object"
       },
+      "CustomerCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "1-120 characters, one line.",
+            "maxLength": 1000,
+            "title": "Name",
+            "type": "string"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional: 6-30 digits, spaces, '+', '-', '(' and ')'.",
+            "title": "Phone"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "name"
+        ],
+        "title": "CustomerCreate",
+        "type": "object"
+      },
+      "CustomerListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CustomerOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "CustomerListOut",
+        "type": "object"
+      },
+      "CustomerOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Shown only with kopi.customers.read; null otherwise.",
+            "title": "Phone"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "ARCHIVED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "name",
+          "phone",
+          "status",
+          "created_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "CustomerOut",
+        "type": "object"
+      },
       "DecisionIn": {
         "additionalProperties": false,
         "description": "Decide on the latest version of a project in review. APPROVE needs a fresh MFA step-up (401\n``STEP_UP_REQUIRED`` otherwise) and revokes the project's active delivery links to other versions;\nREQUEST_CHANGES sends the project back to editing for the next revision round.",
@@ -26919,6 +27034,179 @@
           }
         },
         "summary": "Publish Promo",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/customers": {
+      "get": {
+        "description": "Customers by name.",
+        "operationId": "list_customers_api_v1_kopi_customers_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "description": "Part of the name, searched literally.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Part of the name, searched literally.",
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "ACTIVE",
+                    "ARCHIVED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Customers",
+        "tags": [
+          "kopi"
+        ]
+      },
+      "post": {
+        "operationId": "create_customer_api_v1_kopi_customers_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Customer",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/customers/{customer_id}/archive": {
+      "post": {
+        "description": "Archive a customer; an archived customer is returned unchanged.",
+        "operationId": "archive_customer_api_v1_kopi_customers__customer_id__archive_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Customer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive Customer",
         "tags": [
           "kopi"
         ]

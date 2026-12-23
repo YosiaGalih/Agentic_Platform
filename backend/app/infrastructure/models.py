@@ -1766,6 +1766,141 @@ class KopiCashMovement(Base):
     version: Mapped[int] = mapped_column(Integer)
 
 
+class KopiCustomer(Base):
+    __tablename__ = "kopi_customers"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    name: Mapped[str] = mapped_column(String(120))
+    phone: Mapped[str | None] = mapped_column(String(30))
+    status: Mapped[str] = mapped_column(String(10))
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _ts()
+    archived_by: Mapped[uuid.UUID | None] = _uuid()
+    archived_at: Mapped[datetime | None] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class KopiOrder(Base):
+    """An order; its number and the columns from ``subtotal`` to ``confirmed_at`` are written by the
+    confirmation, once (migration 0007)."""
+
+    __tablename__ = "kopi_orders"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    number: Mapped[str | None] = mapped_column(String(20))
+    business_date: Mapped[date] = mapped_column(Date)
+    channel_id: Mapped[uuid.UUID] = _uuid()
+    customer_id: Mapped[uuid.UUID | None] = _uuid()
+    pay_later: Mapped[bool] = mapped_column(Boolean)
+    status: Mapped[str] = mapped_column(String(15))
+    discount_kind: Mapped[str] = mapped_column(String(6))
+    discount_value: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    note: Mapped[str | None] = mapped_column(String(500))
+    subtotal: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    promo_id: Mapped[uuid.UUID | None] = _uuid()
+    promo_percent: Mapped[int | None] = mapped_column(SmallInteger)
+    promo_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    discount_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    total: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    currency_code: Mapped[str] = mapped_column(CHAR(3))
+    fee_percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    platform_fee: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    hpp_total: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    confirm_idempotency_key: Mapped[str | None] = mapped_column(String(100))
+    confirm_fingerprint: Mapped[str | None] = mapped_column(CHAR(64))
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _ts()
+    confirmed_by: Mapped[uuid.UUID | None] = _uuid()
+    confirmed_at: Mapped[datetime | None] = _ts()
+    fulfilled_by: Mapped[uuid.UUID | None] = _uuid()
+    fulfilled_at: Mapped[datetime | None] = _ts()
+    cancelled_by: Mapped[uuid.UUID | None] = _uuid()
+    cancelled_at: Mapped[datetime | None] = _ts()
+    cancel_reason: Mapped[str | None] = mapped_column(String(200))
+    cancel_stock: Mapped[str | None] = mapped_column(String(12))
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class KopiOrderLine(Base):
+    """A line of an order; the columns from ``product_code`` on are its confirmation snapshot."""
+
+    __tablename__ = "kopi_order_lines"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    order_id: Mapped[uuid.UUID] = _uuid()
+    line_no: Mapped[int] = mapped_column(SmallInteger)
+    product_id: Mapped[uuid.UUID] = _uuid()
+    quantity: Mapped[int] = mapped_column(Integer)
+    option_key: Mapped[str] = mapped_column(String(369))
+    product_code: Mapped[str | None] = mapped_column(String(27))
+    product_name: Mapped[str | None] = mapped_column(String(120))
+    product_kind: Mapped[str | None] = mapped_column(String(5))
+    price_id: Mapped[uuid.UUID | None] = _uuid()
+    unit_price: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    line_total: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    line_promo: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    line_discount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    line_net: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    line_fee: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    recipe_id: Mapped[uuid.UUID | None] = _uuid()
+    hpp_unit: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    hpp_total: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+
+
+class KopiOrderLineOption(Base):
+    __tablename__ = "kopi_order_line_options"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    line_id: Mapped[uuid.UUID] = _uuid()
+    option_id: Mapped[uuid.UUID] = _uuid()
+    option_code: Mapped[str | None] = mapped_column(String(30))
+    option_name: Mapped[str | None] = mapped_column(String(120))
+    group_name: Mapped[str | None] = mapped_column(String(120))
+    add_on: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+
+
+class KopiOrderTransition(Base):
+    __tablename__ = "kopi_order_transitions"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    order_id: Mapped[uuid.UUID] = _uuid()
+    from_status: Mapped[str | None] = mapped_column(String(15))
+    to_status: Mapped[str] = mapped_column(String(15))
+    actor_id: Mapped[uuid.UUID] = _uuid()
+    reason: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = _ts()
+
+
+class KopiDiscountApproval(Base):
+    __tablename__ = "kopi_discount_approvals"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    order_id: Mapped[uuid.UUID] = _uuid()
+    payload_hash: Mapped[str] = mapped_column(CHAR(64))
+    decision: Mapped[str] = mapped_column(String(8))
+    reason: Mapped[str | None] = mapped_column(String(200))
+    decided_by: Mapped[uuid.UUID] = _uuid()
+    decided_at: Mapped[datetime] = _ts()
+    step_up_at: Mapped[datetime] = _ts()
+    own_request: Mapped[bool] = mapped_column(Boolean)
+
+
+class KopiOrderCounter(Base):
+    __tablename__ = "kopi_order_counters"
+
+    business_unit_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    last_value: Mapped[int] = mapped_column(Integer)
+
+
 __all__ = [
     "SCHEMA",
     "AgentControl",
@@ -1811,12 +1946,19 @@ __all__ = [
     "KopiChannel",
     "KopiChannelFee",
     "KopiChannelPromo",
+    "KopiCustomer",
+    "KopiDiscountApproval",
     "KopiDiscountPolicy",
     "KopiItem",
     "KopiOption",
     "KopiOptionGroup",
     "KopiOptionPrice",
     "KopiOptionRecipeLine",
+    "KopiOrder",
+    "KopiOrderCounter",
+    "KopiOrderLine",
+    "KopiOrderLineOption",
+    "KopiOrderTransition",
     "KopiProduct",
     "KopiProductChannelPrice",
     "KopiProductPrice",

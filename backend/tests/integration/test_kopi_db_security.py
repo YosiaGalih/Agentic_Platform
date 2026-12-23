@@ -8,6 +8,9 @@ roles: ``kbt_test_app`` (API), ``kbt_test_media`` and ``kbt_test_agent_worker``.
   changed or deleted, by any role; a stock balance is never removed; an active recipe's content never changes;
   a cash entry keeps its amount and is reversed once; a stock count is decided once.
 * The API inserts only the rows its commands start with; the media and agent workers read no Kopi table.
+* Orders (Task 8): lines and their options change only while the order is a draft; an order is numbered and
+  priced once, at confirmation, and moves only along its state machine; ``pay_later`` and the customer of a
+  confirmed order change only when it is finished; transitions and discount decisions are appended.
 """
 
 from __future__ import annotations
@@ -55,6 +58,13 @@ KOPI_TABLES = (
     "kopi_stock_counts",
     "kopi_stock_count_lines",
     "kopi_cash_movements",
+    "kopi_customers",
+    "kopi_orders",
+    "kopi_order_lines",
+    "kopi_order_line_options",
+    "kopi_order_transitions",
+    "kopi_discount_approvals",
+    "kopi_order_counters",
 )
 Denied = asyncpg.exceptions.InsufficientPrivilegeError
 CheckFailed = asyncpg.exceptions.CheckViolationError
@@ -503,7 +513,123 @@ async def _seed_unit(admin: asyncpg.Connection, unit: uuid.UUID, user: uuid.UUID
     cash = _cash(unit, user)
     await _insert(admin, "kopi_cash_movements", cash)
     ids["cash"] = cash["id"]
+    await _seed_order(admin, ids, user)
     return ids
+
+
+async def _seed_order(admin: asyncpg.Connection, ids: dict[str, uuid.UUID], user: uuid.UUID) -> None:
+    """A customer, a draft order of two Kopi Susu with one option, its creation, a discount decision and the
+    day's order counter."""
+    unit = ids["unit"]
+    ids["customer"], ids["order"], ids["order_line"], ids["line_option"] = (uuid.uuid4() for _ in range(4))
+    await _insert(
+        admin,
+        "kopi_customers",
+        {
+            "id": ids["customer"],
+            "business_unit_id": unit,
+            "name": "Pak Budi",
+            "phone": "0812345678",
+            "status": "ACTIVE",
+            "created_by": user,
+            "created_at": "now",
+            "updated_at": "now",
+        },
+    )
+    await _insert(admin, "kopi_orders", _order(ids, user, id=ids["order"], customer_id=ids["customer"]))
+    await _insert(admin, "kopi_order_lines", _order_line(ids, id=ids["order_line"]))
+    await _insert(
+        admin,
+        "kopi_order_line_options",
+        {
+            "id": ids["line_option"],
+            "business_unit_id": unit,
+            "line_id": ids["order_line"],
+            "option_id": ids["option"],
+        },
+    )
+    ids["transition"], ids["discount_approval"] = uuid.uuid4(), uuid.uuid4()
+    await _insert(
+        admin,
+        "kopi_order_transitions",
+        {
+            "id": ids["transition"],
+            "business_unit_id": unit,
+            "order_id": ids["order"],
+            "to_status": "DRAFT",
+            "actor_id": user,
+            "created_at": "now",
+        },
+    )
+    await _insert(
+        admin,
+        "kopi_discount_approvals",
+        {
+            "id": ids["discount_approval"],
+            "business_unit_id": unit,
+            "order_id": ids["order"],
+            "payload_hash": HASH,
+            "decision": "APPROVED",
+            "decided_by": user,
+            "decided_at": "now",
+            "step_up_at": "now",
+        },
+    )
+    await _insert(
+        admin, "kopi_order_counters", {"business_unit_id": unit, "business_date": DAY, "last_value": 1}
+    )
+
+
+def _order(ids: dict[str, uuid.UUID], user: uuid.UUID, **fields: Any) -> dict[str, Any]:
+    return {
+        "id": uuid.uuid4(),
+        "business_unit_id": ids["unit"],
+        "business_date": DAY,
+        "channel_id": ids["channel"],
+        "status": "DRAFT",
+        "created_by": user,
+        "created_at": "now",
+        "updated_at": "now",
+        **fields,
+    }
+
+
+def _order_line(ids: dict[str, uuid.UUID], **fields: Any) -> dict[str, Any]:
+    return {
+        "id": uuid.uuid4(),
+        "business_unit_id": ids["unit"],
+        "order_id": ids["order"],
+        "line_no": 1,
+        "product_id": ids["racik"],
+        "quantity": 2,
+        "option_key": str(ids["option"]),
+        **fields,
+    }
+
+
+LINE_SNAPSHOT = (
+    "UPDATE app.kopi_order_lines SET product_code = 'KOPI_SUSU', product_name = 'Kopi Susu', "
+    "product_kind = 'RACIK', price_id = $2, unit_price = 33000, line_total = 66000, line_promo = 0, "
+    "line_discount = 0, line_net = 66000, line_fee = 0, recipe_id = $3, hpp_unit = 13800, hpp_total = 27600 "
+    "WHERE id = $1"
+)
+OPTION_SNAPSHOT = (
+    "UPDATE app.kopi_order_line_options SET option_code = 'OAT', option_name = 'Susu Oat', "
+    "group_name = 'Susu', add_on = 5000 WHERE id = $1"
+)
+CONFIRM = (
+    "UPDATE app.kopi_orders SET status = 'DIKONFIRMASI', number = $2, subtotal = 66000, promo_amount = 0, "
+    "discount_amount = 0, total = 66000, fee_percent = 0, platform_fee = 0, hpp_total = 27600, "
+    "confirm_idempotency_key = $3, confirm_fingerprint = $4, confirmed_by = $5, confirmed_at = now(), "
+    "version = version + 1 WHERE id = $1"
+)
+
+
+async def _confirm(conn: asyncpg.Connection, ids: dict[str, uuid.UUID], user: uuid.UUID) -> None:
+    """What the confirmation does (Task 9): price the lines and their options, then number the order."""
+    await conn.execute(LINE_SNAPSHOT, ids["order_line"], ids["price"], ids["recipe"])
+    await conn.execute(OPTION_SNAPSHOT, ids["line_option"])
+    await conn.execute(CONFIRM, ids["order"], "PSN/20261223/0001", f"confirm-{ids['order']}", HASH, user)
 
 
 @pytest.fixture
@@ -1010,3 +1136,372 @@ async def test_workers_read_no_kopi_table(
                 await _in_unit(conn, seeded["mine"]["unit"])
                 with pytest.raises(Denied):
                     await conn.fetch(f"SELECT 1 FROM app.{table} LIMIT 1")
+
+
+# --- orders (Task 8)
+
+
+async def test_order_lines_change_only_while_the_order_is_a_draft(
+    app_db: asyncpg.Connection, admin_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, user = seeded["mine"], seeded["user"]
+    async with app_db.transaction():  # a draft's lines are replaced (delete and insert)
+        await _in_unit(app_db, mine["unit"])
+        await _insert(app_db, "kopi_order_lines", _order_line(mine, line_no=2, product_id=mine["stok"]))
+        await app_db.execute("DELETE FROM app.kopi_order_lines WHERE line_no = 2")
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"])
+        await _confirm(app_db, mine, user)
+    extra_line = _order_line(mine, line_no=2, product_id=mine["stok"], option_key="")
+    for conn in (app_db, admin_db):  # every role, superusers included
+        for statement, arguments in (
+            ("DELETE FROM app.kopi_order_lines WHERE id = $1", (mine["order_line"],)),
+            (
+                "UPDATE app.kopi_order_lines SET line_discount = 1, line_net = 65999 WHERE id = $1",
+                (mine["order_line"],),
+            ),
+            ("DELETE FROM app.kopi_order_line_options WHERE id = $1", (mine["line_option"],)),
+            ("UPDATE app.kopi_order_line_options SET add_on = 0 WHERE id = $1", (mine["line_option"],)),
+        ):
+            async with conn.transaction():
+                await _in_unit(conn, mine["unit"])
+                with pytest.raises(Denied, match="draft"):
+                    await conn.execute(statement, *arguments)
+        async with conn.transaction():
+            await _in_unit(conn, mine["unit"])
+            with pytest.raises(Denied, match="draft"):
+                await _insert(conn, "kopi_order_lines", {**extra_line, "id": uuid.uuid4()})
+        async with conn.transaction():
+            await _in_unit(conn, mine["unit"])
+            with pytest.raises(Denied, match="draft"):
+                await _insert(
+                    conn,
+                    "kopi_order_line_options",
+                    {
+                        "id": uuid.uuid4(),
+                        "business_unit_id": mine["unit"],
+                        "line_id": mine["order_line"],
+                        "option_id": mine["option"],
+                    },
+                )
+
+
+async def test_a_line_is_priced_once_and_only_at_confirmation(
+    app_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine = seeded["mine"]
+    priced = {
+        "product_code": "KOPI_SUSU",
+        "product_name": "Kopi Susu",
+        "product_kind": "RACIK",
+        "price_id": mine["price"],
+        "unit_price": Decimal("33000"),
+        "line_total": Decimal("66000"),
+        "line_promo": Decimal("0"),
+        "line_discount": Decimal("0"),
+        "line_net": Decimal("66000"),
+        "line_fee": Decimal("0"),
+        "recipe_id": mine["recipe"],
+        "hpp_unit": Decimal("13800"),
+        "hpp_total": Decimal("27600"),
+    }
+    async with app_db.transaction():  # a new line has no price yet
+        await _in_unit(app_db, mine["unit"])
+        with pytest.raises(Denied, match="priced"):
+            await _insert(app_db, "kopi_order_lines", _order_line(mine, line_no=2, option_key="", **priced))
+    async with app_db.transaction():  # the price is written once
+        await _in_unit(app_db, mine["unit"])
+        await app_db.execute(LINE_SNAPSHOT, mine["order_line"], mine["price"], mine["recipe"])
+        with pytest.raises(Denied, match="priced once"):
+            await app_db.execute(LINE_SNAPSHOT, mine["order_line"], mine["price"], mine["recipe"])
+    async with app_db.transaction():  # nothing but the price changes in place
+        await _in_unit(app_db, mine["unit"])
+        with pytest.raises(Denied):
+            await app_db.execute(
+                "UPDATE app.kopi_order_lines SET quantity = 3 WHERE id = $1", mine["order_line"]
+            )
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"])
+        await app_db.execute(OPTION_SNAPSHOT, mine["line_option"])
+        with pytest.raises(Denied, match="priced once"):
+            await app_db.execute(OPTION_SNAPSHOT, mine["line_option"])
+
+
+async def test_line_figures_add_up(admin_db: asyncpg.Connection, seeded: dict[str, Any]) -> None:
+    mine = seeded["mine"]
+    for wrong in (
+        LINE_SNAPSHOT.replace("line_total = 66000", "line_total = 66001"),  # not price x quantity
+        LINE_SNAPSHOT.replace("line_net = 66000", "line_net = 65000"),  # not total - promo - discount
+        LINE_SNAPSHOT.replace("hpp_total = 27600", "hpp_total = 27000"),  # not hpp_unit x quantity
+        LINE_SNAPSHOT.replace("line_fee = 0", "line_fee = 70000"),  # a fee above the line
+        LINE_SNAPSHOT.replace("unit_price = 33000", "unit_price = 33000.50")
+        .replace("line_total = 66000", "line_total = 66001")
+        .replace("line_net = 66000", "line_net = 66001"),  # adds up, but not in whole rupiah
+        LINE_SNAPSHOT.replace("recipe_id = $3", "recipe_id = NULLIF($3::uuid, $3::uuid)"),  # RACIK, no recipe
+    ):
+        with pytest.raises((CheckFailed, asyncpg.exceptions.DataError)):
+            await admin_db.execute(wrong, mine["order_line"], mine["price"], mine["recipe"])
+
+
+async def test_an_order_is_numbered_and_priced_once_at_confirmation(
+    app_db: asyncpg.Connection, admin_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, user = seeded["mine"], seeded["user"]
+    async with app_db.transaction():  # a draft gets no number
+        await _in_unit(app_db, mine["unit"])
+        with pytest.raises(Denied, match="confirmation"):
+            await app_db.execute(
+                "UPDATE app.kopi_orders SET number = 'PSN/20261223/0009' WHERE id = $1", mine["order"]
+            )
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"])
+        await _confirm(app_db, mine, user)
+    for conn in (app_db, admin_db):
+        for change in ("number = 'PSN/20261223/0002'", "total = 60000, subtotal = 60000", "hpp_total = 0"):
+            async with conn.transaction():
+                await _in_unit(conn, mine["unit"])
+                with pytest.raises(Denied, match="confirmation"):
+                    await conn.execute(f"UPDATE app.kopi_orders SET {change} WHERE id = $1", mine["order"])
+    with pytest.raises(Denied, match="never removed"):
+        await admin_db.execute("DELETE FROM app.kopi_orders WHERE id = $1", mine["order"])
+
+
+async def test_order_totals_add_up_and_numbers_have_their_format(
+    admin_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, user = seeded["mine"], seeded["user"]
+    await admin_db.execute(LINE_SNAPSHOT, mine["order_line"], mine["price"], mine["recipe"])
+    await admin_db.execute(OPTION_SNAPSHOT, mine["line_option"])
+    for wrong, number in (
+        (
+            CONFIRM.replace(", total = 66000", ", total = 65000"),
+            "PSN/20261223/0001",
+        ),  # subtotal - promo - discount
+        (CONFIRM.replace("platform_fee = 0", "platform_fee = 70000"), "PSN/20261223/0001"),  # fee above total
+        (CONFIRM, "PSN/2026-12-23/1"),
+        (CONFIRM, "INV/20261223/0001"),
+        (CONFIRM.replace("hpp_total = 27600, ", ""), "PSN/20261223/0001"),  # a snapshot left out
+    ):
+        with pytest.raises(CheckFailed):
+            await admin_db.execute(wrong, mine["order"], number, f"confirm-{mine['order']}", HASH, user)
+    with pytest.raises(CheckFailed):  # a percent discount is 1-100, whole
+        await admin_db.execute(
+            "UPDATE app.kopi_orders SET discount_kind = 'PERSEN', discount_value = 101 WHERE id = $1",
+            mine["order"],
+        )
+    with pytest.raises(CheckFailed):  # a discount kind needs its value, and NONE has none
+        await admin_db.execute(
+            "UPDATE app.kopi_orders SET discount_kind = 'RUPIAH' WHERE id = $1", mine["order"]
+        )
+
+
+async def test_order_statuses_move_only_along_the_machine(
+    app_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, user = seeded["mine"], seeded["user"]
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"])
+        with pytest.raises(Denied, match="does not move"):
+            await app_db.execute(
+                "UPDATE app.kopi_orders SET status = 'SELESAI', fulfilled_by = $2, fulfilled_at = now() "
+                "WHERE id = $1",
+                mine["order"],
+                user,
+            )
+    async with app_db.transaction():  # a draft waits for a discount decision and comes back
+        await _in_unit(app_db, mine["unit"])
+        await app_db.execute(
+            "UPDATE app.kopi_orders SET status = 'MENUNGGU_DISKON' WHERE id = $1", mine["order"]
+        )
+        await app_db.execute("UPDATE app.kopi_orders SET status = 'DRAFT' WHERE id = $1", mine["order"])
+        await _confirm(app_db, mine, user)
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"])
+        with pytest.raises(Denied, match="does not move"):
+            await app_db.execute("UPDATE app.kopi_orders SET status = 'DRAFT' WHERE id = $1", mine["order"])
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"])
+        await app_db.execute(
+            "UPDATE app.kopi_orders SET status = 'SELESAI', fulfilled_by = $2, fulfilled_at = now() "
+            "WHERE id = $1",
+            mine["order"],
+            user,
+        )
+    async with app_db.transaction():  # a finished order is never cancelled (a refund corrects it)
+        await _in_unit(app_db, mine["unit"])
+        with pytest.raises(Denied, match="does not move"):
+            await app_db.execute(
+                "UPDATE app.kopi_orders SET status = 'DIBATALKAN', cancelled_by = $2, cancelled_at = now(), "
+                "cancel_reason = 'Salah', cancel_stock = 'SUDAH_DIBUAT' WHERE id = $1",
+                mine["order"],
+                user,
+            )
+
+
+async def test_a_cancelled_confirmed_order_says_what_happened_to_its_stock(
+    admin_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, user = seeded["mine"], seeded["user"]
+    await _confirm(admin_db, mine, user)
+    cancel = (
+        "UPDATE app.kopi_orders SET status = 'DIBATALKAN', cancelled_by = $2, cancelled_at = now(), "
+        "cancel_reason = 'Pelanggan batal'{stock} WHERE id = $1"
+    )
+    with pytest.raises(CheckFailed):
+        await admin_db.execute(cancel.format(stock=""), mine["order"], user)
+    await admin_db.execute(cancel.format(stock=", cancel_stock = 'BELUM_DIBUAT'"), mine["order"], user)
+
+
+async def test_pay_later_and_the_customer_change_only_when_a_confirmed_order_is_finished(
+    app_db: asyncpg.Connection, admin_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, user = seeded["mine"], seeded["user"]
+    async with app_db.transaction():  # a draft changes its customer freely
+        await _in_unit(app_db, mine["unit"])
+        await app_db.execute("UPDATE app.kopi_orders SET customer_id = NULL WHERE id = $1", mine["order"])
+        await app_db.execute(
+            "UPDATE app.kopi_orders SET customer_id = $2 WHERE id = $1", mine["order"], mine["customer"]
+        )
+        with pytest.raises(Denied, match="finished"):
+            await app_db.execute("UPDATE app.kopi_orders SET pay_later = true WHERE id = $1", mine["order"])
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"])
+        await _confirm(app_db, mine, user)
+    for change in (
+        "customer_id = NULL",
+        "pay_later = true",
+        "note = 'Ubah'",
+        "discount_kind = 'PERSEN', discount_value = 5",
+    ):
+        async with app_db.transaction():
+            await _in_unit(app_db, mine["unit"])
+            with pytest.raises(Denied):
+                await app_db.execute(f"UPDATE app.kopi_orders SET {change} WHERE id = $1", mine["order"])
+    with pytest.raises(CheckFailed):  # pay later needs a recorded customer
+        await admin_db.execute(
+            "UPDATE app.kopi_orders SET status = 'SELESAI', fulfilled_by = $2, fulfilled_at = now(), "
+            "pay_later = true, customer_id = NULL WHERE id = $1",
+            mine["order"],
+            user,
+        )
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"])
+        await app_db.execute(
+            "UPDATE app.kopi_orders SET status = 'SELESAI', fulfilled_by = $2, fulfilled_at = now(), "
+            "pay_later = true WHERE id = $1",
+            mine["order"],
+            user,
+        )
+
+
+@pytest.mark.parametrize(
+    ("table", "change", "key"),
+    [
+        ("kopi_order_transitions", "reason = 'x'", "transition"),
+        ("kopi_discount_approvals", "decision = 'REJECTED', reason = 'x'", "discount_approval"),
+    ],
+)
+async def test_order_transitions_and_discount_decisions_are_appended(
+    app_db: asyncpg.Connection,
+    admin_db: asyncpg.Connection,
+    seeded: dict[str, Any],
+    table: str,
+    change: str,
+    key: str,
+) -> None:
+    mine = seeded["mine"]
+    update = f"UPDATE app.{table} SET {change} WHERE id = $1"
+    delete = f"DELETE FROM app.{table} WHERE id = $1"
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"])
+        with pytest.raises(Denied):
+            await app_db.execute(update, mine[key])
+    for statement in (update, delete):
+        with pytest.raises(Denied, match="appended"):
+            await admin_db.execute(statement, mine[key])
+
+
+async def test_an_order_transition_is_a_legal_move(
+    admin_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, user = seeded["mine"], seeded["user"]
+    with pytest.raises(CheckFailed):
+        await _insert(
+            admin_db,
+            "kopi_order_transitions",
+            {
+                "id": uuid.uuid4(),
+                "business_unit_id": mine["unit"],
+                "order_id": mine["order"],
+                "from_status": "SELESAI",
+                "to_status": "DRAFT",
+                "actor_id": user,
+                "created_at": "now",
+            },
+        )
+
+
+async def test_an_order_never_names_a_record_of_another_unit(
+    admin_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, other, user = seeded["mine"], seeded["other"], seeded["user"]
+    for row in (
+        _order(mine, user, channel_id=other["channel"]),
+        _order(mine, user, customer_id=other["customer"]),
+    ):
+        with pytest.raises(ForeignKeyFailed):
+            await _insert(admin_db, "kopi_orders", row)
+    with pytest.raises(ForeignKeyFailed):
+        await _insert(admin_db, "kopi_order_lines", _order_line(mine, line_no=2, product_id=other["racik"]))
+
+
+async def test_api_starts_orders_customers_and_counters_as_new(
+    app_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, user = seeded["mine"], seeded["user"]
+    customer = {
+        "id": uuid.uuid4(),
+        "business_unit_id": mine["unit"],
+        "name": "Bu Rina",
+        "status": "ARCHIVED",
+        "created_by": user,
+        "created_at": "now",
+        "archived_by": user,
+        "archived_at": "now",
+        "updated_at": "now",
+    }
+    for table, row in (
+        ("kopi_customers", customer),
+        (
+            "kopi_orders",
+            _order(mine, user, status="DIBATALKAN", cancelled_by=user, cancelled_at="now", cancel_reason="x"),
+        ),
+        (
+            "kopi_order_counters",
+            {"business_unit_id": mine["unit"], "business_date": DAY + timedelta(days=1), "last_value": 7},
+        ),
+    ):
+        async with app_db.transaction():
+            await _in_unit(app_db, mine["unit"])
+            with pytest.raises(Denied):
+                await _insert(app_db, table, row)
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"])
+        await _insert(
+            app_db,
+            "kopi_customers",
+            {**customer, "status": "ACTIVE", "archived_by": None, "archived_at": None},
+        )
+        await _insert(app_db, "kopi_orders", _order(mine, user))
+        await _insert(
+            app_db,
+            "kopi_orders",
+            _order(
+                mine, user, status="MENUNGGU_DISKON", discount_kind="PERSEN", discount_value=Decimal("15")
+            ),
+        )
+        await _insert(
+            app_db,
+            "kopi_order_counters",
+            {"business_unit_id": mine["unit"], "business_date": DAY + timedelta(days=1), "last_value": 1},
+        )

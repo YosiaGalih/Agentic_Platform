@@ -52,6 +52,7 @@ from app.domains.identity.sessions import SessionPolicy, SessionService
 from app.domains.kopi.adjustments import StockCountService
 from app.domains.kopi.catalog import CatalogService
 from app.domains.kopi.channels import ChannelService
+from app.domains.kopi.customers import CustomerService
 from app.domains.kopi.inventory import StockService
 from app.domains.kopi.prices import PriceService
 from app.domains.kopi.production import ProductionService
@@ -133,6 +134,7 @@ class Services:
     client_drafts: ClientDraftService
     kopi_settings: KopiSettingsService
     kopi_catalog: CatalogService
+    kopi_customers: CustomerService
     kopi_channels: ChannelService
     kopi_prices: PriceService
     kopi_recipes: RecipeService
@@ -312,6 +314,7 @@ class Services:
             client_reports=ClientReportService(authorizer=authorizer, clock=clock),
             kopi_settings=KopiSettingsService(authorizer=authorizer, clock=clock),
             kopi_catalog=CatalogService(authorizer=authorizer, clock=clock),
+            kopi_customers=CustomerService(authorizer=authorizer, clock=clock),
             kopi_channels=ChannelService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),

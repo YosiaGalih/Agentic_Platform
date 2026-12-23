@@ -23,6 +23,7 @@ from app.api.v1 import (
     creative_projects,
     deliveries,
     kopi_catalog,
+    kopi_customers,
     kopi_inventory,
     kopi_recipes,
     me,
@@ -72,6 +73,7 @@ for module in (
     client_task_links,
     client_drafts,
     kopi_catalog,
+    kopi_customers,
     kopi_inventory,
     kopi_recipes,
 ):

@@ -1,6 +1,7 @@
 """Phase 5 KOPI BUKA TUTUP operations: settings, items with stock balances, products, suppliers, channels with
 versioned fees and promos, the versioned discount policy, versioned prices, versioned recipes with option groups,
-stock movements, goods received, waste, production batches, stock counts and cash drawer entries (+RLS); and the
+stock movements, goods received, waste, production batches, stock counts and cash drawer entries; customers,
+orders with their lines, chosen options, transitions, discount decisions and daily order counters (+RLS); and the
 least-privilege grants of the API role (docs/phase-5/DESIGN.md section 8, docs/phase-5/IMPLEMENTATION_PLAN.md).
 
 Revision ID: 0007_kopi_retail
@@ -12,6 +13,10 @@ Money is IDR only: ``numeric(14, 2)`` holding whole rupiah, with ``currency_code
 Stock movements, goods received, waste entries, production batches and every published version (fees, discount
 policy, prices) are appended and never changed or deleted, by any role (superusers included); the balance of an
 item is the running result of its movements. Recipe content changes only while the recipe is a draft.
+
+An order's lines and chosen options change only while the order is a draft (``DRAFT`` or ``MENUNGGU_DISKON``). The
+confirmation prices the lines and options first (their snapshot columns, written once) and then numbers and prices
+the order in the same transaction; after that nothing it holds changes, and it moves only along its state machine.
 
 Rollback plan: ``downgrade`` drops every Phase 5 table and function; the privileges granted here go with the
 tables. Local/test only: stock movements, payments and day closes are business records, so in staging/production
@@ -48,6 +53,38 @@ MOVEMENT_KINDS = (
 )
 SOURCE_TYPES = "'RECEIPT','ORDER','ORDER_CANCEL','PRODUCTION','WASTE','STOCK_COUNT'"
 CASH_KINDS = "'MODAL_AWAL','KAS_KELUAR','SETORAN_OWNER','PENGAMBILAN_OWNER'"
+PHONE = "~ '^[0-9+() -]{6,30}$'"  # the Phase 4 client phone rule
+ORDER_NUMBER = "~ '^PSN/[0-9]{8}/[0-9]{4,6}$'"
+OPTION_KEY = "~ '^([0-9a-f-]{36}(,[0-9a-f-]{36}){0,9})?$'"  # the line's option ids, sorted, comma-separated
+MAX_UNIT_PRICE = "110000000"  # a price and ten add-ons (costing.price_order)
+ORDER_STATUSES = "'DRAFT','MENUNGGU_DISKON','DIKONFIRMASI','SELESAI','DIBATALKAN'"
+DRAFT_STATUSES = "'DRAFT','MENUNGGU_DISKON'"
+ORDER_MOVES = (  # app/domains/kopi/order_status.py
+    "('DRAFT','MENUNGGU_DISKON'),('MENUNGGU_DISKON','DRAFT'),('DRAFT','DIKONFIRMASI'),"
+    "('MENUNGGU_DISKON','DIKONFIRMASI'),('DRAFT','DIBATALKAN'),('MENUNGGU_DISKON','DIBATALKAN'),"
+    "('DIKONFIRMASI','SELESAI'),('DIKONFIRMASI','DIBATALKAN')"
+)
+ORDER_SNAPSHOT = (  # written once, by the confirmation
+    "'number', 'subtotal', 'promo_id', 'promo_percent', 'promo_amount', 'discount_amount', 'total', "
+    "'currency_code', 'fee_percent', 'platform_fee', 'hpp_total', 'confirm_idempotency_key', "
+    "'confirm_fingerprint', 'confirmed_by', 'confirmed_at'"
+)
+LINE_SNAPSHOT = (
+    "product_code",
+    "product_name",
+    "product_kind",
+    "price_id",
+    "unit_price",
+    "line_total",
+    "line_promo",
+    "line_discount",
+    "line_net",
+    "line_fee",
+    "recipe_id",
+    "hpp_unit",
+    "hpp_total",
+)
+OPTION_SNAPSHOT = ("option_code", "option_name", "group_name", "add_on")
 
 
 def _text(column: str, low: int, high: int) -> str:
@@ -112,6 +149,13 @@ UNIT_TABLES = (
     "kopi_stock_counts",
     "kopi_stock_count_lines",
     "kopi_cash_movements",
+    "kopi_customers",
+    "kopi_orders",
+    "kopi_order_lines",
+    "kopi_order_line_options",
+    "kopi_order_transitions",
+    "kopi_discount_approvals",
+    "kopi_order_counters",
 )
 
 GUARD_FUNCTIONS = (
@@ -127,6 +171,10 @@ GUARD_FUNCTIONS = (
     "guard_kopi_stock_count_update()",
     "guard_kopi_stock_count_line_change()",
     "guard_kopi_cash_update()",
+    "guard_kopi_order_update()",
+    "guard_kopi_order_line_change()",
+    "guard_kopi_order_line_option_change()",
+    "guard_kopi_order_counter_update()",
 )
 
 
@@ -136,6 +184,7 @@ def upgrade() -> None:
     _create_recipe_tables()
     _create_inventory_tables()
     _create_cash_tables()
+    _create_order_tables()
     _create_guards()
 
     for table in UNIT_TABLES:
@@ -719,6 +768,248 @@ def _create_cash_tables() -> None:
     )
 
 
+def _all_or_none(columns: Sequence[str]) -> str:
+    """The snapshot columns are written together: all NULL, or none."""
+    first = columns[0]
+    return " AND ".join(f"({first} IS NULL) = ({column} IS NULL)" for column in columns[1:])
+
+
+def _create_order_tables() -> None:
+    # Customers (sections 5.3 and 7): the phone number is optional and shown only with kopi.customers.read.
+    op.execute(
+        f"""
+        CREATE TABLE app.kopi_customers (
+            id uuid PRIMARY KEY,
+            {UNIT},
+            name varchar(120) NOT NULL CHECK ({_text("name", 1, 120)}),
+            phone varchar(30) CHECK (phone IS NULL OR phone {PHONE}),
+            status varchar(10) NOT NULL CHECK (status IN ({STATUSES})),
+            created_by uuid NOT NULL REFERENCES app.users (id) ON DELETE RESTRICT,
+            created_at timestamptz NOT NULL,
+            archived_by uuid REFERENCES app.users (id) ON DELETE RESTRICT,
+            archived_at timestamptz,
+            updated_at timestamptz NOT NULL,
+            version integer NOT NULL DEFAULT 1 CHECK (version >= 1),
+            CONSTRAINT uq_kopi_customers_id_business_unit UNIQUE (id, business_unit_id),
+            CONSTRAINT ck_kopi_customers_archived CHECK (
+                (status = 'ARCHIVED') = (archived_at IS NOT NULL) AND (archived_at IS NULL) = (archived_by IS NULL)
+            )
+        )
+        """
+    )
+    op.execute("CREATE INDEX ix_kopi_customers_name ON app.kopi_customers (business_unit_id, name)")
+    # Orders (section 5.3): numbered and priced at confirmation; the business date is the day the draft was made.
+    confirmed = (
+        "number",
+        "confirmed_at",
+        "confirmed_by",
+        "subtotal",
+        "promo_amount",
+        "discount_amount",
+        "total",
+        "fee_percent",
+        "platform_fee",
+        "hpp_total",
+        "confirm_idempotency_key",
+        "confirm_fingerprint",
+    )
+    op.execute(
+        f"""
+        CREATE TABLE app.kopi_orders (
+            id uuid PRIMARY KEY,
+            {UNIT},
+            number varchar(20) CHECK (number IS NULL OR number {ORDER_NUMBER}),
+            business_date date NOT NULL,
+            channel_id uuid NOT NULL,
+            customer_id uuid,
+            pay_later boolean NOT NULL DEFAULT false,
+            status varchar(15) NOT NULL CHECK (status IN ({ORDER_STATUSES})),
+            discount_kind varchar(6) NOT NULL DEFAULT 'NONE' CHECK (discount_kind IN ('NONE', 'PERSEN', 'RUPIAH')),
+            discount_value numeric(14, 2),
+            note varchar(500) CHECK ({_optional("note", 500)}),
+            {_money("subtotal", null=True)},
+            promo_id uuid,
+            promo_percent smallint CHECK (promo_percent IS NULL OR promo_percent BETWEEN 1 AND 90),
+            {_money("promo_amount", null=True)},
+            {_money("discount_amount", null=True)},
+            {_money("total", null=True)},
+            {IDR},
+            fee_percent numeric(5, 2) CHECK (fee_percent IS NULL OR fee_percent BETWEEN 0 AND 50),
+            {_money("platform_fee", null=True)},
+            hpp_total numeric(18, 4) CHECK (hpp_total IS NULL OR hpp_total >= 0),
+            confirm_idempotency_key varchar(100)
+                CHECK (confirm_idempotency_key IS NULL OR confirm_idempotency_key {IDEMPOTENCY_KEY}),
+            confirm_fingerprint char(64) CHECK (confirm_fingerprint IS NULL OR confirm_fingerprint {SHA256}),
+            created_by uuid NOT NULL REFERENCES app.users (id) ON DELETE RESTRICT,
+            created_at timestamptz NOT NULL,
+            confirmed_by uuid REFERENCES app.users (id) ON DELETE RESTRICT,
+            confirmed_at timestamptz,
+            fulfilled_by uuid REFERENCES app.users (id) ON DELETE RESTRICT,
+            fulfilled_at timestamptz,
+            cancelled_by uuid REFERENCES app.users (id) ON DELETE RESTRICT,
+            cancelled_at timestamptz,
+            cancel_reason varchar(200) CHECK ({_optional("cancel_reason", 200)}),
+            cancel_stock varchar(12) CHECK (cancel_stock IS NULL OR cancel_stock IN ('BELUM_DIBUAT', 'SUDAH_DIBUAT')),
+            updated_at timestamptz NOT NULL,
+            version integer NOT NULL DEFAULT 1 CHECK (version >= 1),
+            CONSTRAINT uq_kopi_orders_id_business_unit UNIQUE (id, business_unit_id),
+            CONSTRAINT uq_kopi_orders_number UNIQUE (business_unit_id, number),
+            CONSTRAINT ck_kopi_orders_discount CHECK (
+                (discount_kind = 'NONE') = (discount_value IS NULL)
+                AND (discount_kind <> 'PERSEN' OR (discount_value BETWEEN 1 AND 100 AND discount_value = trunc(discount_value)))
+                AND (discount_kind <> 'RUPIAH' OR (
+                    discount_value > 0 AND discount_value <= {MAX_TOTAL} AND discount_value = trunc(discount_value)
+                ))
+            ),
+            CONSTRAINT ck_kopi_orders_confirmed CHECK (
+                (confirmed_at IS NOT NULL) = (status IN ('DIKONFIRMASI', 'SELESAI') OR cancel_stock IS NOT NULL)
+                AND {_all_or_none(confirmed)}
+                AND (promo_id IS NULL) = (promo_percent IS NULL)
+                AND (promo_id IS NULL OR confirmed_at IS NOT NULL)
+                AND (promo_id IS NOT NULL OR promo_amount IS NULL OR promo_amount = 0)
+                AND (discount_kind <> 'NONE' OR discount_amount IS NULL OR discount_amount = 0)
+                AND (total IS NULL OR (total = subtotal - promo_amount - discount_amount AND platform_fee <= total))
+            ),
+            CONSTRAINT ck_kopi_orders_finished CHECK (
+                (status = 'SELESAI') = (fulfilled_at IS NOT NULL)
+                AND (fulfilled_at IS NULL) = (fulfilled_by IS NULL)
+                AND (NOT pay_later OR (status = 'SELESAI' AND customer_id IS NOT NULL))
+            ),
+            CONSTRAINT ck_kopi_orders_cancelled CHECK (
+                (status = 'DIBATALKAN') = (cancelled_at IS NOT NULL)
+                AND (cancelled_at IS NULL) = (cancelled_by IS NULL)
+                AND (cancelled_at IS NULL) = (cancel_reason IS NULL)
+                AND (cancel_stock IS NULL OR status = 'DIBATALKAN')
+            ),
+            {_same_unit("kopi_orders", "channel_id", "kopi_channels", "channel")},
+            {_same_unit("kopi_orders", "customer_id", "kopi_customers", "customer")},
+            {_same_unit("kopi_orders", "promo_id", "kopi_channel_promos", "promo")}
+        )
+        """
+    )
+    op.execute("CREATE INDEX ix_kopi_orders_day ON app.kopi_orders (business_unit_id, business_date)")
+    op.execute(
+        "CREATE INDEX ix_kopi_orders_customer ON app.kopi_orders (customer_id) WHERE customer_id IS NOT NULL"
+    )
+    op.execute(
+        f"""
+        CREATE TABLE app.kopi_order_lines (
+            id uuid PRIMARY KEY,
+            {UNIT},
+            order_id uuid NOT NULL,
+            line_no smallint NOT NULL CHECK (line_no BETWEEN 1 AND 50),
+            product_id uuid NOT NULL,
+            quantity integer NOT NULL CHECK (quantity BETWEEN 1 AND 999),
+            option_key varchar(369) NOT NULL DEFAULT '' CHECK (option_key {OPTION_KEY}),
+            product_code varchar(27) CHECK (product_code IS NULL OR product_code {PRODUCT_CODE}),
+            product_name varchar(120) CHECK ({_optional("product_name", 120)}),
+            product_kind varchar(5) CHECK (product_kind IS NULL OR product_kind IN ('RACIK', 'STOK')),
+            price_id uuid,
+            {_money("unit_price", positive=True, maximum=MAX_UNIT_PRICE, null=True)},
+            {_money("line_total", null=True)},
+            {_money("line_promo", null=True)},
+            {_money("line_discount", null=True)},
+            {_money("line_net", null=True)},
+            {_money("line_fee", null=True)},
+            recipe_id uuid,
+            hpp_unit numeric(18, 4) CHECK (hpp_unit IS NULL OR hpp_unit >= 0),
+            hpp_total numeric(18, 4) CHECK (hpp_total IS NULL OR hpp_total >= 0),
+            CONSTRAINT uq_kopi_order_lines_id_business_unit UNIQUE (id, business_unit_id),
+            CONSTRAINT uq_kopi_order_lines_number UNIQUE (order_id, line_no),
+            CONSTRAINT uq_kopi_order_lines_content UNIQUE (order_id, product_id, option_key),
+            CONSTRAINT ck_kopi_order_lines_priced CHECK (
+                {_all_or_none([c for c in LINE_SNAPSHOT if c != "recipe_id"])}
+                AND (product_kind IS NULL OR (recipe_id IS NULL) = (product_kind = 'STOK'))
+                AND (recipe_id IS NULL OR product_kind IS NOT NULL)
+                AND (unit_price IS NULL OR (
+                    line_total = unit_price * quantity
+                    AND line_net = line_total - line_promo - line_discount
+                    AND line_fee <= line_net
+                    AND hpp_total = hpp_unit * quantity
+                ))
+            ),
+            {_same_unit("kopi_order_lines", "order_id", "kopi_orders", "order")},
+            {_same_unit("kopi_order_lines", "product_id", "kopi_products", "product")},
+            {_same_unit("kopi_order_lines", "price_id", "kopi_product_prices", "price")},
+            {_same_unit("kopi_order_lines", "recipe_id", "kopi_recipes", "recipe")}
+        )
+        """
+    )
+    op.execute(
+        f"""
+        CREATE TABLE app.kopi_order_line_options (
+            id uuid PRIMARY KEY,
+            {UNIT},
+            line_id uuid NOT NULL,
+            option_id uuid NOT NULL,
+            option_code varchar(30) CHECK (option_code IS NULL OR option_code {CODE}),
+            option_name varchar(120) CHECK ({_optional("option_name", 120)}),
+            group_name varchar(120) CHECK ({_optional("group_name", 120)}),
+            {_money("add_on", maximum=MAX_PRICE, null=True)},
+            CONSTRAINT uq_kopi_order_line_options_option UNIQUE (line_id, option_id),
+            CONSTRAINT ck_kopi_order_line_options_priced CHECK ({_all_or_none(OPTION_SNAPSHOT)}),
+            {_same_unit("kopi_order_line_options", "line_id", "kopi_order_lines", "line")},
+            {_same_unit("kopi_order_line_options", "option_id", "kopi_options", "option")}
+        )
+        """
+    )
+    op.execute(
+        f"""
+        CREATE TABLE app.kopi_order_transitions (
+            id uuid PRIMARY KEY,
+            {UNIT},
+            order_id uuid NOT NULL,
+            from_status varchar(15) CHECK (from_status IS NULL OR from_status IN ({ORDER_STATUSES})),
+            to_status varchar(15) NOT NULL CHECK (to_status IN ({ORDER_STATUSES})),
+            actor_id uuid NOT NULL REFERENCES app.users (id) ON DELETE RESTRICT,
+            reason varchar(200) CHECK ({_optional("reason", 200)}),
+            created_at timestamptz NOT NULL,
+            CONSTRAINT ck_kopi_order_transitions_move CHECK (
+                (from_status IS NULL AND to_status IN ({DRAFT_STATUSES}))
+                OR (from_status IS NOT NULL AND (from_status, to_status) IN ({ORDER_MOVES}))
+            ),
+            {_same_unit("kopi_order_transitions", "order_id", "kopi_orders", "order")}
+        )
+        """
+    )
+    op.execute(
+        "CREATE INDEX ix_kopi_order_transitions_order ON app.kopi_order_transitions (order_id, created_at)"
+    )
+    # A discount above the policy is decided by another person with step-up, bound to the order's content.
+    op.execute(
+        f"""
+        CREATE TABLE app.kopi_discount_approvals (
+            id uuid PRIMARY KEY,
+            {UNIT},
+            order_id uuid NOT NULL,
+            payload_hash char(64) NOT NULL CHECK (payload_hash {SHA256}),
+            decision varchar(8) NOT NULL CHECK (decision IN ('APPROVED', 'REJECTED')),
+            reason varchar(200) CHECK ({_optional("reason", 200)}),
+            decided_by uuid NOT NULL REFERENCES app.users (id) ON DELETE RESTRICT,
+            decided_at timestamptz NOT NULL,
+            step_up_at timestamptz NOT NULL,
+            own_request boolean NOT NULL DEFAULT false,
+            CONSTRAINT ck_kopi_discount_approvals_reason CHECK (decision <> 'REJECTED' OR reason IS NOT NULL),
+            {_same_unit("kopi_discount_approvals", "order_id", "kopi_orders", "order")}
+        )
+        """
+    )
+    op.execute(
+        "CREATE INDEX ix_kopi_discount_approvals_order ON app.kopi_discount_approvals (order_id, decided_at)"
+    )
+    # One counter per unit and business date, moved by one upsert in the confirming transaction (no gaps).
+    op.execute(
+        f"""
+        CREATE TABLE app.kopi_order_counters (
+            {UNIT},
+            business_date date NOT NULL,
+            last_value integer NOT NULL CHECK (last_value BETWEEN 1 AND 999999),
+            PRIMARY KEY (business_unit_id, business_date)
+        )
+        """
+    )
+
+
 def _guard(name: str, body: str, declare: str = "") -> None:
     op.execute(
         f"""
@@ -890,6 +1181,101 @@ def _create_guards() -> None:
         """,
     )
 
+    _guard(
+        "guard_kopi_order_update",
+        f"""
+            IF TG_OP = 'DELETE' THEN
+                {_refuse("an order is never removed")}
+            END IF;
+            moved := {changed};
+            drafting := OLD.status IN ({DRAFT_STATUSES}) AND NEW.status IN ({DRAFT_STATUSES});
+            finishing := OLD.status = 'DIKONFIRMASI' AND NEW.status = 'SELESAI';
+            IF moved && ARRAY['id', 'business_unit_id', 'business_date', 'created_by', 'created_at'] THEN
+                {_refuse("an order keeps its unit, its business day and who made it")}
+            END IF;
+            IF moved && ARRAY[{ORDER_SNAPSHOT}]
+                AND NOT (OLD.status IN ({DRAFT_STATUSES}) AND NEW.status = 'DIKONFIRMASI') THEN
+                {_refuse("an order is numbered and priced once, at its confirmation")}
+            END IF;
+            IF moved && ARRAY['channel_id', 'discount_kind', 'discount_value', 'note'] AND NOT drafting THEN
+                {_refuse("only a draft order changes what it holds")}
+            END IF;
+            IF 'customer_id' = ANY (moved) AND NOT drafting AND NOT finishing THEN
+                {_refuse("a confirmed order changes its customer only when it is finished")}
+            END IF;
+            IF 'pay_later' = ANY (moved) AND NOT finishing THEN
+                {_refuse("an order is marked pay later only when it is finished")}
+            END IF;
+            IF moved && ARRAY['fulfilled_by', 'fulfilled_at'] AND (OLD.status = 'SELESAI' OR NEW.status <> 'SELESAI')
+            THEN
+                {_refuse("an order is finished once")}
+            END IF;
+            IF moved && ARRAY['cancelled_by', 'cancelled_at', 'cancel_reason', 'cancel_stock']
+                AND (OLD.status = 'DIBATALKAN' OR NEW.status <> 'DIBATALKAN') THEN
+                {_refuse("an order is cancelled once")}
+            END IF;
+            IF superuser OR NEW.status = OLD.status OR (OLD.status, NEW.status) IN ({ORDER_MOVES}) THEN
+                RETURN NEW;
+            END IF;
+            {_refuse("an order does not move from % to %", "OLD.status", "NEW.status")}
+        """,
+        declare="moved text[]; drafting boolean; finishing boolean;",
+    )
+    for name, parent, snapshot, first in (
+        (
+            "guard_kopi_order_line_change",
+            "SELECT status FROM app.kopi_orders WHERE id = {row}.order_id",
+            LINE_SNAPSHOT,
+            "product_code",
+        ),
+        (
+            "guard_kopi_order_line_option_change",
+            "SELECT o.status FROM app.kopi_order_lines l JOIN app.kopi_orders o ON o.id = l.order_id "
+            "WHERE l.id = {row}.line_id",
+            OPTION_SNAPSHOT,
+            "option_code",
+        ),
+    ):
+        snapshot_columns = ", ".join(f"'{column}'" for column in snapshot)
+        _guard(
+            name,
+            f"""
+                IF TG_OP = 'DELETE' THEN
+                    parent := ({parent.format(row="OLD")});
+                ELSE
+                    parent := ({parent.format(row="NEW")});
+                END IF;
+                IF parent IS NULL OR parent NOT IN ({DRAFT_STATUSES})
+                    OR (TG_OP = 'UPDATE' AND {changed} && ARRAY['id', 'business_unit_id', 'order_id', 'line_id']) THEN
+                    {_refuse("the lines of an order change only while it is a draft")}
+                END IF;
+                IF TG_OP = 'DELETE' THEN
+                    RETURN OLD;
+                END IF;
+                IF TG_OP = 'INSERT' THEN
+                    IF NEW.{first} IS NOT NULL THEN
+                        {_refuse("a line is priced when its order is confirmed, not before")}
+                    END IF;
+                    RETURN NEW;
+                END IF;
+                IF OLD.{first} IS NULL AND {changed} <@ ARRAY[{snapshot_columns}] THEN
+                    RETURN NEW;
+                END IF;
+                {_refuse("a line is priced once, at the confirmation of its order")}
+            """,
+            declare="parent text;",
+        )
+    _guard(
+        "guard_kopi_order_counter_update",
+        f"""
+            IF TG_OP = 'UPDATE' AND NEW.last_value = OLD.last_value + 1
+                AND (NEW.business_unit_id, NEW.business_date) = (OLD.business_unit_id, OLD.business_date) THEN
+                RETURN NEW;
+            END IF;
+            {_refuse("an order number is never skipped or used twice")}
+        """,
+    )
+
     append_only = (
         "kopi_stock_movements",
         "kopi_channel_fees",
@@ -901,6 +1287,8 @@ def _create_guards() -> None:
         "kopi_purchase_receipt_lines",
         "kopi_waste_entries",
         "kopi_production_batches",
+        "kopi_order_transitions",
+        "kopi_discount_approvals",
     )
     triggers = [(table, "BEFORE UPDATE OR DELETE", "guard_kopi_append_only") for table in append_only] + [
         ("kopi_stock_balances", "BEFORE UPDATE OR DELETE", "guard_kopi_balance_change"),
@@ -916,6 +1304,14 @@ def _create_guards() -> None:
         ("kopi_stock_counts", "BEFORE UPDATE", "guard_kopi_stock_count_update"),
         ("kopi_stock_count_lines", "BEFORE INSERT OR UPDATE OR DELETE", "guard_kopi_stock_count_line_change"),
         ("kopi_cash_movements", "BEFORE UPDATE", "guard_kopi_cash_update"),
+        ("kopi_orders", "BEFORE UPDATE OR DELETE", "guard_kopi_order_update"),
+        ("kopi_order_lines", "BEFORE INSERT OR UPDATE OR DELETE", "guard_kopi_order_line_change"),
+        (
+            "kopi_order_line_options",
+            "BEFORE INSERT OR UPDATE OR DELETE",
+            "guard_kopi_order_line_option_change",
+        ),
+        ("kopi_order_counters", "BEFORE UPDATE OR DELETE", "guard_kopi_order_counter_update"),
     ]
     for table, timing, function in triggers:
         op.execute(
@@ -932,6 +1328,9 @@ def _create_insert_policies(runtime: str) -> None:
         "kopi_stock_counts": "status = 'PENDING' AND decided_at IS NULL",
         "kopi_cash_movements": "status = 'TERCATAT' AND reversed_at IS NULL",
         "kopi_stock_balances": "on_hand = 0 AND avg_cost = 0",
+        "kopi_customers": "status = 'ACTIVE' AND archived_at IS NULL",
+        "kopi_orders": f"status IN ({DRAFT_STATUSES}) AND confirmed_at IS NULL AND NOT pay_later",
+        "kopi_order_counters": "last_value = 1",
     }
     for table, condition in starts.items():
         op.execute(
@@ -955,7 +1354,11 @@ def _runtime_grants(role: str) -> list[str]:
         "kopi_purchase_receipt_lines",
         "kopi_waste_entries",
         "kopi_production_batches",
+        "kopi_order_transitions",
+        "kopi_discount_approvals",
     )
+    line_snapshot = ", ".join(LINE_SNAPSHOT)
+    option_snapshot = ", ".join(OPTION_SNAPSHOT)
     return [
         *(f"GRANT SELECT, INSERT ON app.{table} TO {r}" for table in insert_only),
         f"GRANT SELECT, INSERT ON app.kopi_settings TO {r}",
@@ -988,6 +1391,20 @@ def _runtime_grants(role: str) -> list[str]:
         f"GRANT SELECT, INSERT ON app.kopi_cash_movements TO {r}",
         "GRANT UPDATE (status, reversed_by, reversed_at, reverse_reason, updated_at, version) "
         f"ON app.kopi_cash_movements TO {r}",
+        f"GRANT SELECT, INSERT ON app.kopi_customers TO {r}",
+        f"GRANT UPDATE (status, archived_by, archived_at, updated_at, version) ON app.kopi_customers TO {r}",
+        f"GRANT SELECT, INSERT ON app.kopi_orders TO {r}",
+        "GRANT UPDATE (number, channel_id, customer_id, pay_later, status, discount_kind, discount_value, note, "
+        "subtotal, promo_id, promo_percent, promo_amount, discount_amount, total, fee_percent, platform_fee, "
+        "hpp_total, confirm_idempotency_key, confirm_fingerprint, confirmed_by, confirmed_at, fulfilled_by, "
+        "fulfilled_at, cancelled_by, cancelled_at, cancel_reason, cancel_stock, updated_at, version) "
+        f"ON app.kopi_orders TO {r}",
+        f"GRANT SELECT, INSERT, DELETE ON app.kopi_order_lines TO {r}",
+        f"GRANT UPDATE ({line_snapshot}) ON app.kopi_order_lines TO {r}",
+        f"GRANT SELECT, INSERT, DELETE ON app.kopi_order_line_options TO {r}",
+        f"GRANT UPDATE ({option_snapshot}) ON app.kopi_order_line_options TO {r}",
+        f"GRANT SELECT, INSERT ON app.kopi_order_counters TO {r}",
+        f"GRANT UPDATE (last_value) ON app.kopi_order_counters TO {r}",
     ]
 
 

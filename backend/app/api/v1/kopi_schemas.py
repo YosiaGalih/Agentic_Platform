@@ -178,6 +178,29 @@ class SupplierListOut(BaseModel):
     items: list[SupplierOut]
 
 
+class CustomerCreate(RequestModel):
+    business_unit_id: uuid.UUID
+    name: _Line = Field(description="1-120 characters, one line.")
+    phone: _Line | None = Field(
+        default=None, description="Optional: 6-30 digits, spaces, '+', '-', '(' and ')'."
+    )
+
+
+class CustomerOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    name: str
+    phone: str | None = Field(description="Shown only with kopi.customers.read; null otherwise.")
+    status: StatusName
+    created_at: datetime
+    updated_at: datetime
+    version: int
+
+
+class CustomerListOut(BaseModel):
+    items: list[CustomerOut]
+
+
 # ---------------------------------------------------------------------- channels
 class ChannelCreate(RequestModel):
     business_unit_id: uuid.UUID
