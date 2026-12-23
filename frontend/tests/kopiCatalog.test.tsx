@@ -255,6 +255,14 @@ describe('Pengaturan Kopi', () => {
     expect(schemaErrors('FeeCreate', feeBody)).toEqual([]);
   });
 
+  it('says the store pays for a channel promo, as the order total and net sales count it', async () => {
+    renderWith(kopiOwner, <KopiSettings />, settingsRoutes());
+
+    // docs/phase-5/DESIGN.md section 5.1 #8: the promo comes off the order total and the store's net sales.
+    expect(await screen.findByText(/Promo ditanggung toko/)).toBeInTheDocument();
+    expect(screen.queryByText(/ditanggung platform/)).toBeNull();
+  });
+
   it('refuses a discount limit that is not a whole percent without calling the API', async () => {
     const user = userEvent.setup();
     const api = renderWith(kopiOwner, <KopiSettings />, settingsRoutes());

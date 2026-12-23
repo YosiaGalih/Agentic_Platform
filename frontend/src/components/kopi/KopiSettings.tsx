@@ -150,7 +150,7 @@ function PromoList({ channel }: { channel: KopiChannel }) {
           Terbitkan promo
         </button>
       </form>
-      <p className="text-xs text-slate-500">Promo ditanggung platform dan memerlukan verifikasi MFA terbaru.</p>
+      <p className="text-xs text-slate-500">Promo ditanggung toko: dipotong dari total pesanan dan penjualan bersih kanal itu. Perlu verifikasi MFA terbaru.</p>
       <Feedback error={command.error} done={command.done} />
     </div>
   );
