@@ -20,7 +20,14 @@ import { signIn } from './support';
  * order; the Owner approves the discount and the refund with a fresh MFA; Sales/CS confirms the discounted order
  * and records the refund as paid out.
  *
- * The dev stack keeps its database between runs, so every code carries this run's suffix.
+ * Milestone 3: the milk price rises (a receipt at Rp 25 per ml) and the report of the orders already confirmed
+ * keeps its HPP; the cashier records the opening float and a cash out in Kas Laci; Finance closes the business
+ * day with a cash shortfall and a note; the daily report, now Final, matches the figures worked out by hand
+ * below; Finance records the Pesan antar payout. A closed day refuses every later cash entry.
+ *
+ * The dev stack keeps its database between runs, so every code carries this run's suffix. A closed business day
+ * cannot be reopened, so the scenario runs once per business day on one database: a second run on the same day
+ * stops at the first test and says so (docs/runbooks/KOPI_OPERATIONS.md, resetting the dev data).
  */
 
 test.describe.configure({ mode: 'serial' });
@@ -53,19 +60,29 @@ function idOf(name: string): string {
   return id;
 }
 
-async function api<T>(page: Page, method: 'GET' | 'POST' | 'PUT', apiPath: string, body?: unknown): Promise<{ status: number; body: T }> {
+async function api<T>(
+  page: Page,
+  method: 'GET' | 'POST' | 'PUT',
+  apiPath: string,
+  body?: unknown,
+  idempotencyKey?: string,
+): Promise<{ status: number; body: T }> {
   return page.evaluate(
-    async ({ method, apiPath, body }) => {
+    async ({ method, apiPath, body, idempotencyKey }) => {
       const me = (await (await fetch('/api/v1/me')).json()) as { csrf_token: string };
+      const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-CSRF-Token': me.csrf_token };
+      if (idempotencyKey) {
+        headers['Idempotency-Key'] = idempotencyKey;
+      }
       const response = await fetch(apiPath, {
         method,
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': me.csrf_token },
+        headers,
         body: body === undefined ? undefined : JSON.stringify(body),
       });
       const text = await response.text();
       return { status: response.status, body: (text ? JSON.parse(text) : null) as T };
     },
-    { method, apiPath, body },
+    { method, apiPath, body, idempotencyKey },
   );
 }
 
@@ -90,6 +107,15 @@ test('The Owner sets the cutoff and the channels, and builds the catalog and its
   test.setTimeout(180_000);
   await signIn(page, 'owner@kbt.test', 'Owner Demo');
   unitId = await kopiUnit(page);
+  // Milestone 3 closes today's business day, which nothing can reopen: an earlier run on this database today
+  // leaves nothing for this one to record, so say that instead of failing somewhere later.
+  const today = await api<{ business_date: string }>(page, 'GET', `${KOPI}/settings?business_unit_id=${unitId}`);
+  const preview = await api<{ closed: boolean }>(page, 'GET', `${KOPI}/day-closes/${today.body.business_date}/preview?business_unit_id=${unitId}`);
+  expect(preview.status).toBe(200);
+  expect(
+    preview.body.closed,
+    `business day ${today.body.business_date} of the dev KOPI_RETAIL unit is already closed by an earlier run; reset the dev data (KOPI_OPERATIONS.md) or run again on the next business day`,
+  ).toBe(false);
 
   // Pengaturan Kopi: the cutoff hour and the channels, through the page.
   await page.goto('/kopi/settings');
@@ -486,3 +512,182 @@ test('Sales/CS confirms the approved discount and records the refund as paid out
   await expect(row).toContainText('Selesai dibayar');
 });
 
+
+// ---------------------------------------------------------------------------------------------- milestone 3
+/*
+ * The day's figures, worked out by hand from the scenario above (costs per base unit: Kopi Rp 250 per gram,
+ * Susu sapi Rp 18 per ml, Gula aren Rp 30 per gram, Air Rp 2 per ml, Botol Rp 5.000; Susu oat and the cups were
+ * never received, so they cost nothing yet):
+ *
+ * - Sirup gula aren: (500 g x 30 + 500 ml x 2) / 980 ml = Rp 16,326531 per ml.
+ * - Kopi Botol 1L: 30 g x 250 + 600 ml x 18 + 100 ml x 16,326531 + 5.000 = Rp 24.932,6531.
+ * - Kopi Susu Besar, Susu oat: 18 g x 250 + 60 ml x 18 = Rp 5.580; Kopi Susu (Reguler, Susu sapi): Rp 7.200.
+ * - Orders: 2 x 5.580 + 24.932,6531 (Rp 151.000, cash), 7.200 (Pesan antar, Rp 23.400, fee 20 % = Rp 4.680),
+ *   7.200 (Rp 17.600 after the approved discount, cash); the cancelled order is not a sale.
+ * - Net sales Rp 192.000; HPP Rp 50.492,6531, shown Rp 50.493; gross profit 192.000 - 4.680 - 50.492,6531,
+ *   shown Rp 136.827.
+ * - Cash expected: float 500.000 + cash received 168.600 - cash refund 33.000 - cash out (the receipt paid from
+ *   the drawer, 550.000, and 15.000 for ice) = Rp 70.600; Finance counts Rp 70.000, Rp 600 short.
+ * - Pesan antar should pay 23.400 - 4.680 = Rp 18.720.
+ */
+const HAND = {
+  net: 'Rp 192.000',
+  fee: 'Rp 4.680',
+  hpp: 'Rp 50.493',
+  grossProfit: 'Rp 136.827',
+  expectedCash: 'Rp 70.600',
+  payout: 'Rp 18.720',
+};
+let businessDate = '';
+
+interface DailyReport {
+  status: string;
+  summary: { order_count: number; net: string; platform_fee: string; hpp: string; gross_profit: string };
+}
+
+async function dailyReport(page: Page): Promise<DailyReport> {
+  const report = await api<DailyReport>(page, 'GET', `${KOPI}/reports/daily/${businessDate}?business_unit_id=${unitId}`);
+  expect(report.status, JSON.stringify(report.body)).toBe(200);
+  return report.body;
+}
+
+test('The milk price rises and the report of the orders already confirmed keeps its HPP', async ({ page }) => {
+  test.setTimeout(120_000);
+  expect(orders.paid).not.toBe('');
+  await signIn(page, 'owner@kbt.test', 'Owner Demo');
+  const settings = await api<{ business_date: string }>(page, 'GET', `${KOPI}/settings?business_unit_id=${unitId}`);
+  businessDate = settings.body.business_date;
+
+  const before = await dailyReport(page);
+  expect(before.status).toBe('provisional');
+  expect(before.summary.order_count).toBe(3);
+
+  // 10 litres at Rp 250.000 (Rp 25 per ml), paid by transfer: the moving average of Susu sapi rises.
+  const receipt = await api(page, 'POST', `${KOPI}/receipts`, {
+    business_unit_id: unitId,
+    received_on: businessDate,
+    payment_source: 'TRANSFER',
+    lines: [{ item_id: idOf('SUSU_SAPI'), quantity: '10', entered_in: 'PURCHASE', total_cost: '250000' }],
+  }, `milk-${SFX}`);
+  expect(receipt.status, JSON.stringify(receipt.body)).toBe(201);
+  const stock = await api<{ items: { item_id: string; avg_cost: string | null }[] }>(page, 'GET', `${KOPI}/stock?business_unit_id=${unitId}`);
+  const milk = Number(stock.body.items.find((row) => row.item_id === idOf('SUSU_SAPI'))!.avg_cost);
+  expect(milk).toBeGreaterThan(18);
+
+  // The orders kept the HPP of the moment they were confirmed.
+  const after = await dailyReport(page);
+  expect(after.summary).toEqual(before.summary);
+
+  await page.goto('/kopi/reports');
+  await expect(page.getByRole('heading', { name: `Laporan harian ${businessDate}` })).toBeVisible();
+  await expect(page.getByTestId('kopi-report-status')).toHaveText('Sementara');
+  const summary = page.getByTestId('kopi-report-summary');
+  await expect(summary).toContainText(`HPP${HAND.hpp}`);
+  await expect(summary).toContainText(`Laba kotor${HAND.grossProfit}`);
+});
+
+test('Sales/CS records the opening float and a cash out in Kas Laci', async ({ page }) => {
+  test.setTimeout(120_000);
+  expect(businessDate).not.toBe('');
+  await signIn(page, 'kasir@kbt.test', 'Kasir Demo');
+
+  await page.goto('/kopi/cash');
+  await expect(page.getByRole('heading', { name: 'Kas laci' })).toBeVisible();
+  // The receipt paid from the drawer in milestone 1 is already there, and it is not reversed here.
+  const receiptRow = page.getByTestId('kopi-cash-row').filter({ hasText: 'Dari penerimaan barang' });
+  await expect(receiptRow).toContainText('Rp 550.000');
+  await expect(receiptRow.getByRole('button', { name: 'Balik' })).toHaveCount(0);
+
+  for (const [kind, amount, reason, done] of [
+    ['Modal awal', '500.000', 'Modal awal shift pagi', 'Modal awal dicatat: Rp 500.000.'],
+    ['Kas keluar', '15.000', 'Beli es batu', 'Kas keluar dicatat: Rp 15.000.'],
+  ] as const) {
+    await page.getByLabel('Jenis', { exact: true }).selectOption({ label: kind });
+    await page.getByLabel('Jumlah (Rp)', { exact: true }).fill(amount);
+    await page.getByLabel('Alasan', { exact: true }).fill(reason);
+    await page.getByRole('button', { name: 'Catat', exact: true }).click();
+    await expect(page.getByText(done)).toBeVisible();
+    await expect(page.getByTestId('kopi-cash-row').filter({ hasText: reason })).toContainText(`Rp ${amount}`);
+  }
+  // The cashier cannot close the day.
+  await expect(mainNav(page).getByRole('link', { name: 'Tutup Hari' })).toHaveCount(0);
+});
+
+test('Finance closes the business day with a cash shortfall and a note', async ({ page }) => {
+  test.setTimeout(120_000);
+  expect(businessDate).not.toBe('');
+  await signIn(page, 'finance@kbt.test', 'Finance Demo');
+
+  await page.goto('/kopi/day-close');
+  await expect(page.getByRole('heading', { name: `Tutup hari ${businessDate}` })).toBeVisible();
+  await expect(page.getByTestId('kopi-close-parts')).toContainText('Modal awal: Rp 500.000');
+  await expect(page.getByTestId('kopi-close-parts')).toContainText('Tunai diterima: Rp 168.600');
+  await expect(page.getByTestId('kopi-close-parts')).toContainText('Refund tunai: Rp 33.000');
+  await expect(page.getByTestId('kopi-close-parts')).toContainText('Kas keluar: Rp 565.000');
+  await expect(page.getByTestId('kopi-close-row-cash')).toContainText(HAND.expectedCash);
+
+  await page.getByLabel('Tunai dihitung (Rp)').fill('70.000');
+  await page.getByLabel('QRIS menurut mutasi (Rp)').fill('0');
+  await page.getByLabel('Transfer menurut mutasi (Rp)').fill('0');
+  await expect(page.getByTestId('kopi-close-row-cash')).toContainText('\u2212Rp 600 (kurang)');
+  await expect(page.getByTestId('kopi-close-row-qris')).toContainText('Rp 0 (cocok)');
+  await expect(page.getByText('Ada selisih: tulis catatan penjelasannya sebelum menutup hari.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Tutup hari…' })).toBeDisabled();
+  await page.getByLabel('Catatan selisih').fill('Kembalian salah hitung saat ramai');
+  await page.getByRole('button', { name: 'Tutup hari…' }).click();
+
+  const closed = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `${KOPI}/day-closes`);
+  await page.getByRole('button', { name: 'Tutup hari', exact: true }).click();
+  expect((await closed).status()).toBe(201);
+  await expect(page.getByText(`Hari usaha ${businessDate} sudah ditutup.`)).toBeVisible();
+
+  // A closed day takes no more cash entries, not even from Finance.
+  const late = await api<{ code: string }>(page, 'POST', `${KOPI}/cash-movements`, {
+    business_unit_id: unitId, kind: 'KAS_KELUAR', amount: '1000', reason: 'Terlambat',
+  }, `late-cash-${SFX}`);
+  expect(late.status).toBe(409);
+  expect(late.body.code).toBe('DAY_CLOSED');
+});
+
+test('Finance reads the Final daily report, which matches the figures worked out by hand', async ({ page }) => {
+  test.setTimeout(120_000);
+  expect(businessDate).not.toBe('');
+  await signIn(page, 'finance@kbt.test', 'Finance Demo');
+
+  await page.goto('/kopi/reports');
+  await expect(page.getByRole('heading', { name: `Laporan harian ${businessDate}` })).toBeVisible();
+  await expect(page.getByTestId('kopi-report-status')).toHaveText('Final');
+  const summary = page.getByTestId('kopi-report-summary');
+  await expect(summary).toContainText(`Pesanan3`);
+  await expect(summary).toContainText(`Penjualan bersih${HAND.net}`);
+  await expect(summary).toContainText(`Potongan platform${HAND.fee}`);
+  await expect(summary).toContainText(`HPP${HAND.hpp}`);
+  await expect(summary).toContainText(`Laba kotor${HAND.grossProfit}`);
+  const cash = page.getByTestId('kopi-report-method-TUNAI');
+  await expect(cash).toContainText(HAND.expectedCash);
+  await expect(cash).toContainText('Rp 70.000');
+  await expect(cash).toContainText('\u2212Rp 600 (kurang)');
+  await expect(page.getByTestId('kopi-report-refunds')).toContainText('Satu minuman tumpah');
+});
+
+test('Finance records the Pesan antar payout against what its orders should pay', async ({ page }) => {
+  test.setTimeout(120_000);
+  expect(businessDate).not.toBe('');
+  await signIn(page, 'finance@kbt.test', 'Finance Demo');
+
+  await page.goto('/kopi/payouts');
+  await expect(page.getByRole('heading', { name: 'Pencairan marketplace' })).toBeVisible();
+  await page.getByLabel('Kanal marketplace').selectOption({ label: PESAN_ANTAR });
+  await page.getByLabel('Periode dari').fill(businessDate);
+  await page.getByLabel('Periode sampai').fill(businessDate);
+  await page.getByLabel('Jumlah masuk rekening (Rp)').fill('18.720');
+  await page.getByLabel('Referensi mutasi bank').fill(`MUTASI-${SFX}`);
+  await page.getByRole('button', { name: 'Catat pencairan' }).click();
+  await expect(page.getByText(`Pencairan ${PESAN_ANTAR} dicatat: ${HAND.payout} (harapan ${HAND.payout}, Rp 0 (cocok)).`)).toBeVisible();
+  const row = page.getByTestId('kopi-payout-row').filter({ hasText: `MUTASI-${SFX}` });
+  await expect(row).toContainText(`${businessDate} – ${businessDate}`);
+
+  // The daily report now says a payout covers the date.
+  await page.goto('/kopi/reports');
+  await expect(page.getByTestId('kopi-report-method-MARKETPLACE')).toContainText('Sudah ada pencairan yang mencakup tanggal ini');
+});

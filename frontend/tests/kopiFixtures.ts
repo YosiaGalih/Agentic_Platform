@@ -1,5 +1,11 @@
 import type {
+  KopiCashMovement,
   KopiChannel,
+  KopiDailyReport,
+  KopiDayClosePreview,
+  KopiDrawer,
+  KopiPayout,
+  KopiPeriodReport,
   KopiCustomer,
   KopiItem,
   KopiMenu,
@@ -525,4 +531,136 @@ export function refundFixture(overrides: Partial<KopiRefund> = {}): KopiRefund {
 /** The body of GET /kopi/refunds and GET /kopi/orders/{id}/refunds. */
 export function refundListBody(refunds: KopiRefund[]) {
   return { refunds };
+}
+
+// ------------------------------------------------------------------------------------------------ milestone 3
+export const TODAY = '2026-12-20';
+export const MOVEMENT_ID = '80000000-0000-4000-8000-000000000001';
+export const PAYOUT_ID = '81000000-0000-4000-8000-000000000001';
+export const MARKETPLACE_ID = CHANNEL_ID;
+
+export function cashMovementFixture(overrides: Partial<KopiCashMovement> = {}): KopiCashMovement {
+  return {
+    id: MOVEMENT_ID,
+    business_unit_id: BU.kopi.id,
+    business_date: TODAY,
+    kind: 'MODAL_AWAL',
+    amount: '200000',
+    reason: 'Uang kembalian pagi',
+    status: 'TERCATAT',
+    source_type: null,
+    source_id: null,
+    recorded_by: KASIR_ID,
+    recorded_at: STAMP,
+    reversed_by: null,
+    reversed_at: null,
+    reverse_reason: null,
+    version: 1,
+    ...overrides,
+  };
+}
+
+export function drawerFixture(movements: KopiCashMovement[] = [cashMovementFixture()]): KopiDrawer {
+  return { business_unit_id: BU.kopi.id, business_date: TODAY, movements, truncated: false };
+}
+
+export function dayClosePreviewFixture(overrides: Partial<KopiDayClosePreview> = {}): KopiDayClosePreview {
+  return {
+    business_unit_id: BU.kopi.id,
+    business_date: TODAY,
+    closed: false,
+    close: null,
+    expected: { cash: '303000', qris: '35900', transfer: '0' },
+    parts: {
+      modal_awal: '200000',
+      cash_payments: '185000',
+      cash_refunds: '33000',
+      cash_out: '49000',
+      owner_in: '0',
+      owner_out: '0',
+      qris_payments: '35900',
+      qris_refunds: '0',
+      transfer_payments: '0',
+      transfer_refunds: '0',
+    },
+    counted: null,
+    differences: null,
+    note_required: false,
+    open_orders: [],
+    unpaid_direct_orders: [],
+    closer_recorded: false,
+    unclosed_earlier_dates: [],
+    ...overrides,
+  };
+}
+
+export function payoutFixture(overrides: Partial<KopiPayout> = {}): KopiPayout {
+  return {
+    id: PAYOUT_ID,
+    business_unit_id: BU.kopi.id,
+    channel_id: MARKETPLACE_ID,
+    channel_code: 'PESAN_ANTAR',
+    channel_name: 'Pesan Antar',
+    period_start: '2026-12-14',
+    period_end: TODAY,
+    amount: '68500',
+    expected: '68000',
+    difference: '500',
+    currency_code: 'IDR',
+    bank_reference: 'MUTASI-0042',
+    note: null,
+    recorded_by: FINANCE_ID,
+    recorded_at: STAMP,
+    ...overrides,
+  };
+}
+
+const FIGURES = { gross: '201000', promo: '15000', discount: '15100', net: '170900', platform_fee: '7000', hpp: '74800.0000', gross_profit: '89100' };
+
+export function dailyReportFixture(overrides: Partial<KopiDailyReport> = {}): KopiDailyReport {
+  return {
+    business_unit_id: BU.kopi.id,
+    business_date: TODAY,
+    status: 'provisional',
+    summary: { order_count: 2, ...FIGURES },
+    by_product: [
+      { product_code: 'KOPI_SUSU', product_name: 'Kopi Susu', quantity: 4, ...FIGURES, gross: '116000', net: '85900', gross_profit: '40900' },
+    ],
+    by_channel: [{ channel_code: 'LANGSUNG', channel_name: 'Langsung', order_count: 1, ...FIGURES }],
+    payments_by_method: [
+      { method: 'TUNAI', expected: '303000', counted: null, difference: null, verified_by_payout: null },
+      { method: 'QRIS', expected: '35900', counted: null, difference: null, verified_by_payout: null },
+      { method: 'TRANSFER', expected: '0', counted: null, difference: null, verified_by_payout: null },
+      { method: 'MARKETPLACE', expected: '35000', counted: null, difference: null, verified_by_payout: false },
+    ],
+    cash_movements: [{ id: MOVEMENT_ID, kind: 'MODAL_AWAL', amount: '200000', reason: 'Uang kembalian pagi', status: 'TERCATAT', recorded_at: STAMP }],
+    unpaid_orders: [{ order_id: ORDER_ID, number: 'PSN/20261220/0003', channel_code: 'LANGSUNG', total: '85000', received: '0', pay_later: true }],
+    refunds_completed: [{ order_id: ORDER_ID, order_number: 'PSN/20261220/0001', method: 'TUNAI', amount: '33000', reason: 'Minuman tumpah' }],
+    waste: [{ source: 'ORDER_CANCEL', item_code: 'PJ_KOPI_BOTOL_1L', item_name: 'Kopi Botol 1L', base_unit: 'PCS', quantity: '1.000', value: '30000.0000' }],
+    adjustments: [{ item_code: 'GELAS_12OZ', item_name: 'Gelas 12oz', base_unit: 'PCS', quantity: '-3.000', value: '-2400.0000' }],
+    current_stock: {
+      as_of: STAMP,
+      low_stock: [{ item_code: 'KOPI', item_name: 'Kopi', base_unit: 'GRAM', on_hand: '948.000', min_stock: '2000.000' }],
+      negative_stock: [{ item_code: 'PJ_KOPI_BOTOL_1L', item_name: 'Kopi Botol 1L', base_unit: 'PCS', on_hand: '-2.000', min_stock: '0.000' }],
+    },
+    caveat: 'server caveat',
+    ...overrides,
+  };
+}
+
+export function periodReportFixture(overrides: Partial<KopiPeriodReport> = {}): KopiPeriodReport {
+  return {
+    business_unit_id: BU.kopi.id,
+    start: '2026-12-19',
+    end: TODAY,
+    summary: { order_count: 3, gross: '180000', promo: '0', discount: '0', net: '180000', platform_fee: '17000', hpp: '75000.0000', gross_profit: '88000' },
+    by_day: [
+      { business_date: '2026-12-19', status: 'final', order_count: 1, gross: '85000', promo: '0', discount: '0', net: '85000', platform_fee: '0', hpp: '30000.0000', gross_profit: '55000' },
+      { business_date: TODAY, status: 'provisional', order_count: 2, gross: '95000', promo: '0', discount: '0', net: '95000', platform_fee: '17000', hpp: '45000.0000', gross_profit: '33000' },
+    ],
+    by_product: [{ product_code: 'PJ_KOPI_BOTOL_1L', product_name: 'Kopi Botol 1L', quantity: 2, gross: '170000', promo: '0', discount: '0', net: '170000', platform_fee: '17000', hpp: '60000.0000', gross_profit: '93000' }],
+    payouts: [{ channel_code: 'PESAN_ANTAR', channel_name: 'Pesan Antar', period_start: '2026-12-19', period_end: TODAY, expected: '68000', amount: '68500', difference: '500' }],
+    caveat: 'server caveat',
+    ...overrides,
+  };
 }

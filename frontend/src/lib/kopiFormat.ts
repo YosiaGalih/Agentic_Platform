@@ -5,6 +5,8 @@ import { own } from './studioFormat';
 import type {
   KopiBaseUnit,
   KopiCancelStock,
+  KopiCashKind,
+  KopiCashStatus,
   KopiChannelKind,
   KopiCountStatus,
   KopiDiscountKind,
@@ -21,6 +23,7 @@ import type {
   KopiRecipeStatus,
   KopiRecordStatus,
   KopiRefundStatus,
+  KopiReportStatus,
   KopiStockWarning,
 } from './types';
 
@@ -293,6 +296,44 @@ export const CANCEL_STOCK_LABELS: Record<KopiCancelStock, string> = {
   SUDAH_DIBUAT: 'Sudah dibuat (dicatat sebagai waste pesanan batal)',
 };
 
+// ------------------------------------------------------------------------------------------------ cash, close, reports
+export const CASH_KIND_LABELS: Record<KopiCashKind, string> = {
+  MODAL_AWAL: 'Modal awal',
+  KAS_KELUAR: 'Kas keluar',
+  SETORAN_OWNER: 'Setoran Owner',
+  PENGAMBILAN_OWNER: 'Pengambilan Owner',
+};
+
+/** Entries only Finance and the Owner record or reverse (kopi.dayclose.manage). */
+export const OWNER_CASH_KINDS: ReadonlySet<KopiCashKind> = new Set(['SETORAN_OWNER', 'PENGAMBILAN_OWNER']);
+
+export const CASH_STATUS_LABELS: Record<KopiCashStatus, string> = { TERCATAT: 'Tercatat', DIBALIK: 'Dibalik' };
+
+export const REPORT_STATUS_LABELS: Record<KopiReportStatus, string> = { provisional: 'Sementara', final: 'Final' };
+export const REPORT_STATUS_TONES: Record<KopiReportStatus, Tone> = { provisional: 'warning', final: 'success' };
+
+/** Shown next to every gross profit figure (DESIGN section 5.8). */
+export const GROSS_PROFIT_NOTE = `Laba kotor = penjualan bersih ${MINUS} potongan platform ${MINUS} HPP; belum dikurangi biaya operasional dan overhead.`;
+
+/**
+ * A difference the API computed (counted − expected) with its sign and what it means; the page never subtracts.
+ * `"-1000"` -> `"−Rp 1.000 (kurang)"`.
+ */
+export function differenceText(difference: string | null | undefined): string {
+  if (difference === null || difference === undefined) {
+    return '—';
+  }
+  const rounded = roundHalfUp(difference, 0);
+  if (!rounded) {
+    return formatValue(difference);
+  }
+  const amount = `Rp ${groupThousands(rounded.whole)}`;
+  if (/^0*$/.test(rounded.whole)) {
+    return `${amount} (cocok)`;
+  }
+  return rounded.negative ? `${MINUS}${amount} (kurang)` : `+${amount} (lebih)`;
+}
+
 /** "Stok Susu Oat akan negatif (−120 ml)": an item the order would take below zero. */
 export function stockWarningText(warning: KopiStockWarning): string {
   return `Stok ${visibleText(warning.item_name)} akan negatif (${formatQuantity(warning.after, warning.base_unit)})`;
@@ -408,6 +449,17 @@ const KOPI_ERRORS: Record<string, string> = {
   DISCOUNT_ALREADY_DECIDED: 'Diskon pesanan ini sudah diputuskan.',
   INVALID_ORDER_TRANSITION: 'Pesanan dalam status ini tidak bisa diproses begitu. Muat ulang untuk melihat statusnya.',
   INVALID_REFUND_TRANSITION: 'Refund dalam status ini tidak bisa diproses begitu. Muat ulang untuk melihat statusnya.',
+  // Milestone 3: the cash drawer, the day close and marketplace payouts.
+  CASH_NOT_REVERSIBLE: 'Entri ini tidak bisa dibalik (sudah dibalik, atau dibuat otomatis oleh penerimaan barang).',
+  DAY_CLOSED: 'Hari usaha ini sudah ditutup. Catat koreksinya di hari usaha berjalan.',
+  DAY_ALREADY_CLOSED: 'Hari usaha ini sudah ditutup orang lain. Muat ulang untuk melihat hasilnya.',
+  DAY_NOT_STARTED: 'Hari usaha ini belum dimulai.',
+  NOTE_REQUIRED: 'Ada selisih: tulis catatan penjelasannya sebelum menutup hari.',
+  OPEN_ORDERS: 'Masih ada pesanan dikonfirmasi yang belum selesai atau dibatalkan di hari ini.',
+  UNPAID_DIRECT_ORDERS: 'Ada pesanan kasir selesai yang belum lunas: catat pembayarannya atau tandai bayar nanti.',
+  NOT_A_MARKETPLACE_CHANNEL: 'Pencairan hanya dicatat untuk kanal marketplace.',
+  PAYOUT_PERIOD_OVERLAP: 'Kanal ini sudah punya pencairan untuk sebagian tanggal tersebut.',
+  PAYOUT_PERIOD_INVALID: 'Periode pencairan 1 sampai 62 hari dan tidak boleh melewati hari usaha berjalan.',
 };
 
 /** Fixed Indonesian message for a Kopi refusal; never echoes server-provided text. */
@@ -433,6 +485,7 @@ const KOPI_FIELD_ERRORS: Record<string, string> = {
   out_of_range: 'Nilai di luar rentang yang diizinkan.',
   produced_item: 'Barang produk jadi masuk lewat Produksi, bukan Pembelian.',
   no_opening_cost: 'Barang ini belum pernah diterima. Catat stok awalnya lewat Pembelian (sumber uang Lainnya), lalu hitung lagi.',
+  in_future: 'Tanggal tidak boleh setelah hari usaha berjalan.',
 };
 
 /** Kopi wording for a field error code, falling back to the shared texts. */

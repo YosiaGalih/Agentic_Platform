@@ -5,8 +5,12 @@ import { describe, expect, it } from 'vitest';
 
 import { ApiError } from '@/lib/api';
 import {
+  CASH_KIND_LABELS,
   describeKopiError,
+  differenceText,
+  GROSS_PROFIT_NOTE,
   kopiFieldErrorText,
+  REPORT_STATUS_LABELS,
   formatPercent,
   formatQuantity,
   formatUnitCost,
@@ -174,5 +178,47 @@ describe('kopi order texts', () => {
       expect(text(code), code).not.toContain('server text');
       expect(text(code), code).not.toBe(describeKopiError(new ApiError(409, 'NOT_A_REAL_CODE', 'x', null, [])));
     }
+  });
+});
+
+describe('kopi cash, day close and reports (milestone 3)', () => {
+  it('shows a difference the API computed with its sign, never computing it', () => {
+    expect(differenceText('0')).toBe('Rp 0 (cocok)');
+    expect(differenceText('-1000')).toBe('\u2212Rp 1.000 (kurang)');
+    expect(differenceText('2500')).toBe('+Rp 2.500 (lebih)');
+    expect(differenceText(null)).toBe('—');
+  });
+
+  it('labels drawer entries and report states in Indonesian', () => {
+    expect(CASH_KIND_LABELS).toEqual({
+      MODAL_AWAL: 'Modal awal',
+      KAS_KELUAR: 'Kas keluar',
+      SETORAN_OWNER: 'Setoran Owner',
+      PENGAMBILAN_OWNER: 'Pengambilan Owner',
+    });
+    expect(REPORT_STATUS_LABELS).toEqual({ provisional: 'Sementara', final: 'Final' });
+    expect(GROSS_PROFIT_NOTE).toBe(
+      'Laba kotor = penjualan bersih \u2212 potongan platform \u2212 HPP; belum dikurangi biaya operasional dan overhead.',
+    );
+  });
+
+  it('explains the refusals of the drawer, the day close and payouts in fixed words', () => {
+    const text = (code: string) => describeKopiError(new ApiError(409, code, 'server text', null, []));
+    expect(text('NOTE_REQUIRED')).toBe('Ada selisih: tulis catatan penjelasannya sebelum menutup hari.');
+    expect(text('OPEN_ORDERS')).toBe('Masih ada pesanan dikonfirmasi yang belum selesai atau dibatalkan di hari ini.');
+    expect(text('DAY_CLOSED')).toBe('Hari usaha ini sudah ditutup. Catat koreksinya di hari usaha berjalan.');
+    for (const code of [
+      'CASH_NOT_REVERSIBLE',
+      'DAY_ALREADY_CLOSED',
+      'DAY_NOT_STARTED',
+      'UNPAID_DIRECT_ORDERS',
+      'NOT_A_MARKETPLACE_CHANNEL',
+      'PAYOUT_PERIOD_OVERLAP',
+      'PAYOUT_PERIOD_INVALID',
+    ]) {
+      expect(text(code), code).not.toContain('server text');
+      expect(text(code), code).not.toBe(describeKopiError(new ApiError(409, 'NOT_A_REAL_CODE', 'x', null, [])));
+    }
+    expect(kopiFieldErrorText('in_future', () => undefined)).toBe('Tanggal tidak boleh setelah hari usaha berjalan.');
   });
 });

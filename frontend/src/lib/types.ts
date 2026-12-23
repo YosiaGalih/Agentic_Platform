@@ -88,6 +88,8 @@ export interface OfficeOverviewUnit {
   open_task_count: number;
   /** Only for a CLIENT_SERVICES unit where the reader may see at least one card. */
   client_cards?: ClientCards | null;
+  /** Only for a KOPI_RETAIL unit where the reader may see at least one card. */
+  kopi_cards?: KopiCards | null;
 }
 
 export interface OfficeOverview {
@@ -2470,4 +2472,201 @@ export interface KopiRefund {
   cancelled_at: string | null;
   cancel_reason: string | null;
   version: number;
+}
+
+// ------------------------------------------------------------------------------------------------ Kopi M3
+// docs/phase-5/DESIGN.md sections 5.6 to 5.8: the cash drawer, the day close, marketplace payouts, reports.
+// Every amount is whole rupiah as a string and every total comes from the API.
+
+export type KopiCashKind = 'MODAL_AWAL' | 'KAS_KELUAR' | 'SETORAN_OWNER' | 'PENGAMBILAN_OWNER';
+export type KopiCashStatus = 'TERCATAT' | 'DIBALIK';
+
+/** One drawer entry (GET/POST /api/v1/kopi/cash-movements). `source_type` is set on a receipt's own cash out. */
+export interface KopiCashMovement {
+  id: string;
+  business_unit_id: string;
+  business_date: string;
+  kind: KopiCashKind;
+  amount: string;
+  reason: string;
+  status: KopiCashStatus;
+  source_type: string | null;
+  source_id: string | null;
+  recorded_by: string;
+  recorded_at: string;
+  reversed_by: string | null;
+  reversed_at: string | null;
+  reverse_reason: string | null;
+  version: number;
+}
+
+export interface KopiDrawer {
+  business_unit_id: string;
+  business_date: string;
+  movements: KopiCashMovement[];
+  truncated: boolean;
+}
+
+export interface KopiAmounts {
+  cash: string;
+  qris: string;
+  transfer: string;
+}
+
+export interface KopiMaybeAmounts {
+  cash: string | null;
+  qris: string | null;
+  transfer: string | null;
+}
+
+export interface KopiDayClose {
+  id: string;
+  business_unit_id: string;
+  business_date: string;
+  expected: KopiAmounts;
+  counted: KopiAmounts;
+  difference: KopiAmounts;
+  note: string | null;
+  closed_by: string;
+  closed_at: string;
+  /** The closer also recorded payments, refunds or drawer entries of that day ("ditutup oleh pencatat"). */
+  closed_by_recorder: boolean;
+}
+
+export interface KopiDayCloseParts {
+  modal_awal: string;
+  cash_payments: string;
+  cash_refunds: string;
+  cash_out: string;
+  owner_in: string;
+  owner_out: string;
+  qris_payments: string;
+  qris_refunds: string;
+  transfer_payments: string;
+  transfer_refunds: string;
+}
+
+/** GET /api/v1/kopi/day-closes/{date}/preview: what each method should hold and what the close waits for. */
+export interface KopiDayClosePreview {
+  business_unit_id: string;
+  business_date: string;
+  closed: boolean;
+  close: KopiDayClose | null;
+  expected: KopiAmounts;
+  parts: KopiDayCloseParts;
+  counted: KopiMaybeAmounts | null;
+  differences: KopiMaybeAmounts | null;
+  note_required: boolean;
+  open_orders: { id: string; number: string | null }[];
+  unpaid_direct_orders: { id: string; number: string | null; remaining: string }[];
+  closer_recorded: boolean;
+  unclosed_earlier_dates: string[];
+}
+
+export interface KopiPayout {
+  id: string;
+  business_unit_id: string;
+  channel_id: string;
+  channel_code: string;
+  channel_name: string;
+  period_start: string;
+  period_end: string;
+  amount: string;
+  expected: string;
+  difference: string;
+  currency_code: string;
+  bank_reference: string;
+  note: string | null;
+  recorded_by: string;
+  recorded_at: string;
+}
+
+export type KopiReportStatus = 'final' | 'provisional';
+
+/** The money of a group of orders; `hpp` keeps four places, the rest is whole rupiah. */
+export interface KopiReportFigures {
+  gross: string;
+  promo: string;
+  discount: string;
+  net: string;
+  platform_fee: string;
+  hpp: string;
+  gross_profit: string;
+}
+
+export interface KopiReportSummary extends KopiReportFigures {
+  order_count: number;
+}
+
+export interface KopiReportProduct extends KopiReportFigures {
+  product_code: string;
+  product_name: string;
+  quantity: number;
+}
+
+export interface KopiReportChannel extends KopiReportFigures {
+  channel_code: string;
+  channel_name: string;
+  order_count: number;
+}
+
+export interface KopiReportDay extends KopiReportFigures {
+  business_date: string;
+  status: KopiReportStatus;
+  order_count: number;
+}
+
+export interface KopiReportMethod {
+  method: KopiPaymentMethod;
+  expected: string;
+  counted: string | null;
+  difference: string | null;
+  verified_by_payout: boolean | null;
+}
+
+export interface KopiReportStockLevel {
+  item_code: string;
+  item_name: string;
+  base_unit: KopiBaseUnit;
+  on_hand: string;
+  min_stock: string;
+}
+
+export interface KopiDailyReport {
+  business_unit_id: string;
+  business_date: string;
+  status: KopiReportStatus;
+  summary: KopiReportSummary;
+  by_product: KopiReportProduct[];
+  by_channel: KopiReportChannel[];
+  payments_by_method: KopiReportMethod[];
+  cash_movements: { id: string; kind: KopiCashKind; amount: string; reason: string; status: KopiCashStatus; recorded_at: string }[];
+  unpaid_orders: { order_id: string; number: string | null; channel_code: string; total: string; received: string; pay_later: boolean }[];
+  refunds_completed: { order_id: string; order_number: string | null; method: KopiPaymentMethod; amount: string; reason: string }[];
+  waste: { source: 'WASTE' | 'ORDER_CANCEL'; item_code: string; item_name: string; base_unit: KopiBaseUnit; quantity: string; value: string }[];
+  adjustments: { item_code: string; item_name: string; base_unit: KopiBaseUnit; quantity: string; value: string }[];
+  current_stock: { as_of: string; low_stock: KopiReportStockLevel[]; negative_stock: KopiReportStockLevel[] };
+  caveat: string;
+}
+
+export interface KopiPeriodReport {
+  business_unit_id: string;
+  start: string;
+  end: string;
+  summary: KopiReportSummary;
+  by_day: KopiReportDay[];
+  by_product: KopiReportProduct[];
+  payouts: { channel_code: string; channel_name: string; period_start: string; period_end: string; expected: string; amount: string; difference: string }[];
+  caveat: string;
+}
+
+/** The Kopi cards of the office view; a card is null when the reader may not see it. */
+export interface KopiCards {
+  net_sales_today: string | null;
+  gross_profit_yesterday: string | null;
+  yesterday_closed: boolean | null;
+  low_stock: number | null;
+  pending_discounts: number | null;
+  pending_stock_counts: number | null;
+  pending_refunds: number | null;
 }

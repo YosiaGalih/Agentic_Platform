@@ -25,12 +25,21 @@ function disabledEntry(label: string): HTMLElement {
 }
 
 describe('Sidebar modules in Phase 5', () => {
-  it('says when later modules arrive and which live ones are still being built', () => {
+  it('says when later modules arrive, and locks Sales & Finance for a reader without the Kopi day close', () => {
     render(<NavList me={makeMe()} />);
 
     expect(disabledEntry('Marketing & Social Media')).toHaveAttribute('title', 'Tersedia pada Phase 6');
     expect(disabledEntry('Marketing & Social Media')).toHaveTextContent('Phase 6');
-    expect(disabledEntry('Sales & Finance')).toHaveAttribute('title', 'Sedang dibangun pada Phase 5');
+    expect(disabledEntry('Sales & Finance')).toHaveAttribute('title', 'Anda tidak memiliki akses ke modul ini');
+  });
+
+  it('links Sales & Finance to the day close and Reports & Analytics to the Kopi reports for Finance', () => {
+    render(<NavList me={makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['kopi.catalog.read', 'kopi.dayclose.manage', 'kopi.reports.read'])] })} />);
+
+    expect(screen.getByRole('link', { name: 'Sales & Finance' })).toHaveAttribute('href', '/kopi/day-close');
+    expect(screen.getByRole('link', { name: 'Reports & Analytics' })).toHaveAttribute('href', '/kopi/reports');
+    expect(screen.getByRole('link', { name: 'Tutup Hari' })).toHaveAttribute('href', '/kopi/day-close');
+    expect(screen.getByRole('link', { name: 'Laporan Kopi' })).toHaveAttribute('href', '/kopi/reports');
   });
 
   it('links the Kopi module and its catalogue pages for a catalogue reader', () => {

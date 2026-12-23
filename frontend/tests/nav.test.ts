@@ -202,12 +202,13 @@ describe('navigationFor', () => {
       '/kopi/production',
       '/kopi/stock-counts',
       '/kopi/waste',
+      '/kopi/cash',
     ]);
     const finance = makeMe({
       global_permissions: [],
       business_units: [unit(BU.kopi, ['kopi.catalog.read', 'kopi.costs.read', 'kopi.inventory.approve', 'kopi.reports.read'])],
     });
-    expect(kopi(finance)).toEqual(['/kopi/products', '/kopi/items', '/kopi/stock-counts']);
+    expect(kopi(finance)).toEqual(['/kopi/products', '/kopi/items', '/kopi/stock-counts', '/kopi/reports']);
     const administrator = makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['kopi.catalog.read'])] });
     expect(kopi(administrator)).toEqual(['/kopi/products', '/kopi/items']);
     const manager = makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['kopi.catalog.read', 'kopi.catalog.manage'])] });
@@ -293,7 +294,8 @@ describe('navigationFor', () => {
         unit(BU.kopi, ['kopi.catalog.read', 'kopi.inventory.record', 'kopi.orders.read', 'kopi.orders.manage', 'kopi.cash.record']),
       ],
     });
-    // Sales/CS sells at the cashier screen and records stock, but does not see the Kopi settings.
+    // Sales/CS sells at the cashier screen, records stock and the drawer, but does not see the Kopi settings,
+    // the day close or the reports.
     expect(kopi(sales)).toEqual({
       href: '/kopi',
       children: [
@@ -306,6 +308,7 @@ describe('navigationFor', () => {
         '/kopi/production',
         '/kopi/stock-counts',
         '/kopi/waste',
+        '/kopi/cash',
       ],
     });
     const finance = makeMe({
@@ -317,7 +320,7 @@ describe('navigationFor', () => {
     // Finance reads orders and asks for refunds, but takes no order.
     expect(kopi(finance)).toEqual({
       href: '/kopi',
-      children: ['/kopi/orders', '/kopi/refunds', '/kopi/products', '/kopi/items', '/kopi/stock-counts'],
+      children: ['/kopi/orders', '/kopi/refunds', '/kopi/products', '/kopi/items', '/kopi/stock-counts', '/kopi/reports'],
     });
     // The Administrator (and Marketing, Viewer) only read the catalogue.
     const administrator = makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['kopi.catalog.read'])] });
@@ -367,6 +370,37 @@ describe('navigationFor', () => {
     expect(orders(makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['kopi.catalog.read'])] }))).toBe('locked');
     expect(orders(makeMe({ global_permissions: [], business_units: [unit(BU.client, ['kopi.orders.read'])] }))).toBe('locked');
     expect(orders(null)).toBe('locked');
+  });
+
+  it('makes Sales & Finance a shortcut to the day close and Reports to the Kopi reports', () => {
+    const shortcut = (key: string, me: Me | null) => {
+      const entry = navigationFor(me).find((module) => module.key === key);
+      return entry?.locked ? 'locked' : entry?.href;
+    };
+    expect(NAV_MODULES.find((module) => module.key === 'finance')?.href).toBe('/kopi/day-close');
+    expect(NAV_MODULES.find((module) => module.key === 'reports')?.href).toBe('/kopi/reports');
+    const finance = makeMe({
+      global_permissions: [],
+      business_units: [unit(BU.kopi, ['kopi.catalog.read', 'kopi.cash.record', 'kopi.dayclose.manage', 'kopi.payouts.record', 'kopi.reports.read'])],
+    });
+    expect(shortcut('finance', finance)).toBe('/kopi/day-close');
+    expect(shortcut('reports', finance)).toBe('/kopi/reports');
+    const entry = navigationFor(finance).find((module) => module.key === 'kopi');
+    expect((entry?.children ?? []).map((child) => child.href)).toEqual([
+      '/kopi/products',
+      '/kopi/items',
+      '/kopi/cash',
+      '/kopi/day-close',
+      '/kopi/payouts',
+      '/kopi/reports',
+    ]);
+    // The cashier records the drawer but neither closes the day nor reads the reports.
+    const kasir = makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['kopi.catalog.read', 'kopi.cash.record'])] });
+    expect(shortcut('finance', kasir)).toBe('locked');
+    expect(shortcut('reports', kasir)).toBe('locked');
+    const elsewhere = makeMe({ global_permissions: [], business_units: [unit(BU.client, ['kopi.dayclose.manage', 'kopi.reports.read'])] });
+    expect(shortcut('finance', elsewhere)).toBe('locked');
+    expect(shortcut('reports', elsewhere)).toBe('locked');
   });
 
   it('does not mutate the module definitions', () => {

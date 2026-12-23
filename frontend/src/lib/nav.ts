@@ -212,6 +212,30 @@ export const NAV_MODULES: readonly NavModule[] = [
         requires: { kopiUnitAnyOf: [PERMISSIONS.kopiInventoryRecord] },
       },
       {
+        key: 'kopi-cash',
+        label: 'Kas Laci',
+        href: '/kopi/cash',
+        requires: { kopiUnitAnyOf: [PERMISSIONS.kopiCashRecord] },
+      },
+      {
+        key: 'kopi-day-close',
+        label: 'Tutup Hari',
+        href: '/kopi/day-close',
+        requires: { kopiUnitAnyOf: [PERMISSIONS.kopiDaycloseManage] },
+      },
+      {
+        key: 'kopi-payouts',
+        label: 'Pencairan Marketplace',
+        href: '/kopi/payouts',
+        requires: { kopiUnitAnyOf: [PERMISSIONS.kopiPayoutsRecord] },
+      },
+      {
+        key: 'kopi-reports',
+        label: 'Laporan Kopi',
+        href: '/kopi/reports',
+        requires: { kopiUnitAnyOf: [PERMISSIONS.kopiReportsRead] },
+      },
+      {
         key: 'kopi-settings',
         label: 'Pengaturan Kopi',
         href: '/kopi/settings',
@@ -219,9 +243,8 @@ export const NAV_MODULES: readonly NavModule[] = [
       },
     ],
   },
-  // docs/phase-5/IMPLEMENTATION_PLAN.md decision 15: marketing is Phase 6; orders, finance and reports become
-  // shortcuts to the Kopi pages once those pages exist (orders in Task 11, finance and reports in Task 14), until
-  // then they are listed as being built.
+  // docs/phase-5/IMPLEMENTATION_PLAN.md decision 15: marketing is Phase 6; orders, finance and reports are
+  // shortcuts to the Kopi pages (the orders list, the day close, the reports).
   { key: 'marketing', label: 'Marketing & Social Media', phase: 6 },
   {
     key: 'orders',
@@ -230,8 +253,20 @@ export const NAV_MODULES: readonly NavModule[] = [
     phase: 5,
     requires: { kopiUnitAnyOf: [PERMISSIONS.kopiOrdersRead] },
   },
-  { key: 'finance', label: 'Sales & Finance', phase: 5 },
-  { key: 'reports', label: 'Reports & Analytics', phase: 5 },
+  {
+    key: 'finance',
+    label: 'Sales & Finance',
+    href: '/kopi/day-close',
+    phase: 5,
+    requires: { kopiUnitAnyOf: [PERMISSIONS.kopiDaycloseManage] },
+  },
+  {
+    key: 'reports',
+    label: 'Reports & Analytics',
+    href: '/kopi/reports',
+    phase: 5,
+    requires: { kopiUnitAnyOf: [PERMISSIONS.kopiReportsRead] },
+  },
   {
     key: 'assets',
     label: 'Asset Library',

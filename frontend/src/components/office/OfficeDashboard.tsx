@@ -30,6 +30,7 @@ import {
   PhaseBadge,
   UpdatedStamp,
 } from '../ui';
+import { KopiCardList } from '../kopi/KopiCards';
 import { ActivityFeed } from './ActivityFeed';
 import { OfficeFloor } from './OfficeFloor';
 
@@ -108,6 +109,7 @@ function UnitCard({ unit }: { unit: OfficeOverviewUnit }) {
         <EmptyState>Belum ada task di unit ini.</EmptyState>
       )}
       <ClientCardList unit={unit} />
+      <KopiCardList name={unit.name} cards={unit.kopi_cards} />
     </Panel>
   );
 }
