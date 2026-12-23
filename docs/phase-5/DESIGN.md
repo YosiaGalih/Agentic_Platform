@@ -1,7 +1,7 @@
 # Phase 5 — KOPI BUKA TUTUP Operations: Design
 
-- **Status:** Draf untuk persetujuan pemilik produk (2026-12-22), sudah memuat jawaban putaran kedua (§19). Belum
-  ada kode.
+- **Status:** Disetujui pemilik produk 2026-12-23 ("Setuju hingga selesai"), termasuk jawaban putaran kedua (§19).
+  Rencana: `docs/phase-5/IMPLEMENTATION_PLAN.md`.
 - **Tanggal:** 2026-12-22
 - **Dasar:**
   - `docs/END_TO_END_DESIGN.md`: §1 #3, §2 (`KOPI_RETAIL`), §3 E/G/H, §4.3, §5 (Orders & Customer Agent, Finance &
