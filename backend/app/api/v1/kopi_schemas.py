@@ -565,3 +565,115 @@ class WasteOut(BaseModel):
 class WasteListOut(BaseModel):
     entries: list[WasteOut]
     truncated: bool
+
+
+# ---------------------------------------------------------------------- production and stock counts (Task 6)
+BATCH_COUNT_PATTERN = r"^(0|[1-9][0-9]{0,2})(\.[0-9]{1,2})?$"
+BatchCount = Annotated[
+    str,
+    Field(
+        pattern=BATCH_COUNT_PATTERN,
+        description='Batches with at most 2 decimals, e.g. "1" or "0.5"; at most 100.',
+    ),
+]
+StockCountStatusName = Literal["PENDING", "APPROVED", "REJECTED"]
+
+
+class KopiProductionBatchIn(RequestModel):
+    recipe_id: uuid.UUID = Field(description="The output item's active production recipe.")
+    batch_count: BatchCount
+    actual_yield: Quantity = Field(description="What the batches made, in the output item's base unit.")
+    note: _Note | None = None
+
+
+class KopiProductionBatchOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    recipe_id: uuid.UUID
+    recipe_version: int
+    output_item_id: uuid.UUID
+    output_item_code: str
+    output_item_name: str
+    batch_count: str
+    standard_yield_total: str
+    actual_yield: str
+    consumed_value: str | None = Field(
+        description="The lines at the moving average (4 decimals); costs only."
+    )
+    unit_cost: str | None = Field(description="Consumed value over actual yield (6 decimals); costs only.")
+    business_date: date
+    note: str | None
+    recorded_by: uuid.UUID
+    recorded_at: datetime
+
+
+class KopiProductionBatchListOut(BaseModel):
+    batches: list[KopiProductionBatchOut]
+    truncated: bool
+
+
+class KopiStockCountLineIn(RequestModel):
+    item_id: uuid.UUID
+    counted_quantity: Quantity = Field(description="What was counted, in the item's base unit; 0 is a count.")
+
+
+class KopiStockCountIn(RequestModel):
+    business_unit_id: uuid.UUID
+    lines: list[KopiStockCountLineIn] = Field(min_length=1, max_length=200)
+    note: _Note | None = None
+
+
+class KopiStockCountRejectIn(RequestModel):
+    reason: _Reason = Field(description="Why, in one line of at most 200 characters.")
+
+
+class KopiStockCountLineOut(BaseModel):
+    item_id: uuid.UUID
+    item_code: str
+    item_name: str
+    base_unit: str
+    counted_quantity: str
+    system_quantity_at_count: str = Field(description="The balance when the count was submitted.")
+    difference_at_count: str = Field(description="Counted minus the balance when the count was submitted.")
+    difference_at_approval: str | None = Field(
+        description="Counted minus the balance at the time of the count, worked out again at approval."
+    )
+    value_at_approval: str | None = Field(description="The adjustment at the moving average; costs only.")
+
+
+class KopiStockCountOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    status: StockCountStatusName
+    counted_at: datetime
+    business_date: date
+    note: str | None
+    requested_by: uuid.UUID
+    decided_by: uuid.UUID | None
+    decided_at: datetime | None
+    decision_business_date: date | None
+    decision_reason: str | None
+    own_request: bool
+    version: int
+    lines: list[KopiStockCountLineOut]
+
+
+class KopiStockCountSummaryOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    status: StockCountStatusName
+    counted_at: datetime
+    business_date: date
+    note: str | None
+    requested_by: uuid.UUID
+    decided_by: uuid.UUID | None
+    decided_at: datetime | None
+    decision_reason: str | None
+    own_request: bool
+    version: int
+    line_count: int
+
+
+class KopiStockCountListOut(BaseModel):
+    counts: list[KopiStockCountSummaryOut]
+    truncated: bool

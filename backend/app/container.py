@@ -49,10 +49,12 @@ from app.domains.identity.authz import Authorizer
 from app.domains.identity.login import LoginService
 from app.domains.identity.oidc import OidcClient
 from app.domains.identity.sessions import SessionPolicy, SessionService
+from app.domains.kopi.adjustments import StockCountService
 from app.domains.kopi.catalog import CatalogService
 from app.domains.kopi.channels import ChannelService
 from app.domains.kopi.inventory import StockService
 from app.domains.kopi.prices import PriceService
+from app.domains.kopi.production import ProductionService
 from app.domains.kopi.receipts import ReceiptService as KopiReceiptService
 from app.domains.kopi.recipes import RecipeService
 from app.domains.kopi.settings import KopiSettingsService
@@ -137,6 +139,8 @@ class Services:
     kopi_stock: StockService
     kopi_receipts: KopiReceiptService
     kopi_waste: WasteService
+    kopi_production: ProductionService
+    kopi_stock_counts: StockCountService
 
     @classmethod
     def build(
@@ -316,6 +320,10 @@ class Services:
             kopi_stock=StockService(authorizer=authorizer, clock=clock),
             kopi_receipts=KopiReceiptService(authorizer=authorizer, clock=clock),
             kopi_waste=WasteService(authorizer=authorizer, clock=clock),
+            kopi_production=ProductionService(authorizer=authorizer, clock=clock),
+            kopi_stock_counts=StockCountService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
         )
 
     async def aclose(self) -> None:

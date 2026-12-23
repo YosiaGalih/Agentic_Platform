@@ -147,6 +147,13 @@ def racik_hpp[K](used: Mapping[K, Decimal], waste_percent: Decimal, avg: Mapping
     return _round(sum((quantity * factor * avg[item] for item, quantity in used.items()), ZERO), VALUE)
 
 
+def batch_quantity(per_batch: Decimal, batch_count: Decimal) -> Decimal:
+    """A production recipe's quantity (a line, or the standard yield) for ``batch_count`` batches."""
+    if not batch_count.is_finite() or batch_count <= 0:
+        raise ValueError("a batch count is more than 0")
+    return _round(per_batch * batch_count, QUANTITY)
+
+
 def production_unit_cost(consumed_value: Decimal, actual_yield: Decimal) -> Decimal:
     """The cost of one unit a production batch made: what it consumed over what it actually yielded."""
     _positive(actual_yield)

@@ -355,3 +355,8 @@ async def movements(admin_db: asyncpg.Connection, item_id: uuid.UUID | str) -> l
             "SELECT * FROM app.kopi_stock_movements WHERE item_id = $1 ORDER BY seq", uuid.UUID(str(item_id))
         )
     )
+
+
+# ---------------------------------------------------------------------- production and stock counts (Task 6)
+PRODUCTION = f"{KOPI}/production-batches"
+STOCK_COUNTS = f"{KOPI}/stock-counts"

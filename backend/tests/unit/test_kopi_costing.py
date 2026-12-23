@@ -13,6 +13,7 @@ from app.domains.kopi.costing import (
     Discount,
     adjusted_avg,
     allocate,
+    batch_quantity,
     difference,
     expected_cash,
     issue,
@@ -70,6 +71,16 @@ def test_unit_cost_and_base_quantity() -> None:
     assert str(unit_cost(D(10000), D(3))) == "3333.333333"
     assert str(to_base(D(12), D(1000))) == "12000.000"
     assert str(production_unit_cost(D(30000), D(1150))) == "26.086957"
+
+
+def test_a_batch_count_scales_a_recipe_quantity_to_three_places() -> None:
+    assert str(batch_quantity(D(1000), D("0.5"))) == "500.000"
+    assert str(batch_quantity(D("1200"), D("2.25"))) == "2700.000"
+    assert str(batch_quantity(D("0.333"), D("1.5"))) == "0.500"  # 0.4995, half up
+    assert str(batch_quantity(D("0.001"), D("0.01"))) == "0.000"
+    for bad in (D(0), D(-1), D("NaN")):
+        with pytest.raises(ValueError, match="batch count"):
+            batch_quantity(D(1), bad)
 
 
 KOPI_SUSU = {"KOPI": D(18), "SAPI": D(150), "SIRUP": D(20), "G12": D(1)}

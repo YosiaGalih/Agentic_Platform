@@ -1,8 +1,9 @@
-"""KOPI BUKA TUTUP stock: the stock list and card, goods received and waste (docs/phase-5/DESIGN.md sections
-5.2, 6 and 11).
+"""KOPI BUKA TUTUP stock: the stock list and card, goods received, waste, production batches and stock counts
+(docs/phase-5/DESIGN.md sections 5.2, 6 and 11).
 
-The stock list and card need ``kopi.catalog.read``; receiving goods and recording waste need
-``kopi.inventory.record`` (paying a receipt from the drawer also ``kopi.cash.record``). Costs, averages and
+The stock list and card need ``kopi.catalog.read``; receiving goods, recording waste, producing and submitting
+a stock count need ``kopi.inventory.record`` (paying a receipt from the drawer also ``kopi.cash.record``);
+deciding a stock count needs ``kopi.inventory.approve``, another person and a fresh MFA. Costs, averages and
 values are shown only with ``kopi.costs.read``. Every command takes an ``Idempotency-Key``: the same key and
 body return the same record, another body is 409 ``IDEMPOTENCY_KEY_REUSED``.
 """
@@ -13,12 +14,15 @@ import uuid
 from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Header, Query
 
 from app.api.deps import PrincipalDep, ServicesDep, UowDep
 from app.api.v1.kopi_schemas import (
+    KopiProductionBatchIn,
+    KopiProductionBatchListOut,
+    KopiProductionBatchOut,
     KopiReceiptIn,
     KopiReceiptLineOut,
     KopiReceiptListOut,
@@ -26,6 +30,12 @@ from app.api.v1.kopi_schemas import (
     KopiReceiptPreviewLineOut,
     KopiReceiptPreviewOut,
     KopiStockCardOut,
+    KopiStockCountIn,
+    KopiStockCountLineOut,
+    KopiStockCountListOut,
+    KopiStockCountOut,
+    KopiStockCountRejectIn,
+    KopiStockCountSummaryOut,
     KopiStockListOut,
     KopiStockMovementOut,
     KopiStockRowOut,
@@ -34,7 +44,9 @@ from app.api.v1.kopi_schemas import (
     WasteOut,
 )
 from app.domains.clients.pricing import rupiah_text
+from app.domains.kopi.adjustments import CountInput, CountLineInput, CountStatus, CountSummary, CountView
 from app.domains.kopi.inventory import StockCard, StockRow
+from app.domains.kopi.production import BatchView, batch_text
 from app.domains.kopi.quantities import cost_text, parse_quantity, quantity_text, value_text
 from app.domains.kopi.receipts import ReceiptInput, ReceiptLineInput, ReceiptPreview, ReceiptView
 from app.domains.kopi.waste import WasteView
@@ -287,3 +299,194 @@ async def list_waste(
         uow, principal, business_unit_id=business_unit_id, start=start, end=end
     )
     return WasteListOut(entries=[_waste(entry) for entry in page.entries], truncated=page.truncated)
+
+
+# ---------------------------------------------------------------------- production batches
+def _batch(batch: BatchView) -> KopiProductionBatchOut:
+    return KopiProductionBatchOut(
+        id=batch.id,
+        business_unit_id=batch.business_unit_id,
+        recipe_id=batch.recipe_id,
+        recipe_version=batch.recipe_version,
+        output_item_id=batch.output_item_id,
+        output_item_code=batch.output_item_code,
+        output_item_name=batch.output_item_name,
+        batch_count=batch_text(batch.batch_count),
+        standard_yield_total=quantity_text(batch.standard_yield_total),
+        actual_yield=quantity_text(batch.actual_yield),
+        consumed_value=_optional(batch.consumed_value, value_text),
+        unit_cost=_optional(batch.unit_cost, cost_text),
+        business_date=batch.business_date,
+        note=batch.note,
+        recorded_by=batch.recorded_by,
+        recorded_at=batch.recorded_at,
+    )
+
+
+@router.post("/production-batches", status_code=201, response_model=KopiProductionBatchOut)
+async def record_production_batch(
+    body: KopiProductionBatchIn,
+    idempotency_key: IdempotencyKey,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+) -> KopiProductionBatchOut:
+    """Batches made from an item's active production recipe: the lines out at the average, the output in at
+    what was consumed over what was actually yielded."""
+    batch = await services.kopi_production.record(
+        uow,
+        principal,
+        recipe_id=body.recipe_id,
+        batch_count=Decimal(body.batch_count),
+        actual_yield=parse_quantity(body.actual_yield),
+        note=body.note,
+        idempotency_key=idempotency_key,
+    )
+    await uow.commit()
+    return _batch(batch)
+
+
+@router.get("/production-batches", response_model=KopiProductionBatchListOut)
+async def list_production_batches(
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+    business_unit_id: uuid.UUID | None = None,
+    start: From = None,
+    end: To = None,
+) -> KopiProductionBatchListOut:
+    """Production batches newest first, at most 200."""
+    page = await services.kopi_production.list(
+        uow, principal, business_unit_id=business_unit_id, start=start, end=end
+    )
+    return KopiProductionBatchListOut(
+        batches=[_batch(batch) for batch in page.batches], truncated=page.truncated
+    )
+
+
+# ---------------------------------------------------------------------- stock counts
+def _count(count: CountView) -> KopiStockCountOut:
+    return KopiStockCountOut(
+        id=count.id,
+        business_unit_id=count.business_unit_id,
+        status=count.status,
+        counted_at=count.counted_at,
+        business_date=count.business_date,
+        note=count.note,
+        requested_by=count.requested_by,
+        decided_by=count.decided_by,
+        decided_at=count.decided_at,
+        decision_business_date=count.decision_business_date,
+        decision_reason=count.decision_reason,
+        own_request=count.own_request,
+        version=count.version,
+        lines=[
+            KopiStockCountLineOut(
+                item_id=line.item_id,
+                item_code=line.item_code,
+                item_name=line.item_name,
+                base_unit=line.base_unit,
+                counted_quantity=quantity_text(line.counted_quantity),
+                system_quantity_at_count=quantity_text(line.system_quantity_at_count),
+                difference_at_count=quantity_text(line.difference_at_count),
+                difference_at_approval=_optional(line.difference_at_approval, quantity_text),
+                value_at_approval=_optional(line.value_at_approval, value_text),
+            )
+            for line in count.lines
+        ],
+    )
+
+
+def _count_summary(count: CountSummary) -> KopiStockCountSummaryOut:
+    return KopiStockCountSummaryOut(
+        id=count.id,
+        business_unit_id=count.business_unit_id,
+        status=count.status,
+        counted_at=count.counted_at,
+        business_date=count.business_date,
+        note=count.note,
+        requested_by=count.requested_by,
+        decided_by=count.decided_by,
+        decided_at=count.decided_at,
+        decision_reason=count.decision_reason,
+        own_request=count.own_request,
+        version=count.version,
+        line_count=count.line_count,
+    )
+
+
+@router.post("/stock-counts", status_code=201, response_model=KopiStockCountOut)
+async def request_stock_count(
+    body: KopiStockCountIn,
+    idempotency_key: IdempotencyKey,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+) -> KopiStockCountOut:
+    """What was counted, for someone else to approve. Stock does not change yet."""
+    count = await services.kopi_stock_counts.request(
+        uow,
+        principal,
+        CountInput(
+            business_unit_id=body.business_unit_id,
+            lines=tuple(
+                CountLineInput(item_id=line.item_id, counted_quantity=parse_quantity(line.counted_quantity))
+                for line in body.lines
+            ),
+            note=body.note,
+        ),
+        idempotency_key=idempotency_key,
+    )
+    await uow.commit()
+    return _count(count)
+
+
+@router.get("/stock-counts", response_model=KopiStockCountListOut)
+async def list_stock_counts(
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+    business_unit_id: uuid.UUID | None = None,
+    status: Literal["PENDING", "APPROVED", "REJECTED"] | None = None,
+) -> KopiStockCountListOut:
+    """Stock counts newest first, at most 200."""
+    page = await services.kopi_stock_counts.list(
+        uow,
+        principal,
+        business_unit_id=business_unit_id,
+        status=None if status is None else CountStatus(status),
+    )
+    return KopiStockCountListOut(
+        counts=[_count_summary(count) for count in page.counts], truncated=page.truncated
+    )
+
+
+@router.get("/stock-counts/{count_id}", response_model=KopiStockCountOut)
+async def get_stock_count(
+    count_id: uuid.UUID, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+) -> KopiStockCountOut:
+    return _count(await services.kopi_stock_counts.get(uow, principal, count_id))
+
+
+@router.post("/stock-counts/{count_id}/approve", response_model=KopiStockCountOut)
+async def approve_stock_count(
+    count_id: uuid.UUID, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+) -> KopiStockCountOut:
+    """Adjusts each item by the count minus its balance at the time of the count (step-up)."""
+    count = await services.kopi_stock_counts.approve(uow, principal, count_id)
+    await uow.commit()
+    return _count(count)
+
+
+@router.post("/stock-counts/{count_id}/reject", response_model=KopiStockCountOut)
+async def reject_stock_count(
+    count_id: uuid.UUID,
+    body: KopiStockCountRejectIn,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+) -> KopiStockCountOut:
+    """Closes the count without changing stock (step-up)."""
+    count = await services.kopi_stock_counts.reject(uow, principal, count_id, reason=body.reason)
+    await uow.commit()
+    return _count(count)
