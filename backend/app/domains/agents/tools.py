@@ -38,7 +38,7 @@ from __future__ import annotations
 import copy
 import re
 import uuid
-from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -748,9 +748,29 @@ def _shown_codes(catalog: Mapping[str, Any], key: str) -> dict[Any, Mapping[str,
     )
 
 
+def _sellable(product: Mapping[str, Any], option_codes: Sequence[str]) -> bool:
+    """The selection keeps to the group rules the run was shown: at most one option of a ``PILIH_SATU`` group
+    (none: its default) and at most ``max_select`` of a ``TAMBAHAN`` group. An option whose group the run
+    was not shown (a snapshot frozen before the rules were in it) cannot be vouched for."""
+    groups = _shown_codes(product, "groups")
+    options = _shown_codes(product, "options")
+    picked: dict[Any, int] = {}
+    for code in option_codes:
+        group = options[code].get("group")
+        picked[group] = picked.get(group, 0) + 1
+    for code, count in picked.items():
+        group = groups.get(code)
+        if group is None:
+            return False
+        limit = 1 if group.get("rule") == "PILIH_SATU" else group.get("max_select")
+        if group.get("rule") not in ("PILIH_SATU", "TAMBAHAN") or not isinstance(limit, int) or count > limit:
+            return False
+    return True
+
+
 def _shown_product(args: RequestHppPreviewArgs, snapshot: Mapping[str, Any]) -> str | None:
-    """The product, its options and the changed items are ones the run was shown (the handler checks the
-    catalog again)."""
+    """The product, its options and the changed items are ones the run was shown, and the selection is one
+    its recipe sells (the handler checks the catalog again; a recipe changed since leaves a stale draft)."""
     catalog = snapshot.get("kopi_catalog")
     if not isinstance(catalog, Mapping):
         return "no_kopi_catalog"
@@ -759,6 +779,8 @@ def _shown_product(args: RequestHppPreviewArgs, snapshot: Mapping[str, Any]) -> 
         return "unknown_product"
     if any(code not in _shown_codes(product, "options") for code in args.option_codes):
         return "unknown_option"
+    if not _sellable(product, args.option_codes):
+        return "option_selection_invalid"
     items = _shown_codes(catalog, "items")
     return None if all(change.item_code in items for change in args.cost_changes) else "unknown_item"
 
@@ -1358,8 +1380,9 @@ _DEFINITIONS = (
         description=(
             "Ask for an HPP and margin what-if for one product of <kopi_context>, which the application "
             "computes from today's costs and prices for a person to read; you never write a figure. "
-            "product_code and option_codes from <kopi_context> only (up to 10 options of that product; a "
-            "group you leave out takes its default; a STOK product has none); up to 5 cost_changes, each an "
+            "product_code and option_codes from <kopi_context> only (up to 10 options of that product; at "
+            "most one of a PILIH_SATU group, at most max_select of a TAMBAHAN group; a group you leave out "
+            "takes its default; a STOK product has none); up to 5 cost_changes, each an "
             "item_code from <kopi_context> and a whole percent from -50 to 200, not 0; new_price a whole "
             "rupiah base price from 1 to 10000000, or null to keep today's prices. Nothing is priced, costed "
             "or stored: a person decides."
@@ -1415,7 +1438,8 @@ _DEFINITIONS = (
             "or one of the 31 days before it. text at most 1500 characters on at most 30 lines, with every "
             "figure as a placeholder: "
             + ", ".join("{{" + name + "}}" for name in kopi_placeholders.PLACEHOLDERS)
-            + ". No other {{...}} and no digit at all, not even a count or a percentage."
+            + ". No other {{...}}, no digit or numeral and no number or percentage in words (dua, puluh, "
+            "seratus, separuh, persen, %), not even a count."
         ),
         risk=RiskLevel.LOW,
         permission=Permission.KOPI_REPORTS_READ,

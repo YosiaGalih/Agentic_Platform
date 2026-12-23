@@ -1324,6 +1324,20 @@ INVALID_KOPI_DRAFTS = [
     ),
     pytest.param(
         "draft_kopi_daily_summary",
+        {"text": "Omzet \u2460\u2461 juta hari ini."},
+        0,
+        "invalid_arguments:MONEY_IN_TEXT",
+        id="circled-digits",
+    ),
+    pytest.param(
+        "draft_kopi_daily_summary",
+        {"text": "Penjualan naik dua puluh persen dari kemarin."},
+        0,
+        "invalid_arguments:MONEY_IN_TEXT",
+        id="percent-in-words",
+    ),
+    pytest.param(
+        "draft_kopi_daily_summary",
         {"text": f"Ringkasan {chr(0x202E)}hari ini"},
         0,
         "invalid_arguments:INVISIBLE_CHARACTER",
@@ -1356,6 +1370,13 @@ INVALID_KOPI_DRAFTS = [
         None,
         "business_rule:unknown_option",
         id="unknown-option",
+    ),
+    pytest.param(
+        "request_hpp_preview",
+        HPP_REQUEST | {"option_codes": ["PANAS", "ES"]},
+        None,
+        "business_rule:option_selection_invalid",
+        id="two-in-a-choose-one-group",
     ),
     pytest.param(
         "request_hpp_preview",

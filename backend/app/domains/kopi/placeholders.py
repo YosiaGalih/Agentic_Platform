@@ -7,10 +7,13 @@ Text is refused, never rewritten:
 * ``INVISIBLE_CHARACTER``: control, bidi, zero-width, tag or private-use characters and the rest of the rules
   of ``stock/text.py``; line breaks are allowed.
 * ``UNKNOWN_PLACEHOLDER``: ``{{...}}`` that is not exactly one of the ten names, or a stray ``{{`` or ``}}``.
-* ``MONEY_IN_TEXT``: any digit of any script outside a placeholder (a count, a percentage, an order number),
-  or anything the Phase 4 filter reads as an amount (``clients.placeholders.MONEY_PATTERN``: a currency, a
-  number with a magnitude such as ``lima juta``). Stricter than the client message filter on purpose: every
-  figure of the day is in the report, so the narrative needs none of its own.
+* ``MONEY_IN_TEXT``: any figure outside a placeholder: a character with a numeric value in any script
+  (decimal digits, circled and Roman numerals, fractions, CJK numerals), a number or a percentage written in
+  Indonesian words (``dua puluh``, ``seratus``, ``separuh``, ``persen``; ``salah satu`` and ordinals such as
+  ``kedua`` stay), ``%``, or anything the Phase 4 filter reads as an amount
+  (``clients.placeholders.MONEY_PATTERN``: a currency, a number with a magnitude such as ``lima juta``).
+  Stricter than the client message filter on purpose: every figure of the day is in the report, so the
+  narrative needs none of its own.
 * ``EMPTY``, and ``TOO_LONG`` above ``SUMMARY_MAX`` characters or ``SUMMARY_MAX_LINES`` lines.
 """
 
@@ -48,7 +51,22 @@ SUMMARY_MAX = 1500
 SUMMARY_MAX_LINES = 30
 
 _PLACEHOLDER = re.compile(r"\{\{([a-z_]+)\}\}")
-_DIGIT = re.compile(r"\d")  # str patterns match every Unicode decimal digit, not only 0-9
+# Whole words, any case: counts, magnitudes, fractions and percentages in Indonesian. "satu" stays in
+# "salah satu" ("one of"), which states no figure; ordinals ("kedua", "ketiga") are other words.
+_NUMBER_WORDS = re.compile(
+    r"(?<![^\W_])(?:(?<!salah )(?<!salah\t)satu|nol|kosong|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan"
+    r"|sepuluh|sebelas|belas(?:an)?|puluh(?:an)?|ratus(?:an)?|ribu(?:an)?|juta(?:an)?|mil[iy]ar(?:an)?"
+    r"|triliun(?:an)?|seratus|seribu|sejuta|semiliar|setengah|separuh|sepertiga|seperempat|selusin|lusin(?:an)?"
+    r"|persen|percent"
+    r"|(?:satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|se)(?:belas|puluh|ratus|ribu|juta)(?:an)?)"
+    r"(?![^\W_])",
+    re.IGNORECASE,
+)
+
+
+def _has_numeral(text: str) -> bool:
+    """A character with a numeric value (``\\d`` alone misses circled, Roman and CJK numerals, fractions)."""
+    return any(unicodedata.numeric(char, None) is not None for char in text)
 
 
 def check_summary_text(text: str) -> str:
@@ -68,7 +86,7 @@ def check_summary_text(text: str) -> str:
     rest = _PLACEHOLDER.sub(" ", value)
     if any(name not in PLACEHOLDERS for name in names) or "{" in rest or "}" in rest:
         raise DraftTextRejected("UNKNOWN_PLACEHOLDER")
-    if _DIGIT.search(rest) or MONEY_PATTERN.search(rest):
+    if _has_numeral(rest) or "%" in rest or _NUMBER_WORDS.search(rest) or MONEY_PATTERN.search(rest):
         raise DraftTextRejected("MONEY_IN_TEXT")
     return value
 

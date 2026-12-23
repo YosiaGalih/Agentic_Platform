@@ -69,6 +69,47 @@ def test_digits_of_any_script_are_refused() -> None:
     assert _code(f"Pesanan {devanagari} masuk.") == "MONEY_IN_TEXT"
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Omzet \u2460\u2461 juta hari ini.",  # circled digits (No)
+        "Laba \u00bd dari kemarin.",  # vulgar fraction (No)
+        "Terjual \u2167 gelas.",  # roman numeral eight (Nl)
+        "\u3285 pesanan masuk.",  # circled ideograph six (No)
+        "Terjual \u4e09\u5341 gelas.",  # CJK numerals (Lo with a numeric value)
+    ],
+)
+def test_numerals_that_are_not_decimal_digits_are_refused(text: str) -> None:
+    """Review I-1: ``\\d`` matches decimal digits only; any character with a numeric value is a figure."""
+    assert _code(text) == "MONEY_IN_TEXT"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Penjualan naik dua puluh persen.",
+        "Terjual seratus pesanan.",
+        "Pesanan kanal antar ada sepuluh.",
+        "Separuh pesanan lewat kanal antar.",
+        "Margin turun beberapa persen.",
+        "Tiga produk habis sebelum siang.",
+        "Duabelas gelas terjual lewat kanal antar.",  # written as one word
+        "Penjualan naik sekian % dari kemarin.",
+    ],
+)
+def test_number_words_and_percentages_are_refused(text: str) -> None:
+    """Review I-1: a count or a percentage written in words is a figure the report does not vouch for."""
+    assert _code(text) == "MONEY_IN_TEXT"
+
+
+def test_salah_satu_ordinals_and_words_that_contain_number_words_are_kept() -> None:
+    text = (
+        "Salah satu kanal, {{kanal_terbesar}}, memimpin; kedua kanal lain sepi.\n"
+        "Pertama kali stok {{stok_menipis}} menipis; pelanggan setia datang lagi."
+    )
+    assert check_summary_text(text) == text
+
+
 def test_a_currency_word_without_digits_is_refused() -> None:
     assert _code("Penjualan bersih beberapa rupiah lebih tinggi.") == "MONEY_IN_TEXT"
 

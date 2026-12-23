@@ -150,10 +150,19 @@ KOPI_SNAPSHOT: dict[str, Any] = {
                     {"code": "REGULER", "name": "Reguler", "group": "UKURAN"},
                     {"code": "BESAR", "name": "Besar", "group": "UKURAN"},
                     {"code": "ES", "name": "Es", "group": "SUHU"},
+                    {"code": "PANAS", "name": "Panas", "group": "SUHU"},
                     {"code": "OAT", "name": "Oat", "group": "SUSU"},
+                    {"code": "EXTRA_SHOT", "name": "Extra Shot", "group": "TAMBAHAN"},
+                    {"code": "KURANG_MANIS", "name": "Kurang Manis", "group": "TAMBAHAN"},
+                ],
+                "groups": [
+                    {"code": "UKURAN", "rule": "PILIH_SATU", "max_select": 1},
+                    {"code": "SUHU", "rule": "PILIH_SATU", "max_select": 1},
+                    {"code": "SUSU", "rule": "PILIH_SATU", "max_select": 1},
+                    {"code": "TAMBAHAN", "rule": "TAMBAHAN", "max_select": 1},
                 ],
             },
-            {"code": "KOPI_BOTOL_1L", "name": "Kopi Botol 1L", "kind": "STOK", "options": []},
+            {"code": "KOPI_BOTOL_1L", "name": "Kopi Botol 1L", "kind": "STOK", "options": [], "groups": []},
         ],
         "items": [{"code": "SUSU_OAT", "name": "Susu Oat"}, {"code": "KOPI", "name": "Kopi"}],
         "channels": [{"code": "LANGSUNG", "name": "Langsung"}],
@@ -412,6 +421,30 @@ def test_an_hpp_preview_names_only_what_the_run_was_shown() -> None:
     assert check(product_code="KOPI_BOTOL_1L", option_codes=[]) is None
     assert check(cost_changes=[{"item_code": "EMAS", "percent": 10}]) == "unknown_item"
     assert rule(preview.validate_args(VALID["request_hpp_preview"], NOW), {}) == "no_kopi_catalog"
+
+
+def test_an_hpp_preview_keeps_to_the_option_group_rules_it_was_shown() -> None:
+    """Review I-2: a selection the recipe cannot sell would be stored and could never be filled."""
+    preview = TOOLS["request_hpp_preview"]
+    rule = preview.snapshot_rule
+    assert rule is not None
+
+    def check(options: list[str], snapshot: dict[str, Any] = KOPI_SNAPSHOT) -> str | None:
+        assert rule is not None
+        args = preview.validate_args(VALID["request_hpp_preview"] | {"option_codes": options}, NOW)
+        return rule(args, snapshot)
+
+    assert check([]) is None  # every group keeps its default
+    assert check(["ES", "EXTRA_SHOT"]) is None
+    assert check(["ES", "PANAS"]) == "option_selection_invalid"  # two in a choose-one group
+    assert check(["BESAR", "REGULER"]) == "option_selection_invalid"
+    assert check(["EXTRA_SHOT", "KURANG_MANIS"]) == "option_selection_invalid"  # above max_select 1
+    # A snapshot without the group rules (frozen before they were shown) cannot vouch for a selection.
+    [susu, botol] = KOPI_SNAPSHOT["kopi_catalog"]["products"]
+    bare = {k: v for k, v in susu.items() if k != "groups"}
+    old = KOPI_SNAPSHOT | {"kopi_catalog": KOPI_SNAPSHOT["kopi_catalog"] | {"products": [bare, botol]}}
+    assert check(["ES"], old) == "option_selection_invalid"
+    assert check([], old) is None
 
 
 def test_a_daily_summary_is_for_one_of_the_last_31_business_days() -> None:

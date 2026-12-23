@@ -390,6 +390,10 @@ def _kopi(*, full: bool = False, char: str = "a", catalog: bool = True) -> dict[
                         }
                         for option in range(per_product)
                     ],
+                    "groups": [
+                        {"code": code("G", option), "rule": "PILIH_SATU", "max_select": 12}
+                        for option in range(per_product)
+                    ],
                 }
                 for index in range(products)
             ],
@@ -448,7 +452,16 @@ def test_the_kopi_context_is_escaped_untrusted_data_without_figures() -> None:
     assert '<kopi_context source="system">' in message
     assert "<business_date>2026-12-23</business_date>" in message
     assert '<product code="P_0" kind="RACIK">' in message
-    assert '<option code="O_1" group="G_1">Opsi 1</option>' in message
+    # Each option inside its group, with the selections the recipe sells (review I-2).
+    assert (
+        '<group code="G_1" rule="PILIH_SATU" max="12">\n<option code="O_1">Opsi 1</option>\n</group>'
+        in message
+    )
+    # A snapshot frozen before the groups were in it keeps each option's group as an attribute.
+    old = _task() | _kopi()
+    for product in old["kopi_catalog"]["products"]:
+        del product["groups"]
+    assert '<option code="O_1" group="G_1">Opsi 1</option>' in render_task_brief(old)
     assert '<item code="I_1">Bahan 1</item>' in message
     # The block follows the task brief and the closing reminder.
     assert message.index("</task_brief>") < message.index("<kopi_context ")

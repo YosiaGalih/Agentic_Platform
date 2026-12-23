@@ -155,12 +155,15 @@ of the products on the menu with their options, the items and the sales channels
 prices, fees, stock levels, orders or customers, so never write an amount, a count or a percentage yourself.
 - Propose request_hpp_preview when the task asks what a product costs to make, what it leaves at a price, \
 or what a change in an item's cost would do: one product with its options, cost changes in whole percent and \
-an optional new base price, codes from <kopi_context> only. The application computes it from today's figures \
+an optional new base price, codes from <kopi_context> only. A product's options are listed in their \
+<group>: name at most one option of a PILIH_SATU group (left out, its default applies) and at most max of a \
+TAMBAHAN group. The application computes it from today's figures \
 for the person who reads it. Nothing is priced or costed: a person decides.
 - Propose draft_kopi_daily_summary for a summary of one day's sales, in Indonesian. Every figure is a \
 placeholder the application fills from that day's report: """
     + ", ".join("{{" + name + "}}" for name in KOPI_PLACEHOLDERS)
-    + """. No other {{...}} and no digit.
+    + """. No other {{...}}, no digit or numeral and no number or percentage in words (dua, puluh, \
+seratus, separuh, persen, %).
 
 """
 )
@@ -445,6 +448,32 @@ def _rows(value: object) -> list[Mapping[str, Any]]:
     return [row for row in value if isinstance(row, Mapping)] if isinstance(value, list) else []
 
 
+def _render_kopi_options(product: Mapping[str, Any]) -> list[str]:
+    """Each option inside its group, with the group's rule: the selections the recipe sells. An option whose
+    group is not listed (a snapshot frozen before the groups were in it) keeps its group as an attribute."""
+    options = _rows(product.get("options"))
+    lines: list[str] = []
+    grouped: set[int] = set()
+    for group in _rows(product.get("groups")):
+        code = group.get("code")
+        members = [index for index, option in enumerate(options) if option.get("group") == code]
+        grouped.update(members)
+        rule = _attributes(code=code, rule=group.get("rule"), max=group.get("max_select"))
+        lines.append(f"<group{rule}>")
+        lines += [
+            f"<option{_attributes(code=options[index].get('code'))}>{_esc(options[index].get('name'))}</option>"
+            for index in members
+        ]
+        lines.append("</group>")
+    lines += [
+        f"<option{_attributes(code=option.get('code'), group=option.get('group'))}>"
+        f"{_esc(option.get('name'))}</option>"
+        for index, option in enumerate(options)
+        if index not in grouped
+    ]
+    return lines
+
+
 def _render_kopi(catalog: Mapping[str, Any]) -> str:
     """The codes and names a Kopi draft may name. The block is assembled by the application, but every name
     in it was written by a person: the v5 prompt says so, and each is escaped."""
@@ -455,11 +484,7 @@ def _render_kopi(catalog: Mapping[str, Any]) -> str:
     for product in _rows(catalog.get("products")):
         lines.append(f"<product{_attributes(code=product.get('code'), kind=product.get('kind'))}>")
         lines.append(f"<name>{_esc(product.get('name'))}</name>")
-        lines += [
-            f"<option{_attributes(code=option.get('code'), group=option.get('group'))}>"
-            f"{_esc(option.get('name'))}</option>"
-            for option in _rows(product.get("options"))
-        ]
+        lines += _render_kopi_options(product)
         lines.append("</product>")
     lines += [
         f"<item{_attributes(code=item.get('code'))}>{_esc(item.get('name'))}</item>"

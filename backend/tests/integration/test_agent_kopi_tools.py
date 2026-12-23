@@ -188,6 +188,7 @@ async def test_a_kopi_task_offers_the_owner_both_drafts_and_shows_no_cost_price_
         "name": "Kopi Botol 1L",
         "kind": "STOK",
         "options": [],
+        "groups": [],
     }
     assert products["KOPI_SUSU"]["kind"] == "RACIK"
     assert products["KOPI_SUSU"]["name"] == "Kopi Susu Gula Aren"
@@ -204,6 +205,17 @@ async def test_a_kopi_task_offers_the_owner_both_drafts_and_shows_no_cost_price_
             ("KURANG_MANIS", "Kurang Manis", "TAMBAHAN"),
         )
     ]
+    # Review I-2: the group rules, so a draft names only a selection the recipe sells.
+    assert products["KOPI_SUSU"]["groups"] == [
+        {"code": "UKURAN", "rule": "PILIH_SATU", "max_select": 1},
+        {"code": "SUHU", "rule": "PILIH_SATU", "max_select": 1},
+        {"code": "SUSU", "rule": "PILIH_SATU", "max_select": 1},
+        {"code": "TAMBAHAN", "rule": "TAMBAHAN", "max_select": 2},
+    ]
+    assert (
+        '<group code="SUHU" rule="PILIH_SATU" max="1">\n<option code="PANAS">Panas</option>\n'
+        '<option code="ES">Es</option>\n</group>'
+    ) in request.user_message
     assert {item["code"] for item in catalog["items"]} == set(menu.items)
     assert all(set(item) == {"code", "name"} for item in catalog["items"])
     assert catalog["channels"] == [
@@ -332,6 +344,40 @@ async def test_a_catalog_changed_after_planning_refuses_the_preview(
         "business_rule:unknown_product",
     )
     assert await admin_db.fetchval("SELECT count(*) FROM app.kopi_agent_drafts") == 0
+
+
+async def test_a_recipe_changed_after_the_run_was_requested_leaves_a_draft_that_fills_as_stale(
+    harness: Harness,
+    owner: Member,
+    finance: Member,
+    unit: uuid.UUID,
+    menu: SaleMenu,
+    admin_db: asyncpg.Connection,
+) -> None:
+    """Review I-2 (ruling): the group rules are checked against the snapshot the run was shown, at planning
+    and again when the step runs; the worker never reads a recipe's rules. A recipe that changes after the run
+    was requested leaves a draft that is never filled from the changed recipe, like one changed after the
+    draft was written."""
+    task = await create_task(owner.client, unit, "Hitung HPP Kopi Susu dengan dua tambahan")
+    both = PREVIEW | {"option_codes": ["EXTRA_SHOT", "KURANG_MANIS"]}
+    response = await start_run(owner.client, task["id"])
+    assert response.status_code == 202, response.text
+    run_id = str(response.json()["id"])
+    async with admin_db.transaction():
+        # An active recipe never changes (a guard trigger; a new version replaces it): this stands in for
+        # the recipe the person finds when the draft is filled.
+        await admin_db.execute("SET LOCAL session_replication_role = replica")
+        await admin_db.execute(
+            "UPDATE app.kopi_option_groups SET max_select = 1 "
+            "WHERE code = 'TAMBAHAN' AND business_unit_id = $1",
+            unit,
+        )
+    await drain(make_worker(harness, FakeProvider(plan(("request_hpp_preview", both)))))
+
+    detail = await run_detail(owner.client, run_id)
+    assert (detail["run"]["status"], detail["run"]["failure_code"]) == ("COMPLETED", None)
+    [step] = detail["steps"]
+    assert error_of(await fill(finance.client, str(step["output"]["draft_id"]))) == (409, "DRAFT_STALE")
 
 
 # ---------------------------------------------------------------------- filling a draft

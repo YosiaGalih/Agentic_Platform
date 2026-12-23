@@ -5,8 +5,9 @@
   requester's permissions). ``kopi_unit`` says whether the task is in the Kopi unit. ``kopi_catalog`` is there
   only when the requester may read the catalog and also costs or reports (``kopi.catalog.read`` and
   ``kopi.costs.read`` or ``kopi.reports.read``): the current business date, the ACTIVE products in menu order
-  with the options of their active sale recipe (code, name, group), the ACTIVE items and the ACTIVE channels,
-  each by code and name. Never a cost, a price, a fee, a stock level, an order, a payment or a customer.
+  with the options of their active sale recipe (code, name, group) and its option groups (code, rule,
+  max_select: which selections the recipe sells), the ACTIVE items and the ACTIVE channels, each by code and
+  name. Never a cost, a price, a fee, a stock level, an order, a payment or a customer.
   Names are untrusted user text, invisible characters removed and cut short; the prompt labels them as data.
   Lists are capped (``SNAPSHOT_*``) and whole products are taken in menu order; ``truncated`` says something
   was left out.
@@ -170,7 +171,24 @@ async def _snapshot_products(
     ).all()
     ids = [row.id for row in rows]
     options: dict[uuid.UUID, builtins.list[dict[str, str]]] = {product_id: [] for product_id in ids}
+    groups: dict[uuid.UUID, builtins.list[dict[str, Any]]] = {product_id: [] for product_id in ids}
     if ids:
+        group_rows = await session.execute(
+            select(
+                KopiRecipe.product_id, KopiOptionGroup.code, KopiOptionGroup.rule, KopiOptionGroup.max_select
+            )
+            .join(KopiOptionGroup, KopiOptionGroup.recipe_id == KopiRecipe.id)
+            .where(
+                KopiRecipe.product_id.in_(ids),
+                KopiRecipe.purpose == RecipePurpose.PENJUALAN.value,
+                KopiRecipe.status == RecipeStatus.ACTIVE.value,
+            )
+            .order_by(KopiRecipe.product_id, KopiOptionGroup.position)
+        )
+        for group in group_rows:
+            groups[group.product_id].append(
+                {"code": group.code, "rule": group.rule, "max_select": group.max_select}
+            )
         option_rows = await session.execute(
             select(
                 KopiRecipe.product_id, KopiOption.code, KopiOption.name, KopiOptionGroup.code.label("group")
@@ -194,7 +212,15 @@ async def _snapshot_products(
         own = options[row.id]
         if len(products) == SNAPSHOT_MAX_PRODUCTS or shown_options + len(own) > SNAPSHOT_MAX_OPTIONS:
             return products, True
-        products.append({"code": row.code, "name": _name(row.name), "kind": row.kind, "options": own})
+        products.append(
+            {
+                "code": row.code,
+                "name": _name(row.name),
+                "kind": row.kind,
+                "options": own,
+                "groups": groups[row.id],
+            }
+        )
         shown_options += len(own)
     return products, False
 
