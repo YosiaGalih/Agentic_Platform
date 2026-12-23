@@ -663,7 +663,8 @@ class RecipeService:
                 "The recipe cannot be activated yet.", code="RECIPE_INVALID", details={"problems": problems}
             )
         owner_id = recipe.product_id or recipe.output_item_id
-        assert owner_id is not None  # the database requires one of them
+        if owner_id is None:  # the database requires one of them
+            raise ValueError("a recipe belongs to a product or an item")
         await self._lock_owner(session, owner_id)
         same_owner = (
             KopiRecipe.product_id == recipe.product_id
@@ -727,10 +728,11 @@ class RecipeService:
         if product_id is not None:
             await self._readable(session, principal, KopiProduct, product_id)
             owner = KopiRecipe.product_id == product_id
-        else:
-            assert item_id is not None
+        elif item_id is not None:
             await self._readable(session, principal, KopiItem, item_id)
             owner = KopiRecipe.output_item_id == item_id
+        else:
+            raise ValueError("name a product or an item")
         recipes = (
             (
                 await session.execute(

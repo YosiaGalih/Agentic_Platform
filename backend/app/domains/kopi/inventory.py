@@ -160,10 +160,12 @@ async def post(
             raise LookupError("the item has no balance in this unit")
         current = costing.Balance(row.on_hand, row.avg_cost)
         if move.quantity > 0:
-            assert move.unit_cost is not None
-            after = costing.receive(current, move.quantity, move.unit_cost)
-            cost = move.unit_cost.quantize(costing.COST, rounding=ROUND_HALF_UP)
-            value = (move.quantity * move.unit_cost).quantize(costing.VALUE, rounding=ROUND_HALF_UP)
+            unit_cost = move.unit_cost
+            if unit_cost is None:  # check_move refused it already
+                raise ValueError("stock in carries its unit cost")
+            after = costing.receive(current, move.quantity, unit_cost)
+            cost = unit_cost.quantize(costing.COST, rounding=ROUND_HALF_UP)
+            value = (move.quantity * unit_cost).quantize(costing.VALUE, rounding=ROUND_HALF_UP)
         else:
             after, value = costing.issue(current, -move.quantity)
             cost = current.avg_cost
