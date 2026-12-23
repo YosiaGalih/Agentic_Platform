@@ -212,7 +212,10 @@ describe('Drafts for the client', () => {
     const panel = await screen.findByRole('region', { name: 'Draf untuk klien' });
     expect(await within(panel).findByText('Pengingat invoice')).toBeInTheDocument();
     expect(within(panel).getByText(/sisa tagihan \{\{sisa_tagihan\}\}/)).toBeInTheDocument();
-    await userEvent.selectOptions(await within(panel).findByLabelText('Invoice'), INVOICE_ID);
+    // The invoice list loads on its own request: choose only once its option is there (a loaded machine was
+    // seen to select before it arrived).
+    expect(await within(panel).findByRole('option', { name: /INV\/2026\/0007/ })).toBeInTheDocument();
+    await userEvent.selectOptions(within(panel).getByLabelText('Invoice'), INVOICE_ID);
     await userEvent.click(within(panel).getByRole('button', { name: 'Isi placeholder' }));
 
     expect(await within(panel).findByText(filled)).toBeInTheDocument();
