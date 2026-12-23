@@ -295,3 +295,32 @@ async def test_0006_adds_client_objects_and_rolls_back(scratch_database: TestDat
     await asyncio.to_thread(run_migrations, url, "0005_stock_video", downgrade=True)
     assert await _app_objects(admin) == before_objects
     assert await _schema_of(admin) == before
+
+
+async def test_0007_adds_only_kopi_objects_and_rolls_back(scratch_database: TestDatabase) -> None:
+    """The first Kopi migration leaves every Phase 0-4 table exactly as it was (columns, constraints, indexes,
+    policies, privileges), adds only Kopi tables and guard functions, and its downgrade leaves the schema
+    exactly as 0006 left it."""
+    url, admin = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0006_client_services")
+    before = await _schema_of(admin)
+    before_objects = await _app_objects(admin)
+
+    await asyncio.to_thread(run_migrations, url, "0007_kopi_retail")
+    assert await _schema_of(admin, set(before["tables"])) == before
+    added = await _app_objects(admin) - before_objects
+    assert added >= {
+        "kopi_items",
+        "kopi_stock_balances",
+        "kopi_recipes",
+        "kopi_stock_movements",
+        "kopi_cash_movements",
+        "kopi_changed_columns",
+        "guard_kopi_append_only",
+        "guard_kopi_recipe_content_change",
+    }
+    assert all(name.startswith(("kopi_", "guard_kopi_")) for name in added), added
+
+    await asyncio.to_thread(run_migrations, url, "0006_client_services", downgrade=True)
+    assert await _app_objects(admin) == before_objects
+    assert await _schema_of(admin) == before

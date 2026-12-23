@@ -78,6 +78,22 @@ class Permission(StrEnum):
     CLIENTS_PROJECTS_CANCEL = "clients.projects.cancel"
     CLIENTS_REPORTS_READ = "clients.reports.read"
     CLIENTS_OVERRIDES_GRANT = "clients.overrides.grant"
+    # Phase 5: KOPI BUKA TUTUP operations (docs/phase-5/DESIGN.md section 9).
+    KOPI_CATALOG_READ = "kopi.catalog.read"
+    KOPI_CATALOG_MANAGE = "kopi.catalog.manage"
+    KOPI_COSTS_READ = "kopi.costs.read"
+    KOPI_INVENTORY_RECORD = "kopi.inventory.record"
+    KOPI_INVENTORY_APPROVE = "kopi.inventory.approve"
+    KOPI_ORDERS_READ = "kopi.orders.read"
+    KOPI_ORDERS_MANAGE = "kopi.orders.manage"
+    KOPI_CUSTOMERS_READ = "kopi.customers.read"
+    KOPI_DISCOUNTS_APPROVE = "kopi.discounts.approve"
+    KOPI_REFUNDS_REQUEST = "kopi.refunds.request"
+    KOPI_REFUNDS_APPROVE = "kopi.refunds.approve"
+    KOPI_CASH_RECORD = "kopi.cash.record"
+    KOPI_DAYCLOSE_MANAGE = "kopi.dayclose.manage"
+    KOPI_PAYOUTS_RECORD = "kopi.payouts.record"
+    KOPI_REPORTS_READ = "kopi.reports.read"
 
 
 @dataclass(frozen=True)
@@ -311,6 +327,53 @@ PERMISSIONS: Mapping[Permission, PermissionDefinition] = MappingProxyType(
                         "Grant one-time overrides of the production, revision and delivery gates "
                         "(requires recent MFA).",
                     ),
+                    (
+                        Permission.KOPI_CATALOG_READ,
+                        "View kopi products, selling prices, recipe quantities, items, channels and stock "
+                        "quantities; no costs.",
+                    ),
+                    (
+                        Permission.KOPI_CATALOG_MANAGE,
+                        "Manage kopi products, prices, recipes, items, channels, fees, promos, the discount "
+                        "policy and suppliers.",
+                    ),
+                    (
+                        Permission.KOPI_COSTS_READ,
+                        "View kopi unit costs, stock values, cost of goods, margins and cost previews.",
+                    ),
+                    (
+                        Permission.KOPI_INVENTORY_RECORD,
+                        "Record goods received, waste and production batches, and submit stock counts.",
+                    ),
+                    (
+                        Permission.KOPI_INVENTORY_APPROVE,
+                        "Approve or reject stock counts submitted by someone else (requires recent MFA).",
+                    ),
+                    (Permission.KOPI_ORDERS_READ, "View kopi orders and their payments."),
+                    (
+                        Permission.KOPI_ORDERS_MANAGE,
+                        "Create, confirm, fulfil and cancel kopi orders; record and reverse payments.",
+                    ),
+                    (Permission.KOPI_CUSTOMERS_READ, "View kopi customer contact details."),
+                    (
+                        Permission.KOPI_DISCOUNTS_APPROVE,
+                        "Approve or reject discounts above the policy limit (requires recent MFA).",
+                    ),
+                    (Permission.KOPI_REFUNDS_REQUEST, "Request, complete and cancel kopi refunds."),
+                    (
+                        Permission.KOPI_REFUNDS_APPROVE,
+                        "Approve or reject kopi refunds before money is returned (requires recent MFA).",
+                    ),
+                    (Permission.KOPI_CASH_RECORD, "Record the opening float and cash paid from the drawer."),
+                    (
+                        Permission.KOPI_DAYCLOSE_MANAGE,
+                        "Close business days (requires recent MFA) and record Owner deposits and drawings.",
+                    ),
+                    (Permission.KOPI_PAYOUTS_RECORD, "Record marketplace payouts."),
+                    (
+                        Permission.KOPI_REPORTS_READ,
+                        "View kopi daily and period reports, valued stock cards and CSV exports.",
+                    ),
                 )
             ),
         )
@@ -418,6 +481,34 @@ _CLIENTS_FINANCE = frozenset(
 # Those who make client videos see the project summary and can hand out watermarked previews.
 _CLIENTS_PRODUCER = frozenset({Permission.CLIENTS_SUMMARY_READ, Permission.CLIENTS_PREVIEWS_DOWNLOAD})
 
+# Phase 5 (docs/phase-5/DESIGN.md section 9).
+_KOPI_ALL = frozenset(p for p in Permission if p.value.startswith("kopi."))
+_KOPI_CATALOG = frozenset({Permission.KOPI_CATALOG_READ})
+_KOPI_SALES = frozenset(
+    {
+        Permission.KOPI_CATALOG_READ,
+        Permission.KOPI_INVENTORY_RECORD,
+        Permission.KOPI_ORDERS_READ,
+        Permission.KOPI_ORDERS_MANAGE,
+        Permission.KOPI_CUSTOMERS_READ,
+        Permission.KOPI_REFUNDS_REQUEST,
+        Permission.KOPI_CASH_RECORD,
+    }
+)
+_KOPI_FINANCE = frozenset(
+    {
+        Permission.KOPI_CATALOG_READ,
+        Permission.KOPI_COSTS_READ,
+        Permission.KOPI_INVENTORY_APPROVE,
+        Permission.KOPI_ORDERS_READ,
+        Permission.KOPI_REFUNDS_REQUEST,
+        Permission.KOPI_CASH_RECORD,
+        Permission.KOPI_DAYCLOSE_MANAGE,
+        Permission.KOPI_PAYOUTS_RECORD,
+        Permission.KOPI_REPORTS_READ,
+    }
+)
+
 ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
     {
         r.code: r
@@ -438,8 +529,11 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 requires_mfa=True,
                 global_only=False,
                 privileged=True,
-                permissions=(frozenset(Permission) - {Permission.ROLES_ASSIGN_PRIVILEGED} - _CLIENTS_ALL)
-                | _CLIENTS_SUMMARY,
+                permissions=(
+                    frozenset(Permission) - {Permission.ROLES_ASSIGN_PRIVILEGED} - _CLIENTS_ALL - _KOPI_ALL
+                )
+                | _CLIENTS_SUMMARY
+                | _KOPI_CATALOG,
             ),
             RoleDefinition(
                 RoleCode.CREATIVE_OPERATOR,
@@ -466,7 +560,7 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 requires_mfa=False,
                 global_only=False,
                 privileged=False,
-                permissions=_OPERATOR | {Permission.SOCIAL_POSTS_PUBLISH} | _MEDIA_VIEWER,
+                permissions=_OPERATOR | {Permission.SOCIAL_POSTS_PUBLISH} | _MEDIA_VIEWER | _KOPI_CATALOG,
             ),
             RoleDefinition(
                 RoleCode.SALES_CS,
@@ -475,7 +569,7 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 requires_mfa=False,
                 global_only=False,
                 privileged=False,
-                permissions=_OPERATOR | {Permission.CLIENT_MESSAGES_SEND} | _CLIENTS_SALES,
+                permissions=_OPERATOR | {Permission.CLIENT_MESSAGES_SEND} | _CLIENTS_SALES | _KOPI_SALES,
             ),
             RoleDefinition(
                 RoleCode.FINANCE,
@@ -487,7 +581,8 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 permissions=frozenset({Permission.OFFICE_OVERVIEW_READ, Permission.TASKS_READ})
                 | _AGENT_OBSERVER
                 | _STOCK_FINANCE
-                | _CLIENTS_FINANCE,
+                | _CLIENTS_FINANCE
+                | _KOPI_FINANCE,
             ),
             RoleDefinition(
                 RoleCode.VIEWER_AUDITOR,
@@ -502,7 +597,8 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 | _AGENT_OBSERVER
                 | _MEDIA_VIEWER
                 | _STOCK_VIEWER
-                | _CLIENTS_SUMMARY,
+                | _CLIENTS_SUMMARY
+                | _KOPI_CATALOG,
             ),
         )
     }

@@ -1386,6 +1386,386 @@ class ClientTaskLink(Base):
     linked_at: Mapped[datetime] = _ts()
 
 
+# --- Phase 5: KOPI BUKA TUTUP operations (migration 0007_kopi_retail, docs/phase-5/DESIGN.md section 8)
+
+
+class KopiSettings(Base):
+    __tablename__ = "kopi_settings"
+
+    business_unit_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    day_cutoff_hour: Mapped[int] = mapped_column(SmallInteger)
+    updated_by: Mapped[uuid.UUID] = _uuid()
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class KopiItem(Base):
+    __tablename__ = "kopi_items"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    code: Mapped[str] = mapped_column(String(30))
+    name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(12))
+    base_unit: Mapped[str] = mapped_column(String(4))
+    purchase_unit_name: Mapped[str | None] = mapped_column(String(20))
+    purchase_factor: Mapped[Decimal | None] = mapped_column(Numeric(14, 3))
+    min_stock: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    status: Mapped[str] = mapped_column(String(10))
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class KopiStockBalance(Base):
+    __tablename__ = "kopi_stock_balances"
+
+    item_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    on_hand: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    avg_cost: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+    updated_at: Mapped[datetime] = _ts()
+
+
+class KopiProduct(Base):
+    __tablename__ = "kopi_products"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    code: Mapped[str] = mapped_column(String(27))
+    name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(5))
+    stock_item_id: Mapped[uuid.UUID | None] = _uuid()
+    position: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(10))
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class KopiSupplier(Base):
+    __tablename__ = "kopi_suppliers"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    name: Mapped[str] = mapped_column(String(120))
+    note: Mapped[str | None] = mapped_column(String(500))
+    status: Mapped[str] = mapped_column(String(10))
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class KopiChannel(Base):
+    __tablename__ = "kopi_channels"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    code: Mapped[str] = mapped_column(String(30))
+    name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(11))
+    status: Mapped[str] = mapped_column(String(10))
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class KopiChannelFee(Base):
+    __tablename__ = "kopi_channel_fees"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    channel_id: Mapped[uuid.UUID] = _uuid()
+    version_number: Mapped[int] = mapped_column(Integer)
+    fee_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2))
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _ts()
+
+
+class KopiChannelPromo(Base):
+    __tablename__ = "kopi_channel_promos"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    channel_id: Mapped[uuid.UUID] = _uuid()
+    promo_percent: Mapped[int] = mapped_column(SmallInteger)
+    starts_on: Mapped[date] = mapped_column(Date)
+    ends_on: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(6))
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _ts()
+    step_up_at: Mapped[datetime] = _ts()
+    ended_by: Mapped[uuid.UUID | None] = _uuid()
+    ended_at: Mapped[datetime | None] = _ts()
+    end_step_up_at: Mapped[datetime | None] = _ts()
+
+
+class KopiDiscountPolicy(Base):
+    __tablename__ = "kopi_discount_policies"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    version_number: Mapped[int] = mapped_column(Integer)
+    max_manual_percent: Mapped[int] = mapped_column(SmallInteger)
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _ts()
+
+
+class KopiProductPrice(Base):
+    __tablename__ = "kopi_product_prices"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    product_id: Mapped[uuid.UUID] = _uuid()
+    version_number: Mapped[int] = mapped_column(Integer)
+    base_price: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    currency_code: Mapped[str] = mapped_column(CHAR(3))
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _ts()
+
+
+class KopiProductChannelPrice(Base):
+    __tablename__ = "kopi_product_channel_prices"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    price_id: Mapped[uuid.UUID] = _uuid()
+    channel_id: Mapped[uuid.UUID] = _uuid()
+    price: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+
+
+class KopiOptionPrice(Base):
+    __tablename__ = "kopi_option_prices"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    price_id: Mapped[uuid.UUID] = _uuid()
+    option_code: Mapped[str] = mapped_column(String(30))
+    add_on: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+
+
+class KopiRecipe(Base):
+    __tablename__ = "kopi_recipes"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    purpose: Mapped[str] = mapped_column(String(9))
+    product_id: Mapped[uuid.UUID | None] = _uuid()
+    output_item_id: Mapped[uuid.UUID | None] = _uuid()
+    version_number: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(8))
+    waste_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2))
+    standard_yield: Mapped[Decimal | None] = mapped_column(Numeric(14, 3))
+    note: Mapped[str | None] = mapped_column(String(500))
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _ts()
+    activated_by: Mapped[uuid.UUID | None] = _uuid()
+    activated_at: Mapped[datetime | None] = _ts()
+    retired_at: Mapped[datetime | None] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class KopiRecipeLine(Base):
+    __tablename__ = "kopi_recipe_lines"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    recipe_id: Mapped[uuid.UUID] = _uuid()
+    item_id: Mapped[uuid.UUID] = _uuid()
+    quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    position: Mapped[int] = mapped_column(SmallInteger)
+
+
+class KopiOptionGroup(Base):
+    __tablename__ = "kopi_option_groups"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    recipe_id: Mapped[uuid.UUID] = _uuid()
+    code: Mapped[str] = mapped_column(String(30))
+    name: Mapped[str] = mapped_column(String(120))
+    rule: Mapped[str] = mapped_column(String(10))
+    max_select: Mapped[int] = mapped_column(SmallInteger)
+    position: Mapped[int] = mapped_column(SmallInteger)
+
+
+class KopiOption(Base):
+    __tablename__ = "kopi_options"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    group_id: Mapped[uuid.UUID] = _uuid()
+    recipe_id: Mapped[uuid.UUID] = _uuid()
+    code: Mapped[str] = mapped_column(String(30))
+    name: Mapped[str] = mapped_column(String(120))
+    is_default: Mapped[bool] = mapped_column(Boolean)
+    position: Mapped[int] = mapped_column(SmallInteger)
+
+
+class KopiOptionRecipeLine(Base):
+    __tablename__ = "kopi_option_recipe_lines"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    option_id: Mapped[uuid.UUID] = _uuid()
+    recipe_id: Mapped[uuid.UUID] = _uuid()
+    item_id: Mapped[uuid.UUID] = _uuid()
+    delta: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+
+
+class KopiStockMovement(Base):
+    __tablename__ = "kopi_stock_movements"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    seq: Mapped[int] = mapped_column(BigInteger, Identity(always=True), unique=True)
+    item_id: Mapped[uuid.UUID] = _uuid()
+    business_date: Mapped[date] = mapped_column(Date)
+    kind: Mapped[str] = mapped_column(String(17))
+    quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    unit_cost: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+    value: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    on_hand_after: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    avg_after: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+    source_type: Mapped[str] = mapped_column(String(12))
+    source_id: Mapped[uuid.UUID] = _uuid()
+    recorded_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _ts()
+
+
+class KopiPurchaseReceipt(Base):
+    __tablename__ = "kopi_purchase_receipts"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    supplier_id: Mapped[uuid.UUID | None] = _uuid()
+    received_on: Mapped[date] = mapped_column(Date)
+    business_date: Mapped[date] = mapped_column(Date)
+    payment_source: Mapped[str] = mapped_column(String(8))
+    total: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    currency_code: Mapped[str] = mapped_column(CHAR(3))
+    note: Mapped[str | None] = mapped_column(String(500))
+    recorded_by: Mapped[uuid.UUID] = _uuid()
+    recorded_at: Mapped[datetime] = _ts()
+    idempotency_key: Mapped[str] = mapped_column(String(100))
+    request_fingerprint: Mapped[str] = mapped_column(CHAR(64))
+
+
+class KopiPurchaseReceiptLine(Base):
+    __tablename__ = "kopi_purchase_receipt_lines"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    receipt_id: Mapped[uuid.UUID] = _uuid()
+    line_no: Mapped[int] = mapped_column(SmallInteger)
+    item_id: Mapped[uuid.UUID] = _uuid()
+    entered_quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    entered_in: Mapped[str] = mapped_column(String(8))
+    base_quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    total_cost: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    unit_cost: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+
+
+class KopiWasteEntry(Base):
+    __tablename__ = "kopi_waste_entries"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    item_id: Mapped[uuid.UUID] = _uuid()
+    quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    reason: Mapped[str] = mapped_column(String(200))
+    value: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    business_date: Mapped[date] = mapped_column(Date)
+    recorded_by: Mapped[uuid.UUID] = _uuid()
+    recorded_at: Mapped[datetime] = _ts()
+    idempotency_key: Mapped[str] = mapped_column(String(100))
+    request_fingerprint: Mapped[str] = mapped_column(CHAR(64))
+
+
+class KopiProductionBatch(Base):
+    __tablename__ = "kopi_production_batches"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    recipe_id: Mapped[uuid.UUID] = _uuid()
+    output_item_id: Mapped[uuid.UUID] = _uuid()
+    batch_count: Mapped[Decimal] = mapped_column(Numeric(6, 2))
+    standard_yield_total: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    actual_yield: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    consumed_value: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    unit_cost: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+    business_date: Mapped[date] = mapped_column(Date)
+    note: Mapped[str | None] = mapped_column(String(500))
+    recorded_by: Mapped[uuid.UUID] = _uuid()
+    recorded_at: Mapped[datetime] = _ts()
+    idempotency_key: Mapped[str] = mapped_column(String(100))
+    request_fingerprint: Mapped[str] = mapped_column(CHAR(64))
+
+
+class KopiStockCount(Base):
+    __tablename__ = "kopi_stock_counts"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    status: Mapped[str] = mapped_column(String(8))
+    counted_at: Mapped[datetime] = _ts()
+    business_date: Mapped[date] = mapped_column(Date)
+    note: Mapped[str | None] = mapped_column(String(500))
+    requested_by: Mapped[uuid.UUID] = _uuid()
+    decided_by: Mapped[uuid.UUID | None] = _uuid()
+    decided_at: Mapped[datetime | None] = _ts()
+    decision_business_date: Mapped[date | None] = mapped_column(Date)
+    decision_reason: Mapped[str | None] = mapped_column(String(200))
+    step_up_at: Mapped[datetime | None] = _ts()
+    own_request: Mapped[bool] = mapped_column(Boolean)
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+    idempotency_key: Mapped[str] = mapped_column(String(100))
+    request_fingerprint: Mapped[str] = mapped_column(CHAR(64))
+
+
+class KopiStockCountLine(Base):
+    __tablename__ = "kopi_stock_count_lines"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    count_id: Mapped[uuid.UUID] = _uuid()
+    item_id: Mapped[uuid.UUID] = _uuid()
+    counted_quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    system_quantity_at_count: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    difference_at_approval: Mapped[Decimal | None] = mapped_column(Numeric(14, 3))
+    value_at_approval: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+
+
+class KopiCashMovement(Base):
+    __tablename__ = "kopi_cash_movements"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    business_date: Mapped[date] = mapped_column(Date)
+    kind: Mapped[str] = mapped_column(String(17))
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    currency_code: Mapped[str] = mapped_column(CHAR(3))
+    reason: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(8))
+    reversed_by: Mapped[uuid.UUID | None] = _uuid()
+    reversed_at: Mapped[datetime | None] = _ts()
+    reverse_reason: Mapped[str | None] = mapped_column(String(200))
+    source_type: Mapped[str | None] = mapped_column(String(7))
+    source_id: Mapped[uuid.UUID | None] = _uuid()
+    recorded_by: Mapped[uuid.UUID] = _uuid()
+    recorded_at: Mapped[datetime] = _ts()
+    idempotency_key: Mapped[str | None] = mapped_column(String(100))
+    request_fingerprint: Mapped[str | None] = mapped_column(CHAR(64))
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
 __all__ = [
     "SCHEMA",
     "AgentControl",
@@ -1427,6 +1807,31 @@ __all__ = [
     "DeliveryDownload",
     "DeliveryLink",
     "DocumentCounter",
+    "KopiCashMovement",
+    "KopiChannel",
+    "KopiChannelFee",
+    "KopiChannelPromo",
+    "KopiDiscountPolicy",
+    "KopiItem",
+    "KopiOption",
+    "KopiOptionGroup",
+    "KopiOptionPrice",
+    "KopiOptionRecipeLine",
+    "KopiProduct",
+    "KopiProductChannelPrice",
+    "KopiProductPrice",
+    "KopiProductionBatch",
+    "KopiPurchaseReceipt",
+    "KopiPurchaseReceiptLine",
+    "KopiRecipe",
+    "KopiRecipeLine",
+    "KopiSettings",
+    "KopiStockBalance",
+    "KopiStockCount",
+    "KopiStockCountLine",
+    "KopiStockMovement",
+    "KopiSupplier",
+    "KopiWasteEntry",
     "MediaJob",
     "ModelUsage",
     "Notification",
