@@ -29,6 +29,7 @@ from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
 from app.domains.kopi import costing, inventory
 from app.domains.kopi.business_day import current_business_date
+from app.domains.kopi.day_close import ensure_open
 from app.domains.kopi.quantities import quantity_text
 from app.domains.kopi.recipes import RecipePurpose, RecipeStatus, active_recipe
 from app.domains.kopi.records import check_idempotency_key, check_period, event, key_reused
@@ -180,6 +181,7 @@ class ProductionService:
         output = recipe.output_item_id
         unit = recipe.business_unit_id
         today = await current_business_date(session, unit, self._clock)
+        await ensure_open(uow, principal, unit, today, action="kopi.production.record")
         now = self._clock.now()
         # The batch is insert-only, so its values are known before it is written: the balances stay locked to
         # the end of the transaction, and the movements below are valued at the same averages.

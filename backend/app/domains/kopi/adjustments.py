@@ -46,6 +46,7 @@ from app.domains.identity.principal import Principal
 from app.domains.kopi import costing, inventory
 from app.domains.kopi.business_day import current_business_date
 from app.domains.kopi.catalog import RecordStatus
+from app.domains.kopi.day_close import ensure_open
 from app.domains.kopi.quantities import quantity_text
 from app.domains.kopi.records import check_idempotency_key, event, key_reused
 from app.domains.kopi.text import clean_note, clean_reason
@@ -285,6 +286,7 @@ class StockCountService:
             if difference != 0
         ]
         today = await current_business_date(session, count.business_unit_id, self._clock)
+        await ensure_open(uow, principal, count.business_unit_id, today, action="kopi.stock_count.approve")
         now = self._clock.now()
         posted = {
             row.item_id: row.value

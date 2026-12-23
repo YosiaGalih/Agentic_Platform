@@ -14,6 +14,9 @@ roles: ``kbt_test_app`` (API), ``kbt_test_media`` and ``kbt_test_agent_worker``.
 * Money (Task 10): a payment keeps its amount, method, order and date, is reversed once and never removed;
   QRIS and transfer payments name a reference; a refund keeps its amount, is decided once and moves only along
   its state machine; a paid-out transfer refund names its reference; refund transitions are appended.
+* Day close (Task 12): one per unit and business date, whole rupiah, a difference explained by a note, never
+  changed or removed; once a day is closed, no role inserts or changes an order, payment, cash entry, stock
+  movement, receipt, waste entry or production batch of that date, nor pays out a refund on it.
 """
 
 from __future__ import annotations
@@ -71,7 +74,9 @@ KOPI_TABLES = (
     "kopi_payments",
     "kopi_refunds",
     "kopi_refund_transitions",
+    "kopi_day_closes",
 )
+CLOSED = DAY - timedelta(days=1)  # the day every seeded unit has closed; the seeded rows of DAY stay open
 Denied = asyncpg.exceptions.InsufficientPrivilegeError
 CheckFailed = asyncpg.exceptions.CheckViolationError
 ForeignKeyFailed = asyncpg.exceptions.ForeignKeyViolationError
@@ -211,6 +216,28 @@ def _cash(unit: uuid.UUID, user: uuid.UUID, **fields: Any) -> dict[str, Any]:
         "idempotency_key": f"cash-{uuid.uuid4()}",
         "request_fingerprint": HASH,
         "updated_at": "now",
+        **fields,
+    }
+
+
+def _day_close(unit: uuid.UUID, user: uuid.UUID, **fields: Any) -> dict[str, Any]:
+    return {
+        "id": uuid.uuid4(),
+        "business_unit_id": unit,
+        "business_date": CLOSED,
+        "expected_cash": Decimal("283000"),
+        "expected_qris": Decimal("51000"),
+        "expected_transfer": Decimal("0"),
+        "counted_cash": Decimal("280000"),
+        "counted_qris": Decimal("51000"),
+        "counted_transfer": Decimal("0"),
+        "note": "Kurang 3000",
+        "closed_by": user,
+        "closed_at": "now",
+        "step_up_at": "now",
+        "closed_by_recorder": False,
+        "idempotency_key": f"close-{uuid.uuid4()}",
+        "request_fingerprint": HASH,
         **fields,
     }
 
@@ -520,6 +547,9 @@ async def _seed_unit(admin: asyncpg.Connection, unit: uuid.UUID, user: uuid.UUID
     await _insert(admin, "kopi_cash_movements", cash)
     ids["cash"] = cash["id"]
     await _seed_order(admin, ids, user)
+    close = _day_close(unit, user)
+    await _insert(admin, "kopi_day_closes", close)
+    ids["day_close"] = close["id"]
     return ids
 
 
@@ -1706,3 +1736,144 @@ async def test_api_starts_payments_and_refunds_as_new(
         await _in_unit(app_db, mine["unit"])
         await _insert(app_db, "kopi_payments", _payment(mine, user))
         await _insert(app_db, "kopi_refunds", _refund(mine, user))
+
+
+# --- the cash drawer and day close (Task 12)
+
+DAY_GUARDED = {
+    "kopi_orders": "business_date",
+    "kopi_payments": "business_date",
+    "kopi_cash_movements": "business_date",
+    "kopi_stock_movements": "business_date",
+    "kopi_purchase_receipts": "business_date",
+    "kopi_waste_entries": "business_date",
+    "kopi_production_batches": "business_date",
+    "kopi_refunds": "completed_business_date",
+}
+COMPLETE_REFUND = (
+    "UPDATE app.kopi_refunds SET status = 'COMPLETED', completed_by = $2, completed_at = now(), "
+    "completed_business_date = $3, version = version + 1 WHERE id = $1"
+)
+
+
+async def test_every_dated_record_is_held_by_its_day_close(admin_db: asyncpg.Connection) -> None:
+    rows = await admin_db.fetch(
+        "SELECT c.relname, encode(t.tgargs, 'escape') AS args, t.tgtype FROM pg_trigger t "
+        "JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_proc p ON p.oid = t.tgfoid "
+        "WHERE p.proname = 'guard_kopi_day_open' AND NOT t.tgisinternal"
+    )
+    assert {row["relname"]: row["args"].removesuffix("\\000") for row in rows} == DAY_GUARDED
+    for row in rows:  # BEFORE, row level, on INSERT and UPDATE
+        assert row["tgtype"] & 0b10111 == 0b10111, row["relname"]
+
+
+async def test_a_closed_day_takes_no_new_or_changed_rows_for_any_role(
+    app_db: asyncpg.Connection, admin_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, user = seeded["mine"], seeded["user"]
+    closing, still_open = DAY + timedelta(days=2), DAY + timedelta(days=3)
+    order = _order(mine, user, business_date=closing)
+    await _insert(admin_db, "kopi_orders", order)
+    payment = _payment({**mine, "order": order["id"]}, user, business_date=closing)
+    await _insert(admin_db, "kopi_payments", payment)
+    await admin_db.execute(APPROVE_REFUND, mine["refund"], user)
+    await _insert(admin_db, "kopi_day_closes", _day_close(mine["unit"], user, business_date=closing))
+    # Another unit closing a later day freezes nothing of this unit.
+    await _insert(
+        admin_db, "kopi_day_closes", _day_close(seeded["other"]["unit"], user, business_date=still_open)
+    )
+
+    late_payment = _payment({**mine, "order": order["id"]}, user, business_date=closing)
+    late_cash = _cash(mine["unit"], user, business_date=closing)
+    attempts = (
+        ("UPDATE app.kopi_orders SET note = 'Tambah gula' WHERE id = $1", (order["id"],)),
+        (REVERSE_PAYMENT, (payment["id"], user)),
+        (COMPLETE_REFUND, (mine["refund"], user, closing)),
+    )
+    for conn in (app_db, admin_db):
+        for statement, arguments in attempts:
+            async with conn.transaction():
+                await _in_unit(conn, mine["unit"])
+                with pytest.raises(Denied, match="is closed"):
+                    await conn.execute(statement, *arguments)
+        for table, row in (("kopi_payments", late_payment), ("kopi_cash_movements", late_cash)):
+            async with conn.transaction():
+                await _in_unit(conn, mine["unit"])
+                with pytest.raises(Denied, match="is closed"):
+                    await _insert(conn, table, {**row, "id": uuid.uuid4()})
+    async with app_db.transaction():  # the next day is still open
+        await _in_unit(app_db, mine["unit"])
+        await _insert(app_db, "kopi_payments", {**late_payment, "business_date": still_open})
+        await _insert(app_db, "kopi_cash_movements", {**late_cash, "business_date": still_open})
+        await app_db.execute(COMPLETE_REFUND, mine["refund"], user, still_open)
+        await app_db.execute(REVERSE_PAYMENT, mine["payment"], user)  # dated DAY, which is open
+
+
+async def test_a_day_is_closed_once_and_its_close_never_changes(
+    app_db: asyncpg.Connection, admin_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, user = seeded["mine"], seeded["user"]
+    with pytest.raises(Duplicate):
+        await _insert(admin_db, "kopi_day_closes", _day_close(mine["unit"], user))
+    update = "UPDATE app.kopi_day_closes SET note = 'Ubah' WHERE id = $1"
+    async with app_db.transaction():  # the API has no grant on it
+        await _in_unit(app_db, mine["unit"])
+        with pytest.raises(Denied):
+            await app_db.execute(update, mine["day_close"])
+    for statement in (update, "DELETE FROM app.kopi_day_closes WHERE id = $1"):
+        with pytest.raises(Denied, match="appended"):
+            await admin_db.execute(statement, mine["day_close"])
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"counted_cash": Decimal("-1")},
+        {"counted_qris": Decimal("1.5")},
+        {"expected_transfer": Decimal("0.5")},
+        {"note": None},  # a difference is explained
+        {"note": "   "},
+        {"currency_code": "USD"},
+    ],
+)
+async def test_a_day_close_counts_whole_rupiah_and_explains_a_difference(
+    admin_db: asyncpg.Connection, seeded: dict[str, Any], fields: dict[str, Any]
+) -> None:
+    mine, user = seeded["mine"], seeded["user"]
+    with pytest.raises(CheckFailed):
+        await _insert(
+            admin_db,
+            "kopi_day_closes",
+            _day_close(mine["unit"], user, business_date=DAY + timedelta(days=5), **fields),
+        )
+
+
+async def test_a_day_close_without_a_difference_needs_no_note(
+    app_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, user = seeded["mine"], seeded["user"]
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"])
+        await _insert(
+            app_db,
+            "kopi_day_closes",
+            _day_close(
+                mine["unit"],
+                user,
+                business_date=DAY + timedelta(days=6),
+                counted_cash=Decimal("283000"),
+                note=None,
+            ),
+        )
+        # The drawer may be expected to hold less than nothing (more paid out than taken): counted is never.
+        await _insert(
+            app_db,
+            "kopi_day_closes",
+            _day_close(
+                mine["unit"],
+                user,
+                business_date=DAY + timedelta(days=7),
+                expected_cash=Decimal("-5000"),
+                counted_cash=Decimal("0"),
+            ),
+        )

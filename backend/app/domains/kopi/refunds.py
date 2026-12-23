@@ -40,6 +40,7 @@ from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission, RoleCode
 from app.domains.identity.principal import Principal
 from app.domains.kopi.business_day import current_business_date
+from app.domains.kopi.day_close import ensure_open
 from app.domains.kopi.money import money_of
 from app.domains.kopi.payments import PaymentMethod, check_method_for_channel
 from app.domains.kopi.records import check_idempotency_key, event, key_reused
@@ -229,13 +230,13 @@ class RefundService:
         if cleaned is None and refund.method == PaymentMethod.TRANSFER:
             raise ValidationFailed(field_errors=[FieldError(field="reference", code="required")])
         before = self._movable(refund, RefundStatus.COMPLETED)
+        today = await current_business_date(session, refund.business_unit_id, self._clock)
+        await ensure_open(uow, principal, refund.business_unit_id, today, action=action)
         now = self._clock.now()
         refund.status = RefundStatus.COMPLETED.value
         refund.completed_by = principal.user_id
         refund.completed_at = now
-        refund.completed_business_date = await current_business_date(
-            session, refund.business_unit_id, self._clock
-        )
+        refund.completed_business_date = today
         refund.reference = cleaned
         refund.updated_at = now
         refund.version += 1

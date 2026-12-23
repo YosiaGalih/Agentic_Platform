@@ -26,6 +26,7 @@ from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
 from app.domains.kopi import costing, inventory
 from app.domains.kopi.business_day import current_business_date
+from app.domains.kopi.day_close import ensure_open
 from app.domains.kopi.quantities import quantity_text
 from app.domains.kopi.records import check_idempotency_key, check_period, event, key_reused
 from app.domains.kopi.text import clean_reason
@@ -128,6 +129,7 @@ class WasteService:
             return replay
         unit = item.business_unit_id
         today = await current_business_date(session, unit, self._clock)
+        await ensure_open(uow, principal, unit, today, action="kopi.waste.record")
         now = self._clock.now()
         # The entry is insert-only, so its value is known before it is written: the balance stays locked from
         # here to the end of the transaction, and the movement below is valued at the same average.

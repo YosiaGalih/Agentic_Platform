@@ -170,6 +170,18 @@ UNIT_TABLES = (
     "kopi_payments",
     "kopi_refunds",
     "kopi_refund_transitions",
+    "kopi_day_closes",
+)
+# The records of a business day that its close freezes, and the column that dates each (section 5.6).
+DAY_DATED = (
+    ("kopi_orders", "business_date"),
+    ("kopi_payments", "business_date"),
+    ("kopi_cash_movements", "business_date"),
+    ("kopi_stock_movements", "business_date"),
+    ("kopi_purchase_receipts", "business_date"),
+    ("kopi_waste_entries", "business_date"),
+    ("kopi_production_batches", "business_date"),
+    ("kopi_refunds", "completed_business_date"),
 )
 
 GUARD_FUNCTIONS = (
@@ -191,6 +203,9 @@ GUARD_FUNCTIONS = (
     "guard_kopi_order_counter_update()",
     "guard_kopi_payment_change()",
     "guard_kopi_refund_change()",
+    "guard_kopi_day_open()",
+    "kopi_day_is_closed(uuid, date)",
+    "kopi_day_lock_key(uuid, date)",
 )
 
 
@@ -1146,6 +1161,42 @@ def _create_money_tables() -> None:
     op.execute(
         "CREATE INDEX ix_kopi_refund_transitions_refund ON app.kopi_refund_transitions (refund_id, created_at)"
     )
+    # Day close (section 5.6): once per unit and business date, by Finance or the Owner with step-up. The drawer
+    # may be expected to hold less than nothing (more paid out than taken); what is counted never is. A
+    # difference on any method is explained by a note.
+    expected = " AND ".join(
+        f"expected_{m} = trunc(expected_{m}) AND abs(expected_{m}) <= {MAX_TOTAL}"
+        for m in ("cash", "qris", "transfer")
+    )
+    op.execute(
+        f"""
+        CREATE TABLE app.kopi_day_closes (
+            id uuid PRIMARY KEY,
+            {UNIT},
+            business_date date NOT NULL,
+            expected_cash numeric(14, 2) NOT NULL,
+            expected_qris numeric(14, 2) NOT NULL,
+            expected_transfer numeric(14, 2) NOT NULL,
+            {_money("counted_cash")},
+            {_money("counted_qris")},
+            {_money("counted_transfer")},
+            {IDR},
+            note varchar(500) CHECK ({_optional("note", 500)}),
+            closed_by uuid NOT NULL REFERENCES app.users (id) ON DELETE RESTRICT,
+            closed_at timestamptz NOT NULL,
+            step_up_at timestamptz NOT NULL,
+            closed_by_recorder boolean NOT NULL,
+            {_idempotency("closed_by", "kopi_day_closes")},
+            CONSTRAINT uq_kopi_day_closes_day UNIQUE (business_unit_id, business_date),
+            CONSTRAINT ck_kopi_day_closes_expected CHECK ({expected}),
+            CONSTRAINT ck_kopi_day_closes_note CHECK (
+                note IS NOT NULL
+                OR (counted_cash = expected_cash AND counted_qris = expected_qris
+                    AND counted_transfer = expected_transfer)
+            )
+        )
+        """
+    )
 
 
 def _guard(name: str, body: str, declare: str = "") -> None:
@@ -1189,6 +1240,7 @@ def _create_guards() -> None:
     changed = "app.kopi_changed_columns(to_jsonb(OLD), to_jsonb(NEW))"
 
     _guard("guard_kopi_append_only", _refuse("% rows are appended, never changed", "TG_TABLE_NAME"))
+    _create_day_guard()
     _guard(
         "guard_kopi_balance_change",
         f"""
@@ -1466,6 +1518,7 @@ def _create_guards() -> None:
         "kopi_order_transitions",
         "kopi_discount_approvals",
         "kopi_refund_transitions",
+        "kopi_day_closes",
     )
     triggers = [(table, "BEFORE UPDATE OR DELETE", "guard_kopi_append_only") for table in append_only] + [
         ("kopi_stock_balances", "BEFORE UPDATE OR DELETE", "guard_kopi_balance_change"),
@@ -1496,6 +1549,60 @@ def _create_guards() -> None:
         op.execute(
             f"CREATE TRIGGER trg_{table}_guard {timing} ON app.{table} FOR EACH ROW EXECUTE FUNCTION app.{function}()"
         )
+    for table, column in DAY_DATED:  # named to run before each table's own guard (triggers fire by name)
+        op.execute(
+            f"CREATE TRIGGER trg_{table}_day_open BEFORE INSERT OR UPDATE ON app.{table} "
+            f"FOR EACH ROW EXECUTE FUNCTION app.guard_kopi_day_open('{column}')"
+        )
+
+
+def _create_day_guard() -> None:
+    """A closed business day takes no new or changed record of its date, for any role (section 5.6). Every
+    writer takes the day's lock shared (the services first, in ``kopi/day_close.py``; this guard again, for any
+    other writer); the close takes it alone, so it counts only committed work and nothing joins the day after
+    it. A collision of two keys only makes one wait for the other."""
+    op.execute(
+        """
+        CREATE FUNCTION app.kopi_day_lock_key(p_unit uuid, p_date date) RETURNS bigint
+            LANGUAGE sql IMMUTABLE
+            SET search_path = pg_catalog, pg_temp
+        AS $$
+            SELECT hashtextextended('kopi_day:' || p_unit::text || ':' || (p_date - DATE '2000-01-01')::text, 0)
+        $$
+        """
+    )
+    # SECURITY DEFINER (owned by the schema owner): the answer does not depend on the caller's unit context.
+    op.execute(
+        """
+        CREATE FUNCTION app.kopi_day_is_closed(p_unit uuid, p_date date) RETURNS boolean
+            LANGUAGE sql STABLE SECURITY DEFINER
+            SET search_path = pg_catalog, pg_temp
+        AS $$
+            SELECT EXISTS (
+                SELECT 1 FROM app.kopi_day_closes WHERE business_unit_id = p_unit AND business_date = p_date
+            )
+        $$
+        """
+    )
+    held = f"""
+                PERFORM pg_advisory_xact_lock_shared(app.kopi_day_lock_key(NEW.business_unit_id, {{day}}));
+                IF app.kopi_day_is_closed(NEW.business_unit_id, {{day}}) THEN
+                    {_refuse("kopi business day % of the unit is closed", "{day}")}
+                END IF;"""
+    _guard(
+        "guard_kopi_day_open",
+        f"""
+            IF TG_OP = 'UPDATE' THEN
+                old_day := (to_jsonb(OLD) ->> TG_ARGV[0])::date;
+            END IF;
+            IF new_day IS NOT NULL THEN{held.format(day="new_day")}
+            END IF;
+            IF old_day IS NOT NULL AND old_day IS DISTINCT FROM new_day THEN{held.format(day="old_day")}
+            END IF;
+            RETURN NEW;
+        """,
+        declare="new_day date := (to_jsonb(NEW) ->> TG_ARGV[0])::date;\n            old_day date;",
+    )
 
 
 def _create_insert_policies(runtime: str) -> None:
@@ -1593,6 +1700,9 @@ def _runtime_grants(role: str) -> list[str]:
         f"GRANT SELECT, INSERT ON app.kopi_payments TO {r}",
         "GRANT UPDATE (status, reversed_by, reversed_at, reverse_reason, updated_at, version) "
         f"ON app.kopi_payments TO {r}",
+        f"GRANT SELECT, INSERT ON app.kopi_day_closes TO {r}",
+        "REVOKE ALL ON FUNCTION app.kopi_day_is_closed(uuid, date) FROM PUBLIC",
+        f"GRANT EXECUTE ON FUNCTION app.kopi_day_is_closed(uuid, date) TO {r}",
         f"GRANT SELECT, INSERT ON app.kopi_refunds TO {r}",
         "GRANT UPDATE (status, decided_by, decided_at, decision_reason, step_up_at, own_request, completed_by, "
         "completed_at, completed_business_date, reference, cancelled_by, cancelled_at, cancel_reason, "

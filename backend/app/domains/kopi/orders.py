@@ -54,6 +54,7 @@ from app.domains.kopi.business_day import current_business_date
 from app.domains.kopi.catalog import ProductKind, RecordStatus
 from app.domains.kopi.channels import ChannelKind, active_promo, current_fees, current_policy
 from app.domains.kopi.costing import CostingRejected, Discount, DiscountKind
+from app.domains.kopi.day_close import ensure_open
 from app.domains.kopi.menu import active_sale_recipes, order_channel
 from app.domains.kopi.money import MoneyView, PaymentView, money_of, money_view, order_money, order_payments
 from app.domains.kopi.numbering import next_order_number
@@ -912,6 +913,7 @@ class OrderService:
         await require_kopi_unit(session, business_unit_id)
         note = clean_note(data.note)
         today = await current_business_date(session, business_unit_id, self._clock)
+        await ensure_open(uow, principal, business_unit_id, today, action="kopi.order.create")
         pricing = await price_order(session, business_unit_id, data, on=today)
         status = OrderStatus.MENUNGGU_DISKON if pricing.needs_approval else OrderStatus.DRAFT
         now = self._clock.now()
@@ -951,6 +953,7 @@ class OrderService:
     ) -> OrderView:
         session = uow.session
         order = await self._changeable(session, principal, order_id, "kopi.order.update")
+        await self._open(uow, principal, order, "kopi.order.update")
         if order.status not in DRAFT_STATUSES:
             raise invalid_transition()
         if order.version != expected_version:
@@ -998,6 +1001,7 @@ class OrderService:
             if order.confirm_fingerprint != fingerprint:
                 raise key_reused()
             return await order_view(session, principal, order)
+        await self._open(uow, principal, order, "kopi.order.confirm")
         if order.status not in DRAFT_STATUSES:
             raise invalid_transition()
         today = await current_business_date(session, order.business_unit_id, self._clock)
@@ -1133,6 +1137,7 @@ class OrderService:
     ) -> OrderView:
         session = uow.session
         order = await self._changeable(session, principal, order_id, "kopi.order.fulfil")
+        await self._open(uow, principal, order, "kopi.order.fulfil")
         if order.status != OrderStatus.DIKONFIRMASI:
             raise invalid_transition()
         channel = (
@@ -1182,6 +1187,7 @@ class OrderService:
     ) -> OrderView:
         session = uow.session
         order = await self._changeable(session, principal, order_id, "kopi.order.cancel")
+        await self._open(uow, principal, order, "kopi.order.cancel")
         before = OrderStatus(order.status)
         if before not in DRAFT_STATUSES and before is not OrderStatus.DIKONFIRMASI:
             raise invalid_transition()
@@ -1211,6 +1217,8 @@ class OrderService:
                 .all()
             )
             today = await current_business_date(session, order.business_unit_id, self._clock)
+            if today != order.business_date:  # the reversal movements are dated today
+                await ensure_open(uow, principal, order.business_unit_id, today, action="kopi.order.cancel")
             await inventory.post(
                 session,
                 unit_id=order.business_unit_id,
@@ -1311,6 +1319,11 @@ class OrderService:
         return summaries
 
     # ------------------------------------------------------------------ helpers
+    @staticmethod
+    async def _open(uow: UnitOfWork, principal: Principal, order: KopiOrder, action: str) -> None:
+        """The order's business day takes no change once it is closed (409 ``DAY_CLOSED``)."""
+        await ensure_open(uow, principal, order.business_unit_id, order.business_date, action=action)
+
     async def _changeable(
         self, session: AsyncSession, principal: Principal, order_id: uuid.UUID, action: str
     ) -> KopiOrder:

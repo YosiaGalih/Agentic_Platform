@@ -1972,6 +1972,28 @@ class KopiRefundTransition(Base):
     created_at: Mapped[datetime] = _ts()
 
 
+class KopiDayClose(Base):
+    __tablename__ = "kopi_day_closes"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    business_date: Mapped[date] = mapped_column(Date)
+    expected_cash: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    expected_qris: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    expected_transfer: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    counted_cash: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    counted_qris: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    counted_transfer: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    currency_code: Mapped[str] = mapped_column(CHAR(3))
+    note: Mapped[str | None] = mapped_column(String(500))
+    closed_by: Mapped[uuid.UUID] = _uuid()
+    closed_at: Mapped[datetime] = _ts()
+    step_up_at: Mapped[datetime] = _ts()
+    closed_by_recorder: Mapped[bool] = mapped_column(Boolean)
+    idempotency_key: Mapped[str] = mapped_column(String(100))
+    request_fingerprint: Mapped[str] = mapped_column(CHAR(64))
+
+
 __all__ = [
     "SCHEMA",
     "AgentControl",
@@ -2018,6 +2040,7 @@ __all__ = [
     "KopiChannelFee",
     "KopiChannelPromo",
     "KopiCustomer",
+    "KopiDayClose",
     "KopiDiscountApproval",
     "KopiDiscountPolicy",
     "KopiItem",

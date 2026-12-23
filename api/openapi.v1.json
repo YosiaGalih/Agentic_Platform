@@ -4773,6 +4773,643 @@
         "title": "ItemUpdate",
         "type": "object"
       },
+      "KopiAmountsOut": {
+        "properties": {
+          "cash": {
+            "title": "Cash",
+            "type": "string"
+          },
+          "qris": {
+            "title": "Qris",
+            "type": "string"
+          },
+          "transfer": {
+            "title": "Transfer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cash",
+          "qris",
+          "transfer"
+        ],
+        "title": "KopiAmountsOut",
+        "type": "object"
+      },
+      "KopiCashIn": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "description": "Whole rupiah above 0 as a string, e.g. \"25000\".",
+            "pattern": "^[1-9][0-9]{0,10}$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "MODAL_AWAL and KAS_KELUAR need kopi.cash.record; SETORAN_OWNER and PENGAMBILAN_OWNER need kopi.dayclose.manage.",
+            "enum": [
+              "MODAL_AWAL",
+              "KAS_KELUAR",
+              "SETORAN_OWNER",
+              "PENGAMBILAN_OWNER"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Required; at most 200 characters on one line.",
+            "maxLength": 1000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "kind",
+          "amount",
+          "reason"
+        ],
+        "title": "KopiCashIn",
+        "type": "object"
+      },
+      "KopiCashMovementOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "MODAL_AWAL",
+              "KAS_KELUAR",
+              "SETORAN_OWNER",
+              "PENGAMBILAN_OWNER"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "recorded_by": {
+            "format": "uuid",
+            "title": "Recorded By",
+            "type": "string"
+          },
+          "reverse_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reverse Reason"
+          },
+          "reversed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversed At"
+          },
+          "reversed_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversed By"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "source_type": {
+            "anyOf": [
+              {
+                "const": "RECEIPT",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "RECEIPT: cash paid for a goods receipt, corrected with an Owner deposit, never reversed.",
+            "title": "Source Type"
+          },
+          "status": {
+            "enum": [
+              "TERCATAT",
+              "DIBALIK"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "business_date",
+          "kind",
+          "amount",
+          "reason",
+          "status",
+          "source_type",
+          "source_id",
+          "recorded_by",
+          "recorded_at",
+          "reversed_by",
+          "reversed_at",
+          "reverse_reason",
+          "version"
+        ],
+        "title": "KopiCashMovementOut",
+        "type": "object"
+      },
+      "KopiCashReverseIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 1000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "KopiCashReverseIn",
+        "type": "object"
+      },
+      "KopiCountedIn": {
+        "additionalProperties": false,
+        "properties": {
+          "cash": {
+            "description": "The cash counted in the drawer.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Cash",
+            "type": "string"
+          },
+          "qris": {
+            "description": "The QRIS total from the provider's report.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Qris",
+            "type": "string"
+          },
+          "transfer": {
+            "description": "The transfer total from the bank statement.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Transfer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cash",
+          "qris",
+          "transfer"
+        ],
+        "title": "KopiCountedIn",
+        "type": "object"
+      },
+      "KopiDayCloseIn": {
+        "additionalProperties": false,
+        "properties": {
+          "business_date": {
+            "description": "Never after the unit's current business date.",
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "counted": {
+            "$ref": "#/components/schemas/KopiCountedIn"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required when any method differs; at most 500 characters on 10 lines.",
+            "title": "Note"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "business_date",
+          "counted"
+        ],
+        "title": "KopiDayCloseIn",
+        "type": "object"
+      },
+      "KopiDayCloseListOut": {
+        "properties": {
+          "closes": {
+            "items": {
+              "$ref": "#/components/schemas/KopiDayCloseOut"
+            },
+            "title": "Closes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "closes"
+        ],
+        "title": "KopiDayCloseListOut",
+        "type": "object"
+      },
+      "KopiDayCloseOut": {
+        "properties": {
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "closed_at": {
+            "format": "date-time",
+            "title": "Closed At",
+            "type": "string"
+          },
+          "closed_by": {
+            "format": "uuid",
+            "title": "Closed By",
+            "type": "string"
+          },
+          "closed_by_recorder": {
+            "description": "The closer also recorded a payment or cash entry that day.",
+            "title": "Closed By Recorder",
+            "type": "boolean"
+          },
+          "counted": {
+            "$ref": "#/components/schemas/KopiAmountsOut"
+          },
+          "difference": {
+            "$ref": "#/components/schemas/KopiAmountsOut",
+            "description": "Counted less expected: negative is short."
+          },
+          "expected": {
+            "$ref": "#/components/schemas/KopiAmountsOut",
+            "description": "Computed by the backend; cash may be negative."
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "business_date",
+          "expected",
+          "counted",
+          "difference",
+          "note",
+          "closed_by",
+          "closed_at",
+          "closed_by_recorder"
+        ],
+        "title": "KopiDayCloseOut",
+        "type": "object"
+      },
+      "KopiDayClosePartsOut": {
+        "properties": {
+          "cash_out": {
+            "title": "Cash Out",
+            "type": "string"
+          },
+          "cash_payments": {
+            "title": "Cash Payments",
+            "type": "string"
+          },
+          "cash_refunds": {
+            "title": "Cash Refunds",
+            "type": "string"
+          },
+          "modal_awal": {
+            "title": "Modal Awal",
+            "type": "string"
+          },
+          "owner_in": {
+            "title": "Owner In",
+            "type": "string"
+          },
+          "owner_out": {
+            "title": "Owner Out",
+            "type": "string"
+          },
+          "qris_payments": {
+            "title": "Qris Payments",
+            "type": "string"
+          },
+          "qris_refunds": {
+            "title": "Qris Refunds",
+            "type": "string"
+          },
+          "transfer_payments": {
+            "title": "Transfer Payments",
+            "type": "string"
+          },
+          "transfer_refunds": {
+            "title": "Transfer Refunds",
+            "type": "string"
+          }
+        },
+        "required": [
+          "modal_awal",
+          "cash_payments",
+          "cash_refunds",
+          "cash_out",
+          "owner_in",
+          "owner_out",
+          "qris_payments",
+          "qris_refunds",
+          "transfer_payments",
+          "transfer_refunds"
+        ],
+        "title": "KopiDayClosePartsOut",
+        "type": "object"
+      },
+      "KopiDayClosePreviewOut": {
+        "properties": {
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "close": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KopiDayCloseOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "closed": {
+            "title": "Closed",
+            "type": "boolean"
+          },
+          "closer_recorded": {
+            "title": "Closer Recorded",
+            "type": "boolean"
+          },
+          "counted": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KopiMaybeAmountsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "differences": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KopiMaybeAmountsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expected": {
+            "$ref": "#/components/schemas/KopiAmountsOut"
+          },
+          "note_required": {
+            "title": "Note Required",
+            "type": "boolean"
+          },
+          "open_orders": {
+            "description": "Confirmed orders of the day; the close waits.",
+            "items": {
+              "$ref": "#/components/schemas/KopiOrderRefOut"
+            },
+            "title": "Open Orders",
+            "type": "array"
+          },
+          "parts": {
+            "$ref": "#/components/schemas/KopiDayClosePartsOut"
+          },
+          "unclosed_earlier_dates": {
+            "description": "At most 31, newest first.",
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Unclosed Earlier Dates",
+            "type": "array"
+          },
+          "unpaid_direct_orders": {
+            "description": "Finished counter orders neither paid nor pay-later; the close waits.",
+            "items": {
+              "$ref": "#/components/schemas/KopiUnpaidOrderOut"
+            },
+            "title": "Unpaid Direct Orders",
+            "type": "array"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "business_date",
+          "closed",
+          "close",
+          "expected",
+          "parts",
+          "counted",
+          "differences",
+          "note_required",
+          "open_orders",
+          "unpaid_direct_orders",
+          "closer_recorded",
+          "unclosed_earlier_dates"
+        ],
+        "title": "KopiDayClosePreviewOut",
+        "type": "object"
+      },
+      "KopiDrawerOut": {
+        "properties": {
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "movements": {
+            "items": {
+              "$ref": "#/components/schemas/KopiCashMovementOut"
+            },
+            "title": "Movements",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "business_date",
+          "movements",
+          "truncated"
+        ],
+        "title": "KopiDrawerOut",
+        "type": "object"
+      },
+      "KopiMaybeAmountsOut": {
+        "properties": {
+          "cash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash"
+          },
+          "qris": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qris"
+          },
+          "transfer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transfer"
+          }
+        },
+        "required": [
+          "cash",
+          "qris",
+          "transfer"
+        ],
+        "title": "KopiMaybeAmountsOut",
+        "type": "object"
+      },
+      "KopiOrderRefOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          }
+        },
+        "required": [
+          "id",
+          "number"
+        ],
+        "title": "KopiOrderRefOut",
+        "type": "object"
+      },
       "KopiPaymentIn": {
         "additionalProperties": false,
         "properties": {
@@ -6508,6 +7145,37 @@
           "value"
         ],
         "title": "KopiStockRowOut",
+        "type": "object"
+      },
+      "KopiUnpaidOrderOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "remaining": {
+            "title": "Remaining",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "remaining"
+        ],
+        "title": "KopiUnpaidOrderOut",
         "type": "object"
       },
       "MarkedCount": {
@@ -28541,6 +29209,174 @@
         ]
       }
     },
+    "/api/v1/kopi/cash-movements": {
+      "get": {
+        "description": "The drawer of one business date (today by default), reversed entries included, oldest first.",
+        "operationId": "list_cash_movements_api_v1_kopi_cash_movements_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Unit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "business_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiDrawerOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Cash Movements",
+        "tags": [
+          "kopi"
+        ]
+      },
+      "post": {
+        "description": "Record the opening float, cash paid from the drawer, or an Owner deposit or drawing, today.",
+        "operationId": "record_cash_movement_api_v1_kopi_cash_movements_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KopiCashIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiCashMovementOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Cash Movement",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/cash-movements/{movement_id}/reverse": {
+      "post": {
+        "description": "Reverse an entry recorded by mistake; it stays in the drawer as ``DIBALIK`` with its reason.",
+        "operationId": "reverse_cash_movement_api_v1_kopi_cash_movements__movement_id__reverse_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "movement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Movement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KopiCashReverseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiCashMovementOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reverse Cash Movement",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
     "/api/v1/kopi/channel-promos/{promo_id}/end": {
       "post": {
         "description": "Step-up. Ending an ended promo changes nothing.",
@@ -29067,6 +29903,228 @@
           }
         },
         "summary": "Archive Customer",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/day-closes": {
+      "get": {
+        "description": "The closes of the unit in a period of at most 366 days, newest first.",
+        "operationId": "list_day_closes_api_v1_kopi_day_closes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Unit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "To",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiDayCloseListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Day Closes",
+        "tags": [
+          "kopi"
+        ]
+      },
+      "post": {
+        "description": "Close a business date with step-up; a difference on any method needs a note. A closed date never\nreopens: a correction is recorded on the current business date.",
+        "operationId": "close_day_api_v1_kopi_day_closes_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KopiDayCloseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiDayCloseOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Close Day",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/day-closes/{business_date}/preview": {
+      "get": {
+        "description": "What each method should hold on the date, what the close waits for, and the differences from the\namounts counted so far; a closed date shows its close.",
+        "operationId": "preview_day_close_api_v1_kopi_day_closes__business_date__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_date",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Business Date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Unit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "counted_cash",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(0|[1-9][0-9]{0,10})$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Counted Cash"
+            }
+          },
+          {
+            "in": "query",
+            "name": "counted_qris",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(0|[1-9][0-9]{0,10})$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Counted Qris"
+            }
+          },
+          {
+            "in": "query",
+            "name": "counted_transfer",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(0|[1-9][0-9]{0,10})$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Counted Transfer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiDayClosePreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Day Close",
         "tags": [
           "kopi"
         ]

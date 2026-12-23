@@ -50,9 +50,11 @@ from app.domains.identity.login import LoginService
 from app.domains.identity.oidc import OidcClient
 from app.domains.identity.sessions import SessionPolicy, SessionService
 from app.domains.kopi.adjustments import StockCountService
+from app.domains.kopi.cash import CashService
 from app.domains.kopi.catalog import CatalogService
 from app.domains.kopi.channels import ChannelService
 from app.domains.kopi.customers import CustomerService
+from app.domains.kopi.day_close import DayCloseService
 from app.domains.kopi.discounts import DiscountService
 from app.domains.kopi.inventory import StockService
 from app.domains.kopi.menu import MenuService
@@ -153,6 +155,8 @@ class Services:
     kopi_discounts: DiscountService
     kopi_payments: KopiPaymentService
     kopi_refunds: KopiRefundService
+    kopi_cash: CashService
+    kopi_day_closes: DayCloseService
 
     @classmethod
     def build(
@@ -344,6 +348,10 @@ class Services:
             ),
             kopi_payments=KopiPaymentService(authorizer=authorizer, clock=clock),
             kopi_refunds=KopiRefundService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            kopi_cash=CashService(authorizer=authorizer, clock=clock),
+            kopi_day_closes=DayCloseService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
         )

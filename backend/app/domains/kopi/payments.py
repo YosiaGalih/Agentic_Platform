@@ -39,6 +39,7 @@ from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
 from app.domains.kopi.business_day import current_business_date
 from app.domains.kopi.channels import ChannelKind
+from app.domains.kopi.day_close import ensure_open
 from app.domains.kopi.money import PAYABLE, PaymentView, money_of, order_payments
 from app.domains.kopi.order_status import OrderStatus
 from app.domains.kopi.orders import OrderView, order_view
@@ -134,6 +135,8 @@ class PaymentService:
         fingerprint = _fingerprint(order.id, data, reference)
         if await self._replay(session, principal, idempotency_key, fingerprint):
             return await order_view(session, principal, order)
+        today = await current_business_date(session, order.business_unit_id, self._clock)
+        await ensure_open(uow, principal, order.business_unit_id, today, action="kopi.payment.record")
         if OrderStatus(order.status) not in PAYABLE:
             raise Conflict("Only a confirmed or finished order takes payments.", code="ORDER_NOT_PAYABLE")
         await check_method_for_channel(session, order, data.method)
@@ -149,7 +152,7 @@ class PaymentService:
             id=uuid.uuid4(),
             business_unit_id=order.business_unit_id,
             order_id=order.id,
-            business_date=await current_business_date(session, order.business_unit_id, self._clock),
+            business_date=today,
             method=data.method.value,
             amount=data.amount,
             currency_code=CURRENCY,
@@ -197,6 +200,7 @@ class PaymentService:
             action=action,
         )
         cleaned = clean_reason(reason)
+        await ensure_open(uow, principal, payment.business_unit_id, payment.business_date, action=action)
         # The order first, then the payment: every money command locks in this order.
         order = (
             await session.execute(

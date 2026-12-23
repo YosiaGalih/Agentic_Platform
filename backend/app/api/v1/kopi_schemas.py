@@ -1006,3 +1006,135 @@ class KopiRefundOut(BaseModel):
 
 class KopiRefundListOut(BaseModel):
     refunds: list[KopiRefundOut]
+
+
+# ---------------------------------------------------------------------- cash drawer and day close (Task 12)
+CashKindName = Literal["MODAL_AWAL", "KAS_KELUAR", "SETORAN_OWNER", "PENGAMBILAN_OWNER"]
+CashStatusName = Literal["TERCATAT", "DIBALIK"]
+
+
+class KopiCashIn(RequestModel):
+    business_unit_id: uuid.UUID
+    kind: CashKindName = Field(
+        description="MODAL_AWAL and KAS_KELUAR need kopi.cash.record; SETORAN_OWNER and PENGAMBILAN_OWNER "
+        "need kopi.dayclose.manage."
+    )
+    amount: PositiveMoney
+    reason: _Line = Field(description="Required; at most 200 characters on one line.")
+
+
+class KopiCashReverseIn(RequestModel):
+    reason: _Line
+
+
+class KopiCashMovementOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    business_date: date
+    kind: CashKindName
+    amount: str
+    reason: str
+    status: CashStatusName
+    source_type: Literal["RECEIPT"] | None = Field(
+        description="RECEIPT: cash paid for a goods receipt, corrected with an Owner deposit, never reversed."
+    )
+    source_id: uuid.UUID | None
+    recorded_by: uuid.UUID
+    recorded_at: datetime
+    reversed_by: uuid.UUID | None
+    reversed_at: datetime | None
+    reverse_reason: str | None
+    version: int
+
+
+class KopiDrawerOut(BaseModel):
+    business_unit_id: uuid.UUID
+    business_date: date
+    movements: list[KopiCashMovementOut]
+    truncated: bool
+
+
+class KopiCountedIn(RequestModel):
+    cash: Money = Field(description="The cash counted in the drawer.")
+    qris: Money = Field(description="The QRIS total from the provider's report.")
+    transfer: Money = Field(description="The transfer total from the bank statement.")
+
+
+class KopiDayCloseIn(RequestModel):
+    business_unit_id: uuid.UUID
+    business_date: date = Field(description="Never after the unit's current business date.")
+    counted: KopiCountedIn
+    note: _Note | None = Field(
+        default=None, description="Required when any method differs; at most 500 characters on 10 lines."
+    )
+
+
+class KopiAmountsOut(BaseModel):
+    cash: str
+    qris: str
+    transfer: str
+
+
+class KopiMaybeAmountsOut(BaseModel):
+    cash: str | None
+    qris: str | None
+    transfer: str | None
+
+
+class KopiDayClosePartsOut(BaseModel):
+    modal_awal: str
+    cash_payments: str
+    cash_refunds: str
+    cash_out: str
+    owner_in: str
+    owner_out: str
+    qris_payments: str
+    qris_refunds: str
+    transfer_payments: str
+    transfer_refunds: str
+
+
+class KopiDayCloseOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    business_date: date
+    expected: KopiAmountsOut = Field(description="Computed by the backend; cash may be negative.")
+    counted: KopiAmountsOut
+    difference: KopiAmountsOut = Field(description="Counted less expected: negative is short.")
+    note: str | None
+    closed_by: uuid.UUID
+    closed_at: datetime
+    closed_by_recorder: bool = Field(description="The closer also recorded a payment or cash entry that day.")
+
+
+class KopiOrderRefOut(BaseModel):
+    id: uuid.UUID
+    number: str | None
+
+
+class KopiUnpaidOrderOut(BaseModel):
+    id: uuid.UUID
+    number: str | None
+    remaining: str
+
+
+class KopiDayClosePreviewOut(BaseModel):
+    business_unit_id: uuid.UUID
+    business_date: date
+    closed: bool
+    close: KopiDayCloseOut | None
+    expected: KopiAmountsOut
+    parts: KopiDayClosePartsOut
+    counted: KopiMaybeAmountsOut | None
+    differences: KopiMaybeAmountsOut | None
+    note_required: bool
+    open_orders: list[KopiOrderRefOut] = Field(description="Confirmed orders of the day; the close waits.")
+    unpaid_direct_orders: list[KopiUnpaidOrderOut] = Field(
+        description="Finished counter orders neither paid nor pay-later; the close waits."
+    )
+    closer_recorded: bool
+    unclosed_earlier_dates: list[date] = Field(description="At most 31, newest first.")
+
+
+class KopiDayCloseListOut(BaseModel):
+    closes: list[KopiDayCloseOut]

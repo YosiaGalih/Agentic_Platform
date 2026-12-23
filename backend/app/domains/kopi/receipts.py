@@ -42,6 +42,7 @@ from app.domains.kopi import costing, inventory
 from app.domains.kopi.business_day import current_business_date
 from app.domains.kopi.cash import record_receipt_cash_out
 from app.domains.kopi.catalog import ItemKind, RecordStatus
+from app.domains.kopi.day_close import ensure_open
 from app.domains.kopi.quantities import quantity_text
 from app.domains.kopi.records import check_idempotency_key, check_period, event, key_reused
 from app.domains.kopi.text import clean_note
@@ -261,6 +262,7 @@ class ReceiptService:
         lines = await self._lines(session, data)
         await self._check_supplier(session, unit, data.supplier_id)
         today = await current_business_date(session, unit, self._clock)
+        await ensure_open(uow, principal, unit, today, action=action)
         if not today - timedelta(days=BACKDATE_DAYS) <= data.received_on <= today:
             raise ValidationFailed(field_errors=[FieldError(field="received_on", code="out_of_range")])
         now = self._clock.now()
