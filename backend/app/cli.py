@@ -36,8 +36,10 @@ from app.domains.audit.verify import verify_chain
 from app.domains.identity import rbac_sync
 from app.domains.identity.admin import USER_ADMIN_LOCK_KEY
 from app.domains.identity.policy import RoleCode, ScopeType
+from app.domains.kopi import inventory as kopi_inventory
+from app.domains.kopi.units import KOPI_UNIT_CODE
 from app.infrastructure import storage_admin
-from app.infrastructure.db import Database
+from app.infrastructure.db import Database, RlsContext
 from app.infrastructure.models import BusinessUnit, User, UserRole
 
 # Users of the local development identity provider (tools/dev-idp). Local/test only.
@@ -265,6 +267,33 @@ async def cmd_audit_verify() -> int:
     return 0 if result.ok else 2
 
 
+async def cmd_kopi_verify_stock() -> int:
+    """Every Kopi balance against its movements (runbook KOPI_OPERATIONS): exit 1 lists the items that
+    disagree. Reads only, as the runtime role, inside the Kopi units' row-level security."""
+    settings = load_settings().ensure_valid()
+    database = _database(settings)
+    try:
+        async with database.session() as session:
+            units = frozenset(
+                (
+                    await session.execute(select(BusinessUnit.id).where(BusinessUnit.code == KOPI_UNIT_CODE))
+                ).scalars()
+            )
+        async with database.session(RlsContext(user_id=None, business_unit_ids=units)) as session:
+            result = await kopi_inventory.verify(session)
+    finally:
+        await database.dispose()
+    _print(
+        {
+            "command": "kopi-verify-stock",
+            "ok": result.ok,
+            "items_checked": result.items_checked,
+            "mismatched_item_ids": [str(item_id) for item_id in result.mismatched_item_ids],
+        }
+    )
+    return 0 if result.ok else 1
+
+
 def build_openapi_document() -> dict[str, Any]:
     """The OpenAPI document of ``/api/v1``, built with inert settings (no connections are opened)."""
     from app.main import create_app  # local import: building the app is only needed here
@@ -363,6 +392,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     boot.add_argument("--display-name", required=True)
     sub.add_parser("seed-dev", help="invite the local development users (APP_ENV local/test only)")
     sub.add_parser("audit-verify", help="verify the audit hash chain")
+    sub.add_parser("kopi-verify-stock", help="check every Kopi stock balance against its movements")
     export = sub.add_parser("export-openapi", help="write the OpenAPI document")
     export.add_argument("--output", type=Path, default=Path("../api/openapi.v1.json"))
     sub.add_parser("check-config", help="validate configuration (never prints secret values)")
@@ -379,6 +409,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return asyncio.run(cmd_seed_dev())
     if args.command == "audit-verify":
         return asyncio.run(cmd_audit_verify())
+    if args.command == "kopi-verify-stock":
+        return asyncio.run(cmd_kopi_verify_stock())
     if args.command == "export-openapi":
         return cmd_export_openapi(args.output)
     if args.command == "check-config":

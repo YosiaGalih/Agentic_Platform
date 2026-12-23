@@ -4527,6 +4527,637 @@
         "title": "ItemUpdate",
         "type": "object"
       },
+      "KopiReceiptIn": {
+        "additionalProperties": false,
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/KopiReceiptLineIn"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "payment_source": {
+            "enum": [
+              "KAS_LACI",
+              "TRANSFER",
+              "LAINNYA"
+            ],
+            "title": "Payment Source",
+            "type": "string"
+          },
+          "received_on": {
+            "description": "From 30 days before the current business day up to that day.",
+            "format": "date",
+            "title": "Received On",
+            "type": "string"
+          },
+          "supplier_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Id"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "received_on",
+          "payment_source",
+          "lines"
+        ],
+        "title": "KopiReceiptIn",
+        "type": "object"
+      },
+      "KopiReceiptLineIn": {
+        "additionalProperties": false,
+        "properties": {
+          "entered_in": {
+            "enum": [
+              "BASE",
+              "PURCHASE"
+            ],
+            "title": "Entered In",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "quantity": {
+            "description": "In the item's base unit, or in its purchase unit with PURCHASE.",
+            "pattern": "^(0|[1-9][0-9]{0,10})(\\.[0-9]{1,3})?$",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "total_cost": {
+            "description": "What the whole line cost, in whole rupiah.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Total Cost",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "quantity",
+          "entered_in",
+          "total_cost"
+        ],
+        "title": "KopiReceiptLineIn",
+        "type": "object"
+      },
+      "KopiReceiptLineOut": {
+        "properties": {
+          "base_quantity": {
+            "title": "Base Quantity",
+            "type": "string"
+          },
+          "entered_in": {
+            "enum": [
+              "BASE",
+              "PURCHASE"
+            ],
+            "title": "Entered In",
+            "type": "string"
+          },
+          "entered_quantity": {
+            "title": "Entered Quantity",
+            "type": "string"
+          },
+          "item_code": {
+            "title": "Item Code",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "item_name": {
+            "title": "Item Name",
+            "type": "string"
+          },
+          "line_no": {
+            "title": "Line No",
+            "type": "integer"
+          },
+          "total_cost": {
+            "title": "Total Cost",
+            "type": "string"
+          },
+          "unit_cost": {
+            "title": "Unit Cost",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line_no",
+          "item_id",
+          "item_code",
+          "item_name",
+          "entered_quantity",
+          "entered_in",
+          "base_quantity",
+          "total_cost",
+          "unit_cost"
+        ],
+        "title": "KopiReceiptLineOut",
+        "type": "object"
+      },
+      "KopiReceiptListOut": {
+        "properties": {
+          "receipts": {
+            "items": {
+              "$ref": "#/components/schemas/KopiReceiptOut"
+            },
+            "title": "Receipts",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "receipts",
+          "truncated"
+        ],
+        "title": "KopiReceiptListOut",
+        "type": "object"
+      },
+      "KopiReceiptOut": {
+        "properties": {
+          "business_date": {
+            "description": "The business day the stock moved (the day it was recorded).",
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "cash_movement_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The drawer's KAS_KELUAR for a KAS_LACI receipt.",
+            "title": "Cash Movement Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/KopiReceiptLineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "payment_source": {
+            "enum": [
+              "KAS_LACI",
+              "TRANSFER",
+              "LAINNYA"
+            ],
+            "title": "Payment Source",
+            "type": "string"
+          },
+          "received_on": {
+            "format": "date",
+            "title": "Received On",
+            "type": "string"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "recorded_by": {
+            "format": "uuid",
+            "title": "Recorded By",
+            "type": "string"
+          },
+          "supplier_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Id"
+          },
+          "total": {
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "supplier_id",
+          "received_on",
+          "business_date",
+          "payment_source",
+          "total",
+          "note",
+          "recorded_by",
+          "recorded_at",
+          "lines",
+          "cash_movement_id"
+        ],
+        "title": "KopiReceiptOut",
+        "type": "object"
+      },
+      "KopiReceiptPreviewLineOut": {
+        "properties": {
+          "avg_cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The item's moving average now; kopi.costs.read only.",
+            "title": "Avg Cost"
+          },
+          "base_quantity": {
+            "title": "Base Quantity",
+            "type": "string"
+          },
+          "cost_jump": {
+            "description": "The unit cost is more than 3 times, or less than a third of, the average.",
+            "title": "Cost Jump",
+            "type": "boolean"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "line_no": {
+            "title": "Line No",
+            "type": "integer"
+          },
+          "unit_cost": {
+            "description": "The line total over the base quantity (6 decimals).",
+            "title": "Unit Cost",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line_no",
+          "item_id",
+          "base_quantity",
+          "unit_cost",
+          "avg_cost",
+          "cost_jump"
+        ],
+        "title": "KopiReceiptPreviewLineOut",
+        "type": "object"
+      },
+      "KopiReceiptPreviewOut": {
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/KopiReceiptPreviewLineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "total",
+          "lines"
+        ],
+        "title": "KopiReceiptPreviewOut",
+        "type": "object"
+      },
+      "KopiStockCardOut": {
+        "properties": {
+          "base_unit": {
+            "enum": [
+              "GRAM",
+              "ML",
+              "PCS"
+            ],
+            "title": "Base Unit",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "from": {
+            "format": "date",
+            "title": "From",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "movements": {
+            "items": {
+              "$ref": "#/components/schemas/KopiStockMovementOut"
+            },
+            "title": "Movements",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "next_after_seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as after_seq for the next page; null on the last.",
+            "title": "Next After Seq"
+          },
+          "to": {
+            "format": "date",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "business_unit_id",
+          "code",
+          "name",
+          "base_unit",
+          "from",
+          "to",
+          "movements",
+          "next_after_seq"
+        ],
+        "title": "KopiStockCardOut",
+        "type": "object"
+      },
+      "KopiStockListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/KopiStockRowOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "KopiStockListOut",
+        "type": "object"
+      },
+      "KopiStockMovementOut": {
+        "properties": {
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "on_hand_after": {
+            "title": "On Hand After",
+            "type": "string"
+          },
+          "quantity": {
+            "description": "Signed: + in, - out.",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "recorded_by": {
+            "format": "uuid",
+            "title": "Recorded By",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "source_id": {
+            "format": "uuid",
+            "title": "Source Id",
+            "type": "string"
+          },
+          "source_type": {
+            "title": "Source Type",
+            "type": "string"
+          },
+          "unit_cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "kopi.costs.read only.",
+            "title": "Unit Cost"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Signed like the quantity; kopi.costs.read only.",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "seq",
+          "business_date",
+          "kind",
+          "quantity",
+          "on_hand_after",
+          "source_type",
+          "source_id",
+          "recorded_by",
+          "created_at",
+          "unit_cost",
+          "value"
+        ],
+        "title": "KopiStockMovementOut",
+        "type": "object"
+      },
+      "KopiStockRowOut": {
+        "properties": {
+          "avg_cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Moving average per base unit (6 decimals); kopi.costs.read only.",
+            "title": "Avg Cost"
+          },
+          "base_unit": {
+            "enum": [
+              "GRAM",
+              "ML",
+              "PCS"
+            ],
+            "title": "Base Unit",
+            "type": "string"
+          },
+          "below_min": {
+            "title": "Below Min",
+            "type": "boolean"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "BAHAN",
+              "BAHAN_OLAHAN",
+              "KEMASAN",
+              "PRODUK_JADI"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "min_stock": {
+            "title": "Min Stock",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "negative": {
+            "title": "Negative",
+            "type": "boolean"
+          },
+          "on_hand": {
+            "description": "Base units; below zero when more left than was recorded in.",
+            "title": "On Hand",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On hand at the average (4 decimals); kopi.costs.read only.",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "item_id",
+          "business_unit_id",
+          "code",
+          "name",
+          "kind",
+          "base_unit",
+          "on_hand",
+          "min_stock",
+          "below_min",
+          "negative",
+          "avg_cost",
+          "value"
+        ],
+        "title": "KopiStockRowOut",
+        "type": "object"
+      },
       "MarkedCount": {
         "properties": {
           "marked": {
@@ -17116,6 +17747,134 @@
         "title": "VideoRename",
         "type": "object"
       },
+      "WasteIn": {
+        "additionalProperties": false,
+        "properties": {
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "quantity": {
+            "description": "Base units with at most 3 decimals, e.g. \"150\" or \"0.5\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})(\\.[0-9]{1,3})?$",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why, in one line of at most 200 characters.",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "quantity",
+          "reason"
+        ],
+        "title": "WasteIn",
+        "type": "object"
+      },
+      "WasteListOut": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/WasteOut"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entries",
+          "truncated"
+        ],
+        "title": "WasteListOut",
+        "type": "object"
+      },
+      "WasteOut": {
+        "properties": {
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item_code": {
+            "title": "Item Code",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "item_name": {
+            "title": "Item Name",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "recorded_by": {
+            "format": "uuid",
+            "title": "Recorded By",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At the moving average (4 decimals); kopi.costs.read only.",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "item_id",
+          "item_code",
+          "item_name",
+          "quantity",
+          "reason",
+          "value",
+          "business_date",
+          "recorded_by",
+          "recorded_at"
+        ],
+        "title": "WasteOut",
+        "type": "object"
+      },
       "WithholdingRefAdd": {
         "additionalProperties": false,
         "properties": {
@@ -26295,6 +27054,186 @@
         ]
       }
     },
+    "/api/v1/kopi/receipts": {
+      "get": {
+        "description": "Receipts newest first, at most 200.",
+        "operationId": "list_receipts_api_v1_kopi_receipts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiReceiptListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Receipts",
+        "tags": [
+          "kopi"
+        ]
+      },
+      "post": {
+        "description": "Goods received: stock in at each line's unit cost; from the drawer, the drawer's cash out too.",
+        "operationId": "record_receipt_api_v1_kopi_receipts_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KopiReceiptIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiReceiptOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Receipt",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/receipts/preview": {
+      "post": {
+        "description": "What a receipt would record, with each line's unit cost and a flag on one far from the average; nothing\nis written.",
+        "operationId": "preview_receipt_api_v1_kopi_receipts_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KopiReceiptIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiReceiptPreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Receipt",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
     "/api/v1/kopi/recipes/{recipe_id}": {
       "get": {
         "operationId": "get_recipe_api_v1_kopi_recipes__recipe_id__get",
@@ -26571,6 +27510,164 @@
         ]
       }
     },
+    "/api/v1/kopi/stock": {
+      "get": {
+        "description": "Active items with what is on hand, by code, flagged below their minimum or below zero.",
+        "operationId": "list_stock_api_v1_kopi_stock_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiStockListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Stock",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/stock/{item_id}/card": {
+      "get": {
+        "description": "The item's movements in a period of business days (default: the last 31, up to today), oldest first,\nwith the balance after each; at most 366 days (400 ``PERIOD_TOO_LONG``).",
+        "operationId": "stock_card_api_v1_kopi_stock__item_id__card_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after_seq",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After Seq"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 500,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiStockCardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stock Card",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
     "/api/v1/kopi/suppliers": {
       "get": {
         "operationId": "list_suppliers_api_v1_kopi_suppliers_get",
@@ -26728,6 +27825,144 @@
           }
         },
         "summary": "Update Supplier",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/waste": {
+      "get": {
+        "description": "Waste entries newest first, at most 200.",
+        "operationId": "list_waste_api_v1_kopi_waste_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WasteListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Waste",
+        "tags": [
+          "kopi"
+        ]
+      },
+      "post": {
+        "description": "Stock thrown away, valued at the moving average.",
+        "operationId": "record_waste_api_v1_kopi_waste_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WasteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WasteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Waste",
         "tags": [
           "kopi"
         ]

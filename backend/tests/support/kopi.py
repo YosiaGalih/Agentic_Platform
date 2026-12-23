@@ -14,6 +14,7 @@ from typing import Any
 
 import asyncpg
 import httpx
+from app.domains.kopi.business_day import DEFAULT_CUTOFF_HOUR, business_date
 
 from tests.support.creative import Member
 
@@ -125,13 +126,41 @@ async def publish_price(
 async def seed_balance(
     admin_db: asyncpg.Connection, item_id: uuid.UUID | str, on_hand: Decimal | str, avg_cost: Decimal | str
 ) -> None:
-    """Set an item's balance directly (tests only, until Task 5 posts real movements)."""
+    """Give an item that has no stock yet a balance (tests only): one ``PENERIMAAN`` movement of ``on_hand``
+    at ``avg_cost``, recorded by whoever created the item, so the balance and its movements agree and
+    ``kopi-verify-stock`` stays clean."""
+    item = uuid.UUID(str(item_id))
+    quantity, cost = Decimal(on_hand), Decimal(avg_cost)
+    assert quantity > 0
+    row = await admin_db.fetchrow(
+        "SELECT i.business_unit_id, i.created_by, b.on_hand FROM app.kopi_items i "
+        "JOIN app.kopi_stock_balances b ON b.item_id = i.id WHERE i.id = $1",
+        item,
+    )
+    assert row is not None
+    assert row["on_hand"] == 0, "seed_balance only starts an empty balance"
+    now = datetime.now(UTC)
+    await admin_db.execute(
+        "INSERT INTO app.kopi_stock_movements (id, business_unit_id, item_id, business_date, kind, quantity, "
+        "unit_cost, value, on_hand_after, avg_after, source_type, source_id, recorded_by, created_at) "
+        "VALUES ($1, $2, $3, $4, 'PENERIMAAN', $5, $6, $7, $5, $6, 'RECEIPT', $8, $9, $10)",
+        uuid.uuid4(),
+        row["business_unit_id"],
+        item,
+        business_date(now, DEFAULT_CUTOFF_HOUR),
+        quantity,
+        cost,
+        (quantity * cost).quantize(Decimal("0.0001")),
+        uuid.uuid4(),
+        row["created_by"],
+        now,
+    )
     await admin_db.execute(
         "UPDATE app.kopi_stock_balances SET on_hand = $2, avg_cost = $3, updated_at = $4 WHERE item_id = $1",
-        uuid.UUID(str(item_id)),
-        Decimal(on_hand),
-        Decimal(avg_cost),
-        datetime.now(UTC),
+        item,
+        quantity,
+        cost,
+        now,
     )
 
 
@@ -272,3 +301,57 @@ async def kopi_menu_with_recipe(owner: Member, unit: uuid.UUID) -> tuple[KopiMen
     menu = await kopi_menu(owner, unit)
     recipe = await create_recipe(owner.client, f"products/{menu.product['id']}", kopi_susu_recipe(menu.items))
     return menu, await activate_recipe(owner.client, recipe)
+
+
+# ---------------------------------------------------------------------- inventory (Task 5)
+STOCK = f"{KOPI}/stock"
+RECEIPTS = f"{KOPI}/receipts"
+WASTE = f"{KOPI}/waste"
+
+
+def key(value: str) -> dict[str, str]:
+    return {"Idempotency-Key": value}
+
+
+def receipt_line(item_id: str, quantity: str, entered_in: str, total_cost: str) -> dict[str, str]:
+    return {"item_id": item_id, "quantity": quantity, "entered_in": entered_in, "total_cost": total_cost}
+
+
+def receipt_body(
+    unit: uuid.UUID,
+    lines: list[dict[str, str]],
+    *,
+    received_on: str,
+    payment_source: str = "TRANSFER",
+    **extra: Any,
+) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "business_unit_id": str(unit),
+        "received_on": received_on,
+        "payment_source": payment_source,
+        "lines": lines,
+    }
+    body.update(extra)
+    return body
+
+
+async def create_supplier(http: httpx.AsyncClient, unit: uuid.UUID, name: str) -> dict[str, Any]:
+    response = await http.post(SUPPLIERS, json={"business_unit_id": str(unit), "name": name})
+    assert response.status_code == 201, response.text
+    return dict(response.json())
+
+
+async def business_day(http: httpx.AsyncClient, unit: uuid.UUID) -> str:
+    """The unit's current business date (ISO), as the settings endpoint gives it."""
+    response = await http.get(SETTINGS, params={"business_unit_id": str(unit)})
+    assert response.status_code == 200, response.text
+    return str(response.json()["business_date"])
+
+
+async def movements(admin_db: asyncpg.Connection, item_id: uuid.UUID | str) -> list[Any]:
+    """An item's stock movements, oldest first."""
+    return list(
+        await admin_db.fetch(
+            "SELECT * FROM app.kopi_stock_movements WHERE item_id = $1 ORDER BY seq", uuid.UUID(str(item_id))
+        )
+    )

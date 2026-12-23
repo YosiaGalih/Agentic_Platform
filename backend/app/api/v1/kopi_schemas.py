@@ -422,3 +422,146 @@ class RecipeCostOut(BaseModel):
     )
     lines: list[RecipeCostLineOut]
     options: list[OptionCostOut]
+
+
+# ---------------------------------------------------------------------- stock
+_Reason = Annotated[str, Field(min_length=1, max_length=1000)]
+_Note = Annotated[str, Field(max_length=4000)]
+PaymentSourceName = Literal["KAS_LACI", "TRANSFER", "LAINNYA"]
+EnteredInName = Literal["BASE", "PURCHASE"]
+
+
+class KopiStockRowOut(BaseModel):
+    item_id: uuid.UUID
+    business_unit_id: uuid.UUID
+    code: str
+    name: str
+    kind: ItemKindName
+    base_unit: BaseUnitName
+    on_hand: str = Field(description="Base units; below zero when more left than was recorded in.")
+    min_stock: str
+    below_min: bool
+    negative: bool
+    avg_cost: str | None = Field(
+        description="Moving average per base unit (6 decimals); kopi.costs.read only."
+    )
+    value: str | None = Field(description="On hand at the average (4 decimals); kopi.costs.read only.")
+
+
+class KopiStockListOut(BaseModel):
+    items: list[KopiStockRowOut]
+
+
+class KopiStockMovementOut(BaseModel):
+    seq: int
+    business_date: date
+    kind: str
+    quantity: str = Field(description="Signed: + in, - out.")
+    on_hand_after: str
+    source_type: str
+    source_id: uuid.UUID
+    recorded_by: uuid.UUID
+    created_at: datetime
+    unit_cost: str | None = Field(description="kopi.costs.read only.")
+    value: str | None = Field(description="Signed like the quantity; kopi.costs.read only.")
+
+
+class KopiStockCardOut(BaseModel):
+    item_id: uuid.UUID
+    business_unit_id: uuid.UUID
+    code: str
+    name: str
+    base_unit: BaseUnitName
+    start: date = Field(serialization_alias="from")
+    end: date = Field(serialization_alias="to")
+    movements: list[KopiStockMovementOut]
+    next_after_seq: int | None = Field(description="Pass as after_seq for the next page; null on the last.")
+
+
+class KopiReceiptLineIn(RequestModel):
+    item_id: uuid.UUID
+    quantity: Quantity = Field(description="In the item's base unit, or in its purchase unit with PURCHASE.")
+    entered_in: EnteredInName
+    total_cost: Money = Field(description="What the whole line cost, in whole rupiah.")
+
+
+class KopiReceiptIn(RequestModel):
+    business_unit_id: uuid.UUID
+    supplier_id: uuid.UUID | None = None
+    received_on: date = Field(description="From 30 days before the current business day up to that day.")
+    payment_source: PaymentSourceName
+    note: _Note | None = None
+    lines: list[KopiReceiptLineIn] = Field(min_length=1, max_length=50)
+
+
+class KopiReceiptPreviewLineOut(BaseModel):
+    line_no: int
+    item_id: uuid.UUID
+    base_quantity: str
+    unit_cost: str = Field(description="The line total over the base quantity (6 decimals).")
+    avg_cost: str | None = Field(description="The item's moving average now; kopi.costs.read only.")
+    cost_jump: bool = Field(
+        description="The unit cost is more than 3 times, or less than a third of, the average."
+    )
+
+
+class KopiReceiptPreviewOut(BaseModel):
+    total: str
+    lines: list[KopiReceiptPreviewLineOut]
+
+
+class KopiReceiptLineOut(BaseModel):
+    line_no: int
+    item_id: uuid.UUID
+    item_code: str
+    item_name: str
+    entered_quantity: str
+    entered_in: EnteredInName
+    base_quantity: str
+    total_cost: str
+    unit_cost: str
+
+
+class KopiReceiptOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    supplier_id: uuid.UUID | None
+    received_on: date
+    business_date: date = Field(description="The business day the stock moved (the day it was recorded).")
+    payment_source: PaymentSourceName
+    total: str
+    note: str | None
+    recorded_by: uuid.UUID
+    recorded_at: datetime
+    lines: list[KopiReceiptLineOut]
+    cash_movement_id: uuid.UUID | None = Field(description="The drawer's KAS_KELUAR for a KAS_LACI receipt.")
+
+
+class KopiReceiptListOut(BaseModel):
+    receipts: list[KopiReceiptOut]
+    truncated: bool
+
+
+class WasteIn(RequestModel):
+    item_id: uuid.UUID
+    quantity: Quantity
+    reason: _Reason = Field(description="Why, in one line of at most 200 characters.")
+
+
+class WasteOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    item_id: uuid.UUID
+    item_code: str
+    item_name: str
+    quantity: str
+    reason: str
+    value: str | None = Field(description="At the moving average (4 decimals); kopi.costs.read only.")
+    business_date: date
+    recorded_by: uuid.UUID
+    recorded_at: datetime
+
+
+class WasteListOut(BaseModel):
+    entries: list[WasteOut]
+    truncated: bool
