@@ -1910,3 +1910,360 @@ export interface FilledDraft {
   filled: string[];
   unfilled: string[];
 }
+
+// ---------------------------------------------------------------------------------------------- Phase 5: Kopi
+// KOPI BUKA TUTUP (docs/phase-5/DESIGN.md). Quantities, unit costs and values arrive as decimal strings
+// (3, 6 and 4 places) and are only formatted, never computed with; costs are null without kopi.costs.read.
+
+export type KopiRecordStatus = 'ACTIVE' | 'ARCHIVED';
+export type KopiItemKind = 'BAHAN' | 'BAHAN_OLAHAN' | 'KEMASAN' | 'PRODUK_JADI';
+export type KopiBaseUnit = 'GRAM' | 'ML' | 'PCS';
+export type KopiProductKind = 'RACIK' | 'STOK';
+export type KopiRecipeStatus = 'DRAFT' | 'ACTIVE' | 'RETIRED';
+export type KopiRecipePurpose = 'PENJUALAN' | 'PRODUKSI';
+export type KopiGroupRule = 'PILIH_SATU' | 'TAMBAHAN';
+export type KopiChannelKind = 'LANGSUNG' | 'MARKETPLACE';
+export type KopiPaymentSource = 'KAS_LACI' | 'TRANSFER' | 'LAINNYA';
+export type KopiEnteredIn = 'BASE' | 'PURCHASE';
+export type KopiCountStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+export type KopiPromoStatus = 'ACTIVE' | 'ENDED';
+
+export interface KopiItem {
+  id: string;
+  business_unit_id: string;
+  code: string;
+  name: string;
+  kind: KopiItemKind;
+  base_unit: KopiBaseUnit;
+  purchase_unit_name: string | null;
+  purchase_factor: string | null;
+  min_stock: string;
+  status: KopiRecordStatus;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KopiProduct {
+  id: string;
+  business_unit_id: string;
+  code: string;
+  name: string;
+  kind: KopiProductKind;
+  position: number;
+  status: KopiRecordStatus;
+  /** The PRODUK_JADI item that holds a STOK product's finished goods. */
+  stock_item_id: string | null;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KopiRecipeLine {
+  item_id: string;
+  item_code: string;
+  quantity: string;
+  position: number;
+}
+
+export interface KopiOptionDelta {
+  item_id: string;
+  item_code: string;
+  delta: string;
+}
+
+export interface KopiOption {
+  id: string;
+  code: string;
+  name: string;
+  is_default: boolean;
+  position: number;
+  deltas: KopiOptionDelta[];
+}
+
+export interface KopiOptionGroup {
+  id: string;
+  code: string;
+  name: string;
+  rule: KopiGroupRule;
+  max_select: number;
+  position: number;
+  options: KopiOption[];
+}
+
+export interface KopiRecipe {
+  id: string;
+  business_unit_id: string;
+  product_id: string | null;
+  output_item_id: string | null;
+  purpose: KopiRecipePurpose;
+  status: KopiRecipeStatus;
+  version_number: number;
+  version: number;
+  waste_percent: string;
+  standard_yield: string | null;
+  note: string | null;
+  lines: KopiRecipeLine[];
+  groups: KopiOptionGroup[];
+  activated_at: string | null;
+  retired_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KopiRecipeLineInput {
+  item_id: string;
+  quantity: string;
+}
+
+export interface KopiOptionInput {
+  code: string;
+  name: string;
+  is_default: boolean;
+  deltas: { item_id: string; delta: string }[];
+}
+
+export interface KopiOptionGroupInput {
+  code: string;
+  name: string;
+  rule: KopiGroupRule;
+  max_select: number;
+  options: KopiOptionInput[];
+}
+
+export interface KopiRecipeContent {
+  lines: KopiRecipeLineInput[];
+  groups: KopiOptionGroupInput[];
+  waste_percent?: string;
+  standard_yield?: string | null;
+  note?: string | null;
+}
+
+export interface KopiRecipeCost {
+  recipe_id: string;
+  base_hpp: string;
+  standard_unit_cost: string | null;
+  lines: { item_id: string; item_code: string; quantity: string; avg_cost: string; value: string }[];
+  options: { code: string; hpp_delta: string }[];
+}
+
+export interface KopiPrice {
+  id: string;
+  product_id: string;
+  version_number: number;
+  currency_code: string;
+  base_price: string;
+  channel_prices: { channel_id: string; price: string }[];
+  option_add_ons: { option_code: string; add_on: string }[];
+  created_at: string;
+}
+
+export interface KopiChannel {
+  id: string;
+  business_unit_id: string;
+  code: string;
+  name: string;
+  kind: KopiChannelKind;
+  fee_percent: string;
+  fee_version: number;
+  status: KopiRecordStatus;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KopiPromo {
+  id: string;
+  business_unit_id: string;
+  channel_id: string;
+  promo_percent: number;
+  starts_on: string;
+  ends_on: string;
+  status: KopiPromoStatus;
+  ended_at: string | null;
+  created_at: string;
+}
+
+export interface KopiDiscountPolicy {
+  business_unit_id: string;
+  max_manual_percent: number;
+  version_number: number | null;
+  created_at: string | null;
+}
+
+export interface KopiSupplier {
+  id: string;
+  business_unit_id: string;
+  name: string;
+  note: string | null;
+  status: KopiRecordStatus;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KopiSettings {
+  business_unit_id: string;
+  day_cutoff_hour: number;
+  business_date: string;
+}
+
+export interface KopiStockRow {
+  item_id: string;
+  business_unit_id: string;
+  code: string;
+  name: string;
+  kind: KopiItemKind;
+  base_unit: KopiBaseUnit;
+  on_hand: string;
+  min_stock: string;
+  below_min: boolean;
+  negative: boolean;
+  avg_cost: string | null;
+  value: string | null;
+}
+
+export interface KopiMovement {
+  seq: number;
+  business_date: string;
+  created_at: string;
+  kind: string;
+  quantity: string;
+  unit_cost: string | null;
+  value: string | null;
+  on_hand_after: string;
+  source_type: string;
+  source_id: string;
+  recorded_by: string;
+}
+
+export interface KopiStockCard {
+  item_id: string;
+  business_unit_id: string;
+  code: string;
+  name: string;
+  base_unit: KopiBaseUnit;
+  from: string;
+  to: string;
+  movements: KopiMovement[];
+  next_after_seq: number | null;
+}
+
+export interface KopiReceiptLineInput {
+  item_id: string;
+  entered_in: KopiEnteredIn;
+  quantity: string;
+  total_cost: string;
+}
+
+export interface KopiReceiptInput {
+  business_unit_id: string;
+  supplier_id: string | null;
+  received_on: string;
+  payment_source: KopiPaymentSource;
+  note: string | null;
+  lines: KopiReceiptLineInput[];
+}
+
+export interface KopiReceiptPreview {
+  total: string;
+  lines: {
+    line_no: number;
+    item_id: string;
+    base_quantity: string;
+    unit_cost: string;
+    avg_cost: string | null;
+    cost_jump: boolean;
+  }[];
+}
+
+export interface KopiReceipt {
+  id: string;
+  business_unit_id: string;
+  supplier_id: string | null;
+  received_on: string;
+  business_date: string;
+  payment_source: KopiPaymentSource;
+  cash_movement_id: string | null;
+  note: string | null;
+  total: string;
+  recorded_at: string;
+  recorded_by: string;
+  lines: {
+    line_no: number;
+    item_id: string;
+    item_code: string;
+    item_name: string;
+    entered_in: KopiEnteredIn;
+    entered_quantity: string;
+    base_quantity: string;
+    total_cost: string;
+    unit_cost: string;
+  }[];
+}
+
+export interface KopiProductionBatch {
+  id: string;
+  business_unit_id: string;
+  recipe_id: string;
+  recipe_version: number;
+  output_item_id: string;
+  output_item_code: string;
+  output_item_name: string;
+  batch_count: string;
+  standard_yield_total: string;
+  actual_yield: string;
+  consumed_value: string | null;
+  unit_cost: string | null;
+  note: string | null;
+  business_date: string;
+  recorded_at: string;
+  recorded_by: string;
+}
+
+export interface KopiWasteEntry {
+  id: string;
+  business_unit_id: string;
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  quantity: string;
+  reason: string;
+  value: string | null;
+  business_date: string;
+  recorded_at: string;
+  recorded_by: string;
+}
+
+export interface KopiStockCountLine {
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  base_unit: string;
+  counted_quantity: string;
+  system_quantity_at_count: string;
+  difference_at_count: string;
+  difference_at_approval: string | null;
+  value_at_approval: string | null;
+}
+
+export interface KopiStockCountSummary {
+  id: string;
+  business_unit_id: string;
+  status: KopiCountStatus;
+  business_date: string;
+  counted_at: string;
+  requested_by: string;
+  note: string | null;
+  line_count: number;
+  decided_by: string | null;
+  decided_at: string | null;
+  decision_reason: string | null;
+  own_request: boolean;
+  version: number;
+}
+
+export interface KopiStockCount extends Omit<KopiStockCountSummary, 'line_count'> {
+  decision_business_date: string | null;
+  lines: KopiStockCountLine[];
+}

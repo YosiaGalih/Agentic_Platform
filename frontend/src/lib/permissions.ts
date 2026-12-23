@@ -58,6 +58,22 @@ export const PERMISSIONS = {
   clientsProjectsCancel: 'clients.projects.cancel',
   clientsReportsRead: 'clients.reports.read',
   clientsOverridesGrant: 'clients.overrides.grant',
+  // Phase 5: KOPI BUKA TUTUP.
+  kopiCatalogRead: 'kopi.catalog.read',
+  kopiCatalogManage: 'kopi.catalog.manage',
+  kopiCostsRead: 'kopi.costs.read',
+  kopiInventoryRecord: 'kopi.inventory.record',
+  kopiInventoryApprove: 'kopi.inventory.approve',
+  kopiOrdersRead: 'kopi.orders.read',
+  kopiOrdersManage: 'kopi.orders.manage',
+  kopiCustomersRead: 'kopi.customers.read',
+  kopiDiscountsApprove: 'kopi.discounts.approve',
+  kopiRefundsRequest: 'kopi.refunds.request',
+  kopiRefundsApprove: 'kopi.refunds.approve',
+  kopiCashRecord: 'kopi.cash.record',
+  kopiDaycloseManage: 'kopi.dayclose.manage',
+  kopiPayoutsRecord: 'kopi.payouts.record',
+  kopiReportsRead: 'kopi.reports.read',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -237,4 +253,21 @@ export function canReadClientReports(me: Me | null | undefined, businessUnitId?:
 /** Starting a video's studio work and asking again for a failed preview need creative.edit in the unit. */
 export function canEditCreativeIn(me: Me | null | undefined, businessUnitId: string): boolean {
   return hasInBu(me, PERMISSIONS.creativeEdit, businessUnitId);
+}
+
+/** The unit code whose data the Kopi module holds (docs/phase-5/DESIGN.md section 4). */
+export const KOPI_UNIT_CODE = 'KOPI_RETAIL';
+
+/** KOPI_RETAIL units in which the user holds `permission`. */
+export function kopiUnitsWith(me: Me | null | undefined, permission: string): MeBusinessUnit[] {
+  return busWith(me, permission).filter((bu) => bu.code === KOPI_UNIT_CODE);
+}
+
+/**
+ * The permission held in that KOPI_RETAIL unit, or in any of them when no unit is given. Presentation only:
+ * e.g. the HPP column is not rendered without kopi.costs.read, and the API sends no cost to such a user anyway.
+ */
+export function canKopi(me: Me | null | undefined, permission: string, businessUnitId?: string): boolean {
+  const units = kopiUnitsWith(me, permission);
+  return businessUnitId === undefined ? units.length > 0 : units.some((bu) => bu.id === businessUnitId);
 }
