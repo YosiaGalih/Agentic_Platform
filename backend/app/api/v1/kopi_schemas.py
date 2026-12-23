@@ -1,0 +1,289 @@
+"""Request/response models of the KOPI BUKA TUTUP API (docs/phase-5/DESIGN.md section 11).
+
+Request models forbid unknown fields and bound the raw size of every value; the text rules (codes, no control,
+invisible or bidi characters, length limits) are applied by the Kopi services, which answer 400
+``VALIDATION_FAILED`` with one field error per refused field. Money is a string of whole rupiah, a quantity
+a decimal string in the item's base unit (at most 3 places) and a fee percentage a decimal string (at most 2
+places): never a JSON number.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field
+
+from app.api.v1.schemas import RequestModel
+
+MONEY_PATTERN = r"^(0|[1-9][0-9]{0,10})$"
+QUANTITY_PATTERN = r"^(0|[1-9][0-9]{0,10})(\.[0-9]{1,3})?$"
+PERCENT_PATTERN = r"^(0|[1-9][0-9]?)(\.[0-9]{1,2})?$"
+
+Money = Annotated[str, Field(pattern=MONEY_PATTERN, description='Whole rupiah as a string, e.g. "25000".')]
+Quantity = Annotated[
+    str,
+    Field(pattern=QUANTITY_PATTERN, description='Base units with at most 3 decimals, e.g. "150" or "0.5".'),
+]
+Percent = Annotated[
+    str, Field(pattern=PERCENT_PATTERN, description='A percentage with at most 2 decimals, e.g. "20".')
+]
+StatusName = Literal["ACTIVE", "ARCHIVED"]
+ItemKindName = Literal["BAHAN", "BAHAN_OLAHAN", "KEMASAN", "PRODUK_JADI"]
+BaseUnitName = Literal["GRAM", "ML", "PCS"]
+ProductKindName = Literal["RACIK", "STOK"]
+ChannelKindName = Literal["LANGSUNG", "MARKETPLACE"]
+PromoStatusName = Literal["ACTIVE", "ENDED"]
+
+_Code = Annotated[str, Field(max_length=64)]
+_Line = Annotated[str, Field(max_length=1000)]
+_Text = Annotated[str, Field(max_length=16_000)]
+_Version = Annotated[int, Field(ge=1, strict=True)]
+
+
+class VersionedCommand(RequestModel):
+    expected_version: _Version
+
+
+# ---------------------------------------------------------------------- settings
+class SettingsUpdate(RequestModel):
+    business_unit_id: uuid.UUID
+    day_cutoff_hour: int = Field(
+        ge=0, le=6, strict=True, description="The WIB hour a business day starts (0-6)."
+    )
+
+
+class SettingsOut(BaseModel):
+    business_unit_id: uuid.UUID
+    day_cutoff_hour: int
+    business_date: date = Field(description="Today's business date in the unit.")
+
+
+# ---------------------------------------------------------------------- items
+class ItemCreate(RequestModel):
+    business_unit_id: uuid.UUID
+    code: _Code = Field(description="2-30 of A-Z, 0-9 and _, starting with a letter; PJ_ is reserved.")
+    name: _Line = Field(description="1-120 characters, one line.")
+    kind: Literal["BAHAN", "BAHAN_OLAHAN", "KEMASAN"]
+    base_unit: BaseUnitName
+    purchase_unit_name: _Line | None = Field(
+        default=None, description="1-20 characters, with purchase_factor."
+    )
+    purchase_factor: Quantity | None = Field(default=None, description="Base units in one purchase unit.")
+    min_stock: Quantity = "0"
+
+
+class ItemUpdate(RequestModel):
+    """Only the fields present change; code, kind and base unit never do."""
+
+    expected_version: _Version
+    name: _Line | None = None
+    min_stock: Quantity | None = None
+    purchase_unit_name: _Line | None = None
+    purchase_factor: Quantity | None = None
+    status: StatusName | None = None
+
+
+class ItemOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    code: str
+    name: str
+    kind: ItemKindName
+    base_unit: BaseUnitName
+    purchase_unit_name: str | None
+    purchase_factor: str | None
+    min_stock: str
+    status: StatusName
+    created_at: datetime
+    updated_at: datetime
+    version: int
+
+
+class ItemListOut(BaseModel):
+    items: list[ItemOut]
+
+
+# ---------------------------------------------------------------------- products
+class ProductCreate(RequestModel):
+    business_unit_id: uuid.UUID
+    code: _Code = Field(description="2-27 of A-Z, 0-9 and _, starting with a letter; PJ_ is reserved.")
+    name: _Line = Field(description="1-120 characters, one line.")
+    kind: ProductKindName
+    position: int = Field(default=0, ge=0, le=10_000, strict=True)
+
+
+class ProductUpdate(RequestModel):
+    expected_version: _Version
+    name: _Line | None = None
+    position: int | None = Field(default=None, ge=0, le=10_000, strict=True)
+    status: StatusName | None = None
+
+
+class ProductOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    code: str
+    name: str
+    kind: ProductKindName
+    stock_item_id: uuid.UUID | None = Field(description="The finished-goods item of a STOK product.")
+    position: int
+    status: StatusName
+    created_at: datetime
+    updated_at: datetime
+    version: int
+
+
+class ProductListOut(BaseModel):
+    items: list[ProductOut]
+
+
+# ---------------------------------------------------------------------- suppliers
+class SupplierCreate(RequestModel):
+    business_unit_id: uuid.UUID
+    name: _Line = Field(description="1-120 characters, one line.")
+    note: _Text | None = Field(default=None, description="At most 500 characters on 10 lines.")
+
+
+class SupplierUpdate(RequestModel):
+    expected_version: _Version
+    name: _Line | None = None
+    note: _Text | None = None
+    status: StatusName | None = None
+
+
+class SupplierOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    name: str
+    note: str | None
+    status: StatusName
+    created_at: datetime
+    updated_at: datetime
+    version: int
+
+
+class SupplierListOut(BaseModel):
+    items: list[SupplierOut]
+
+
+# ---------------------------------------------------------------------- channels
+class ChannelCreate(RequestModel):
+    business_unit_id: uuid.UUID
+    code: _Code = Field(description="2-30 of A-Z, 0-9 and _, starting with a letter.")
+    name: _Line = Field(description="1-120 characters, one line.")
+    kind: ChannelKindName
+
+
+class ChannelUpdate(RequestModel):
+    expected_version: _Version
+    name: _Line | None = None
+    status: StatusName | None = None
+
+
+class ChannelOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    code: str
+    name: str
+    kind: ChannelKindName
+    status: StatusName
+    fee_percent: str = Field(description='The platform fee of the newest version, e.g. "20.00".')
+    fee_version: int
+    created_at: datetime
+    updated_at: datetime
+    version: int
+
+
+class ChannelListOut(BaseModel):
+    items: list[ChannelOut]
+
+
+class FeeCreate(RequestModel):
+    fee_percent: Percent = Field(description="0-50; a LANGSUNG channel takes 0 only.")
+
+
+class FeeOut(BaseModel):
+    id: uuid.UUID
+    channel_id: uuid.UUID
+    version_number: int
+    fee_percent: str
+    created_at: datetime
+
+
+class PromoCreate(RequestModel):
+    promo_percent: int = Field(ge=1, le=90, strict=True)
+    starts_on: date = Field(description="No earlier than the unit's business date.")
+    ends_on: date = Field(description="At most 92 days after starts_on.")
+
+
+class PromoOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    channel_id: uuid.UUID
+    promo_percent: int
+    starts_on: date
+    ends_on: date
+    status: PromoStatusName
+    created_at: datetime
+    ended_at: datetime | None
+
+
+class PromoListOut(BaseModel):
+    items: list[PromoOut]
+
+
+# ---------------------------------------------------------------------- discount policy
+class DiscountPolicyCreate(RequestModel):
+    business_unit_id: uuid.UUID
+    max_manual_percent: int = Field(ge=0, le=100, strict=True)
+
+
+class DiscountPolicyOut(BaseModel):
+    business_unit_id: uuid.UUID
+    max_manual_percent: int
+    version_number: int | None = Field(description="null: the default 10, never published.")
+    created_at: datetime | None
+
+
+# ---------------------------------------------------------------------- prices
+class ChannelPriceIn(RequestModel):
+    channel_id: uuid.UUID
+    price: Money
+
+
+class OptionAddOnIn(RequestModel):
+    option_code: _Code
+    add_on: Money
+
+
+class PriceCreate(RequestModel):
+    base_price: Money = Field(description="1-10000000 rupiah.")
+    channel_prices: list[ChannelPriceIn] = Field(default_factory=list, max_length=20)
+    option_add_ons: list[OptionAddOnIn] = Field(default_factory=list, max_length=96)
+
+
+class ChannelPriceOut(BaseModel):
+    channel_id: uuid.UUID
+    price: str
+
+
+class OptionAddOnOut(BaseModel):
+    option_code: str
+    add_on: str
+
+
+class PriceOut(BaseModel):
+    id: uuid.UUID
+    product_id: uuid.UUID
+    version_number: int
+    base_price: str
+    currency_code: Literal["IDR"]
+    channel_prices: list[ChannelPriceOut]
+    option_add_ons: list[OptionAddOnOut]
+    created_at: datetime
+
+
+class PriceListOut(BaseModel):
+    items: list[PriceOut]

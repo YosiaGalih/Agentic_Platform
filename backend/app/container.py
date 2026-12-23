@@ -49,6 +49,10 @@ from app.domains.identity.authz import Authorizer
 from app.domains.identity.login import LoginService
 from app.domains.identity.oidc import OidcClient
 from app.domains.identity.sessions import SessionPolicy, SessionService
+from app.domains.kopi.catalog import CatalogService
+from app.domains.kopi.channels import ChannelService
+from app.domains.kopi.prices import PriceService
+from app.domains.kopi.settings import KopiSettingsService
 from app.domains.office.overview import OfficeOverviewService
 from app.domains.stock.ideas import IdeaService
 from app.domains.stock.items import StockItemService
@@ -121,6 +125,10 @@ class Services:
     client_reports: ClientReportService
     client_task_links: ClientTaskLinkService
     client_drafts: ClientDraftService
+    kopi_settings: KopiSettingsService
+    kopi_catalog: CatalogService
+    kopi_channels: ChannelService
+    kopi_prices: PriceService
 
     @classmethod
     def build(
@@ -290,6 +298,12 @@ class Services:
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
             client_reports=ClientReportService(authorizer=authorizer, clock=clock),
+            kopi_settings=KopiSettingsService(authorizer=authorizer, clock=clock),
+            kopi_catalog=CatalogService(authorizer=authorizer, clock=clock),
+            kopi_channels=ChannelService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            kopi_prices=PriceService(authorizer=authorizer, clock=clock),
         )
 
     async def aclose(self) -> None:

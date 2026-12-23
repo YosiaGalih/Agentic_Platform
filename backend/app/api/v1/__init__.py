@@ -22,6 +22,7 @@ from app.api.v1 import (
     clients,
     creative_projects,
     deliveries,
+    kopi_catalog,
     me,
     notifications,
     office,
@@ -68,6 +69,7 @@ for module in (
     client_files,
     client_task_links,
     client_drafts,
+    kopi_catalog,
 ):
     api_router.include_router(module.router)
 api_router.include_router(client_payments.receipts_router)

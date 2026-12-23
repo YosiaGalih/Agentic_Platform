@@ -1863,6 +1863,219 @@
         "title": "CashFlowTotalsOut",
         "type": "object"
       },
+      "ChannelCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "code": {
+            "description": "2-30 of A-Z, 0-9 and _, starting with a letter.",
+            "maxLength": 64,
+            "title": "Code",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "LANGSUNG",
+              "MARKETPLACE"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "description": "1-120 characters, one line.",
+            "maxLength": 1000,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "code",
+          "name",
+          "kind"
+        ],
+        "title": "ChannelCreate",
+        "type": "object"
+      },
+      "ChannelListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChannelOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ChannelListOut",
+        "type": "object"
+      },
+      "ChannelOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "fee_percent": {
+            "description": "The platform fee of the newest version, e.g. \"20.00\".",
+            "title": "Fee Percent",
+            "type": "string"
+          },
+          "fee_version": {
+            "title": "Fee Version",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "LANGSUNG",
+              "MARKETPLACE"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "ARCHIVED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "code",
+          "name",
+          "kind",
+          "status",
+          "fee_percent",
+          "fee_version",
+          "created_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "ChannelOut",
+        "type": "object"
+      },
+      "ChannelPriceIn": {
+        "additionalProperties": false,
+        "properties": {
+          "channel_id": {
+            "format": "uuid",
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "price": {
+            "description": "Whole rupiah as a string, e.g. \"25000\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Price",
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel_id",
+          "price"
+        ],
+        "title": "ChannelPriceIn",
+        "type": "object"
+      },
+      "ChannelPriceOut": {
+        "properties": {
+          "channel_id": {
+            "format": "uuid",
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "price": {
+            "title": "Price",
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel_id",
+          "price"
+        ],
+        "title": "ChannelPriceOut",
+        "type": "object"
+      },
+      "ChannelUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ACTIVE",
+                  "ARCHIVED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "ChannelUpdate",
+        "type": "object"
+      },
       "ClientCardsOut": {
         "description": "Client Services counts; a card is null for a reader without the permission that acts on it.",
         "properties": {
@@ -3184,6 +3397,73 @@
         "title": "DeliveryLinkPageOut",
         "type": "object"
       },
+      "DiscountPolicyCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "max_manual_percent": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Max Manual Percent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "max_manual_percent"
+        ],
+        "title": "DiscountPolicyCreate",
+        "type": "object"
+      },
+      "DiscountPolicyOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "max_manual_percent": {
+            "title": "Max Manual Percent",
+            "type": "integer"
+          },
+          "version_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: the default 10, never published.",
+            "title": "Version Number"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "max_manual_percent",
+          "version_number",
+          "created_at"
+        ],
+        "title": "DiscountPolicyOut",
+        "type": "object"
+      },
       "DocumentFileOut": {
         "description": "A proof sent in by a person: private, scanned by the media worker, never rendered.",
         "properties": {
@@ -3532,6 +3812,58 @@
           "next_cursor"
         ],
         "title": "DocumentProfilePageOut",
+        "type": "object"
+      },
+      "FeeCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "fee_percent": {
+            "description": "0-50; a LANGSUNG channel takes 0 only.",
+            "pattern": "^(0|[1-9][0-9]?)(\\.[0-9]{1,2})?$",
+            "title": "Fee Percent",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fee_percent"
+        ],
+        "title": "FeeCreate",
+        "type": "object"
+      },
+      "FeeOut": {
+        "properties": {
+          "channel_id": {
+            "format": "uuid",
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "fee_percent": {
+            "title": "Fee Percent",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "channel_id",
+          "version_number",
+          "fee_percent",
+          "created_at"
+        ],
+        "title": "FeeOut",
         "type": "object"
       },
       "FillIn": {
@@ -3907,6 +4239,292 @@
           "reason"
         ],
         "title": "InvoiceVoid",
+        "type": "object"
+      },
+      "ItemCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "base_unit": {
+            "enum": [
+              "GRAM",
+              "ML",
+              "PCS"
+            ],
+            "title": "Base Unit",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "code": {
+            "description": "2-30 of A-Z, 0-9 and _, starting with a letter; PJ_ is reserved.",
+            "maxLength": 64,
+            "title": "Code",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "BAHAN",
+              "BAHAN_OLAHAN",
+              "KEMASAN"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "min_stock": {
+            "default": "0",
+            "description": "Base units with at most 3 decimals, e.g. \"150\" or \"0.5\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})(\\.[0-9]{1,3})?$",
+            "title": "Min Stock",
+            "type": "string"
+          },
+          "name": {
+            "description": "1-120 characters, one line.",
+            "maxLength": 1000,
+            "title": "Name",
+            "type": "string"
+          },
+          "purchase_factor": {
+            "anyOf": [
+              {
+                "description": "Base units with at most 3 decimals, e.g. \"150\" or \"0.5\".",
+                "pattern": "^(0|[1-9][0-9]{0,10})(\\.[0-9]{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Base units in one purchase unit.",
+            "title": "Purchase Factor"
+          },
+          "purchase_unit_name": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "1-20 characters, with purchase_factor.",
+            "title": "Purchase Unit Name"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "code",
+          "name",
+          "kind",
+          "base_unit"
+        ],
+        "title": "ItemCreate",
+        "type": "object"
+      },
+      "ItemListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ItemListOut",
+        "type": "object"
+      },
+      "ItemOut": {
+        "properties": {
+          "base_unit": {
+            "enum": [
+              "GRAM",
+              "ML",
+              "PCS"
+            ],
+            "title": "Base Unit",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "BAHAN",
+              "BAHAN_OLAHAN",
+              "KEMASAN",
+              "PRODUK_JADI"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "min_stock": {
+            "title": "Min Stock",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "purchase_factor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Factor"
+          },
+          "purchase_unit_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Unit Name"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "ARCHIVED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "code",
+          "name",
+          "kind",
+          "base_unit",
+          "purchase_unit_name",
+          "purchase_factor",
+          "min_stock",
+          "status",
+          "created_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "ItemOut",
+        "type": "object"
+      },
+      "ItemUpdate": {
+        "additionalProperties": false,
+        "description": "Only the fields present change; code, kind and base unit never do.",
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "min_stock": {
+            "anyOf": [
+              {
+                "description": "Base units with at most 3 decimals, e.g. \"150\" or \"0.5\".",
+                "pattern": "^(0|[1-9][0-9]{0,10})(\\.[0-9]{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Stock"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "purchase_factor": {
+            "anyOf": [
+              {
+                "description": "Base units with at most 3 decimals, e.g. \"150\" or \"0.5\".",
+                "pattern": "^(0|[1-9][0-9]{0,10})(\\.[0-9]{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Factor"
+          },
+          "purchase_unit_name": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Unit Name"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ACTIVE",
+                  "ARCHIVED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "ItemUpdate",
         "type": "object"
       },
       "MarkedCount": {
@@ -4552,6 +5170,46 @@
           "agents"
         ],
         "title": "OfficeOverviewOut",
+        "type": "object"
+      },
+      "OptionAddOnIn": {
+        "additionalProperties": false,
+        "properties": {
+          "add_on": {
+            "description": "Whole rupiah as a string, e.g. \"25000\".",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Add On",
+            "type": "string"
+          },
+          "option_code": {
+            "maxLength": 64,
+            "title": "Option Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "option_code",
+          "add_on"
+        ],
+        "title": "OptionAddOnIn",
+        "type": "object"
+      },
+      "OptionAddOnOut": {
+        "properties": {
+          "add_on": {
+            "title": "Add On",
+            "type": "string"
+          },
+          "option_code": {
+            "title": "Option Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "option_code",
+          "add_on"
+        ],
+        "title": "OptionAddOnOut",
         "type": "object"
       },
       "OriginalUrlIn": {
@@ -5410,6 +6068,312 @@
         "title": "PreviewRetry",
         "type": "object"
       },
+      "PriceCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "base_price": {
+            "description": "1-10000000 rupiah.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Base Price",
+            "type": "string"
+          },
+          "channel_prices": {
+            "items": {
+              "$ref": "#/components/schemas/ChannelPriceIn"
+            },
+            "maxItems": 20,
+            "title": "Channel Prices",
+            "type": "array"
+          },
+          "option_add_ons": {
+            "items": {
+              "$ref": "#/components/schemas/OptionAddOnIn"
+            },
+            "maxItems": 96,
+            "title": "Option Add Ons",
+            "type": "array"
+          }
+        },
+        "required": [
+          "base_price"
+        ],
+        "title": "PriceCreate",
+        "type": "object"
+      },
+      "PriceListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PriceOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PriceListOut",
+        "type": "object"
+      },
+      "PriceOut": {
+        "properties": {
+          "base_price": {
+            "title": "Base Price",
+            "type": "string"
+          },
+          "channel_prices": {
+            "items": {
+              "$ref": "#/components/schemas/ChannelPriceOut"
+            },
+            "title": "Channel Prices",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "currency_code": {
+            "const": "IDR",
+            "title": "Currency Code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "option_add_ons": {
+            "items": {
+              "$ref": "#/components/schemas/OptionAddOnOut"
+            },
+            "title": "Option Add Ons",
+            "type": "array"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "product_id",
+          "version_number",
+          "base_price",
+          "currency_code",
+          "channel_prices",
+          "option_add_ons",
+          "created_at"
+        ],
+        "title": "PriceOut",
+        "type": "object"
+      },
+      "ProductCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "code": {
+            "description": "2-27 of A-Z, 0-9 and _, starting with a letter; PJ_ is reserved.",
+            "maxLength": 64,
+            "title": "Code",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "RACIK",
+              "STOK"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "description": "1-120 characters, one line.",
+            "maxLength": 1000,
+            "title": "Name",
+            "type": "string"
+          },
+          "position": {
+            "default": 0,
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Position",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "code",
+          "name",
+          "kind"
+        ],
+        "title": "ProductCreate",
+        "type": "object"
+      },
+      "ProductListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProductOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ProductListOut",
+        "type": "object"
+      },
+      "ProductOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "RACIK",
+              "STOK"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "ARCHIVED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "stock_item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The finished-goods item of a STOK product.",
+            "title": "Stock Item Id"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "code",
+          "name",
+          "kind",
+          "stock_item_id",
+          "position",
+          "status",
+          "created_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "ProductOut",
+        "type": "object"
+      },
+      "ProductUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ACTIVE",
+                  "ARCHIVED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "ProductUpdate",
+        "type": "object"
+      },
       "ProjectCancel": {
         "additionalProperties": false,
         "properties": {
@@ -5950,6 +6914,123 @@
           "version"
         ],
         "title": "ProjectVideoOut",
+        "type": "object"
+      },
+      "PromoCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "ends_on": {
+            "description": "At most 92 days after starts_on.",
+            "format": "date",
+            "title": "Ends On",
+            "type": "string"
+          },
+          "promo_percent": {
+            "maximum": 90.0,
+            "minimum": 1.0,
+            "title": "Promo Percent",
+            "type": "integer"
+          },
+          "starts_on": {
+            "description": "No earlier than the unit's business date.",
+            "format": "date",
+            "title": "Starts On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "promo_percent",
+          "starts_on",
+          "ends_on"
+        ],
+        "title": "PromoCreate",
+        "type": "object"
+      },
+      "PromoListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PromoOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PromoListOut",
+        "type": "object"
+      },
+      "PromoOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "channel_id": {
+            "format": "uuid",
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "ends_on": {
+            "format": "date",
+            "title": "Ends On",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "promo_percent": {
+            "title": "Promo Percent",
+            "type": "integer"
+          },
+          "starts_on": {
+            "format": "date",
+            "title": "Starts On",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "ENDED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "channel_id",
+          "promo_percent",
+          "starts_on",
+          "ends_on",
+          "status",
+          "created_at",
+          "ended_at"
+        ],
+        "title": "PromoOut",
         "type": "object"
       },
       "ProofRefOut": {
@@ -10671,6 +11752,55 @@
         "title": "SessionOut",
         "type": "object"
       },
+      "SettingsOut": {
+        "properties": {
+          "business_date": {
+            "description": "Today's business date in the unit.",
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "day_cutoff_hour": {
+            "title": "Day Cutoff Hour",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "day_cutoff_hour",
+          "business_date"
+        ],
+        "title": "SettingsOut",
+        "type": "object"
+      },
+      "SettingsUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "day_cutoff_hour": {
+            "description": "The WIB hour a business day starts (0-6).",
+            "maximum": 6.0,
+            "minimum": 0.0,
+            "title": "Day Cutoff Hour",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "day_cutoff_hour"
+        ],
+        "title": "SettingsUpdate",
+        "type": "object"
+      },
       "SignedUrlOut": {
         "description": "A signed GET URL for one file: anyone holding it can fetch the file until ``expires_at`` (5 minutes).\nUse it at once; do not store, log or share it.",
         "properties": {
@@ -13712,6 +14842,174 @@
           "status"
         ],
         "title": "StudioProjectRefOut",
+        "type": "object"
+      },
+      "SupplierCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "1-120 characters, one line.",
+            "maxLength": 1000,
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 500 characters on 10 lines.",
+            "title": "Note"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "name"
+        ],
+        "title": "SupplierCreate",
+        "type": "object"
+      },
+      "SupplierListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SupplierOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "SupplierListOut",
+        "type": "object"
+      },
+      "SupplierOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "ARCHIVED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "name",
+          "note",
+          "status",
+          "created_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "SupplierOut",
+        "type": "object"
+      },
+      "SupplierUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ACTIVE",
+                  "ARCHIVED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "SupplierUpdate",
         "type": "object"
       },
       "TaskCreate": {
@@ -23238,6 +24536,1139 @@
         "summary": "Redeem Delivery",
         "tags": [
           "deliveries"
+        ]
+      }
+    },
+    "/api/v1/kopi/channel-promos/{promo_id}/end": {
+      "post": {
+        "description": "Step-up. Ending an ended promo changes nothing.",
+        "operationId": "end_promo_api_v1_kopi_channel_promos__promo_id__end_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "promo_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Promo Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "End Promo",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/channels": {
+      "get": {
+        "description": "Each channel with its current platform fee.",
+        "operationId": "list_channels_api_v1_kopi_channels_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "ACTIVE",
+                    "ARCHIVED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Channels",
+        "tags": [
+          "kopi"
+        ]
+      },
+      "post": {
+        "description": "Starts with fee version 1 at 0 %.",
+        "operationId": "create_channel_api_v1_kopi_channels_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Channel",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/channels/{channel_id}": {
+      "patch": {
+        "operationId": "update_channel_api_v1_kopi_channels__channel_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Channel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Channel",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/channels/{channel_id}/fees": {
+      "post": {
+        "description": "A new fee version; 400 ``FEE_NOT_ALLOWED`` for a non-zero fee on a ``LANGSUNG`` channel.",
+        "operationId": "publish_fee_api_v1_kopi_channels__channel_id__fees_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Channel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeeCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Publish Fee",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/channels/{channel_id}/promos": {
+      "get": {
+        "description": "Latest start first.",
+        "operationId": "list_promos_api_v1_kopi_channels__channel_id__promos_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Channel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromoListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Promos",
+        "tags": [
+          "kopi"
+        ]
+      },
+      "post": {
+        "description": "Step-up. 409 ``PROMO_OVERLAP`` when another active promo of the channel covers part of the period.",
+        "operationId": "publish_promo_api_v1_kopi_channels__channel_id__promos_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Channel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromoCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Publish Promo",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/discount-policy": {
+      "get": {
+        "description": "The highest manual discount without another person's approval (10 until one is published).",
+        "operationId": "get_discount_policy_api_v1_kopi_discount_policy_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Unit Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscountPolicyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Discount Policy",
+        "tags": [
+          "kopi"
+        ]
+      },
+      "post": {
+        "operationId": "publish_discount_policy_api_v1_kopi_discount_policy_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscountPolicyCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscountPolicyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Publish Discount Policy",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/items": {
+      "get": {
+        "description": "By code. Stock levels are read from the inventory routes.",
+        "operationId": "list_items_api_v1_kopi_items_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "BAHAN",
+                    "BAHAN_OLAHAN",
+                    "KEMASAN",
+                    "PRODUK_JADI"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "ACTIVE",
+                    "ARCHIVED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Items",
+        "tags": [
+          "kopi"
+        ]
+      },
+      "post": {
+        "description": "409 ``CODE_TAKEN``; 400 ``CODE_RESERVED`` for ``PJ_`` codes; 409 ``NOT_A_KOPI_UNIT``.",
+        "operationId": "create_item_api_v1_kopi_items_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Item",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/items/{item_id}": {
+      "patch": {
+        "description": "409 ``ITEM_IN_USE`` when archiving an item an active recipe uses; 409 ``VERSION_CONFLICT``.",
+        "operationId": "update_item_api_v1_kopi_items__item_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Item",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/products": {
+      "get": {
+        "description": "By position, then code.",
+        "operationId": "list_products_api_v1_kopi_products_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "ACTIVE",
+                    "ARCHIVED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Products",
+        "tags": [
+          "kopi"
+        ]
+      },
+      "post": {
+        "description": "A ``STOK`` product also makes its finished-goods item ``PJ_<code>``.",
+        "operationId": "create_product_api_v1_kopi_products_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Product",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/products/{product_id}": {
+      "patch": {
+        "operationId": "update_product_api_v1_kopi_products__product_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Product Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Product",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/products/{product_id}/prices": {
+      "get": {
+        "description": "Newest version first; the first one is the price.",
+        "operationId": "list_prices_api_v1_kopi_products__product_id__prices_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Product Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Prices",
+        "tags": [
+          "kopi"
+        ]
+      },
+      "post": {
+        "description": "A new price version. 400 ``UNKNOWN_OPTION_CODE`` for an add-on the product's recipe lacks.",
+        "operationId": "publish_price_api_v1_kopi_products__product_id__prices_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Product Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PriceCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Publish Price",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/settings": {
+      "get": {
+        "description": "The cut-off hour and today's business date in the unit.",
+        "operationId": "get_settings_api_v1_kopi_settings_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Unit Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Settings",
+        "tags": [
+          "kopi"
+        ]
+      },
+      "put": {
+        "operationId": "update_settings_api_v1_kopi_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Settings",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/suppliers": {
+      "get": {
+        "operationId": "list_suppliers_api_v1_kopi_suppliers_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "ACTIVE",
+                    "ARCHIVED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Suppliers",
+        "tags": [
+          "kopi"
+        ]
+      },
+      "post": {
+        "operationId": "create_supplier_api_v1_kopi_suppliers_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Supplier",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/suppliers/{supplier_id}": {
+      "patch": {
+        "operationId": "update_supplier_api_v1_kopi_suppliers__supplier_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "supplier_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Supplier Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Supplier",
+        "tags": [
+          "kopi"
         ]
       }
     },
