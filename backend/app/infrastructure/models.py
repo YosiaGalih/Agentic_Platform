@@ -1901,6 +1901,77 @@ class KopiOrderCounter(Base):
     last_value: Mapped[int] = mapped_column(Integer)
 
 
+class KopiPayment(Base):
+    """Money received for an order; reversed (``DIBALIK``), never edited (migration 0007)."""
+
+    __tablename__ = "kopi_payments"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    order_id: Mapped[uuid.UUID] = _uuid()
+    business_date: Mapped[date] = mapped_column(Date)
+    method: Mapped[str] = mapped_column(String(11))
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    currency_code: Mapped[str] = mapped_column(CHAR(3))
+    reference: Mapped[str | None] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(8))
+    reversed_by: Mapped[uuid.UUID | None] = _uuid()
+    reversed_at: Mapped[datetime | None] = _ts()
+    reverse_reason: Mapped[str | None] = mapped_column(String(200))
+    recorded_by: Mapped[uuid.UUID] = _uuid()
+    recorded_at: Mapped[datetime] = _ts()
+    idempotency_key: Mapped[str] = mapped_column(String(100))
+    request_fingerprint: Mapped[str] = mapped_column(CHAR(64))
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class KopiRefund(Base):
+    """Money given back for an order, approved before it leaves (migration 0007)."""
+
+    __tablename__ = "kopi_refunds"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    order_id: Mapped[uuid.UUID] = _uuid()
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    currency_code: Mapped[str] = mapped_column(CHAR(3))
+    method: Mapped[str] = mapped_column(String(11))
+    reason: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(9))
+    requested_by: Mapped[uuid.UUID] = _uuid()
+    requested_at: Mapped[datetime] = _ts()
+    decided_by: Mapped[uuid.UUID | None] = _uuid()
+    decided_at: Mapped[datetime | None] = _ts()
+    decision_reason: Mapped[str | None] = mapped_column(String(200))
+    step_up_at: Mapped[datetime | None] = _ts()
+    own_request: Mapped[bool] = mapped_column(Boolean)
+    completed_by: Mapped[uuid.UUID | None] = _uuid()
+    completed_at: Mapped[datetime | None] = _ts()
+    completed_business_date: Mapped[date | None] = mapped_column(Date)
+    reference: Mapped[str | None] = mapped_column(String(64))
+    cancelled_by: Mapped[uuid.UUID | None] = _uuid()
+    cancelled_at: Mapped[datetime | None] = _ts()
+    cancel_reason: Mapped[str | None] = mapped_column(String(200))
+    idempotency_key: Mapped[str] = mapped_column(String(100))
+    request_fingerprint: Mapped[str] = mapped_column(CHAR(64))
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class KopiRefundTransition(Base):
+    __tablename__ = "kopi_refund_transitions"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    refund_id: Mapped[uuid.UUID] = _uuid()
+    from_status: Mapped[str | None] = mapped_column(String(9))
+    to_status: Mapped[str] = mapped_column(String(9))
+    actor_id: Mapped[uuid.UUID] = _uuid()
+    reason: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = _ts()
+
+
 __all__ = [
     "SCHEMA",
     "AgentControl",
@@ -1959,6 +2030,7 @@ __all__ = [
     "KopiOrderLine",
     "KopiOrderLineOption",
     "KopiOrderTransition",
+    "KopiPayment",
     "KopiProduct",
     "KopiProductChannelPrice",
     "KopiProductPrice",
@@ -1967,6 +2039,8 @@ __all__ = [
     "KopiPurchaseReceiptLine",
     "KopiRecipe",
     "KopiRecipeLine",
+    "KopiRefund",
+    "KopiRefundTransition",
     "KopiSettings",
     "KopiStockBalance",
     "KopiStockCount",

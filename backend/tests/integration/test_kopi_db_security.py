@@ -11,6 +11,9 @@ roles: ``kbt_test_app`` (API), ``kbt_test_media`` and ``kbt_test_agent_worker``.
 * Orders (Task 8): lines and their options change only while the order is a draft; an order is numbered and
   priced once, at confirmation, and moves only along its state machine; ``pay_later`` and the customer of a
   confirmed order change only when it is finished; transitions and discount decisions are appended.
+* Money (Task 10): a payment keeps its amount, method, order and date, is reversed once and never removed;
+  QRIS and transfer payments name a reference; a refund keeps its amount, is decided once and moves only along
+  its state machine; a paid-out transfer refund names its reference; refund transitions are appended.
 """
 
 from __future__ import annotations
@@ -65,6 +68,9 @@ KOPI_TABLES = (
     "kopi_order_transitions",
     "kopi_discount_approvals",
     "kopi_order_counters",
+    "kopi_payments",
+    "kopi_refunds",
+    "kopi_refund_transitions",
 )
 Denied = asyncpg.exceptions.InsufficientPrivilegeError
 CheckFailed = asyncpg.exceptions.CheckViolationError
@@ -578,6 +584,58 @@ async def _seed_order(admin: asyncpg.Connection, ids: dict[str, uuid.UUID], user
     await _insert(
         admin, "kopi_order_counters", {"business_unit_id": unit, "business_date": DAY, "last_value": 1}
     )
+    payment, refund = _payment(ids, user), _refund(ids, user)
+    ids["payment"], ids["refund"], ids["refund_transition"] = payment["id"], refund["id"], uuid.uuid4()
+    await _insert(admin, "kopi_payments", payment)
+    await _insert(admin, "kopi_refunds", refund)
+    await _insert(
+        admin,
+        "kopi_refund_transitions",
+        {
+            "id": ids["refund_transition"],
+            "business_unit_id": unit,
+            "refund_id": refund["id"],
+            "to_status": "REQUESTED",
+            "actor_id": user,
+            "created_at": "now",
+        },
+    )
+
+
+def _payment(ids: dict[str, uuid.UUID], user: uuid.UUID, **fields: Any) -> dict[str, Any]:
+    return {
+        "id": uuid.uuid4(),
+        "business_unit_id": ids["unit"],
+        "order_id": ids["order"],
+        "business_date": DAY,
+        "method": "TUNAI",
+        "amount": Decimal("50000"),
+        "status": "TERCATAT",
+        "recorded_by": user,
+        "recorded_at": "now",
+        "idempotency_key": f"pay-{uuid.uuid4()}",
+        "request_fingerprint": HASH,
+        "updated_at": "now",
+        **fields,
+    }
+
+
+def _refund(ids: dict[str, uuid.UUID], user: uuid.UUID, **fields: Any) -> dict[str, Any]:
+    return {
+        "id": uuid.uuid4(),
+        "business_unit_id": ids["unit"],
+        "order_id": ids["order"],
+        "amount": Decimal("10000"),
+        "method": "TUNAI",
+        "reason": "Kopi tumpah",
+        "status": "REQUESTED",
+        "requested_by": user,
+        "requested_at": "now",
+        "idempotency_key": f"refund-{uuid.uuid4()}",
+        "request_fingerprint": HASH,
+        "updated_at": "now",
+        **fields,
+    }
 
 
 def _order(ids: dict[str, uuid.UUID], user: uuid.UUID, **fields: Any) -> dict[str, Any]:
@@ -1399,6 +1457,7 @@ async def test_pay_later_and_the_customer_change_only_when_a_confirmed_order_is_
     [
         ("kopi_order_transitions", "reason = 'x'", "transition"),
         ("kopi_discount_approvals", "decision = 'REJECTED', reason = 'x'", "discount_approval"),
+        ("kopi_refund_transitions", "reason = 'x'", "refund_transition"),
     ],
 )
 async def test_order_transitions_and_discount_decisions_are_appended(
@@ -1505,3 +1564,145 @@ async def test_api_starts_orders_customers_and_counters_as_new(
             "kopi_order_counters",
             {"business_unit_id": mine["unit"], "business_date": DAY + timedelta(days=1), "last_value": 1},
         )
+
+
+# --- money (Task 10)
+
+REVERSE_PAYMENT = (
+    "UPDATE app.kopi_payments SET status = 'DIBALIK', reversed_by = $2, reversed_at = now(), "
+    "reverse_reason = 'Salah catat', version = version + 1 WHERE id = $1"
+)
+APPROVE_REFUND = (
+    "UPDATE app.kopi_refunds SET status = 'APPROVED', decided_by = $2, decided_at = now(), "
+    "step_up_at = now(), version = version + 1 WHERE id = $1"
+)
+
+
+async def test_a_payment_keeps_its_amount_and_is_reversed_once(
+    app_db: asyncpg.Connection, admin_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, user = seeded["mine"], seeded["user"]
+    for change in ("amount = 1", "method = 'QRIS', reference = 'QR-1'", "business_date = business_date + 1"):
+        with pytest.raises(Denied, match="keeps its amount"):
+            await admin_db.execute(f"UPDATE app.kopi_payments SET {change} WHERE id = $1", mine["payment"])
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"])
+        with pytest.raises(Denied):  # no grant on the amount
+            await app_db.execute("UPDATE app.kopi_payments SET amount = 1 WHERE id = $1", mine["payment"])
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"])
+        await app_db.execute(REVERSE_PAYMENT, mine["payment"], user)
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"])
+        with pytest.raises(Denied, match="reversed once"):
+            await app_db.execute(
+                "UPDATE app.kopi_payments SET status = 'TERCATAT', reversed_by = NULL, reversed_at = NULL, "
+                "reverse_reason = NULL WHERE id = $1",
+                mine["payment"],
+            )
+    with pytest.raises(Denied, match="never removed"):
+        await admin_db.execute("DELETE FROM app.kopi_payments WHERE id = $1", mine["payment"])
+
+
+async def test_qris_and_transfer_payments_name_a_reference(
+    admin_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, user = seeded["mine"], seeded["user"]
+    for method in ("QRIS", "TRANSFER"):
+        with pytest.raises(CheckFailed):
+            await _insert(admin_db, "kopi_payments", _payment(mine, user, method=method))
+        await _insert(admin_db, "kopi_payments", _payment(mine, user, method=method, reference="REF-1"))
+    for amount in (Decimal("0"), Decimal("1.5")):
+        with pytest.raises(CheckFailed):
+            await _insert(admin_db, "kopi_payments", _payment(mine, user, amount=amount))
+
+
+async def test_a_refund_keeps_its_amount_and_moves_along_its_machine(
+    app_db: asyncpg.Connection, admin_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, user = seeded["mine"], seeded["user"]
+    with pytest.raises(Denied, match="keeps its amount"):
+        await admin_db.execute("UPDATE app.kopi_refunds SET amount = 1 WHERE id = $1", mine["refund"])
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"])
+        with pytest.raises(Denied, match="state machine"):  # the money never leaves unapproved
+            await app_db.execute(
+                "UPDATE app.kopi_refunds SET status = 'COMPLETED', completed_by = $2, completed_at = now(), "
+                "completed_business_date = $3 WHERE id = $1",
+                mine["refund"],
+                user,
+                DAY,
+            )
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"])
+        await app_db.execute(APPROVE_REFUND, mine["refund"], user)
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"])
+        with pytest.raises(Denied, match="decided once"):
+            await app_db.execute(
+                "UPDATE app.kopi_refunds SET decided_by = $2 WHERE id = $1", mine["refund"], uuid.uuid4()
+            )
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"])
+        with pytest.raises(Denied, match="state machine"):
+            await app_db.execute(
+                "UPDATE app.kopi_refunds SET status = 'REQUESTED' WHERE id = $1", mine["refund"]
+            )
+    with pytest.raises(Denied, match="never removed"):
+        await admin_db.execute("DELETE FROM app.kopi_refunds WHERE id = $1", mine["refund"])
+
+
+async def test_a_paid_out_transfer_refund_names_its_reference(
+    admin_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, user = seeded["mine"], seeded["user"]
+    refund = _refund(mine, user, method="TRANSFER")
+    await _insert(admin_db, "kopi_refunds", refund)
+    await admin_db.execute(APPROVE_REFUND, refund["id"], user)
+    complete = (
+        "UPDATE app.kopi_refunds SET status = 'COMPLETED', completed_by = $2, completed_at = now(), "
+        "completed_business_date = $3{reference} WHERE id = $1"
+    )
+    with pytest.raises(CheckFailed):
+        await admin_db.execute(complete.format(reference=""), refund["id"], user, DAY)
+    await admin_db.execute(complete.format(reference=", reference = 'TRF-9'"), refund["id"], user, DAY)
+    with pytest.raises(CheckFailed):  # a rejection names its reason
+        await _insert(
+            admin_db,
+            "kopi_refunds",
+            _refund(mine, user, status="REJECTED", decided_by=user, decided_at="now", step_up_at="now"),
+        )
+
+
+async def test_money_never_names_an_order_of_another_unit(
+    admin_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, other, user = seeded["mine"], seeded["other"], seeded["user"]
+    with pytest.raises(ForeignKeyFailed):
+        await _insert(admin_db, "kopi_payments", _payment(mine, user, order_id=other["order"]))
+    with pytest.raises(ForeignKeyFailed):
+        await _insert(admin_db, "kopi_refunds", _refund(mine, user, order_id=other["order"]))
+
+
+async def test_api_starts_payments_and_refunds_as_new(
+    app_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, user = seeded["mine"], seeded["user"]
+    for table, row in (
+        (
+            "kopi_payments",
+            _payment(mine, user, status="DIBALIK", reversed_by=user, reversed_at="now", reverse_reason="x"),
+        ),
+        (
+            "kopi_refunds",
+            _refund(mine, user, status="APPROVED", decided_by=user, decided_at="now", step_up_at="now"),
+        ),
+    ):
+        async with app_db.transaction():
+            await _in_unit(app_db, mine["unit"])
+            with pytest.raises(Denied):
+                await _insert(app_db, table, row)
+    async with app_db.transaction():
+        await _in_unit(app_db, mine["unit"])
+        await _insert(app_db, "kopi_payments", _payment(mine, user))
+        await _insert(app_db, "kopi_refunds", _refund(mine, user))

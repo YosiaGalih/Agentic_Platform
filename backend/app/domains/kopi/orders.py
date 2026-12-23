@@ -55,6 +55,7 @@ from app.domains.kopi.catalog import ProductKind, RecordStatus
 from app.domains.kopi.channels import ChannelKind, active_promo, current_fees, current_policy
 from app.domains.kopi.costing import CostingRejected, Discount, DiscountKind
 from app.domains.kopi.menu import active_sale_recipes, order_channel
+from app.domains.kopi.money import MoneyView, PaymentView, money_of, money_view, order_money, order_payments
 from app.domains.kopi.numbering import next_order_number
 from app.domains.kopi.order_status import DRAFT_STATUSES, OrderStatus
 from app.domains.kopi.prices import ResolvedPrice, current_price
@@ -616,6 +617,8 @@ class OrderView:
     payload_hash: str | None
     stock_warnings: tuple[StockWarning, ...]
     discount_decision: DecisionView | None
+    money: MoneyView
+    payments: tuple[PaymentView, ...]
     created_by: uuid.UUID
     created_at: datetime
     confirmed_by: uuid.UUID | None
@@ -638,6 +641,7 @@ class OrderSummary:
     channel_id: uuid.UUID
     customer_id: uuid.UUID | None
     total: Decimal | None  # confirmed orders only
+    payment_status: str
     created_at: datetime
     version: int
 
@@ -852,6 +856,8 @@ async def order_view(
         payload_hash=digest,
         stock_warnings=warnings,
         discount_decision=await _decision(session, order, digest),
+        money=money_view(await money_of(session, order.id), order.status),
+        payments=await order_payments(session, order.id),
         created_by=order.created_by,
         created_at=order.created_at,
         confirmed_by=order.confirmed_by,
@@ -1113,9 +1119,13 @@ class OrderService:
             await order_customer(session, order.business_unit_id, customer_id)
         customer = customer_id if customer_id is not None else order.customer_id
         if channel.kind == ChannelKind.LANGSUNG and not pay_later:
-            received = Decimal(0)  # payments are recorded from Task 10 on
-            if order.total is None or received < order.total:
-                raise Conflict("The order is not paid yet.", code="UNPAID_ORDER")
+            money = await money_of(session, order.id)
+            if order.total is None or money.received < order.total:
+                raise Conflict(
+                    "The order is not paid yet.",
+                    code="UNPAID_ORDER",
+                    details={"remaining": [rupiah_text(money.remaining or Decimal(0))]},
+                )
         if pay_later and customer is None:
             raise ValidationFailed("A pay-later order names its customer.", code="PAY_LATER_NEEDS_CUSTOMER")
         now = self._clock.now()
@@ -1155,6 +1165,10 @@ class OrderService:
             raise _field("stock", "not_for_draft")
         if before is OrderStatus.DIKONFIRMASI and stock is None:
             raise _field("stock", "required")
+        if (await money_of(session, order.id)).received > 0:
+            raise Conflict(
+                "Reverse the payments of the order before cancelling it.", code="ORDER_HAS_PAYMENTS"
+            )
         now = self._clock.now()
         if stock is CancelStock.BELUM_DIBUAT:
             taken = (
@@ -1247,9 +1261,13 @@ class OrderService:
             )
             if status is not None:
                 statement = statement.where(KopiOrder.status == status.value)
-            for order in (
-                await session.execute(statement.order_by(KopiOrder.created_at.desc(), KopiOrder.id))
-            ).scalars():
+            orders = (
+                (await session.execute(statement.order_by(KopiOrder.created_at.desc(), KopiOrder.id)))
+                .scalars()
+                .all()
+            )
+            money = await order_money(session, [order.id for order in orders])
+            for order in orders:
                 summaries.append(
                     OrderSummary(
                         id=order.id,
@@ -1260,6 +1278,7 @@ class OrderService:
                         channel_id=order.channel_id,
                         customer_id=order.customer_id,
                         total=order.total,
+                        payment_status=money[order.id].status.value,
                         created_at=order.created_at,
                         version=order.version,
                     )

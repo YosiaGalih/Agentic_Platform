@@ -18,11 +18,15 @@ from pydantic import BaseModel, Field
 from app.api.v1.schemas import RequestModel
 
 MONEY_PATTERN = r"^(0|[1-9][0-9]{0,10})$"
+POSITIVE_MONEY_PATTERN = r"^[1-9][0-9]{0,10}$"
 QUANTITY_PATTERN = r"^(0|[1-9][0-9]{0,10})(\.[0-9]{1,3})?$"
 PERCENT_PATTERN = r"^(0|[1-9][0-9]?)(\.[0-9]{1,2})?$"
 DELTA_PATTERN = r"^-?(0|[1-9][0-9]{0,10})(\.[0-9]{1,3})?$"
 
 Money = Annotated[str, Field(pattern=MONEY_PATTERN, description='Whole rupiah as a string, e.g. "25000".')]
+PositiveMoney = Annotated[
+    str, Field(pattern=POSITIVE_MONEY_PATTERN, description='Whole rupiah above 0 as a string, e.g. "25000".')
+]
 Quantity = Annotated[
     str,
     Field(pattern=QUANTITY_PATTERN, description='Base units with at most 3 decimals, e.g. "150" or "0.5".'),
@@ -873,6 +877,8 @@ class OrderOut(BaseModel):
     payload_hash: str | None = Field(description="A draft's content hash, bound by a discount decision.")
     stock_warnings: list[StockWarningOut]
     discount_decision: DiscountDecisionOut | None
+    money: OrderMoneyOut
+    payments: list[KopiPaymentOut]
     created_by: uuid.UUID
     created_at: datetime
     confirmed_by: uuid.UUID | None
@@ -894,9 +900,109 @@ class OrderSummaryOut(BaseModel):
     channel_id: uuid.UUID
     customer_id: uuid.UUID | None
     total: str | None = Field(description="Confirmed orders only.")
+    payment_status: PaymentStatusName
     created_at: datetime
     version: int
 
 
 class OrderListOut(BaseModel):
     items: list[OrderSummaryOut]
+
+
+# ---------------------------------------------------------------------- payments and refunds (Task 10)
+PaymentMethodName = Literal["TUNAI", "QRIS", "TRANSFER", "MARKETPLACE"]
+PaymentStatusName = Literal["BELUM_BAYAR", "LUNAS", "REFUND_SEBAGIAN", "REFUND_PENUH"]
+PaymentRecordStatusName = Literal["TERCATAT", "DIBALIK"]
+RefundStatusName = Literal["REQUESTED", "APPROVED", "REJECTED", "COMPLETED", "CANCELLED"]
+
+
+class OrderMoneyOut(BaseModel):
+    received: str = Field(description="Sum of the order's payments that are not reversed.")
+    refunded: str = Field(description="Sum of the order's refunds that were paid out.")
+    remaining: str | None = Field(description="What is left to pay; confirmed and finished orders only.")
+    refundable: str = Field(description="What a new refund may still take.")
+    status: PaymentStatusName
+
+
+class KopiPaymentIn(RequestModel):
+    method: PaymentMethodName
+    amount: PositiveMoney
+    reference: str | None = Field(
+        default=None, max_length=256, description="Required for QRIS and TRANSFER; at most 64 characters."
+    )
+
+
+class KopiPaymentReverseIn(RequestModel):
+    reason: _Line
+
+
+class KopiPaymentOut(BaseModel):
+    id: uuid.UUID
+    order_id: uuid.UUID
+    business_date: date
+    method: PaymentMethodName
+    amount: str
+    reference: str | None
+    status: PaymentRecordStatusName
+    recorded_by: uuid.UUID
+    recorded_at: datetime
+    reversed_by: uuid.UUID | None
+    reversed_at: datetime | None
+    reverse_reason: str | None
+
+
+class KopiPaymentListOut(BaseModel):
+    payments: list[KopiPaymentOut]
+
+
+class KopiRefundIn(RequestModel):
+    amount: PositiveMoney
+    method: PaymentMethodName
+    reason: _Line
+
+
+class KopiRefundApproveIn(RequestModel):
+    pass
+
+
+class KopiRefundRejectIn(RequestModel):
+    reason: _Line | None = None
+
+
+class KopiRefundCompleteIn(RequestModel):
+    reference: str | None = Field(
+        default=None, max_length=256, description="The bank reference; required for a transfer refund."
+    )
+
+
+class KopiRefundCancelIn(RequestModel):
+    reason: _Line
+
+
+class KopiRefundOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    order_id: uuid.UUID
+    order_number: str | None
+    amount: str
+    method: PaymentMethodName
+    reason: str
+    status: RefundStatusName
+    requested_by: uuid.UUID
+    requested_at: datetime
+    decided_by: uuid.UUID | None
+    decided_at: datetime | None
+    decision_reason: str | None
+    own_request: bool = Field(description="The global Owner decided a refund they asked for themselves.")
+    completed_by: uuid.UUID | None
+    completed_at: datetime | None
+    completed_business_date: date | None
+    reference: str | None
+    cancelled_by: uuid.UUID | None
+    cancelled_at: datetime | None
+    cancel_reason: str | None
+    version: int
+
+
+class KopiRefundListOut(BaseModel):
+    refunds: list[KopiRefundOut]

@@ -21,6 +21,7 @@ from app.api.v1.kopi_schemas import (
     DiscountDecisionIn,
     DiscountDecisionOut,
     DiscountOut,
+    KopiPaymentOut,
     MenuGroupOut,
     MenuOptionOut,
     MenuOut,
@@ -32,6 +33,7 @@ from app.api.v1.kopi_schemas import (
     OrderFulfilIn,
     OrderLineOut,
     OrderListOut,
+    OrderMoneyOut,
     OrderOptionOut,
     OrderOut,
     OrderStatusName,
@@ -43,6 +45,7 @@ from app.api.v1.kopi_schemas import (
 from app.domains.clients.pricing import rupiah_text
 from app.domains.kopi.discounts import Decision
 from app.domains.kopi.menu import MenuView
+from app.domains.kopi.money import MoneyView, PaymentView
 from app.domains.kopi.order_status import OrderStatus
 from app.domains.kopi.orders import CancelStock, LineInput, OrderInput, OrderView, discount_input
 from app.domains.kopi.quantities import percent_text, quantity_text, value_text
@@ -95,6 +98,33 @@ def menu_out(menu: MenuView) -> MenuOut:
             )
             for product in menu.products
         ],
+    )
+
+
+def money_out(money: MoneyView) -> OrderMoneyOut:
+    return OrderMoneyOut(
+        received=rupiah_text(money.received),
+        refunded=rupiah_text(money.refunded),
+        remaining=_money(money.remaining),
+        refundable=rupiah_text(money.refundable),
+        status=money.status.value,
+    )
+
+
+def payment_out(payment: PaymentView) -> KopiPaymentOut:
+    return KopiPaymentOut(
+        id=payment.id,
+        order_id=payment.order_id,
+        business_date=payment.business_date,
+        method=payment.method,
+        amount=rupiah_text(payment.amount),
+        reference=payment.reference,
+        status=payment.status,
+        recorded_by=payment.recorded_by,
+        recorded_at=payment.recorded_at,
+        reversed_by=payment.reversed_by,
+        reversed_at=payment.reversed_at,
+        reverse_reason=payment.reverse_reason,
     )
 
 
@@ -182,6 +212,8 @@ def order_out(order: OrderView) -> OrderOut:
                 own_request=decision.own_request,
             )
         ),
+        money=money_out(order.money),
+        payments=[payment_out(payment) for payment in order.payments],
         created_by=order.created_by,
         created_at=order.created_at,
         confirmed_by=order.confirmed_by,
@@ -248,6 +280,7 @@ async def list_orders(
                 channel_id=order.channel_id,
                 customer_id=order.customer_id,
                 total=_money(order.total),
+                payment_status=order.payment_status,
                 created_at=order.created_at,
                 version=order.version,
             )

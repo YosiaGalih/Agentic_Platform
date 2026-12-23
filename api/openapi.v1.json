@@ -4773,6 +4773,190 @@
         "title": "ItemUpdate",
         "type": "object"
       },
+      "KopiPaymentIn": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "description": "Whole rupiah above 0 as a string, e.g. \"25000\".",
+            "pattern": "^[1-9][0-9]{0,10}$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "TUNAI",
+              "QRIS",
+              "TRANSFER",
+              "MARKETPLACE"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for QRIS and TRANSFER; at most 64 characters.",
+            "title": "Reference"
+          }
+        },
+        "required": [
+          "method",
+          "amount"
+        ],
+        "title": "KopiPaymentIn",
+        "type": "object"
+      },
+      "KopiPaymentListOut": {
+        "properties": {
+          "payments": {
+            "items": {
+              "$ref": "#/components/schemas/KopiPaymentOut"
+            },
+            "title": "Payments",
+            "type": "array"
+          }
+        },
+        "required": [
+          "payments"
+        ],
+        "title": "KopiPaymentListOut",
+        "type": "object"
+      },
+      "KopiPaymentOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "TUNAI",
+              "QRIS",
+              "TRANSFER",
+              "MARKETPLACE"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "order_id": {
+            "format": "uuid",
+            "title": "Order Id",
+            "type": "string"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "recorded_by": {
+            "format": "uuid",
+            "title": "Recorded By",
+            "type": "string"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "reverse_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reverse Reason"
+          },
+          "reversed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversed At"
+          },
+          "reversed_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversed By"
+          },
+          "status": {
+            "enum": [
+              "TERCATAT",
+              "DIBALIK"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "order_id",
+          "business_date",
+          "method",
+          "amount",
+          "reference",
+          "status",
+          "recorded_by",
+          "recorded_at",
+          "reversed_by",
+          "reversed_at",
+          "reverse_reason"
+        ],
+        "title": "KopiPaymentOut",
+        "type": "object"
+      },
+      "KopiPaymentReverseIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 1000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "KopiPaymentReverseIn",
+        "type": "object"
+      },
       "KopiProductionBatchIn": {
         "additionalProperties": false,
         "properties": {
@@ -5312,6 +5496,336 @@
           "lines"
         ],
         "title": "KopiReceiptPreviewOut",
+        "type": "object"
+      },
+      "KopiRefundApproveIn": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "KopiRefundApproveIn",
+        "type": "object"
+      },
+      "KopiRefundCancelIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 1000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "KopiRefundCancelIn",
+        "type": "object"
+      },
+      "KopiRefundCompleteIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reference": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The bank reference; required for a transfer refund.",
+            "title": "Reference"
+          }
+        },
+        "title": "KopiRefundCompleteIn",
+        "type": "object"
+      },
+      "KopiRefundIn": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "description": "Whole rupiah above 0 as a string, e.g. \"25000\".",
+            "pattern": "^[1-9][0-9]{0,10}$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "TUNAI",
+              "QRIS",
+              "TRANSFER",
+              "MARKETPLACE"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 1000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "method",
+          "reason"
+        ],
+        "title": "KopiRefundIn",
+        "type": "object"
+      },
+      "KopiRefundListOut": {
+        "properties": {
+          "refunds": {
+            "items": {
+              "$ref": "#/components/schemas/KopiRefundOut"
+            },
+            "title": "Refunds",
+            "type": "array"
+          }
+        },
+        "required": [
+          "refunds"
+        ],
+        "title": "KopiRefundListOut",
+        "type": "object"
+      },
+      "KopiRefundOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "cancel_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Reason"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
+          "cancelled_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled By"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "completed_business_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed Business Date"
+          },
+          "completed_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed By"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By"
+          },
+          "decision_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Reason"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "TUNAI",
+              "QRIS",
+              "TRANSFER",
+              "MARKETPLACE"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "order_id": {
+            "format": "uuid",
+            "title": "Order Id",
+            "type": "string"
+          },
+          "order_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Number"
+          },
+          "own_request": {
+            "description": "The global Owner decided a refund they asked for themselves.",
+            "title": "Own Request",
+            "type": "boolean"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "format": "uuid",
+            "title": "Requested By",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "REQUESTED",
+              "APPROVED",
+              "REJECTED",
+              "COMPLETED",
+              "CANCELLED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "order_id",
+          "order_number",
+          "amount",
+          "method",
+          "reason",
+          "status",
+          "requested_by",
+          "requested_at",
+          "decided_by",
+          "decided_at",
+          "decision_reason",
+          "own_request",
+          "completed_by",
+          "completed_at",
+          "completed_business_date",
+          "reference",
+          "cancelled_by",
+          "cancelled_at",
+          "cancel_reason",
+          "version"
+        ],
+        "title": "KopiRefundOut",
+        "type": "object"
+      },
+      "KopiRefundRejectIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "KopiRefundRejectIn",
         "type": "object"
       },
       "KopiStockCardOut": {
@@ -7464,6 +7978,56 @@
         "title": "OrderListOut",
         "type": "object"
       },
+      "OrderMoneyOut": {
+        "properties": {
+          "received": {
+            "description": "Sum of the order's payments that are not reversed.",
+            "title": "Received",
+            "type": "string"
+          },
+          "refundable": {
+            "description": "What a new refund may still take.",
+            "title": "Refundable",
+            "type": "string"
+          },
+          "refunded": {
+            "description": "Sum of the order's refunds that were paid out.",
+            "title": "Refunded",
+            "type": "string"
+          },
+          "remaining": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What is left to pay; confirmed and finished orders only.",
+            "title": "Remaining"
+          },
+          "status": {
+            "enum": [
+              "BELUM_BAYAR",
+              "LUNAS",
+              "REFUND_SEBAGIAN",
+              "REFUND_PENUH"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "received",
+          "refunded",
+          "remaining",
+          "refundable",
+          "status"
+        ],
+        "title": "OrderMoneyOut",
+        "type": "object"
+      },
       "OrderOptionOut": {
         "properties": {
           "add_on": {
@@ -7680,6 +8244,9 @@
             "title": "Lines",
             "type": "array"
           },
+          "money": {
+            "$ref": "#/components/schemas/OrderMoneyOut"
+          },
           "needs_discount_approval": {
             "title": "Needs Discount Approval",
             "type": "boolean"
@@ -7721,6 +8288,13 @@
             ],
             "description": "A draft's content hash, bound by a discount decision.",
             "title": "Payload Hash"
+          },
+          "payments": {
+            "items": {
+              "$ref": "#/components/schemas/KopiPaymentOut"
+            },
+            "title": "Payments",
+            "type": "array"
           },
           "pricing_error": {
             "anyOf": [
@@ -7792,6 +8366,8 @@
           "payload_hash",
           "stock_warnings",
           "discount_decision",
+          "money",
+          "payments",
           "created_by",
           "created_at",
           "confirmed_by",
@@ -7856,6 +8432,16 @@
             ],
             "title": "Number"
           },
+          "payment_status": {
+            "enum": [
+              "BELUM_BAYAR",
+              "LUNAS",
+              "REFUND_SEBAGIAN",
+              "REFUND_PENUH"
+            ],
+            "title": "Payment Status",
+            "type": "string"
+          },
           "status": {
             "enum": [
               "DRAFT",
@@ -7893,6 +8479,7 @@
           "channel_id",
           "customer_id",
           "total",
+          "payment_status",
           "created_at",
           "version"
         ],
@@ -29358,6 +29945,273 @@
         ]
       }
     },
+    "/api/v1/kopi/orders/{order_id}/payments": {
+      "get": {
+        "description": "Every payment of the order, reversed ones included, in the order they were recorded.",
+        "operationId": "list_payments_api_v1_kopi_orders__order_id__payments_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiPaymentListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Payments",
+        "tags": [
+          "kopi"
+        ]
+      },
+      "post": {
+        "description": "Record money received for a confirmed or finished order; never more than what is left to pay.",
+        "operationId": "record_payment_api_v1_kopi_orders__order_id__payments_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KopiPaymentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Payment",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/orders/{order_id}/refunds": {
+      "get": {
+        "operationId": "list_order_refunds_api_v1_kopi_orders__order_id__refunds_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiRefundListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Order Refunds",
+        "tags": [
+          "kopi"
+        ]
+      },
+      "post": {
+        "description": "Ask for a refund of money received; the Owner approves it before the money leaves.",
+        "operationId": "request_refund_api_v1_kopi_orders__order_id__refunds_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KopiRefundIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiRefundOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Request Refund",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/payments/{payment_id}/reverse": {
+      "post": {
+        "description": "Reverse a payment recorded by mistake; it stays on the order as ``DIBALIK`` with its reason.",
+        "operationId": "reverse_payment_api_v1_kopi_payments__payment_id__reverse_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KopiPaymentReverseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reverse Payment",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
     "/api/v1/kopi/production-batches": {
       "get": {
         "description": "Production batches newest first, at most 200.",
@@ -30220,6 +31074,296 @@
           }
         },
         "summary": "Recipe Cost",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/refunds": {
+      "get": {
+        "description": "The refunds of the units whose orders the person reads, oldest first.",
+        "operationId": "list_refunds_api_v1_kopi_refunds_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "REQUESTED",
+                    "APPROVED",
+                    "COMPLETED",
+                    "REJECTED",
+                    "CANCELLED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiRefundListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Refunds",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/refunds/{refund_id}/approve": {
+      "post": {
+        "description": "Approve a refund with step-up; someone other than its requester, except the global Owner.",
+        "operationId": "approve_refund_api_v1_kopi_refunds__refund_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "refund_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Refund Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KopiRefundApproveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiRefundOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Refund",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/refunds/{refund_id}/cancel": {
+      "post": {
+        "description": "Cancel a request, or an approval that was not paid out, with a reason.",
+        "operationId": "cancel_refund_api_v1_kopi_refunds__refund_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "refund_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Refund Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KopiRefundCancelIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiRefundOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Refund",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/refunds/{refund_id}/complete": {
+      "post": {
+        "description": "Record that an approved refund was paid out; a transfer names its bank reference.",
+        "operationId": "complete_refund_api_v1_kopi_refunds__refund_id__complete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "refund_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Refund Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KopiRefundCompleteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiRefundOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Complete Refund",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/refunds/{refund_id}/reject": {
+      "post": {
+        "description": "Reject a refund with a reason and step-up.",
+        "operationId": "reject_refund_api_v1_kopi_refunds__refund_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "refund_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Refund Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KopiRefundRejectIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiRefundOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject Refund",
         "tags": [
           "kopi"
         ]

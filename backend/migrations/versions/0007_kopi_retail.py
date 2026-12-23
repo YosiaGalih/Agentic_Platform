@@ -1,8 +1,9 @@
 """Phase 5 KOPI BUKA TUTUP operations: settings, items with stock balances, products, suppliers, channels with
 versioned fees and promos, the versioned discount policy, versioned prices, versioned recipes with option groups,
 stock movements, goods received, waste, production batches, stock counts and cash drawer entries; customers,
-orders with their lines, chosen options, transitions, discount decisions and daily order counters (+RLS); and the
-least-privilege grants of the API role (docs/phase-5/DESIGN.md section 8, docs/phase-5/IMPLEMENTATION_PLAN.md).
+orders with their lines, chosen options, transitions, discount decisions and daily order counters; payments,
+refunds and their transitions (+RLS); and the least-privilege grants of the API role (docs/phase-5/DESIGN.md
+section 8, docs/phase-5/IMPLEMENTATION_PLAN.md).
 
 Revision ID: 0007_kopi_retail
 Revises: 0006_client_services
@@ -17,6 +18,10 @@ item is the running result of its movements. Recipe content changes only while t
 An order's lines and chosen options change only while the order is a draft (``DRAFT`` or ``MENUNGGU_DISKON``). The
 confirmation prices the lines and options first (their snapshot columns, written once) and then numbers and prices
 the order in the same transaction; after that nothing it holds changes, and it moves only along its state machine.
+
+A payment keeps its amount, method, order and business date and is reversed once (``TERCATAT`` to ``DIBALIK``);
+a refund keeps its amount and method and moves only along its state machine, decided once. Neither is ever
+deleted, by any role.
 
 Rollback plan: ``downgrade`` drops every Phase 5 table and function; the privileges granted here go with the
 tables. Local/test only: stock movements, payments and day closes are business records, so in staging/production
@@ -85,6 +90,12 @@ LINE_SNAPSHOT = (
     "hpp_total",
 )
 OPTION_SNAPSHOT = ("option_code", "option_name", "group_name", "add_on")
+PAYMENT_METHODS = "'TUNAI','QRIS','TRANSFER','MARKETPLACE'"
+REFUND_STATUSES = "'REQUESTED','APPROVED','REJECTED','COMPLETED','CANCELLED'"
+REFUND_MOVES = (  # app/domains/kopi/refund_status.py
+    "('REQUESTED','APPROVED'),('REQUESTED','REJECTED'),('REQUESTED','CANCELLED'),"
+    "('APPROVED','COMPLETED'),('APPROVED','CANCELLED')"
+)
 
 
 def _text(column: str, low: int, high: int) -> str:
@@ -156,6 +167,9 @@ UNIT_TABLES = (
     "kopi_order_transitions",
     "kopi_discount_approvals",
     "kopi_order_counters",
+    "kopi_payments",
+    "kopi_refunds",
+    "kopi_refund_transitions",
 )
 
 GUARD_FUNCTIONS = (
@@ -175,6 +189,8 @@ GUARD_FUNCTIONS = (
     "guard_kopi_order_line_change()",
     "guard_kopi_order_line_option_change()",
     "guard_kopi_order_counter_update()",
+    "guard_kopi_payment_change()",
+    "guard_kopi_refund_change()",
 )
 
 
@@ -185,6 +201,7 @@ def upgrade() -> None:
     _create_inventory_tables()
     _create_cash_tables()
     _create_order_tables()
+    _create_money_tables()
     _create_guards()
 
     for table in UNIT_TABLES:
@@ -1010,6 +1027,127 @@ def _create_order_tables() -> None:
     )
 
 
+def _create_money_tables() -> None:
+    # Payments (section 5.4): split across methods, dated the business day they are recorded on; a mistake is
+    # reversed, never edited. QRIS and transfers name the provider's or the bank's reference.
+    op.execute(
+        f"""
+        CREATE TABLE app.kopi_payments (
+            id uuid PRIMARY KEY,
+            {UNIT},
+            order_id uuid NOT NULL,
+            business_date date NOT NULL,
+            method varchar(11) NOT NULL CHECK (method IN ({PAYMENT_METHODS})),
+            {_money("amount", positive=True)},
+            {IDR},
+            reference varchar(64) CHECK ({_optional("reference", 64)}),
+            status varchar(8) NOT NULL CHECK (status IN ('TERCATAT', 'DIBALIK')),
+            reversed_by uuid REFERENCES app.users (id) ON DELETE RESTRICT,
+            reversed_at timestamptz,
+            reverse_reason varchar(200) CHECK ({_optional("reverse_reason", 200)}),
+            recorded_by uuid NOT NULL REFERENCES app.users (id) ON DELETE RESTRICT,
+            recorded_at timestamptz NOT NULL,
+            {_idempotency("recorded_by", "kopi_payments")},
+            updated_at timestamptz NOT NULL,
+            version integer NOT NULL DEFAULT 1 CHECK (version >= 1),
+            CONSTRAINT ck_kopi_payments_reference CHECK (method NOT IN ('QRIS', 'TRANSFER') OR reference IS NOT NULL),
+            CONSTRAINT ck_kopi_payments_reversed CHECK (
+                (status = 'DIBALIK') = (reversed_at IS NOT NULL)
+                AND (reversed_at IS NULL) = (reversed_by IS NULL)
+                AND (reversed_at IS NULL) = (reverse_reason IS NULL)
+            ),
+            {_same_unit("kopi_payments", "order_id", "kopi_orders", "order")}
+        )
+        """
+    )
+    op.execute("CREATE INDEX ix_kopi_payments_order ON app.kopi_payments (order_id, recorded_at)")
+    op.execute("CREATE INDEX ix_kopi_payments_day ON app.kopi_payments (business_unit_id, business_date)")
+    # Refunds (section 5.5): approved by the Owner with step-up before the money leaves, then paid out by hand.
+    op.execute(
+        f"""
+        CREATE TABLE app.kopi_refunds (
+            id uuid PRIMARY KEY,
+            {UNIT},
+            order_id uuid NOT NULL,
+            {_money("amount", positive=True)},
+            {IDR},
+            method varchar(11) NOT NULL CHECK (method IN ({PAYMENT_METHODS})),
+            reason varchar(200) NOT NULL CHECK ({_text("reason", 1, 200)}),
+            status varchar(9) NOT NULL CHECK (status IN ({REFUND_STATUSES})),
+            requested_by uuid NOT NULL REFERENCES app.users (id) ON DELETE RESTRICT,
+            requested_at timestamptz NOT NULL,
+            decided_by uuid REFERENCES app.users (id) ON DELETE RESTRICT,
+            decided_at timestamptz,
+            decision_reason varchar(200) CHECK ({_optional("decision_reason", 200)}),
+            step_up_at timestamptz,
+            own_request boolean NOT NULL DEFAULT false,
+            completed_by uuid REFERENCES app.users (id) ON DELETE RESTRICT,
+            completed_at timestamptz,
+            completed_business_date date,
+            reference varchar(64) CHECK ({_optional("reference", 64)}),
+            cancelled_by uuid REFERENCES app.users (id) ON DELETE RESTRICT,
+            cancelled_at timestamptz,
+            cancel_reason varchar(200) CHECK ({_optional("cancel_reason", 200)}),
+            {_idempotency("requested_by", "kopi_refunds")},
+            updated_at timestamptz NOT NULL,
+            version integer NOT NULL DEFAULT 1 CHECK (version >= 1),
+            CONSTRAINT uq_kopi_refunds_id_business_unit UNIQUE (id, business_unit_id),
+            CONSTRAINT ck_kopi_refunds_decided CHECK (
+                (decided_at IS NULL) = (decided_by IS NULL)
+                AND (decided_at IS NULL) = (step_up_at IS NULL)
+                AND (status <> 'REQUESTED' OR decided_at IS NULL)
+                AND (status NOT IN ('APPROVED', 'REJECTED', 'COMPLETED') OR decided_at IS NOT NULL)
+                AND (status = 'REJECTED') = (decision_reason IS NOT NULL)
+                AND (NOT own_request OR decided_at IS NOT NULL)
+            ),
+            CONSTRAINT ck_kopi_refunds_completed CHECK (
+                (status = 'COMPLETED') = (completed_at IS NOT NULL)
+                AND (completed_at IS NULL) = (completed_by IS NULL)
+                AND (completed_at IS NULL) = (completed_business_date IS NULL)
+                AND (reference IS NULL OR completed_at IS NOT NULL)
+                AND (status <> 'COMPLETED' OR method <> 'TRANSFER' OR reference IS NOT NULL)
+            ),
+            CONSTRAINT ck_kopi_refunds_cancelled CHECK (
+                (status = 'CANCELLED') = (cancelled_at IS NOT NULL)
+                AND (cancelled_at IS NULL) = (cancelled_by IS NULL)
+                AND (cancelled_at IS NULL) = (cancel_reason IS NULL)
+            ),
+            {_same_unit("kopi_refunds", "order_id", "kopi_orders", "order")}
+        )
+        """
+    )
+    op.execute("CREATE INDEX ix_kopi_refunds_order ON app.kopi_refunds (order_id, requested_at)")
+    op.execute(
+        "CREATE INDEX ix_kopi_refunds_status ON app.kopi_refunds (business_unit_id, status, requested_at)"
+    )
+    op.execute(
+        "CREATE INDEX ix_kopi_refunds_day ON app.kopi_refunds (business_unit_id, completed_business_date) "
+        "WHERE completed_business_date IS NOT NULL"
+    )
+    op.execute(
+        f"""
+        CREATE TABLE app.kopi_refund_transitions (
+            id uuid PRIMARY KEY,
+            {UNIT},
+            refund_id uuid NOT NULL,
+            from_status varchar(9) CHECK (from_status IS NULL OR from_status IN ({REFUND_STATUSES})),
+            to_status varchar(9) NOT NULL CHECK (to_status IN ({REFUND_STATUSES})),
+            actor_id uuid NOT NULL REFERENCES app.users (id) ON DELETE RESTRICT,
+            reason varchar(200) CHECK ({_optional("reason", 200)}),
+            created_at timestamptz NOT NULL,
+            CONSTRAINT ck_kopi_refund_transitions_move CHECK (
+                (from_status IS NULL AND to_status = 'REQUESTED')
+                OR (from_status IS NOT NULL AND (from_status, to_status) IN ({REFUND_MOVES}))
+            ),
+            {_same_unit("kopi_refund_transitions", "refund_id", "kopi_refunds", "refund")}
+        )
+        """
+    )
+    op.execute(
+        "CREATE INDEX ix_kopi_refund_transitions_refund ON app.kopi_refund_transitions (refund_id, created_at)"
+    )
+
+
 def _guard(name: str, body: str, declare: str = "") -> None:
     op.execute(
         f"""
@@ -1275,6 +1413,44 @@ def _create_guards() -> None:
             {_refuse("an order number is never skipped or used twice")}
         """,
     )
+    _guard(
+        "guard_kopi_payment_change",
+        f"""
+            IF TG_OP = 'DELETE' THEN
+                {_refuse("a payment is never removed")}
+            END IF;
+            IF {changed} && ARRAY['id', 'business_unit_id', 'order_id', 'business_date', 'method', 'amount',
+                'currency_code', 'reference', 'recorded_by', 'recorded_at', 'idempotency_key',
+                'request_fingerprint'] THEN
+                {_refuse("a payment keeps its amount, method, order and date")}
+            END IF;
+            IF superuser OR NEW.status = OLD.status OR (OLD.status = 'TERCATAT' AND NEW.status = 'DIBALIK') THEN
+                RETURN NEW;
+            END IF;
+            {_refuse("a payment is reversed once")}
+        """,
+    )
+    _guard(
+        "guard_kopi_refund_change",
+        f"""
+            IF TG_OP = 'DELETE' THEN
+                {_refuse("a refund is never removed")}
+            END IF;
+            IF {changed} && ARRAY['id', 'business_unit_id', 'order_id', 'amount', 'currency_code', 'method',
+                'reason', 'requested_by', 'requested_at', 'idempotency_key', 'request_fingerprint'] THEN
+                {_refuse("a refund keeps its amount, method and order")}
+            END IF;
+            IF OLD.decided_at IS NOT NULL AND {changed} && ARRAY['decided_by', 'decided_at', 'decision_reason',
+                'step_up_at', 'own_request'] THEN
+                {_refuse("a refund is decided once")}
+            END IF;
+            IF superuser OR (OLD.status, NEW.status) IN ({REFUND_MOVES})
+                OR (NEW.status = OLD.status AND {changed} <@ ARRAY['updated_at', 'version']) THEN
+                RETURN NEW;
+            END IF;
+            {_refuse("a refund moves only along its state machine")}
+        """,
+    )
 
     append_only = (
         "kopi_stock_movements",
@@ -1289,6 +1465,7 @@ def _create_guards() -> None:
         "kopi_production_batches",
         "kopi_order_transitions",
         "kopi_discount_approvals",
+        "kopi_refund_transitions",
     )
     triggers = [(table, "BEFORE UPDATE OR DELETE", "guard_kopi_append_only") for table in append_only] + [
         ("kopi_stock_balances", "BEFORE UPDATE OR DELETE", "guard_kopi_balance_change"),
@@ -1312,6 +1489,8 @@ def _create_guards() -> None:
             "guard_kopi_order_line_option_change",
         ),
         ("kopi_order_counters", "BEFORE UPDATE OR DELETE", "guard_kopi_order_counter_update"),
+        ("kopi_payments", "BEFORE UPDATE OR DELETE", "guard_kopi_payment_change"),
+        ("kopi_refunds", "BEFORE UPDATE OR DELETE", "guard_kopi_refund_change"),
     ]
     for table, timing, function in triggers:
         op.execute(
@@ -1331,6 +1510,11 @@ def _create_insert_policies(runtime: str) -> None:
         "kopi_customers": "status = 'ACTIVE' AND archived_at IS NULL",
         "kopi_orders": f"status IN ({DRAFT_STATUSES}) AND confirmed_at IS NULL AND NOT pay_later",
         "kopi_order_counters": "last_value = 1",
+        "kopi_payments": "status = 'TERCATAT' AND reversed_at IS NULL",
+        "kopi_refunds": (
+            "status = 'REQUESTED' AND decided_at IS NULL AND completed_at IS NULL AND cancelled_at IS NULL "
+            "AND NOT own_request"
+        ),
     }
     for table, condition in starts.items():
         op.execute(
@@ -1356,6 +1540,7 @@ def _runtime_grants(role: str) -> list[str]:
         "kopi_production_batches",
         "kopi_order_transitions",
         "kopi_discount_approvals",
+        "kopi_refund_transitions",
     )
     line_snapshot = ", ".join(LINE_SNAPSHOT)
     option_snapshot = ", ".join(OPTION_SNAPSHOT)
@@ -1405,6 +1590,13 @@ def _runtime_grants(role: str) -> list[str]:
         f"GRANT UPDATE ({option_snapshot}) ON app.kopi_order_line_options TO {r}",
         f"GRANT SELECT, INSERT ON app.kopi_order_counters TO {r}",
         f"GRANT UPDATE (last_value) ON app.kopi_order_counters TO {r}",
+        f"GRANT SELECT, INSERT ON app.kopi_payments TO {r}",
+        "GRANT UPDATE (status, reversed_by, reversed_at, reverse_reason, updated_at, version) "
+        f"ON app.kopi_payments TO {r}",
+        f"GRANT SELECT, INSERT ON app.kopi_refunds TO {r}",
+        "GRANT UPDATE (status, decided_by, decided_at, decision_reason, step_up_at, own_request, completed_by, "
+        "completed_at, completed_business_date, reference, cancelled_by, cancelled_at, cancel_reason, "
+        f"updated_at, version) ON app.kopi_refunds TO {r}",
     ]
 
 
