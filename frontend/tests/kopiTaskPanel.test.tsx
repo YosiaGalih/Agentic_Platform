@@ -171,6 +171,26 @@ describe('Kopi drafts on a task', () => {
     expect(listed?.get('task_id')).toBe(TASK_ID);
   });
 
+  it('leaves out the new-price column when the agent asked for no new price', async () => {
+    const unpriced = previewDraft({
+      content: { product_code: 'KOPI_SUSU', option_codes: [], cost_changes: [], new_price: null },
+    });
+    const preview = FILLED_PREVIEW.preview && { ...FILLED_PREVIEW.preview, new_price: null, cost_changes: [] };
+    renderTask(kopiOwner, {
+      [`GET ${DRAFTS}`]: () => jsonResponse({ items: [unpriced] }),
+      [`POST ${DRAFTS}/${PREVIEW_ID}/fill`]: () =>
+        jsonResponse({ ...FILLED_PREVIEW, preview } satisfies KopiFilledDraft),
+    });
+
+    const panel = await screen.findByRole('region', { name: 'Draf agent Kopi' });
+    expect(await within(panel).findByText('Harga hari ini')).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Hitung' }));
+
+    const table = await within(panel).findByRole('table');
+    expect(within(table).getByRole('columnheader', { name: 'Margin pratinjau' })).toBeInTheDocument();
+    expect(within(table).queryByRole('columnheader', { name: 'Harga baru' })).not.toBeInTheDocument();
+  });
+
   it('says why a preview can no longer be computed', async () => {
     renderTask(kopiOwner, {
       [`GET ${DRAFTS}`]: () => jsonResponse({ items: [previewDraft()] }),

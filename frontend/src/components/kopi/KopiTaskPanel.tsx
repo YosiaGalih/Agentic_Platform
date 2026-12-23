@@ -165,6 +165,8 @@ function PreviewDraft({ draft, canCompute }: { draft: KopiDraft; canCompute: boo
 }
 
 function PreviewResult({ preview }: { preview: KopiPreview }) {
+  // Without a new price the what-if margin uses today's price, so a "new price" column would only show dashes.
+  const repriced = preview.new_price !== null;
   return (
     <div className="space-y-3 rounded-md border border-emerald-400/20 bg-slate-950/60 p-3">
       <dl className="grid gap-2 sm:grid-cols-2">
@@ -206,7 +208,11 @@ function PreviewResult({ preview }: { preview: KopiPreview }) {
               <th scope="col" className="py-1 pr-3">Kanal</th>
               <th scope="col" className="py-1 pr-3">Potongan</th>
               <th scope="col" className="py-1 pr-3">Harga hari ini</th>
-              <th scope="col" className="py-1 pr-3">Harga baru</th>
+              {repriced ? (
+                <th scope="col" className="py-1 pr-3">
+                  Harga baru
+                </th>
+              ) : null}
               <th scope="col" className="py-1 pr-3">Margin hari ini</th>
               <th scope="col" className="py-1 pr-3">Margin pratinjau</th>
             </tr>
@@ -217,7 +223,7 @@ function PreviewResult({ preview }: { preview: KopiPreview }) {
                 <td className="py-1 pr-3">{visibleText(channel.name)}</td>
                 <td className="py-1 pr-3">{formatPercent(channel.fee_percent)}</td>
                 <td className="py-1 pr-3">{formatValue(channel.price_now)}</td>
-                <td className="py-1 pr-3">{formatValue(channel.price_new)}</td>
+                {repriced ? <td className="py-1 pr-3">{formatValue(channel.price_new)}</td> : null}
                 <td className="py-1 pr-3">{formatValue(channel.margin_now)}</td>
                 <td className="py-1 pr-3">{formatValue(channel.margin_new)}</td>
               </tr>
