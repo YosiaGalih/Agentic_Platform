@@ -60,11 +60,13 @@ from app.domains.kopi.inventory import StockService
 from app.domains.kopi.menu import MenuService
 from app.domains.kopi.orders import OrderService
 from app.domains.kopi.payments import PaymentService as KopiPaymentService
+from app.domains.kopi.payouts import PayoutService
 from app.domains.kopi.prices import PriceService
 from app.domains.kopi.production import ProductionService
 from app.domains.kopi.receipts import ReceiptService as KopiReceiptService
 from app.domains.kopi.recipes import RecipeService
 from app.domains.kopi.refunds import RefundService as KopiRefundService
+from app.domains.kopi.reports import ReportService as KopiReportService
 from app.domains.kopi.settings import KopiSettingsService
 from app.domains.kopi.waste import WasteService
 from app.domains.office.overview import OfficeOverviewService
@@ -157,6 +159,8 @@ class Services:
     kopi_refunds: KopiRefundService
     kopi_cash: CashService
     kopi_day_closes: DayCloseService
+    kopi_payouts: PayoutService
+    kopi_reports: KopiReportService
 
     @classmethod
     def build(
@@ -354,6 +358,8 @@ class Services:
             kopi_day_closes=DayCloseService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
+            kopi_payouts=PayoutService(authorizer=authorizer, clock=clock),
+            kopi_reports=KopiReportService(authorizer=authorizer, clock=clock),
         )
 
     async def aclose(self) -> None:

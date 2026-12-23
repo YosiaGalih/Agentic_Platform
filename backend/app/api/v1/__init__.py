@@ -28,7 +28,9 @@ from app.api.v1 import (
     kopi_inventory,
     kopi_orders,
     kopi_payments,
+    kopi_payouts,
     kopi_recipes,
+    kopi_reports,
     me,
     notifications,
     office,
@@ -81,7 +83,9 @@ for module in (
     kopi_inventory,
     kopi_orders,
     kopi_payments,
+    kopi_payouts,
     kopi_recipes,
+    kopi_reports,
 ):
     api_router.include_router(module.router)
 api_router.include_router(client_payments.receipts_router)

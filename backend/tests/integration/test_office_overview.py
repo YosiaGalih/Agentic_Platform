@@ -12,7 +12,7 @@ import asyncpg
 import pytest
 from app.domains.clients.numbering import jakarta_today
 
-from tests.conftest import Harness, SeedUser
+from tests.conftest import Harness, SeedUser, login
 from tests.support.clients import (
     accepted_project,
     create_client,
@@ -24,6 +24,19 @@ from tests.support.clients import (
     submit_quote,
 )
 from tests.support.creative import Member, member
+from tests.support.kopi import (
+    ITEMS,
+    ORDERS,
+    STOCK_COUNTS,
+    botol,
+    business_day,
+    confirmed,
+    create_order,
+    key,
+    order_body,
+    sale_menu,
+    susu,
+)
 
 OVERVIEW = "/api/v1/office/overview"
 CARDS = (
@@ -180,3 +193,122 @@ async def test_a_cancelled_project_leaves_the_overdue_cards(
     cards = (await cards_of(owner))["CLIENT_SERVICES"]
 
     assert (cards["receivables_overdue"], cards["milestones_overdue"]) == (0, 0)
+
+
+# ---------------------------------------------------------------------- Kopi cards (Phase 5, Task 13)
+KOPI_CARDS = (
+    "net_sales_today",
+    "gross_profit_yesterday",
+    "yesterday_closed",
+    "low_stock",
+    "pending_discounts",
+    "pending_stock_counts",
+    "pending_refunds",
+)
+
+
+async def kopi_cards_of(who: Member) -> dict[str, Any]:
+    response = await who.client.get(OVERVIEW)
+    assert response.status_code == 200, response.text
+    return {unit["code"]: unit["kopi_cards"] for unit in response.json()["business_units"]}
+
+
+def kopi_only(**shown: Any) -> dict[str, Any]:
+    return {card: shown.get(card) for card in KOPI_CARDS}
+
+
+async def test_kopi_cards_show_each_reader_only_what_they_may_act_on(
+    harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID], admin_db: asyncpg.Connection
+) -> None:
+    unit = business_units["KOPI_RETAIL"]
+    owner = await member(harness, seed_user, business_units, "pemilik", "owner", "KOPI_RETAIL")
+    kasir = await member(harness, seed_user, business_units, "kasir", "sales_cs", "KOPI_RETAIL")
+    finance = await member(harness, seed_user, business_units, "keuangan", "finance", "KOPI_RETAIL")
+    menu = await sale_menu(owner, unit, admin_db)
+
+    harness.clock.offset = -timedelta(days=1)  # yesterday: one bottle sold and paid (net 85000, HPP 30000)
+    yesterday = await business_day(kasir.client, unit)
+    sold = await confirmed(
+        kasir.client,
+        await create_order(kasir.client, order_body(unit, menu.langsung, botol(menu))),
+        "85000",
+        "kartu-konfirmasi-01",
+    )
+    paid = await kasir.client.post(
+        f"{ORDERS}/{sold['id']}/payments",
+        json={"method": "TUNAI", "amount": "85000"},
+        headers=key("kartu-bayar-01"),
+    )
+    assert paid.status_code == 201, paid.text
+    done = await kasir.client.post(f"{ORDERS}/{sold['id']}/fulfil", json={"pay_later": False})
+    assert done.status_code == 200, done.text
+
+    harness.clock.offset = timedelta(0)
+    people = []
+    for person in (owner, kasir, finance):
+        http = harness.client()
+        await login(harness, http, person.user)
+        people.append(Member(person.user, http, person.unit))
+    owner, kasir, finance = people
+    await confirmed(
+        kasir.client,
+        await create_order(kasir.client, order_body(unit, menu.langsung, susu(menu))),
+        "66000",
+        "kartu-konfirmasi-02",
+    )
+    waiting = await create_order(
+        kasir.client, order_body(unit, menu.langsung, botol(menu), discount=("PERSEN", "15"))
+    )
+    assert waiting["status"] == "MENUNGGU_DISKON"
+    count = await kasir.client.post(
+        STOCK_COUNTS,
+        json={
+            "business_unit_id": str(unit),
+            "lines": [{"item_id": menu.items["GELAS_12OZ"], "counted_quantity": "99"}],
+            "note": None,
+        },
+        headers=key("kartu-opname-01"),
+    )
+    assert count.status_code == 201, count.text
+    refund = await kasir.client.post(
+        f"{ORDERS}/{sold['id']}/refunds",
+        json={"amount": "10000", "method": "TUNAI", "reason": "Tutup botol rusak"},
+        headers=key("kartu-refund-01"),
+    )
+    assert refund.status_code == 201, refund.text
+    coffee = await admin_db.fetchrow(
+        "SELECT version FROM app.kopi_items WHERE id = $1", uuid.UUID(menu.items["KOPI"])
+    )
+    low = await owner.client.patch(
+        f"{ITEMS}/{menu.items['KOPI']}", json={"expected_version": coffee["version"], "min_stock": "2000"}
+    )
+    assert low.status_code == 200, low.text
+
+    money = {"net_sales_today": "66000", "gross_profit_yesterday": None, "yesterday_closed": False}
+    owner_cards = await kopi_cards_of(owner)
+    assert owner_cards["KOPI_RETAIL"] == kopi_only(
+        **money, low_stock=1, pending_discounts=1, pending_stock_counts=1, pending_refunds=1
+    )
+    assert owner_cards["CLIENT_SERVICES"] is None
+    assert (await kopi_cards_of(kasir)) == {"KOPI_RETAIL": kopi_only(low_stock=1)}  # no money numbers
+    assert (await kopi_cards_of(finance)) == {
+        "KOPI_RETAIL": kopi_only(**money, low_stock=1, pending_stock_counts=1)
+    }
+
+    closed = await finance.client.post(
+        "/api/v1/kopi/day-closes",
+        json={
+            "business_unit_id": str(unit),
+            "business_date": yesterday,
+            "counted": {"cash": "85000", "qris": "0", "transfer": "0"},
+        },
+        headers=key("kartu-tutup-01"),
+    )
+    assert closed.status_code == 201, closed.text
+    assert (await kopi_cards_of(finance))["KOPI_RETAIL"] == kopi_only(
+        net_sales_today="66000",
+        gross_profit_yesterday="55000",
+        yesterday_closed=True,
+        low_stock=1,
+        pending_stock_counts=1,
+    )

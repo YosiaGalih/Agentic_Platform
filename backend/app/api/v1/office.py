@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import asdict
+from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Query
@@ -14,14 +15,32 @@ from app.api.v1.schemas import (
     ActivityPageOut,
     AgentsOverviewOut,
     ClientCardsOut,
+    KopiCardsOut,
     OfficeOverviewOut,
     OverviewTotals,
     RosterEntryOut,
     UnitOverviewOut,
     WorkerStatusOut,
 )
+from app.domains.clients.pricing import rupiah_text
+from app.domains.kopi.cards import KopiCards
 
 router = APIRouter(prefix="/office", tags=["office"])
+
+
+def _kopi_cards(cards: KopiCards) -> KopiCardsOut:
+    def money(value: Decimal | None) -> str | None:
+        return None if value is None else rupiah_text(value)
+
+    return KopiCardsOut(
+        net_sales_today=money(cards.net_sales_today),
+        gross_profit_yesterday=money(cards.gross_profit_yesterday),
+        yesterday_closed=cards.yesterday_closed,
+        low_stock=cards.low_stock,
+        pending_discounts=cards.pending_discounts,
+        pending_stock_counts=cards.pending_stock_counts,
+        pending_refunds=cards.pending_refunds,
+    )
 
 
 @router.get("/overview", response_model=OfficeOverviewOut)
@@ -40,6 +59,7 @@ async def overview(
                 task_counts=u.task_counts,
                 open_task_count=u.open_task_count,
                 client_cards=(None if u.client_cards is None else ClientCardsOut(**asdict(u.client_cards))),
+                kopi_cards=None if u.kopi_cards is None else _kopi_cards(u.kopi_cards),
             )
             for u in result.units
         ],

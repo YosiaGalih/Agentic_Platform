@@ -1138,3 +1138,185 @@ class KopiDayClosePreviewOut(BaseModel):
 
 class KopiDayCloseListOut(BaseModel):
     closes: list[KopiDayCloseOut]
+
+
+# ---------------------------------------------------------------------- marketplace payouts (Task 13)
+class KopiPayoutIn(RequestModel):
+    business_unit_id: uuid.UUID
+    channel_id: uuid.UUID = Field(description="A marketplace channel of the unit.")
+    period_start: date = Field(description="The first business date the payout covers.")
+    period_end: date = Field(
+        description="The last business date: at most 62 days after period_start, never after today."
+    )
+    amount: Money = Field(description="What the bank statement shows the channel paid.")
+    bank_reference: _Line = Field(
+        description="The bank statement reference; at most 64 characters, one line."
+    )
+    note: _Note | None = Field(default=None, description="At most 500 characters on 10 lines.")
+
+
+class KopiPayoutOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    channel_id: uuid.UUID
+    channel_code: str
+    channel_name: str
+    period_start: date
+    period_end: date
+    amount: str
+    expected: str = Field(
+        description="Totals of the channel's confirmed and finished orders of the period less their platform "
+        "fee, less completed MARKETPLACE refunds of those orders; computed as of now."
+    )
+    difference: str = Field(description="amount - expected.")
+    currency_code: str
+    bank_reference: str
+    note: str | None
+    recorded_by: uuid.UUID
+    recorded_at: datetime
+
+
+class KopiPayoutListOut(BaseModel):
+    items: list[KopiPayoutOut] = Field(description="The latest period first; at most 200.")
+
+
+# ---------------------------------------------------------------------- reports (Task 13)
+class ReportFiguresOut(BaseModel):
+    gross: str = Field(description="Sum of line prices before promo and discount, whole rupiah.")
+    promo: str
+    discount: str
+    net: str = Field(description="What the customers paid: gross less promo and discount.")
+    platform_fee: str = Field(description="The fee snapshots of the orders.")
+    hpp: str = Field(description="HPP snapshots, 4 decimal places.")
+    gross_profit: str = Field(description="Net less platform fee less HPP, whole rupiah; not net profit.")
+
+
+class ReportSummaryOut(ReportFiguresOut):
+    order_count: int = Field(description="Confirmed and finished orders.")
+
+
+class ReportProductOut(ReportFiguresOut):
+    product_code: str
+    product_name: str
+    quantity: int
+
+
+class ReportChannelOut(ReportFiguresOut):
+    channel_code: str
+    channel_name: str
+    order_count: int
+
+
+class ReportDayOut(ReportFiguresOut):
+    business_date: date
+    status: Literal["final", "provisional"]
+    order_count: int
+
+
+class ReportMethodOut(BaseModel):
+    method: Literal["TUNAI", "QRIS", "TRANSFER", "MARKETPLACE"]
+    expected: str
+    counted: str | None = Field(
+        description="What the day close counted; null before the close and for MARKETPLACE."
+    )
+    difference: str | None = Field(description="Counted less expected.")
+    verified_by_payout: bool | None = Field(
+        description="MARKETPLACE only: a recorded payout covers every payment of the date; null without any."
+    )
+
+
+class ReportCashOut(BaseModel):
+    id: uuid.UUID
+    kind: str
+    amount: str
+    reason: str
+    status: str
+    recorded_at: datetime
+
+
+class ReportUnpaidOut(BaseModel):
+    order_id: uuid.UUID
+    number: str | None
+    channel_code: str
+    total: str
+    received: str = Field(description="Payments recorded on or before the date.")
+    pay_later: bool
+
+
+class ReportRefundOut(BaseModel):
+    order_id: uuid.UUID
+    order_number: str | None
+    method: str
+    amount: str
+    reason: str
+
+
+class ReportWasteOut(BaseModel):
+    source: Literal["WASTE", "ORDER_CANCEL"]
+    item_code: str
+    item_name: str
+    base_unit: str
+    quantity: str
+    value: str
+
+
+class ReportAdjustmentOut(BaseModel):
+    item_code: str
+    item_name: str
+    base_unit: str
+    quantity: str = Field(description="Signed: negative is stock found missing.")
+    value: str
+
+
+class ReportStockLevelOut(BaseModel):
+    item_code: str
+    item_name: str
+    base_unit: str
+    on_hand: str
+    min_stock: str
+
+
+class ReportCurrentStockOut(BaseModel):
+    as_of: datetime = Field(
+        description="When the report was read: this is the position now, not on the date."
+    )
+    low_stock: list[ReportStockLevelOut]
+    negative_stock: list[ReportStockLevelOut]
+
+
+class KopiDailyReportOut(BaseModel):
+    business_unit_id: uuid.UUID
+    business_date: date
+    status: Literal["final", "provisional"] = Field(description="final once the business date is closed.")
+    summary: ReportSummaryOut
+    by_product: list[ReportProductOut]
+    by_channel: list[ReportChannelOut]
+    payments_by_method: list[ReportMethodOut]
+    cash_movements: list[ReportCashOut]
+    unpaid_orders: list[ReportUnpaidOut]
+    refunds_completed: list[ReportRefundOut]
+    waste: list[ReportWasteOut]
+    adjustments: list[ReportAdjustmentOut]
+    current_stock: ReportCurrentStockOut
+    caveat: str
+
+
+class ReportPayoutOut(BaseModel):
+    channel_code: str
+    channel_name: str
+    period_start: date
+    period_end: date
+    expected: str
+    amount: str
+    difference: str
+
+
+class KopiPeriodReportOut(BaseModel):
+    business_unit_id: uuid.UUID
+    start: date
+    end: date
+    summary: ReportSummaryOut
+    by_day: list[ReportDayOut]
+    by_product: list[ReportProductOut]
+    payouts: list[ReportPayoutOut] = Field(description="Payouts whose period overlaps the report's.")
+    caveat: str

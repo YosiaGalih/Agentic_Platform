@@ -291,3 +291,13 @@ def expected_cash(
 def difference(expected: Decimal, counted: Decimal) -> Decimal:
     """Counted less expected: negative is short, positive is over."""
     return counted - expected
+
+
+def whole_rupiah(value: Decimal) -> Decimal:
+    """A value (an HPP of 4 places) to the whole rupiah a report file shows."""
+    return _round(value, RUPIAH)
+
+
+def gross_profit(net: Decimal, platform_fee: Decimal, hpp: Decimal) -> Decimal:
+    """Net sales less the platform's cut less HPP, to the whole rupiah (before operating costs)."""
+    return _round(net - platform_fee - hpp, RUPIAH)

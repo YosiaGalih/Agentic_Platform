@@ -321,7 +321,7 @@ _UNCLOSED_EARLIER = text(
 )
 
 
-async def _parts(session: AsyncSession, unit: uuid.UUID, day: date) -> Parts:
+async def day_parts(session: AsyncSession, unit: uuid.UUID, day: date) -> Parts:
     row = (await session.execute(_PARTS, {"unit": unit, "day": day})).one()
     return Parts(**{name: Decimal(value) for name, value in row._mapping.items()})
 
@@ -392,7 +392,7 @@ class DayCloseService:
         if business_date > await current_business_date(session, business_unit_id, self._clock):
             raise _not_started()
         stored = await _stored(session, business_unit_id, business_date)
-        parts = await _parts(session, business_unit_id, business_date)
+        parts = await day_parts(session, business_unit_id, business_date)
         expected = parts.expected()
         given = {method: value for method, value in (counted or {}).items() if value is not None}
         differences: dict[str, Decimal | None] | None = None
@@ -461,7 +461,7 @@ class DayCloseService:
                 "Finished counter orders of the day are unpaid: take the payment or mark them pay-later.",
                 unpaid,
             )
-        expected = (await _parts(session, unit, day)).expected()
+        expected = (await day_parts(session, unit, day)).expected()
         differences = _difference(expected, data.counted)
         if differences.any_nonzero() and note is None:
             raise ValidationFailed("Explain the difference in a note.", code="NOTE_REQUIRED")

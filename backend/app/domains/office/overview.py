@@ -1,6 +1,7 @@
 """Office overview: task counts per business unit, computed by the database (never estimated), the AI agent
-roster whose states are derived from real runs and the worker heartbeat (never simulated), and the Client
-Services cards (counts only, each for holders of the permission that acts on it; clients/reports.py)."""
+roster whose states are derived from real runs and the worker heartbeat (never simulated), the Client
+Services cards (counts only, each for holders of the permission that acts on it; clients/reports.py) and the
+Kopi cards (kopi/cards.py)."""
 
 from __future__ import annotations
 
@@ -20,6 +21,8 @@ from app.domains.clients.units import CLIENT_UNIT_CODE
 from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
+from app.domains.kopi.cards import KopiCards, kopi_cards
+from app.domains.kopi.units import KOPI_UNIT_CODE
 from app.domains.tasks.service import CLOSED_STATUSES, TASK_STATUSES
 from app.infrastructure.models import Task
 
@@ -30,6 +33,7 @@ class UnitOverview:
     task_counts: dict[str, int]
     open_task_count: int
     client_cards: ClientCards | None = None
+    kopi_cards: KopiCards | None = None
 
 
 @dataclass(frozen=True)
@@ -82,6 +86,11 @@ class OfficeOverviewService:
                 client_cards=(
                     await client_cards(uow.session, principal, unit.id, today)
                     if unit.code == CLIENT_UNIT_CODE
+                    else None
+                ),
+                kopi_cards=(
+                    await kopi_cards(uow.session, principal, unit.id, self._clock)
+                    if unit.code == KOPI_UNIT_CODE
                     else None
                 ),
             )

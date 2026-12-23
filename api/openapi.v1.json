@@ -4796,6 +4796,106 @@
         "title": "KopiAmountsOut",
         "type": "object"
       },
+      "KopiCardsOut": {
+        "description": "KOPI BUKA TUTUP cards; a card is null for a reader without the permission that reads or acts on it.",
+        "properties": {
+          "gross_profit_yesterday": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Yesterday's gross profit, only once yesterday is closed (kopi.reports.read).",
+            "title": "Gross Profit Yesterday"
+          },
+          "low_stock": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Active items below their minimum or below zero (kopi.catalog.read).",
+            "title": "Low Stock"
+          },
+          "net_sales_today": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Net sales of the current business date, whole rupiah (kopi.reports.read).",
+            "title": "Net Sales Today"
+          },
+          "pending_discounts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Orders waiting for a discount decision (kopi.discounts.approve).",
+            "title": "Pending Discounts"
+          },
+          "pending_refunds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Refunds to decide (kopi.refunds.approve).",
+            "title": "Pending Refunds"
+          },
+          "pending_stock_counts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stock counts to approve (kopi.inventory.approve).",
+            "title": "Pending Stock Counts"
+          },
+          "yesterday_closed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether yesterday is closed (kopi.reports.read).",
+            "title": "Yesterday Closed"
+          }
+        },
+        "required": [
+          "net_sales_today",
+          "gross_profit_yesterday",
+          "yesterday_closed",
+          "low_stock",
+          "pending_discounts",
+          "pending_stock_counts",
+          "pending_refunds"
+        ],
+        "title": "KopiCardsOut",
+        "type": "object"
+      },
       "KopiCashIn": {
         "additionalProperties": false,
         "properties": {
@@ -5018,6 +5118,113 @@
           "transfer"
         ],
         "title": "KopiCountedIn",
+        "type": "object"
+      },
+      "KopiDailyReportOut": {
+        "properties": {
+          "adjustments": {
+            "items": {
+              "$ref": "#/components/schemas/ReportAdjustmentOut"
+            },
+            "title": "Adjustments",
+            "type": "array"
+          },
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "by_channel": {
+            "items": {
+              "$ref": "#/components/schemas/ReportChannelOut"
+            },
+            "title": "By Channel",
+            "type": "array"
+          },
+          "by_product": {
+            "items": {
+              "$ref": "#/components/schemas/ReportProductOut"
+            },
+            "title": "By Product",
+            "type": "array"
+          },
+          "cash_movements": {
+            "items": {
+              "$ref": "#/components/schemas/ReportCashOut"
+            },
+            "title": "Cash Movements",
+            "type": "array"
+          },
+          "caveat": {
+            "title": "Caveat",
+            "type": "string"
+          },
+          "current_stock": {
+            "$ref": "#/components/schemas/ReportCurrentStockOut"
+          },
+          "payments_by_method": {
+            "items": {
+              "$ref": "#/components/schemas/ReportMethodOut"
+            },
+            "title": "Payments By Method",
+            "type": "array"
+          },
+          "refunds_completed": {
+            "items": {
+              "$ref": "#/components/schemas/ReportRefundOut"
+            },
+            "title": "Refunds Completed",
+            "type": "array"
+          },
+          "status": {
+            "description": "final once the business date is closed.",
+            "enum": [
+              "final",
+              "provisional"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ReportSummaryOut"
+          },
+          "unpaid_orders": {
+            "items": {
+              "$ref": "#/components/schemas/ReportUnpaidOut"
+            },
+            "title": "Unpaid Orders",
+            "type": "array"
+          },
+          "waste": {
+            "items": {
+              "$ref": "#/components/schemas/ReportWasteOut"
+            },
+            "title": "Waste",
+            "type": "array"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "business_date",
+          "status",
+          "summary",
+          "by_product",
+          "by_channel",
+          "payments_by_method",
+          "cash_movements",
+          "unpaid_orders",
+          "refunds_completed",
+          "waste",
+          "adjustments",
+          "current_stock",
+          "caveat"
+        ],
+        "title": "KopiDailyReportOut",
         "type": "object"
       },
       "KopiDayCloseIn": {
@@ -5592,6 +5799,245 @@
           "reason"
         ],
         "title": "KopiPaymentReverseIn",
+        "type": "object"
+      },
+      "KopiPayoutIn": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "description": "What the bank statement shows the channel paid.",
+            "pattern": "^(0|[1-9][0-9]{0,10})$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "bank_reference": {
+            "description": "The bank statement reference; at most 64 characters, one line.",
+            "maxLength": 1000,
+            "title": "Bank Reference",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "channel_id": {
+            "description": "A marketplace channel of the unit.",
+            "format": "uuid",
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 500 characters on 10 lines.",
+            "title": "Note"
+          },
+          "period_end": {
+            "description": "The last business date: at most 62 days after period_start, never after today.",
+            "format": "date",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "description": "The first business date the payout covers.",
+            "format": "date",
+            "title": "Period Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "channel_id",
+          "period_start",
+          "period_end",
+          "amount",
+          "bank_reference"
+        ],
+        "title": "KopiPayoutIn",
+        "type": "object"
+      },
+      "KopiPayoutListOut": {
+        "properties": {
+          "items": {
+            "description": "The latest period first; at most 200.",
+            "items": {
+              "$ref": "#/components/schemas/KopiPayoutOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "KopiPayoutListOut",
+        "type": "object"
+      },
+      "KopiPayoutOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "bank_reference": {
+            "title": "Bank Reference",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "channel_code": {
+            "title": "Channel Code",
+            "type": "string"
+          },
+          "channel_id": {
+            "format": "uuid",
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "channel_name": {
+            "title": "Channel Name",
+            "type": "string"
+          },
+          "currency_code": {
+            "title": "Currency Code",
+            "type": "string"
+          },
+          "difference": {
+            "description": "amount - expected.",
+            "title": "Difference",
+            "type": "string"
+          },
+          "expected": {
+            "description": "Totals of the channel's confirmed and finished orders of the period less their platform fee, less completed MARKETPLACE refunds of those orders; computed as of now.",
+            "title": "Expected",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "period_end": {
+            "format": "date",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "recorded_by": {
+            "format": "uuid",
+            "title": "Recorded By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "channel_id",
+          "channel_code",
+          "channel_name",
+          "period_start",
+          "period_end",
+          "amount",
+          "expected",
+          "difference",
+          "currency_code",
+          "bank_reference",
+          "note",
+          "recorded_by",
+          "recorded_at"
+        ],
+        "title": "KopiPayoutOut",
+        "type": "object"
+      },
+      "KopiPeriodReportOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "by_day": {
+            "items": {
+              "$ref": "#/components/schemas/ReportDayOut"
+            },
+            "title": "By Day",
+            "type": "array"
+          },
+          "by_product": {
+            "items": {
+              "$ref": "#/components/schemas/ReportProductOut"
+            },
+            "title": "By Product",
+            "type": "array"
+          },
+          "caveat": {
+            "title": "Caveat",
+            "type": "string"
+          },
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "payouts": {
+            "description": "Payouts whose period overlaps the report's.",
+            "items": {
+              "$ref": "#/components/schemas/ReportPayoutOut"
+            },
+            "title": "Payouts",
+            "type": "array"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ReportSummaryOut"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "start",
+          "end",
+          "summary",
+          "by_day",
+          "by_product",
+          "payouts",
+          "caveat"
+        ],
+        "title": "KopiPeriodReportOut",
         "type": "object"
       },
       "KopiProductionBatchIn": {
@@ -14494,6 +14940,630 @@
         "title": "ReopeningPageOut",
         "type": "object"
       },
+      "ReportAdjustmentOut": {
+        "properties": {
+          "base_unit": {
+            "title": "Base Unit",
+            "type": "string"
+          },
+          "item_code": {
+            "title": "Item Code",
+            "type": "string"
+          },
+          "item_name": {
+            "title": "Item Name",
+            "type": "string"
+          },
+          "quantity": {
+            "description": "Signed: negative is stock found missing.",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_code",
+          "item_name",
+          "base_unit",
+          "quantity",
+          "value"
+        ],
+        "title": "ReportAdjustmentOut",
+        "type": "object"
+      },
+      "ReportCashOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "amount",
+          "reason",
+          "status",
+          "recorded_at"
+        ],
+        "title": "ReportCashOut",
+        "type": "object"
+      },
+      "ReportChannelOut": {
+        "properties": {
+          "channel_code": {
+            "title": "Channel Code",
+            "type": "string"
+          },
+          "channel_name": {
+            "title": "Channel Name",
+            "type": "string"
+          },
+          "discount": {
+            "title": "Discount",
+            "type": "string"
+          },
+          "gross": {
+            "description": "Sum of line prices before promo and discount, whole rupiah.",
+            "title": "Gross",
+            "type": "string"
+          },
+          "gross_profit": {
+            "description": "Net less platform fee less HPP, whole rupiah; not net profit.",
+            "title": "Gross Profit",
+            "type": "string"
+          },
+          "hpp": {
+            "description": "HPP snapshots, 4 decimal places.",
+            "title": "Hpp",
+            "type": "string"
+          },
+          "net": {
+            "description": "What the customers paid: gross less promo and discount.",
+            "title": "Net",
+            "type": "string"
+          },
+          "order_count": {
+            "title": "Order Count",
+            "type": "integer"
+          },
+          "platform_fee": {
+            "description": "The fee snapshots of the orders.",
+            "title": "Platform Fee",
+            "type": "string"
+          },
+          "promo": {
+            "title": "Promo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "gross",
+          "promo",
+          "discount",
+          "net",
+          "platform_fee",
+          "hpp",
+          "gross_profit",
+          "channel_code",
+          "channel_name",
+          "order_count"
+        ],
+        "title": "ReportChannelOut",
+        "type": "object"
+      },
+      "ReportCurrentStockOut": {
+        "properties": {
+          "as_of": {
+            "description": "When the report was read: this is the position now, not on the date.",
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "low_stock": {
+            "items": {
+              "$ref": "#/components/schemas/ReportStockLevelOut"
+            },
+            "title": "Low Stock",
+            "type": "array"
+          },
+          "negative_stock": {
+            "items": {
+              "$ref": "#/components/schemas/ReportStockLevelOut"
+            },
+            "title": "Negative Stock",
+            "type": "array"
+          }
+        },
+        "required": [
+          "as_of",
+          "low_stock",
+          "negative_stock"
+        ],
+        "title": "ReportCurrentStockOut",
+        "type": "object"
+      },
+      "ReportDayOut": {
+        "properties": {
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "discount": {
+            "title": "Discount",
+            "type": "string"
+          },
+          "gross": {
+            "description": "Sum of line prices before promo and discount, whole rupiah.",
+            "title": "Gross",
+            "type": "string"
+          },
+          "gross_profit": {
+            "description": "Net less platform fee less HPP, whole rupiah; not net profit.",
+            "title": "Gross Profit",
+            "type": "string"
+          },
+          "hpp": {
+            "description": "HPP snapshots, 4 decimal places.",
+            "title": "Hpp",
+            "type": "string"
+          },
+          "net": {
+            "description": "What the customers paid: gross less promo and discount.",
+            "title": "Net",
+            "type": "string"
+          },
+          "order_count": {
+            "title": "Order Count",
+            "type": "integer"
+          },
+          "platform_fee": {
+            "description": "The fee snapshots of the orders.",
+            "title": "Platform Fee",
+            "type": "string"
+          },
+          "promo": {
+            "title": "Promo",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "final",
+              "provisional"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "gross",
+          "promo",
+          "discount",
+          "net",
+          "platform_fee",
+          "hpp",
+          "gross_profit",
+          "business_date",
+          "status",
+          "order_count"
+        ],
+        "title": "ReportDayOut",
+        "type": "object"
+      },
+      "ReportMethodOut": {
+        "properties": {
+          "counted": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the day close counted; null before the close and for MARKETPLACE.",
+            "title": "Counted"
+          },
+          "difference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Counted less expected.",
+            "title": "Difference"
+          },
+          "expected": {
+            "title": "Expected",
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "TUNAI",
+              "QRIS",
+              "TRANSFER",
+              "MARKETPLACE"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "verified_by_payout": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "MARKETPLACE only: a recorded payout covers every payment of the date; null without any.",
+            "title": "Verified By Payout"
+          }
+        },
+        "required": [
+          "method",
+          "expected",
+          "counted",
+          "difference",
+          "verified_by_payout"
+        ],
+        "title": "ReportMethodOut",
+        "type": "object"
+      },
+      "ReportPayoutOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "channel_code": {
+            "title": "Channel Code",
+            "type": "string"
+          },
+          "channel_name": {
+            "title": "Channel Name",
+            "type": "string"
+          },
+          "difference": {
+            "title": "Difference",
+            "type": "string"
+          },
+          "expected": {
+            "title": "Expected",
+            "type": "string"
+          },
+          "period_end": {
+            "format": "date",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date",
+            "title": "Period Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel_code",
+          "channel_name",
+          "period_start",
+          "period_end",
+          "expected",
+          "amount",
+          "difference"
+        ],
+        "title": "ReportPayoutOut",
+        "type": "object"
+      },
+      "ReportProductOut": {
+        "properties": {
+          "discount": {
+            "title": "Discount",
+            "type": "string"
+          },
+          "gross": {
+            "description": "Sum of line prices before promo and discount, whole rupiah.",
+            "title": "Gross",
+            "type": "string"
+          },
+          "gross_profit": {
+            "description": "Net less platform fee less HPP, whole rupiah; not net profit.",
+            "title": "Gross Profit",
+            "type": "string"
+          },
+          "hpp": {
+            "description": "HPP snapshots, 4 decimal places.",
+            "title": "Hpp",
+            "type": "string"
+          },
+          "net": {
+            "description": "What the customers paid: gross less promo and discount.",
+            "title": "Net",
+            "type": "string"
+          },
+          "platform_fee": {
+            "description": "The fee snapshots of the orders.",
+            "title": "Platform Fee",
+            "type": "string"
+          },
+          "product_code": {
+            "title": "Product Code",
+            "type": "string"
+          },
+          "product_name": {
+            "title": "Product Name",
+            "type": "string"
+          },
+          "promo": {
+            "title": "Promo",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "gross",
+          "promo",
+          "discount",
+          "net",
+          "platform_fee",
+          "hpp",
+          "gross_profit",
+          "product_code",
+          "product_name",
+          "quantity"
+        ],
+        "title": "ReportProductOut",
+        "type": "object"
+      },
+      "ReportRefundOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "order_id": {
+            "format": "uuid",
+            "title": "Order Id",
+            "type": "string"
+          },
+          "order_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Number"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id",
+          "order_number",
+          "method",
+          "amount",
+          "reason"
+        ],
+        "title": "ReportRefundOut",
+        "type": "object"
+      },
+      "ReportStockLevelOut": {
+        "properties": {
+          "base_unit": {
+            "title": "Base Unit",
+            "type": "string"
+          },
+          "item_code": {
+            "title": "Item Code",
+            "type": "string"
+          },
+          "item_name": {
+            "title": "Item Name",
+            "type": "string"
+          },
+          "min_stock": {
+            "title": "Min Stock",
+            "type": "string"
+          },
+          "on_hand": {
+            "title": "On Hand",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_code",
+          "item_name",
+          "base_unit",
+          "on_hand",
+          "min_stock"
+        ],
+        "title": "ReportStockLevelOut",
+        "type": "object"
+      },
+      "ReportSummaryOut": {
+        "properties": {
+          "discount": {
+            "title": "Discount",
+            "type": "string"
+          },
+          "gross": {
+            "description": "Sum of line prices before promo and discount, whole rupiah.",
+            "title": "Gross",
+            "type": "string"
+          },
+          "gross_profit": {
+            "description": "Net less platform fee less HPP, whole rupiah; not net profit.",
+            "title": "Gross Profit",
+            "type": "string"
+          },
+          "hpp": {
+            "description": "HPP snapshots, 4 decimal places.",
+            "title": "Hpp",
+            "type": "string"
+          },
+          "net": {
+            "description": "What the customers paid: gross less promo and discount.",
+            "title": "Net",
+            "type": "string"
+          },
+          "order_count": {
+            "description": "Confirmed and finished orders.",
+            "title": "Order Count",
+            "type": "integer"
+          },
+          "platform_fee": {
+            "description": "The fee snapshots of the orders.",
+            "title": "Platform Fee",
+            "type": "string"
+          },
+          "promo": {
+            "title": "Promo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "gross",
+          "promo",
+          "discount",
+          "net",
+          "platform_fee",
+          "hpp",
+          "gross_profit",
+          "order_count"
+        ],
+        "title": "ReportSummaryOut",
+        "type": "object"
+      },
+      "ReportUnpaidOut": {
+        "properties": {
+          "channel_code": {
+            "title": "Channel Code",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "order_id": {
+            "format": "uuid",
+            "title": "Order Id",
+            "type": "string"
+          },
+          "pay_later": {
+            "title": "Pay Later",
+            "type": "boolean"
+          },
+          "received": {
+            "description": "Payments recorded on or before the date.",
+            "title": "Received",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id",
+          "number",
+          "channel_code",
+          "total",
+          "received",
+          "pay_later"
+        ],
+        "title": "ReportUnpaidOut",
+        "type": "object"
+      },
+      "ReportWasteOut": {
+        "properties": {
+          "base_unit": {
+            "title": "Base Unit",
+            "type": "string"
+          },
+          "item_code": {
+            "title": "Item Code",
+            "type": "string"
+          },
+          "item_name": {
+            "title": "Item Name",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "WASTE",
+              "ORDER_CANCEL"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "item_code",
+          "item_name",
+          "base_unit",
+          "quantity",
+          "value"
+        ],
+        "title": "ReportWasteOut",
+        "type": "object"
+      },
       "RequiredReasonBody": {
         "additionalProperties": false,
         "properties": {
@@ -20066,6 +21136,17 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "kopi_cards": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KopiCardsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "KOPI BUKA TUTUP units only, when the reader holds a permission for a card."
           },
           "name": {
             "title": "Name",
@@ -31270,6 +32351,120 @@
         ]
       }
     },
+    "/api/v1/kopi/payouts": {
+      "get": {
+        "description": "The unit's marketplace payouts, the latest period first, each with what was expected as of now.",
+        "operationId": "list_payouts_api_v1_kopi_payouts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Unit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Channel Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiPayoutListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Payouts",
+        "tags": [
+          "kopi"
+        ]
+      },
+      "post": {
+        "description": "Record what a marketplace channel paid for a period of business dates.",
+        "operationId": "record_payout_api_v1_kopi_payouts_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KopiPayoutIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiPayoutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Payout",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
     "/api/v1/kopi/production-batches": {
       "get": {
         "description": "Production batches newest first, at most 200.",
@@ -32422,6 +33617,184 @@
           }
         },
         "summary": "Reject Refund",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/reports/daily/{business_date}": {
+      "get": {
+        "description": "The report of one business date: sales by product and channel, money by method, the drawer, unpaid\norders, completed refunds, waste and adjustments, and the stock position now.",
+        "operationId": "daily_report_api_v1_kopi_reports_daily__business_date__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_date",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Business Date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Unit Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiDailyReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Daily Report",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/reports/period": {
+      "get": {
+        "description": "Sales of a period by day (each day final or provisional) and by product, with the payouts whose\nperiod overlaps it.",
+        "operationId": "period_report_api_v1_kopi_reports_period_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Unit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "To",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiPeriodReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Period Report",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/reports/period.csv": {
+      "get": {
+        "description": "The period by date, product and channel as CSV: every cell quoted, a formula-like name written as text,\nthe caveat last. Audited ``kopi.report.exported``.",
+        "operationId": "period_report_csv_api_v1_kopi_reports_period_csv_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Unit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "To",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {}
+            },
+            "description": "The period report as an attachment."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Period Report Csv",
         "tags": [
           "kopi"
         ]

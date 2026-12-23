@@ -171,6 +171,7 @@ UNIT_TABLES = (
     "kopi_refunds",
     "kopi_refund_transitions",
     "kopi_day_closes",
+    "kopi_marketplace_payouts",
 )
 # The records of a business day that its close freezes, and the column that dates each (section 5.6).
 DAY_DATED = (
@@ -1197,6 +1198,32 @@ def _create_money_tables() -> None:
         )
         """
     )
+    # Marketplace payouts (section 5.7): what a marketplace channel paid for a period of business dates, at most
+    # 62 days. Periods of one channel do not overlap; the service holds the channel's lock while it checks.
+    op.execute(
+        f"""
+        CREATE TABLE app.kopi_marketplace_payouts (
+            id uuid PRIMARY KEY,
+            {UNIT},
+            channel_id uuid NOT NULL,
+            period_start date NOT NULL,
+            period_end date NOT NULL,
+            {_money("amount")},
+            {IDR},
+            bank_reference varchar(64) NOT NULL CHECK ({_text("bank_reference", 1, 64)}),
+            note varchar(500) CHECK ({_optional("note", 500)}),
+            recorded_by uuid NOT NULL REFERENCES app.users (id) ON DELETE RESTRICT,
+            recorded_at timestamptz NOT NULL,
+            {_idempotency("recorded_by", "kopi_marketplace_payouts")},
+            {_same_unit("kopi_marketplace_payouts", "channel_id", "kopi_channels", "channel")},
+            CONSTRAINT ck_kopi_marketplace_payouts_period CHECK (period_end - period_start BETWEEN 0 AND 61)
+        )
+        """
+    )
+    op.execute(
+        "CREATE INDEX ix_kopi_marketplace_payouts_channel "
+        "ON app.kopi_marketplace_payouts (channel_id, period_start)"
+    )
 
 
 def _guard(name: str, body: str, declare: str = "") -> None:
@@ -1519,6 +1546,7 @@ def _create_guards() -> None:
         "kopi_discount_approvals",
         "kopi_refund_transitions",
         "kopi_day_closes",
+        "kopi_marketplace_payouts",
     )
     triggers = [(table, "BEFORE UPDATE OR DELETE", "guard_kopi_append_only") for table in append_only] + [
         ("kopi_stock_balances", "BEFORE UPDATE OR DELETE", "guard_kopi_balance_change"),
@@ -1701,6 +1729,7 @@ def _runtime_grants(role: str) -> list[str]:
         "GRANT UPDATE (status, reversed_by, reversed_at, reverse_reason, updated_at, version) "
         f"ON app.kopi_payments TO {r}",
         f"GRANT SELECT, INSERT ON app.kopi_day_closes TO {r}",
+        f"GRANT SELECT, INSERT ON app.kopi_marketplace_payouts TO {r}",
         "REVOKE ALL ON FUNCTION app.kopi_day_is_closed(uuid, date) FROM PUBLIC",
         f"GRANT EXECUTE ON FUNCTION app.kopi_day_is_closed(uuid, date) TO {r}",
         f"GRANT SELECT, INSERT ON app.kopi_refunds TO {r}",

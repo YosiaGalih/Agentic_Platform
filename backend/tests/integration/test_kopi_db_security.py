@@ -75,6 +75,7 @@ KOPI_TABLES = (
     "kopi_refunds",
     "kopi_refund_transitions",
     "kopi_day_closes",
+    "kopi_marketplace_payouts",
 )
 CLOSED = DAY - timedelta(days=1)  # the day every seeded unit has closed; the seeded rows of DAY stay open
 Denied = asyncpg.exceptions.InsufficientPrivilegeError
@@ -216,6 +217,24 @@ def _cash(unit: uuid.UUID, user: uuid.UUID, **fields: Any) -> dict[str, Any]:
         "idempotency_key": f"cash-{uuid.uuid4()}",
         "request_fingerprint": HASH,
         "updated_at": "now",
+        **fields,
+    }
+
+
+def _payout(unit: uuid.UUID, channel: uuid.UUID, user: uuid.UUID, **fields: Any) -> dict[str, Any]:
+    return {
+        "id": uuid.uuid4(),
+        "business_unit_id": unit,
+        "channel_id": channel,
+        "period_start": DAY - timedelta(days=13),
+        "period_end": DAY - timedelta(days=7),
+        "amount": Decimal("1250000"),
+        "bank_reference": "MUTASI-2026-12-16",
+        "note": None,
+        "recorded_by": user,
+        "recorded_at": "now",
+        "idempotency_key": f"payout-{uuid.uuid4()}",
+        "request_fingerprint": HASH,
         **fields,
     }
 
@@ -550,6 +569,9 @@ async def _seed_unit(admin: asyncpg.Connection, unit: uuid.UUID, user: uuid.UUID
     close = _day_close(unit, user)
     await _insert(admin, "kopi_day_closes", close)
     ids["day_close"] = close["id"]
+    payout = _payout(unit, ids["channel"], user)
+    await _insert(admin, "kopi_marketplace_payouts", payout)
+    ids["payout"] = payout["id"]
     return ids
 
 
@@ -1877,3 +1899,72 @@ async def test_a_day_close_without_a_difference_needs_no_note(
                 counted_cash=Decimal("0"),
             ),
         )
+
+
+# --- marketplace payouts (Task 13)
+
+
+async def test_a_payout_is_recorded_once_and_never_changed(
+    app_db: asyncpg.Connection, admin_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine = seeded["mine"]
+    for statement in (
+        "UPDATE app.kopi_marketplace_payouts SET amount = 1 WHERE id = $1",
+        "DELETE FROM app.kopi_marketplace_payouts WHERE id = $1",
+    ):
+        for conn in (app_db, admin_db):
+            async with conn.transaction():
+                await _in_unit(conn, mine["unit"])
+                with pytest.raises(Denied):
+                    await conn.execute(statement, mine["payout"])
+    payout = _payout(mine["unit"], mine["channel"], seeded["user"], idempotency_key="payout-same")
+    await _insert(admin_db, "kopi_marketplace_payouts", payout)
+    with pytest.raises(Duplicate):
+        await _insert(
+            admin_db,
+            "kopi_marketplace_payouts",
+            _payout(mine["unit"], mine["channel"], seeded["user"], idempotency_key="payout-same"),
+        )
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"amount": Decimal("-1")},
+        {"amount": Decimal("1000.50")},
+        {"period_start": DAY, "period_end": DAY - timedelta(days=1)},
+        {"period_start": DAY - timedelta(days=62), "period_end": DAY},
+        {"bank_reference": "  "},
+        {"note": " "},
+        {"currency_code": "USD"},
+    ],
+)
+async def test_a_payout_is_whole_rupiah_over_at_most_62_days(
+    admin_db: asyncpg.Connection, seeded: dict[str, Any], fields: dict[str, Any]
+) -> None:
+    mine = seeded["mine"]
+    with pytest.raises(CheckFailed):
+        await _insert(
+            admin_db,
+            "kopi_marketplace_payouts",
+            _payout(mine["unit"], mine["channel"], seeded["user"], **fields),
+        )
+
+
+async def test_a_payout_names_a_channel_of_its_own_unit(
+    admin_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    with pytest.raises(ForeignKeyFailed):
+        await _insert(
+            admin_db,
+            "kopi_marketplace_payouts",
+            _payout(seeded["mine"]["unit"], seeded["other"]["channel"], seeded["user"]),
+        )
+    sixty_two = _payout(
+        seeded["mine"]["unit"],
+        seeded["mine"]["channel"],
+        seeded["user"],
+        period_start=DAY - timedelta(days=61),
+        period_end=DAY,
+    )
+    await _insert(admin_db, "kopi_marketplace_payouts", sixty_two)

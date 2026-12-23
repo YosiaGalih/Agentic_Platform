@@ -1994,6 +1994,24 @@ class KopiDayClose(Base):
     request_fingerprint: Mapped[str] = mapped_column(CHAR(64))
 
 
+class KopiMarketplacePayout(Base):
+    __tablename__ = "kopi_marketplace_payouts"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    channel_id: Mapped[uuid.UUID] = _uuid()
+    period_start: Mapped[date] = mapped_column(Date)
+    period_end: Mapped[date] = mapped_column(Date)
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    currency_code: Mapped[str] = mapped_column(CHAR(3))
+    bank_reference: Mapped[str] = mapped_column(String(64))
+    note: Mapped[str | None] = mapped_column(String(500))
+    recorded_by: Mapped[uuid.UUID] = _uuid()
+    recorded_at: Mapped[datetime] = _ts()
+    idempotency_key: Mapped[str] = mapped_column(String(100))
+    request_fingerprint: Mapped[str] = mapped_column(CHAR(64))
+
+
 __all__ = [
     "SCHEMA",
     "AgentControl",
@@ -2044,6 +2062,7 @@ __all__ = [
     "KopiDiscountApproval",
     "KopiDiscountPolicy",
     "KopiItem",
+    "KopiMarketplacePayout",
     "KopiOption",
     "KopiOptionGroup",
     "KopiOptionPrice",
