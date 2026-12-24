@@ -1,4 +1,4 @@
-import { clientUnitsWith, hasAnyBu, hasGlobal, PERMISSIONS, stockUnitsWith } from './permissions';
+import { clientUnitsWith, hasAnyBu, hasGlobal, kopiUnitsWith, PERMISSIONS, stockUnitsWith } from './permissions';
 import type { Me } from './types';
 
 /**
@@ -9,8 +9,8 @@ import type { Me } from './types';
  * hiding a link is presentation only: the API authorizes every request again.
  */
 
-/** The phase this build delivers (docs/phase-4/DESIGN.md). */
-export const CURRENT_PHASE = 4;
+/** The phase this build delivers (docs/phase-5/DESIGN.md). */
+export const CURRENT_PHASE = 5;
 
 export interface NavRequirement {
   /** Permission that must be granted through a GLOBAL grant. */
@@ -21,6 +21,8 @@ export interface NavRequirement {
   stockUnitAnyOf?: readonly string[];
   /** At least one of these permissions, granted in a CLIENT_SERVICES unit (the only units with client data). */
   clientUnitAnyOf?: readonly string[];
+  /** At least one of these permissions, granted in a KOPI_RETAIL unit (the only units with Kopi data). */
+  kopiUnitAnyOf?: readonly string[];
 }
 
 export interface NavLink {
@@ -147,11 +149,124 @@ export const NAV_MODULES: readonly NavModule[] = [
       },
     ],
   },
-  { key: 'kopi', label: 'KOPI BUKA TUTUP', phase: 5 },
-  { key: 'marketing', label: 'Marketing & Social Media', phase: 5 },
-  { key: 'orders', label: 'Orders & Customers', phase: 5 },
-  { key: 'finance', label: 'Sales & Finance', phase: 5 },
-  { key: 'reports', label: 'Reports & Analytics', phase: 5 },
+  {
+    // docs/phase-5/DESIGN.md section 12: the Kopi menu, each page for the permission its API asks for.
+    key: 'kopi',
+    label: 'KOPI BUKA TUTUP',
+    href: '/kopi',
+    phase: 5,
+    requires: { kopiUnitAnyOf: [PERMISSIONS.kopiCatalogRead] },
+    children: [
+      {
+        key: 'kopi-kasir',
+        label: 'Kasir',
+        href: '/kopi/kasir',
+        requires: { kopiUnitAnyOf: [PERMISSIONS.kopiOrdersManage] },
+      },
+      {
+        key: 'kopi-orders',
+        label: 'Pesanan',
+        href: '/kopi/orders',
+        requires: { kopiUnitAnyOf: [PERMISSIONS.kopiOrdersRead] },
+      },
+      {
+        key: 'kopi-refunds',
+        label: 'Refund Kopi',
+        href: '/kopi/refunds',
+        requires: { kopiUnitAnyOf: [PERMISSIONS.kopiOrdersRead] },
+      },
+      {
+        key: 'kopi-products',
+        label: 'Produk & Harga',
+        href: '/kopi/products',
+        requires: { kopiUnitAnyOf: [PERMISSIONS.kopiCatalogRead] },
+      },
+      {
+        key: 'kopi-items',
+        label: 'Bahan & Stok',
+        href: '/kopi/items',
+        requires: { kopiUnitAnyOf: [PERMISSIONS.kopiCatalogRead] },
+      },
+      {
+        key: 'kopi-receipts',
+        label: 'Pembelian',
+        href: '/kopi/receipts',
+        requires: { kopiUnitAnyOf: [PERMISSIONS.kopiInventoryRecord] },
+      },
+      {
+        key: 'kopi-production',
+        label: 'Produksi',
+        href: '/kopi/production',
+        requires: { kopiUnitAnyOf: [PERMISSIONS.kopiInventoryRecord] },
+      },
+      {
+        key: 'kopi-stock-counts',
+        label: 'Stock Opname',
+        href: '/kopi/stock-counts',
+        requires: { kopiUnitAnyOf: [PERMISSIONS.kopiInventoryRecord, PERMISSIONS.kopiInventoryApprove] },
+      },
+      {
+        key: 'kopi-waste',
+        label: 'Waste',
+        href: '/kopi/waste',
+        requires: { kopiUnitAnyOf: [PERMISSIONS.kopiInventoryRecord] },
+      },
+      {
+        key: 'kopi-cash',
+        label: 'Kas Laci',
+        href: '/kopi/cash',
+        requires: { kopiUnitAnyOf: [PERMISSIONS.kopiCashRecord] },
+      },
+      {
+        key: 'kopi-day-close',
+        label: 'Tutup Hari',
+        href: '/kopi/day-close',
+        requires: { kopiUnitAnyOf: [PERMISSIONS.kopiDaycloseManage] },
+      },
+      {
+        key: 'kopi-payouts',
+        label: 'Pencairan Marketplace',
+        href: '/kopi/payouts',
+        requires: { kopiUnitAnyOf: [PERMISSIONS.kopiPayoutsRecord] },
+      },
+      {
+        key: 'kopi-reports',
+        label: 'Laporan Kopi',
+        href: '/kopi/reports',
+        requires: { kopiUnitAnyOf: [PERMISSIONS.kopiReportsRead] },
+      },
+      {
+        key: 'kopi-settings',
+        label: 'Pengaturan Kopi',
+        href: '/kopi/settings',
+        requires: { kopiUnitAnyOf: [PERMISSIONS.kopiCatalogManage] },
+      },
+    ],
+  },
+  // docs/phase-5/IMPLEMENTATION_PLAN.md decision 15: marketing is Phase 6; orders, finance and reports are
+  // shortcuts to the Kopi pages (the orders list, the day close, the reports).
+  { key: 'marketing', label: 'Marketing & Social Media', phase: 6 },
+  {
+    key: 'orders',
+    label: 'Orders & Customers',
+    href: '/kopi/orders',
+    phase: 5,
+    requires: { kopiUnitAnyOf: [PERMISSIONS.kopiOrdersRead] },
+  },
+  {
+    key: 'finance',
+    label: 'Sales & Finance',
+    href: '/kopi/day-close',
+    phase: 5,
+    requires: { kopiUnitAnyOf: [PERMISSIONS.kopiDaycloseManage] },
+  },
+  {
+    key: 'reports',
+    label: 'Reports & Analytics',
+    href: '/kopi/reports',
+    phase: 5,
+    requires: { kopiUnitAnyOf: [PERMISSIONS.kopiReportsRead] },
+  },
   {
     key: 'assets',
     label: 'Asset Library',
@@ -217,6 +332,12 @@ export function meetsRequirement(me: Me | null | undefined, requirement: NavRequ
   if (
     requirement.clientUnitAnyOf &&
     !requirement.clientUnitAnyOf.some((permission) => clientUnitsWith(me, permission).length > 0)
+  ) {
+    return false;
+  }
+  if (
+    requirement.kopiUnitAnyOf &&
+    !requirement.kopiUnitAnyOf.some((permission) => kopiUnitsWith(me, permission).length > 0)
   ) {
     return false;
   }

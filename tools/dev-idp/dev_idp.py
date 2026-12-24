@@ -53,7 +53,7 @@ class DevUser:
     email_verified: bool = True
 
 
-# The application seeds the first eight (``python -m app.cli seed-dev``); the outsider is unknown to it.
+# The application seeds the first nine (``python -m app.cli seed-dev``); the outsider is unknown to it.
 USERS: tuple[DevUser, ...] = (
     DevUser("dev-owner", "owner@kbt.test", "Owner Demo"),
     DevUser("dev-admin", "admin@kbt.test", "Admin Demo"),
@@ -61,6 +61,7 @@ USERS: tuple[DevUser, ...] = (
     DevUser("dev-client", "client@kbt.test", "Client Creative Demo"),
     DevUser("dev-sales", "sales@kbt.test", "Sales Demo"),
     DevUser("dev-kopi", "kopi@kbt.test", "Kopi Marketing Demo"),
+    DevUser("dev-kasir", "kasir@kbt.test", "Kasir Demo"),
     DevUser("dev-finance", "finance@kbt.test", "Finance Demo"),
     DevUser("dev-auditor", "auditor@kbt.test", "Auditor Demo"),
     DevUser("dev-outsider", "outsider@kbt.test", "Outsider Demo"),

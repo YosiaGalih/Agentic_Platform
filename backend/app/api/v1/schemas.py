@@ -199,6 +199,26 @@ class ClientCardsOut(BaseModel):
     )
 
 
+class KopiCardsOut(BaseModel):
+    """KOPI BUKA TUTUP cards; a card is null for a reader without the permission that reads or acts on it."""
+
+    net_sales_today: str | None = Field(
+        description="Net sales of the current business date, whole rupiah (kopi.reports.read)."
+    )
+    gross_profit_yesterday: str | None = Field(
+        description="Yesterday's gross profit, only once yesterday is closed (kopi.reports.read)."
+    )
+    yesterday_closed: bool | None = Field(description="Whether yesterday is closed (kopi.reports.read).")
+    low_stock: int | None = Field(
+        description="Active items below their minimum or below zero (kopi.catalog.read)."
+    )
+    pending_discounts: int | None = Field(
+        description="Orders waiting for a discount decision (kopi.discounts.approve)."
+    )
+    pending_stock_counts: int | None = Field(description="Stock counts to approve (kopi.inventory.approve).")
+    pending_refunds: int | None = Field(description="Refunds to decide (kopi.refunds.approve).")
+
+
 class UnitOverviewOut(BaseModel):
     id: uuid.UUID
     code: str
@@ -207,6 +227,9 @@ class UnitOverviewOut(BaseModel):
     open_task_count: int
     client_cards: ClientCardsOut | None = Field(
         default=None, description="Client Services units only, when the reader holds a permission for a card."
+    )
+    kopi_cards: KopiCardsOut | None = Field(
+        default=None, description="KOPI BUKA TUTUP units only, when the reader holds a permission for a card."
     )
 
 

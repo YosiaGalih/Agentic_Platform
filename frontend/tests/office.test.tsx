@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { AppShell } from '@/components/AppShell';
 import { OfficeDashboard } from '@/components/office/OfficeDashboard';
 import { setCsrfToken } from '@/lib/api';
+import { GROSS_PROFIT_NOTE } from '@/lib/kopiFormat';
 import { SessionProvider } from '@/lib/session';
 import type { ActivityItem, AgentsOverview, OfficeOverview, OfficeOverviewUnit, RosterState } from '@/lib/types';
 
@@ -262,6 +263,84 @@ describe('Office dashboard', () => {
     expect(within(clientCard).getByRole('link', { name: /Milestone lewat tenggat/ })).toHaveAttribute('href', '/clients/projects');
     expect(within(clientCard).getAllByTestId('client-card')).toHaveLength(1);
     expect(within(kopiCard).queryAllByTestId('client-card')).toHaveLength(0);
+  });
+
+  it('shows the Owner every Kopi card with the money, the gross-profit note and where to act', async () => {
+    const kopi: OfficeOverviewUnit = {
+      ...overviewUnit(BU.kopi),
+      kopi_cards: {
+        net_sales_today: '66000',
+        gross_profit_yesterday: '55000',
+        yesterday_closed: true,
+        low_stock: 1,
+        pending_discounts: 2,
+        pending_stock_counts: 1,
+        pending_refunds: 3,
+      },
+    };
+    renderOffice(overview([kopi]));
+
+    const card = await screen.findByTestId('unit-card');
+    expect(within(card).getAllByTestId('kopi-card').map((item) => item.textContent)).toEqual([
+      'Penjualan bersih hari iniRp 66.000',
+      'Laba kotor kemarinRp 55.000',
+      'Tutup hari kemarinSudah',
+      'Stok menipis atau minus1',
+      'Diskon menunggu persetujuan2',
+      'Opname menunggu persetujuan1',
+      'Refund menunggu persetujuan3',
+    ]);
+    expect(within(card).getByText(GROSS_PROFIT_NOTE)).toBeInTheDocument();
+    expect(within(card).getByRole('link', { name: /Penjualan bersih hari ini/ })).toHaveAttribute('href', '/kopi/reports');
+    expect(within(card).getByRole('link', { name: /Laba kotor kemarin/ })).toHaveAttribute('href', '/kopi/reports');
+    expect(within(card).getByRole('link', { name: /Tutup hari kemarin/ })).toHaveAttribute('href', '/kopi/day-close');
+    expect(within(card).getByRole('link', { name: /Stok menipis/ })).toHaveAttribute('href', '/kopi/items');
+    expect(within(card).getByRole('link', { name: /Diskon menunggu/ })).toHaveAttribute('href', '/kopi/orders');
+    expect(within(card).getByRole('link', { name: /Opname menunggu/ })).toHaveAttribute('href', '/kopi/stock-counts');
+    expect(within(card).getByRole('link', { name: /Refund menunggu/ })).toHaveAttribute('href', '/kopi/refunds');
+  });
+
+  it('shows the cashier only the low-stock card', async () => {
+    const cashier: OfficeOverviewUnit = {
+      ...overviewUnit(BU.kopi),
+      kopi_cards: {
+        net_sales_today: null,
+        gross_profit_yesterday: null,
+        yesterday_closed: null,
+        low_stock: 4,
+        pending_discounts: null,
+        pending_stock_counts: null,
+        pending_refunds: null,
+      },
+    };
+    renderOffice(overview([cashier]));
+    const card = await screen.findByTestId('unit-card');
+    expect(within(card).getAllByTestId('kopi-card').map((item) => item.textContent)).toEqual(['Stok menipis atau minus4']);
+    expect(within(card).queryByText(GROSS_PROFIT_NOTE)).toBeNull();
+  });
+
+  it('says yesterday is not closed yet, and shows no gross profit until it is', async () => {
+    const finance: OfficeOverviewUnit = {
+      ...overviewUnit(BU.kopi),
+      kopi_cards: {
+        net_sales_today: '0',
+        gross_profit_yesterday: null,
+        yesterday_closed: false,
+        low_stock: 0,
+        pending_discounts: null,
+        pending_stock_counts: 0,
+        pending_refunds: null,
+      },
+    };
+    renderOffice(overview([finance]));
+    const card = await screen.findByTestId('unit-card');
+    expect(within(card).getAllByTestId('kopi-card').map((item) => item.textContent)).toEqual([
+      'Penjualan bersih hari iniRp 0',
+      'Tutup hari kemarinBelum',
+      'Stok menipis atau minus0',
+      'Opname menunggu persetujuan0',
+    ]);
+    expect(within(card).queryByText(GROSS_PROFIT_NOTE)).toBeNull();
   });
 
   it('greets the signed-in user and only enables the task draft quick action', async () => {

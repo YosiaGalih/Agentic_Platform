@@ -87,24 +87,67 @@ CLIENTS_FINANCE = {
     P.CLIENTS_REFUNDS_REQUEST,
     P.CLIENTS_REPORTS_READ,
 }
+# Phase 5 (docs/phase-5/DESIGN.md section 9).
+KOPI_ALL = {
+    P.KOPI_CATALOG_READ,
+    P.KOPI_CATALOG_MANAGE,
+    P.KOPI_COSTS_READ,
+    P.KOPI_INVENTORY_RECORD,
+    P.KOPI_INVENTORY_APPROVE,
+    P.KOPI_ORDERS_READ,
+    P.KOPI_ORDERS_MANAGE,
+    P.KOPI_CUSTOMERS_READ,
+    P.KOPI_DISCOUNTS_APPROVE,
+    P.KOPI_REFUNDS_REQUEST,
+    P.KOPI_REFUNDS_APPROVE,
+    P.KOPI_CASH_RECORD,
+    P.KOPI_DAYCLOSE_MANAGE,
+    P.KOPI_PAYOUTS_RECORD,
+    P.KOPI_REPORTS_READ,
+}
+KOPI_SALES = {
+    P.KOPI_CATALOG_READ,
+    P.KOPI_INVENTORY_RECORD,
+    P.KOPI_ORDERS_READ,
+    P.KOPI_ORDERS_MANAGE,
+    P.KOPI_CUSTOMERS_READ,
+    P.KOPI_REFUNDS_REQUEST,
+    P.KOPI_CASH_RECORD,
+}
+KOPI_FINANCE = {
+    P.KOPI_CATALOG_READ,
+    P.KOPI_COSTS_READ,
+    P.KOPI_INVENTORY_APPROVE,
+    P.KOPI_ORDERS_READ,
+    P.KOPI_REFUNDS_REQUEST,
+    P.KOPI_CASH_RECORD,
+    P.KOPI_DAYCLOSE_MANAGE,
+    P.KOPI_PAYOUTS_RECORD,
+    P.KOPI_REPORTS_READ,
+}
 EXPECTED = {
     RoleCode.OWNER: set(Permission),
     # Phase 4: Administrator no longer gets every permission; client data and money stay with Sales/CS,
     # Finance and the Owner (docs/phase-4/DESIGN.md section 9).
-    RoleCode.ADMINISTRATOR: (set(Permission) - {P.ROLES_ASSIGN_PRIVILEGED} - CLIENTS_ALL)
-    | {P.CLIENTS_SUMMARY_READ},
+    # Phase 5: the same pattern for kopi.* (docs/phase-5/DESIGN.md section 9).
+    RoleCode.ADMINISTRATOR: (set(Permission) - {P.ROLES_ASSIGN_PRIVILEGED} - CLIENTS_ALL - KOPI_ALL)
+    | {P.CLIENTS_SUMMARY_READ, P.KOPI_CATALOG_READ},
     RoleCode.CREATIVE_OPERATOR: OPERATOR
     | MEDIA_PRODUCER
     | {P.CLIENTS_SUMMARY_READ, P.CLIENTS_PREVIEWS_DOWNLOAD},
     RoleCode.STOCK_OPERATOR: OPERATOR | MEDIA_PRODUCER | STOCK_WORKER,
-    RoleCode.MARKETING_OPERATOR: OPERATOR | {P.SOCIAL_POSTS_PUBLISH} | MEDIA_VIEWER,
-    RoleCode.SALES_CS: OPERATOR | {P.CLIENT_MESSAGES_SEND} | CLIENTS_SALES,
-    RoleCode.FINANCE: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ} | OBSERVER | STOCK_FINANCE | CLIENTS_FINANCE,
+    RoleCode.MARKETING_OPERATOR: OPERATOR | {P.SOCIAL_POSTS_PUBLISH} | MEDIA_VIEWER | {P.KOPI_CATALOG_READ},
+    RoleCode.SALES_CS: OPERATOR | {P.CLIENT_MESSAGES_SEND} | CLIENTS_SALES | KOPI_SALES,
+    RoleCode.FINANCE: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ}
+    | OBSERVER
+    | STOCK_FINANCE
+    | CLIENTS_FINANCE
+    | KOPI_FINANCE,
     RoleCode.VIEWER_AUDITOR: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.AUDIT_READ}
     | OBSERVER
     | MEDIA_VIEWER
     | STOCK_VIEWER
-    | {P.CLIENTS_SUMMARY_READ},
+    | {P.CLIENTS_SUMMARY_READ, P.KOPI_CATALOG_READ},
 }
 UNIT_A, UNIT_B, UNIT_C = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
 NOW = datetime(2026, 12, 11, tzinfo=UTC)
@@ -310,3 +353,57 @@ def test_administrator_sees_client_summaries_only() -> None:
 def test_sales_gets_no_creative_permissions() -> None:
     # Sales/CS downloads previews through clients.previews.download, never through creative.read.
     assert not (ROLES[RoleCode.SALES_CS].permissions & (MEDIA_PRODUCER | MEDIA_VIEWER))
+
+
+# Phase 5: every cell of the Kopi matrix (docs/phase-5/DESIGN.md section 9), allowed and denied.
+_M = RoleCode.MARKETING_OPERATOR
+KOPI_MATRIX = {
+    P.KOPI_CATALOG_READ: {_O, _A, _S, _F, _M, _V},
+    P.KOPI_CATALOG_MANAGE: {_O},
+    P.KOPI_COSTS_READ: {_O, _F},
+    P.KOPI_INVENTORY_RECORD: {_O, _S},
+    P.KOPI_INVENTORY_APPROVE: {_O, _F},
+    P.KOPI_ORDERS_READ: {_O, _S, _F},
+    P.KOPI_ORDERS_MANAGE: {_O, _S},
+    P.KOPI_CUSTOMERS_READ: {_O, _S},
+    P.KOPI_DISCOUNTS_APPROVE: {_O},
+    P.KOPI_REFUNDS_REQUEST: {_O, _S, _F},
+    P.KOPI_REFUNDS_APPROVE: {_O},
+    P.KOPI_CASH_RECORD: {_O, _S, _F},
+    P.KOPI_DAYCLOSE_MANAGE: {_O, _F},
+    P.KOPI_PAYOUTS_RECORD: {_O, _F},
+    P.KOPI_REPORTS_READ: {_O, _F},
+}
+
+
+def test_kopi_matrix_covers_every_kopi_permission() -> None:
+    assert set(KOPI_MATRIX) == KOPI_ALL
+    assert {p for p in Permission if p.value.startswith("kopi.")} == KOPI_ALL
+
+
+@pytest.mark.parametrize("permission", sorted(KOPI_MATRIX))
+@pytest.mark.parametrize("role", sorted(RoleCode))
+def test_kopi_permission_cell(permission: Permission, role: RoleCode) -> None:
+    allowed = role in KOPI_MATRIX[permission]
+    assert (permission in ROLES[role].permissions) is allowed, (role, permission)
+
+
+def test_kopi_permissions_are_business_unit_scoped() -> None:
+    from app.domains.identity.policy import PermissionScope, permission_scope
+
+    for permission in KOPI_ALL:
+        assert permission_scope(permission) is PermissionScope.BUSINESS_UNIT, permission
+
+
+def test_only_kopi_catalog_read_for_administrator_and_viewer() -> None:
+    for role in (RoleCode.ADMINISTRATOR, RoleCode.VIEWER_AUDITOR, RoleCode.MARKETING_OPERATOR):
+        assert ROLES[role].permissions & KOPI_ALL == {P.KOPI_CATALOG_READ}, role
+
+
+def test_cashier_sees_no_costs_or_reports_and_finance_approves_no_discounts_or_refunds() -> None:
+    sales = ROLES[RoleCode.SALES_CS].permissions
+    assert P.KOPI_COSTS_READ not in sales
+    assert P.KOPI_REPORTS_READ not in sales
+    finance = ROLES[RoleCode.FINANCE].permissions
+    assert P.KOPI_DISCOUNTS_APPROVE not in finance
+    assert P.KOPI_REFUNDS_APPROVE not in finance

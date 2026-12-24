@@ -194,3 +194,128 @@ pesan. Uang dan pesan ke klien tetap keputusan manusia (ADR-018, ADR-019).
   menunjukkan 20 pertama ke model; add-on tidak pernah disarankan.
 - (-) Pembaca draf tanpa `clients.invoices.read` (misalnya Creative Operator) mendapat teks dengan placeholder uang
   dan rekening yang belum terisi; orang yang berhak harus mengisinya.
+
+## Addendum #4 — tool draf Kopi Phase 5 (2026-12-23)
+- Status: Accepted (Phase 5). Terkait: `docs/phase-5/DESIGN.md` bagian 10 dan 21; IMPLEMENTATION_PLAN Task 15;
+  `backend/app/domains/kopi/drafts.py`, `placeholders.py`; `backend/app/domains/agents/tools.py`, `prompts.py`,
+  `registry.py`, `runs.py`; `backend/app/api/v1/kopi_drafts.py`; ADR-021, ADR-022; `docs/phase-5/BUILD_RULINGS.md`
+  (review akhir I-1, I-2, M-1 sampai M-8).
+
+**Keputusan: tetap satu panggilan model per run, tanpa loop observasi.** Tool Phase 5 hanya menyimpan draf:
+`request_hpp_preview` (skenario "bagaimana jika" HPP dan margin satu produk) dan `draft_kopi_daily_summary` (narasi
+satu hari dengan placeholder). Keduanya `LOW`, tanpa persetujuan, dengan permission `kopi.costs.read` dan
+`kopi.reports.read`, dan hanya menyisipkan baris di `kopi_agent_drafts` atas nama run (jenis `HPP_PREVIEW` atau
+`DAILY_SUMMARY`, `content` JSON <= 8192 karakter, task dan run dari unit yang sama; audit `kopi.draft.created`,
+aktor `AGENT`, metadata jenis dan task). Draf pratinjau hanya menyimpan skenarionya (kode produk, kode pilihan,
+perubahan biaya, harga baru, tanggal bisnis), tidak pernah angka. Agent `orchestrator` memakai registry versi 5
+(dua tool baru di `allowed_tools`; batas turn, tool call, dan waktu tidak berubah) dan prompt `orchestrator.v5`.
+
+**Yang dilihat model.** Snapshot Kopi dibuat di API saat run diminta, dengan permission peminta
+(`runs.kopi_snapshot` -> `kopi_drafts.kopi_context`), lalu dibekukan di `input_snapshot`:
+- `kopi_unit`: benar bila task ada di unit `KOPI_RETAIL`;
+- `kopi_catalog`: hanya bila peminta memegang `kopi.catalog.read` **dan** `kopi.costs.read` atau `kopi.reports.read`
+  di unit itu: `business_date` (hari bisnis berjalan), produk `ACTIVE` urut menu (kode, nama, jenis, pilihan resep
+  jual aktif dengan kode, nama, dan grupnya, serta grup pilihan dengan kode, aturan, dan `max_select`), barang
+  `ACTIVE` dan kanal `ACTIVE` (kode dan nama), dan `truncated`;
+- batas: 30 produk utuh dalam urutan menu, 96 pilihan seluruhnya, 50 barang, 10 kanal, nama dipotong 60 karakter
+  (nama pilihan 30), setelah `strip_invisible`. Batas itu diukur supaya snapshot terbesar tetap muat satu panggilan
+  dalam anggaran run bawaan (rencana Kopi terbesar yang valid sekitar US$0,98 terhadap US$1,00 menurut catatan
+  pembangun; karena itu pilihan dirender di dalam `<group code rule max>`, bukan sebagai atribut setiap pilihan).
+
+Tidak ada biaya, harga, komisi, stok, pesanan, pembayaran, atau pelanggan. Role DB `kbt_agent_worker` hanya diberi
+grant kolom `SELECT (id, business_unit_id, code, kind, status)` pada `kopi_products`, `(id, business_unit_id, code,
+status)` pada `kopi_items`, `(id, business_unit_id, product_id, purpose, status)` pada `kopi_recipes`, `(id,
+business_unit_id, recipe_id, code)` pada `kopi_options`, `(business_unit_id, day_cutoff_hour)` pada `kopi_settings`,
+dan `INSERT` pada `kopi_agent_drafts`: tanpa nama, tanpa `SELECT` draf (handler menyisipkan tanpa `RETURNING`), dan
+tanpa tabel Kopi lain. Nama hanya sampai ke model lewat snapshot yang dibuat API. Snapshot dirender sesudah brief task
+dalam blok `<kopi_context source="system">`; blok itu dirakit aplikasi, tetapi setiap nama di dalamnya ditulis orang,
+jadi setiap nama dan atribut di-escape (`html.escape`) dan prompt v5 menyebut nama produk, pilihan, barang, dan kanal
+sebagai data tak tepercaya. Panduan `KOPI_WORK_V5` di system prompt hanya ada bila tool Kopi ditawarkan, dan
+menyatakan model tidak pernah melihat biaya, harga, komisi, stok, pesanan, atau pelanggan sehingga tidak boleh menulis
+jumlah, hitungan, atau persen sendiri.
+
+**Penawaran tool.** Kedua tool butuh precondition `_needs_kopi_catalog` (`not_a_kopi_task` bila `kopi_unit` tidak
+benar, `no_kopi_catalog` bila katalog tidak ada di snapshot) dan permission masing-masing di unit task. `snapshot_rule`
+memeriksa argumen terhadap snapshot: produk, pilihan, dan barang harus ada di `kopi_catalog` (`unknown_product`,
+`unknown_option`, `unknown_item`), pilihan harus mematuhi aturan grup yang diperlihatkan (paling banyak satu per grup
+`PILIH_SATU`, paling banyak `max_select` per grup `TAMBAHAN`: `option_selection_invalid`), dan tanggal ringkasan harus
+hari bisnis snapshot atau salah satu dari 31 hari sebelumnya (`date_out_of_range`). Penolakan dibaca
+`business_rule:<kode>` dalam huruf kecil. Saat eksekusi, handler memeriksa lagi dengan data saat itu: produk masih
+`ACTIVE`, pilihan milik resep jual aktifnya, barang masih aktif (409 `UNKNOWN_PRODUCT`/`UNKNOWN_OPTION`/
+`UNKNOWN_ITEM`), dan tanggal ringkasan dihitung ulang dengan jam batas unit (worker membaca
+`kopi_settings.day_cutoff_hour`), supaya run yang direncanakan sebelum jam batas dan dijalankan sesudahnya tidak
+membuat ringkasan "besok". Tool simulasi `send_client_message` (Phase 1) kini juga ditolak untuk task `KOPI_RETAIL`
+(`_not_a_client_services_task` -> `kopi_task`): di Kopi agent menyusun draf, orang yang mengirim. Tes Phase 1 dan E2E
+`phase1.spec.ts` untuk alur pesan dipindah ke `STOCK_VIDEO`. Seperti addendum sebelumnya, `offered_tools` hanya
+mempersempit yang dilihat model dan tidak mengotorisasi apa pun. Dengan role bawaan, Finance tidak memegang
+`tasks.create`/`agent_runs.create` dan kasir (Sales/CS) tidak memegang `kopi.costs.read` maupun `kopi.reports.read`,
+jadi praktis hanya Owner yang menjalankan draf agent Kopi; Finance membaca dan mengisinya. Pemilik produk memutuskan
+pada 2026-12-24 bahwa ini tetap begitu ("Tetap Owner saja"): Finance tidak mendapat `tasks.create` maupun
+`agent_runs.create` untuk Kopi.
+
+**Validasi.**
+- Argumen `extra="forbid"`, `strict`, tanpa id produk, unit, atau biaya. `request_hpp_preview`: `product_code` dengan
+  pola kode produk Kopi; `option_codes` paling banyak 10, tanpa duplikat (`DUPLICATE_OPTION`); `cost_changes`
+  paling banyak 5, satu per barang (`DUPLICATE_ITEM`), persen bulat -50 sampai 200 dan bukan 0 (`ZERO_PERCENT`);
+  `new_price` rupiah bulat 1-10.000.000 atau `null` (harga dasar baru).
+- `draft_kopi_daily_summary`: `business_date` dan teks <= 1500 karakter dalam <= 30 baris, NFC, dengan aturan
+  `placeholders.check_summary_text`: `INVISIBLE_CHARACTER` (kontrol, bidi, zero-width, tag, private use; baris baru
+  boleh), `EMPTY`, `TOO_LONG`, `UNKNOWN_PLACEHOLDER` (nama di luar sepuluh nama tetap `jumlah_pesanan`,
+  `penjualan_bersih`, `potongan_platform`, `hpp`, `laba_kotor`, `produk_terlaris`, `kanal_terbesar`, `selisih_kas`,
+  `stok_menipis`, `waste`, atau `{{`/`}}` yang tersisa), dan `MONEY_IN_TEXT` untuk setiap angka di luar placeholder:
+  karakter bernilai angka dari aksara apa pun (digit, angka berlingkar dan Romawi, pecahan, angka CJK), angka atau
+  persen dalam kata Indonesia (`dua puluh`, `seratus`, `separuh`, `persen`; `salah satu` dan bilangan bertingkat
+  seperti `kedua` boleh), `%`, dan pola uang Phase 4 (`MONEY_PATTERN`: mata uang, besaran seperti `lima juta`).
+  Lebih ketat dari filter pesan klien karena semua angka hari itu ada di laporan.
+- Argumen yang ditolak saat rencana menjadi langkah `DENIED` dengan `invalid_arguments:<KODE>`, dan satu penolakan
+  menggagalkan seluruh rencana (`PLAN_REJECTED_BY_POLICY`); tidak ada draf yang tertulis.
+
+**Mengisi dan memakai draf.** `GET /api/v1/kopi-drafts?task_id=` mendaftar draf task (terbaru dulu, paling banyak 50)
+bagi pembaca task di unitnya (`tasks.read`), setiap jenis hanya bagi pemegang permission jenis itu
+(`kopi.costs.read` untuk pratinjau, `kopi.reports.read` untuk ringkasan). `POST /api/v1/kopi-drafts/{id}/fill`
+menghitung dengan permission **pembaca itu sendiri**: 404 di luar unit yang task-nya ia baca, 403 tanpa permission
+jenisnya, dan tidak menyimpan apa pun.
+- Pratinjau HPP dihitung `costing.py` saat dibuka, dari rata-rata, harga, dan komisi hari itu (`computed_at`): HPP
+  sekarang dan HPP dengan perubahan biaya, serta harga dan margin per kanal aktif (harga baru = `new_price` + tambahan
+  harga pilihan, sama di setiap kanal; promo diabaikan; kanal tanpa versi komisi memberi `fee_percent` dan kedua
+  margin `null`, bukan komisi 0). Pilihan = kode yang disebut + bawaan grup yang tidak disebut. Bila produk sudah
+  diarsipkan, pilihan atau barang hilang, atau pilihan tidak lagi cocok dengan resep aktif, jawabannya 409
+  `DRAFT_STALE` (layar: "Jalankan agent lagi untuk task ini."), bukan angka dari resep yang sudah berubah.
+- Ringkasan diisi dari `ReportService.daily` tanggal itu dengan permission pembaca, satu putaran (nilai tidak diisi
+  ulang): angka uang dibulatkan ke rupiah, produk terlaris dan kanal terbesar atau "tidak ada", selisih kas tunai atau
+  "belum ditutup", stok menipis paling banyak lima nama; `waste` dibiarkan tidak terisi bila daftar waste laporan
+  terpotong.
+- Halaman task (`KopiTaskPanel`) tampil di task Kopi bagi pemegang `kopi.costs.read` atau `kopi.reports.read`;
+  "Hitung" butuh `kopi.costs.read`, "Isi angka" dan "Salin" butuh `kopi.reports.read`; teks yang memuat karakter
+  tersembunyi tidak diisi dan tidak disalin. Aplikasi tidak mengirim apa pun.
+
+**Tidak menjadi tool agent:** mengubah katalog, harga, resep, promo, kebijakan diskon, atau jam batas; mencatat stok,
+opname, waste, atau produksi; membuat, mengonfirmasi, atau membatalkan pesanan; menyetujui diskon; mencatat atau
+membalik pembayaran; meminta atau memutuskan refund; mencatat kas laci; menutup hari; mencatat pencairan; mengirim
+pesan ke pelanggan. Semua itu tetap tindakan manusia lewat API dengan aturannya sendiri (ADR-021, ADR-022).
+
+**Konsekuensi tambahan:**
+- (+) Model tidak pernah melihat biaya, harga, stok, pesanan, atau pelanggan, dan tidak bisa menulis angka ke draf;
+  setiap angka dihitung backend saat dibaca, untuk orang yang berhak melihatnya.
+- (+) Worker agent tidak bisa membaca nama, biaya, atau draf Kopi, dan tidak bisa menulis tabel Kopi selain
+  menyisipkan draf di unit run-nya.
+- (+) Skenario yang tidak cocok lagi dengan menu ditolak `DRAFT_STALE`, bukan dihitung diam-diam dari resep baru.
+- (-) Nama produk, pilihan, barang, dan kanal tetap dikirim ke penyedia model (di-escape, berlabel data). Label
+  `source="system"` pada blok yang memuat teks pengguna bergantung pada pernyataan prompt dan escaping.
+- (-) `MONEY_IN_TEXT` sengaja ketat: kata bilangan ditolak sebagai kata utuh dalam huruf apa pun, jadi kalimat wajar
+  ("dua menu baru", `satu-satunya`, `setengah hari`) ditolak dan run diulang.
+- (-) Toko dengan lebih dari 30 produk atau 96 pilihan tidak bisa menanyakan sisanya ke agent; layar HPP tetap ada.
+- (-) Pratinjau menyimpan tanggal bisnis saat dibuat, tetapi angkanya selalu dihitung dari data hari dibuka; pembaca
+  bisa mengira angkanya dari tanggal itu.
+- (-) Aturan grup diperiksa terhadap snapshot saat rencana dan saat langkah berjalan, karena worker tidak membaca aturan
+  resep; resep yang berubah setelah run diminta meninggalkan draf yang terisi `DRAFT_STALE`.
+- (-) Dengan role bawaan hanya Owner yang memulai run Kopi, sesuai keputusan pemilik produk (2026-12-24); menambah hak
+  run ke Finance nanti adalah perubahan kebijakan tersendiri lewat `policy.py` dan `sync-rbac`.
+- (-) `input_snapshot` run memperlihatkan nama produk, pilihan, barang, dan kanal kepada pembaca run
+  (`agent.runs.read`) yang tidak memegang `kopi.catalog.read`; hanya nama, tidak pernah angka (diterima, pola yang sama
+  dengan nama klien Phase 4).
+- (-) Minor yang ditunda dari review akhir: perubahan biaya pada barang yang tidak dipakai pilihan diam-diam tidak
+  berpengaruh (M-1); barang yang belum pernah diterima dihitung biaya 0 tanpa peringatan (M-2); `{{stok_menipis}}`
+  adalah stok hari ini walau ringkasan untuk hari lalu (M-3); ringkasan terisi tidak menyebut apakah harinya sudah
+  ditutup (M-4); `new_price` mengabaikan harga khusus kanal tanpa catatan di layar (M-5); kode `business_rule:` huruf
+  kecil sedangkan API huruf besar (M-6); fill bisa menjawab 400 `in_future` setelah jam batas diubah (M-7).
