@@ -90,6 +90,17 @@ class NotFound(AppError):
     status_code, code, message = 404, "NOT_FOUND", "The requested resource was not found."
 
 
+class DeliveryUnavailable(AppError):
+    """Every refused redeem of a delivery link, whatever the cause: the answer never tells whether the link
+    exists or why it cannot be used."""
+
+    status_code, code, message = (
+        404,
+        "DELIVERY_UNAVAILABLE",
+        "This link cannot be used. Ask whoever sent it for a new one.",
+    )
+
+
 class Conflict(AppError):
     status_code, code, message = 409, "CONFLICT", "The request conflicts with the current state."
 

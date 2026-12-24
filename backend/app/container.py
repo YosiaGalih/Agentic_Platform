@@ -8,14 +8,25 @@ import httpx
 from redis.asyncio import Redis
 
 from app.core.clock import Clock, SystemClock
-from app.core.config import Settings
+from app.core.config import ConfigurationError, Settings
 from app.core.ratelimit import RateLimiter
 from app.domains.agents.activity import ActivityService
 from app.domains.agents.approvals import ApprovalService
 from app.domains.agents.controls import AgentControlService
 from app.domains.agents.notifications import NotificationService
 from app.domains.agents.runs import RunService
+from app.domains.assets.library import AssetLibrary
+from app.domains.assets.media_urls import MediaUrlService
+from app.domains.assets.uploads import UploadService
 from app.domains.audit.service import AuditWriter
+from app.domains.creative.briefs import BriefService
+from app.domains.creative.projects import ProjectService
+from app.domains.creative.renders import RenderService
+from app.domains.creative.review import ReviewService
+from app.domains.creative.storyboards import StoryboardService
+from app.domains.creative.versions import VersionService
+from app.domains.delivery.redeem import RedeemService
+from app.domains.delivery.service import DeliveryService
 from app.domains.identity.admin import UserAdminService
 from app.domains.identity.authz import Authorizer
 from app.domains.identity.login import LoginService
@@ -24,6 +35,7 @@ from app.domains.identity.sessions import SessionPolicy, SessionService
 from app.domains.office.overview import OfficeOverviewService
 from app.domains.tasks.service import TaskService
 from app.infrastructure.db import Database
+from app.infrastructure.storage import ObjectStorage
 
 
 @dataclass
@@ -33,6 +45,7 @@ class Services:
     database: Database
     redis: Redis
     http: httpx.AsyncClient
+    storage: ObjectStorage
     audit: AuditWriter
     authorizer: Authorizer
     sessions: SessionService
@@ -47,6 +60,17 @@ class Services:
     agent_runs: RunService
     notifications: NotificationService
     activity: ActivityService
+    uploads: UploadService
+    media_urls: MediaUrlService
+    asset_library: AssetLibrary
+    creative_projects: ProjectService
+    creative_briefs: BriefService
+    creative_storyboards: StoryboardService
+    creative_renders: RenderService
+    creative_versions: VersionService
+    creative_review: ReviewService
+    deliveries: DeliveryService
+    delivery_redeem: RedeemService
 
     @classmethod
     def build(
@@ -57,8 +81,10 @@ class Services:
         http: httpx.AsyncClient | None = None,
         redis: Redis | None = None,
         database: Database | None = None,
+        storage: ObjectStorage | None = None,
     ) -> Services:
         clock = clock or SystemClock()
+        storage = storage or object_storage(settings)
         database = database or Database(
             settings.async_database_url,
             pool_size=settings.db_pool_size,
@@ -87,12 +113,17 @@ class Services:
             max_job_attempts=settings.agent_job_max_attempts,
             has_fresh_mfa=sessions.has_fresh_mfa,
         )
+        media_urls = MediaUrlService(
+            authorizer=authorizer, storage=storage, clock=clock, settings=settings, limiter=limiter
+        )
+        asset_library = AssetLibrary(authorizer=authorizer, clock=clock, media_urls=media_urls)
         return cls(
             settings=settings,
             clock=clock,
             database=database,
             redis=redis,
             http=http,
+            storage=storage,
             audit=audit,
             authorizer=authorizer,
             sessions=sessions,
@@ -119,9 +150,52 @@ class Services:
             ),
             notifications=NotificationService(clock=clock),
             activity=ActivityService(authorizer=authorizer),
+            uploads=UploadService(
+                authorizer=authorizer, storage=storage, clock=clock, settings=settings, limiter=limiter
+            ),
+            media_urls=media_urls,
+            asset_library=asset_library,
+            creative_projects=ProjectService(authorizer=authorizer, clock=clock, asset_library=asset_library),
+            creative_briefs=BriefService(authorizer=authorizer, clock=clock),
+            creative_storyboards=StoryboardService(
+                authorizer=authorizer, clock=clock, limits=settings.media_limits
+            ),
+            creative_renders=RenderService(authorizer=authorizer, clock=clock, limits=settings.media_limits),
+            creative_versions=VersionService(authorizer=authorizer, clock=clock, media_urls=media_urls),
+            creative_review=ReviewService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            deliveries=DeliveryService(
+                authorizer=authorizer,
+                clock=clock,
+                has_fresh_mfa=sessions.has_fresh_mfa,
+                base_url=settings.app_base_url,
+            ),
+            delivery_redeem=RedeemService(
+                database=database,
+                audit=audit,
+                limiter=limiter,
+                media_urls=media_urls,
+                clock=clock,
+                settings=settings,
+            ),
         )
 
     async def aclose(self) -> None:
         await self.http.aclose()
         await self.redis.aclose()
         await self.database.dispose()
+
+
+def object_storage(settings: Settings) -> ObjectStorage:
+    """The API's storage adapter. It only signs URLs for the public origin (APP_BASE_URL, which the edge
+    forwards to storage); the API never connects to storage itself. Fails closed without settings."""
+    problems = settings.storage_problems()
+    if problems or settings.storage_endpoint_url is None or settings.storage_credentials is None:
+        raise ConfigurationError(problems or ["object storage is not configured"])
+    return ObjectStorage(
+        endpoint_url=settings.storage_endpoint_url,
+        public_base_url=settings.app_base_url,
+        credentials=settings.storage_credentials,
+        region=settings.storage_region,
+    )

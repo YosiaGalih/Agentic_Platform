@@ -1,4 +1,4 @@
-import type { ComponentPropsWithoutRef, ReactNode } from 'react';
+import type { ComponentPropsWithoutRef, ReactNode, Ref } from 'react';
 
 import { formatTime, type Tone } from '@/lib/format';
 import { formatPayload, visibleText } from '@/lib/safeText';
@@ -45,10 +45,11 @@ export function Chip({ tone = 'neutral', children }: { tone?: Tone; children: Re
   );
 }
 
-export function PhaseBadge({ phase }: { phase: number }) {
+/** The roadmap phase of a feature; null means the roadmap does not schedule it yet. */
+export function PhaseBadge({ phase }: { phase: number | null }) {
   return (
-    <span className="inline-flex items-center rounded-full bg-white/5 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400 ring-1 ring-inset ring-white/10">
-      Phase {phase}
+    <span className="inline-flex shrink-0 items-center rounded-full bg-white/5 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400 ring-1 ring-inset ring-white/10">
+      {phase === null ? 'Belum terjadwal' : `Phase ${phase}`}
     </span>
   );
 }
@@ -121,9 +122,15 @@ export function ErrorBanner({ message }: { message: string }) {
   );
 }
 
-export function SuccessBanner({ message }: { message: string }) {
+/** A banner given a `ref` can take focus (`tabIndex={-1}`), e.g. to show the outcome of a closed dialog. */
+export function SuccessBanner({ message, ref }: { message: string; ref?: Ref<HTMLDivElement> }) {
   return (
-    <div role="status" className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-100">
+    <div
+      ref={ref}
+      role="status"
+      tabIndex={ref ? -1 : undefined}
+      className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-100"
+    >
       {message}
     </div>
   );

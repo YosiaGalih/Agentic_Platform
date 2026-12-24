@@ -102,7 +102,7 @@ def _tools(spec: AgentSpec) -> list[ToolInfo]:
             version=t.version,
             risk_level=t.risk.value,
             requires_approval=t.requires_approval,
-            permission=t.permission.value,
+            permission=" + ".join(p.value for p in t.permissions),
             description=t.description,
         )
         for t in (TOOLS[name] for name in spec.allowed_tools)

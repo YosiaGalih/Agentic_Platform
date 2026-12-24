@@ -103,3 +103,23 @@ For each task:
   files, so tests build such characters from escapes.
 - Read first for Phase 1 decisions: `docs/phase-1/DESIGN.md`, `adr/ADR-008`…`ADR-011`,
   `security/THREAT_MODEL_PHASE1.md`.
+
+## Phase 2 additions to the repository map (the rules above are unchanged)
+- Media and studio domains: `backend/app/domains/assets/` (upload intents, Asset Library, signed media URLs),
+  `media/` (ingest, ClamAV scan, purge, render jobs, spool), `creative/` (projects, versioned briefs, typed
+  storyboards, renders, versions, review), `delivery/` (link tokens, create/list/revoke, public redeem).
+  `backend/app/infrastructure/storage.py` is the only S3 client (VersityGW locally, any S3-compatible store later).
+- Processes: `python -m app.media_worker` (dispatcher, no FFmpeg) hands files to the network-less sandbox
+  (`backend/app/media_sandbox/`, ADR-013), which alone runs ffprobe/FFmpeg and QA. Argv and filtergraphs are built
+  from enums, bounded numbers and sandbox-made paths only; user text reaches FFmpeg only as a `textfile`
+  (ADR-014). Never pass a storyboard field, filename or model output into a command line.
+- Storyboards and briefs from agents are drafts (`draft_creative_brief`, `draft_storyboard`); a human requests
+  every render and approves every version (step-up). Delivery links keep only a SHA-256 of their secret, and
+  every refusal is the same 404 (ADR-015).
+- Commands: `make backup-storage` and `make storage-restore-drill` (runbook BACKUP_RESTORE §7); behind a
+  TLS-intercepting proxy pass `EXTRA_CA_FILE=/path/ca.crt` to `make build`, `make up`, `make check` and
+  `make test-services`; with a preinstalled Chromium set `PW_CHROMIUM_PATH` for `make e2e`.
+- Media operations (stuck uploads, quarantine, signatures, render failures, delivery refusals):
+  `docs/runbooks/MEDIA_OPERATIONS.md`.
+- Read first for Phase 2 decisions: `docs/phase-2/DESIGN.md`, `adr/ADR-012`…`ADR-015`,
+  `security/THREAT_MODEL_PHASE2.md`.

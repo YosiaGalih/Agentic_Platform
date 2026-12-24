@@ -23,15 +23,25 @@ OPERATOR = {
     P.APPROVALS_DECIDE,
 }
 OBSERVER = {P.AGENTS_READ, P.AGENT_RUNS_READ, P.APPROVALS_READ, P.AGENT_USAGE_READ}
+# Phase 2 (docs/phase-2/DESIGN.md section 10).
+MEDIA_PRODUCER = {
+    P.ASSETS_READ,
+    P.ASSETS_UPLOAD,
+    P.ASSETS_ARCHIVE,
+    P.ASSETS_DOWNLOAD_ORIGINAL,
+    P.CREATIVE_READ,
+    P.CREATIVE_EDIT,
+}
+MEDIA_VIEWER = {P.ASSETS_READ, P.CREATIVE_READ}
 EXPECTED = {
     RoleCode.OWNER: set(Permission),
     RoleCode.ADMINISTRATOR: set(Permission) - {P.ROLES_ASSIGN_PRIVILEGED},
-    RoleCode.CREATIVE_OPERATOR: OPERATOR,
-    RoleCode.STOCK_OPERATOR: OPERATOR,
-    RoleCode.MARKETING_OPERATOR: OPERATOR | {P.SOCIAL_POSTS_PUBLISH},
+    RoleCode.CREATIVE_OPERATOR: OPERATOR | MEDIA_PRODUCER,
+    RoleCode.STOCK_OPERATOR: OPERATOR | MEDIA_PRODUCER,
+    RoleCode.MARKETING_OPERATOR: OPERATOR | {P.SOCIAL_POSTS_PUBLISH} | MEDIA_VIEWER,
     RoleCode.SALES_CS: OPERATOR | {P.CLIENT_MESSAGES_SEND},
     RoleCode.FINANCE: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ} | OBSERVER,
-    RoleCode.VIEWER_AUDITOR: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.AUDIT_READ} | OBSERVER,
+    RoleCode.VIEWER_AUDITOR: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.AUDIT_READ} | OBSERVER | MEDIA_VIEWER,
 }
 UNIT_A, UNIT_B, UNIT_C = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
 NOW = datetime(2026, 12, 11, tzinfo=UTC)
@@ -117,3 +127,22 @@ def test_observers_cannot_start_runs_or_decide() -> None:
         assert P.AGENT_RUNS_CREATE not in permissions
         assert P.APPROVALS_DECIDE not in permissions
         assert P.TASKS_UPDATE not in permissions
+
+
+def test_creative_approval_and_delivery_are_owner_and_administrator_only() -> None:
+    for permission in (P.CREATIVE_APPROVE, P.DELIVERIES_MANAGE):
+        holders = {code for code, role in ROLES.items() if permission in role.permissions}
+        assert holders == {RoleCode.OWNER, RoleCode.ADMINISTRATOR}, permission
+
+
+def test_phase_two_permissions_are_business_unit_scoped() -> None:
+    from app.domains.identity.policy import PermissionScope, permission_scope
+
+    for permission in MEDIA_PRODUCER | {P.CREATIVE_APPROVE, P.DELIVERIES_MANAGE}:
+        assert permission_scope(permission) is PermissionScope.BUSINESS_UNIT, permission
+
+
+def test_sales_and_finance_get_no_media_permissions() -> None:
+    media = MEDIA_PRODUCER | {P.CREATIVE_APPROVE, P.DELIVERIES_MANAGE}
+    for code in (RoleCode.SALES_CS, RoleCode.FINANCE):
+        assert not (ROLES[code].permissions & media), code

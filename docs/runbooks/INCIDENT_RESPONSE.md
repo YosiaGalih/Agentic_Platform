@@ -22,7 +22,7 @@
 | Audit log | UI *Audit Log* atau `GET /api/v1/audit-logs?action=&outcome=&actor_user_id=&business_unit_id=` (izin `audit.read`) | `auth.login` (SUCCESS/DENIED/FAILED + `reason_code`), `auth.logout`, `auth.session.revoke`, `authz.denied`, `user.*`, `rbac.role.*`, `task.create`, `system.*` |
 | Integritas audit | `make audit-verify` (exit 0 = ok, 2 = rantai rusak) | `first_bad_seq`, `reason` |
 | Log API (JSON) | `docker compose logs api` | `login_failed`, `login_unknown_identity`, `csrf_rejected`, `rate_limited`, `session_rejected`, `step_up_required`, `audit_write_failed`, `login_rate_limiter_unavailable_fail_closed`, `rate_limiter_unavailable_fail_open`, `unhandled_exception`; semua dengan `request_id` |
-| Log edge (JSON) | `docker compose logs edge` | IP klien, status, path tanpa query string, `request_id` yang sama dengan API |
+| Log edge (JSON) | `docker compose logs edge` | IP klien, status, `upstream_status`, path tanpa query string, `request_id` yang sama dengan API. Error di callback OIDC, `/kbt-incoming/`, dan `/kbt-media/` tidak dicatat di error log edge, karena request line-nya memuat kode OIDC atau tanda tangan: lihat status di access log, lalu log `api` atau `storage` |
 | Alerting | **[BELUM ADA]** | pola penolakan tak biasa, lonjakan 429/403, `audit_write_failed` |
 
 Callback login yang dipalsukan (state tidak valid) hanya di-log, tidak diaudit, supaya rantai audit tidak bisa

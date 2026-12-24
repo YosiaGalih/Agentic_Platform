@@ -6,12 +6,17 @@ nobody mistakes them for model output.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from app.domains.agents.pricing import SCRIPTED_MODEL_ID, TokenUsage
 from app.domains.agents.providers.base import PlanRequest, PlanResponse, ToolProposal
 
 _BRIEF_WORDS = ("brief", "konten", "content", "campaign", "kampanye")
+_SCENE_SECONDS = Decimal(5)  # the longest scene the simulator plans
+_MIN_SCENE_SECONDS = Decimal("0.5")
+_MAX_SCENES = 30
 _MESSAGE_WORDS = ("pesan", "klien", "client", "message", "pelanggan", "customer")
 _PUBLISH_WORDS = ("posting", "publish", "publikasi", "instagram", "tiktok", "sosial", "social")
 
@@ -37,6 +42,9 @@ class ScriptedProvider:
                 {"title": f"Eksekusi & review: {title}", "description": None, "priority": 3},
             ),
         ]
+        # Like a model, it can only call the tools it was offered (``tools.offered_tools``).
+        offered = {tool.get("name") for tool in request.tools}
+        proposals.extend(p for p in _creative(request.snapshot, title) if p.name in offered)
         if any(word in haystack for word in _BRIEF_WORDS):
             proposals.append(
                 ToolProposal(
@@ -90,3 +98,84 @@ class ScriptedProvider:
 
     async def aclose(self) -> None:
         return None
+
+
+def _creative(snapshot: Mapping[str, Any], title: str) -> list[ToolProposal]:
+    """For a task with a video project: a brief draft until a brief is approved, then a storyboard draft
+    made of the catalog's clips and stills, in order, close to the brief's target duration."""
+    project = snapshot.get("creative_project")
+    if not isinstance(project, Mapping):
+        return []
+    brief = project.get("brief")
+    if not isinstance(brief, Mapping) or brief.get("status") != "APPROVED":
+        profile = brief.get("profile") if isinstance(brief, Mapping) else None
+        return [
+            ToolProposal(
+                "draft_creative_brief",
+                {
+                    "objective": f"Video untuk: {title}",
+                    "audience": "Pelanggan dan calon pelanggan",
+                    "key_messages": ["Kualitas", "Konsistensi brand"],
+                    "target_duration_seconds": 30,
+                    "profile": profile or "landscape_1080p",
+                    "style_notes": None,
+                },
+            )
+        ]
+    catalog = snapshot.get("asset_catalog")
+    storyboard = _storyboard(brief, catalog if isinstance(catalog, Sequence) else [])
+    return [] if storyboard is None else [ToolProposal("draft_storyboard", storyboard)]
+
+
+def _seconds(value: Any) -> Decimal | None:
+    try:
+        return Decimal(str(value)) if value is not None else None
+    except InvalidOperation:
+        return None
+
+
+def _storyboard(brief: Mapping[str, Any], catalog: Sequence[Any]) -> dict[str, Any] | None:
+    target = min(_seconds(brief.get("target_duration_seconds")) or Decimal(30), Decimal(180))
+    scenes: list[dict[str, Any]] = []
+    music: dict[str, Any] | None = None
+    total = Decimal(0)
+    for entry in catalog:
+        if not isinstance(entry, Mapping):
+            continue
+        kind, duration = entry.get("kind"), _seconds(entry.get("duration_s"))
+        if kind == "AUDIO":
+            if music is None and duration:
+                music = {
+                    "asset_version_id": entry.get("version_id"),
+                    "volume": 0.8,
+                    "fade_in_s": 0,
+                    "fade_out_s": 0,
+                }
+            continue
+        length = min(_SCENE_SECONDS, target - total)
+        if kind == "VIDEO" and duration is not None:
+            length = min(length, duration)
+        elif kind != "IMAGE":
+            continue
+        if length < _MIN_SCENE_SECONDS or len(scenes) >= _MAX_SCENES:
+            continue
+        video = kind == "VIDEO"
+        scenes.append(
+            {
+                "asset_version_id": entry.get("version_id"),
+                "kind": kind,
+                "in_s": 0 if video else None,
+                "out_s": float(length) if video else None,
+                "duration_s": None if video else float(length),
+                "fit": "FILL",
+                "keep_audio": False,
+                "audio_volume": 1,
+                "transition": "CUT",
+                "transition_s": 0.5,
+                "text": None,
+            }
+        )
+        total += length
+    if not scenes:
+        return None
+    return {"profile": brief.get("profile"), "scenes": scenes, "music": music}

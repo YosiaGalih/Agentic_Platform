@@ -15,6 +15,14 @@ function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+/** Why a module has no link: planned for a later phase, not scheduled, or live but its page is not built yet. */
+function unavailableTitle(module: NavModule): string {
+  if (module.phase === null) {
+    return 'Belum terjadwal di roadmap';
+  }
+  return isLive(module) ? `Sedang dibangun pada Phase ${module.phase}` : `Tersedia pada Phase ${module.phase}`;
+}
+
 const linkBase = 'flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm motion-safe:transition-colors';
 
 function ModuleEntry({ module, pathname }: { module: NavModule; pathname: string }) {
@@ -42,12 +50,12 @@ function ModuleEntry({ module, pathname }: { module: NavModule; pathname: string
         >
           {module.label}
         </span>
-      ) : live ? (
+      ) : live && module.children ? (
         <span className={cx(linkBase, 'font-medium text-slate-300')}>{module.label}</span>
       ) : (
         <span
           aria-disabled="true"
-          title={`Tersedia pada Phase ${module.phase}`}
+          title={unavailableTitle(module)}
           className={cx(linkBase, 'cursor-not-allowed text-slate-500')}
         >
           <span>{module.label}</span>

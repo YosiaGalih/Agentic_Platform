@@ -19,14 +19,11 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 from tests.conftest import (
-    ADMIN_URL,
-    APP_ROLE,
-    MIGRATOR_ROLE,
+    MEDIA_ROLE,
+    RolePasswords,
     TestDatabase,
-    _admin_credentials,
     _drop,
     _provision,
-    _with_credentials,
     run_migrations,
 )
 
@@ -39,15 +36,15 @@ def _password(url: str) -> str:
 async def scratch_database(test_database: TestDatabase) -> AsyncIterator[TestDatabase]:
     """A second, empty database owned by the same roles (their passwords are kept unchanged)."""
     name = f"kbt_mig_{secrets.token_hex(5)}"
-    migrator_pw, app_pw = _password(test_database.migrator_url), _password(test_database.app_url)
-    await _provision(name, migrator_pw, app_pw)
+    passwords = RolePasswords(
+        migrator=_password(test_database.migrator_url),
+        app=_password(test_database.app_url),
+        media=_password(test_database.media_url),
+        agent_worker=_password(test_database.agent_worker_url),
+    )
+    await _provision(name, passwords)
     try:
-        yield TestDatabase(
-            name=name,
-            admin_url=_with_credentials(ADMIN_URL, *_admin_credentials(), name),
-            migrator_url=_with_credentials(ADMIN_URL, MIGRATOR_ROLE, migrator_pw, name),
-            app_url=_with_credentials(ADMIN_URL, APP_ROLE, app_pw, name),
-        )
+        yield passwords.database(name)
     finally:
         await _drop(name)
 
@@ -76,6 +73,39 @@ async def test_migrations_round_trip(scratch_database: TestDatabase) -> None:
 
     await asyncio.to_thread(run_migrations, scratch_database.migrator_url)
     assert await _app_objects(scratch_database.admin_url) == migrated
+
+
+async def _project_guard(admin_url: str) -> tuple[str, bool]:
+    """The project guard's definition, and whether the media worker reads which versions were decided."""
+    conn = await asyncpg.connect(admin_url)
+    try:
+        definition = await conn.fetchval(
+            "SELECT pg_get_functiondef('app.guard_project_update()'::regprocedure)"
+        )
+        decided = await conn.fetchval(
+            "SELECT has_column_privilege($1, 'app.review_decisions', 'version_id', 'SELECT')", MEDIA_ROLE
+        )
+    finally:
+        await conn.close()
+    return definition, decided
+
+
+async def test_0004_rolls_back_to_the_0003_project_guard(scratch_database: TestDatabase) -> None:
+    """0004 replaces the guard in place (the trigger keeps calling it); its downgrade restores 0003's
+    exactly."""
+    url = scratch_database.migrator_url
+    await asyncio.to_thread(run_migrations, url, "0003_creative_studio")
+    before = await _project_guard(scratch_database.admin_url)
+    assert before[1] is False
+
+    await asyncio.to_thread(run_migrations, url, "0004_review_after_failed_render")
+    upgraded = await _project_guard(scratch_database.admin_url)
+    assert upgraded[1] is True
+    assert "app.review_decisions" in upgraded[0]
+    assert "app.review_decisions" not in before[0]
+
+    await asyncio.to_thread(run_migrations, url, "0003_creative_studio", downgrade=True)
+    assert await _project_guard(scratch_database.admin_url) == before
 
 
 def _diff(sync_conn: Connection) -> list[Any]:

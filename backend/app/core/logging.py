@@ -115,8 +115,20 @@ def configure_logging(level: str = "INFO", *, json: bool = True) -> None:
     root.setLevel(level.upper())
     # Our own middleware writes access logs without query strings (OIDC codes live there).
     logging.getLogger("uvicorn.access").disabled = True
-    # The Anthropic SDK logs request options at DEBUG: never let it below WARNING (API key safety).
-    for noisy in ("uvicorn.error", "sqlalchemy.engine", "httpx", "httpcore", "httpx2", "anthropic"):
+    # Client libraries log requests at DEBUG: never let them below WARNING. The Anthropic SDK logs request
+    # options (API key safety); botocore logs signed requests and presigned URLs (storage signatures).
+    for noisy in (
+        "uvicorn.error",
+        "sqlalchemy.engine",
+        "httpx",
+        "httpcore",
+        "httpx2",
+        "anthropic",
+        "boto3",
+        "botocore",
+        "s3transfer",
+        "urllib3",
+    ):
         logging.getLogger(noisy).setLevel(max(logging.WARNING, root.level))
 
 

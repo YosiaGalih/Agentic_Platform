@@ -17,7 +17,7 @@ from enum import StrEnum
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-BACKOFF_CAP_SECONDS = 60.0
+from app.core.backoff import backoff_seconds
 
 
 class JobKind(StrEnum):
@@ -43,12 +43,6 @@ class ClaimedJob:
     # Stored in ``locked_by``; unique per claim, so a worker whose lease was reclaimed cannot act on the
     # job again even if a restarted process (same host name and pid) claims it under the same worker id.
     lease: str
-
-
-def backoff_seconds(attempt: int, *, rng: random.Random | None = None) -> float:
-    """Exponential backoff with jitter: ``min(60, 2**attempt) * U(0.5, 1.5)`` seconds."""
-    base = min(BACKOFF_CAP_SECONDS, float(2 ** max(0, attempt)))
-    return base * (rng or random).uniform(0.5, 1.5)
 
 
 async def enqueue(

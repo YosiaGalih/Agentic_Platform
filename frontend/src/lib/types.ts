@@ -434,3 +434,413 @@ export interface NotificationSummary {
 export interface MarkedCount {
   marked: number;
 }
+
+// Phase 2: Asset Library (docs/phase-2/DESIGN.md §5). Sizes are byte counts; durations are seconds.
+
+export const MEDIA_KINDS = ['VIDEO', 'IMAGE', 'AUDIO'] as const;
+/** What a person can upload. */
+export type MediaKind = (typeof MEDIA_KINDS)[number];
+/** Render outputs are made by the Creative Studio, never uploaded. */
+export type AssetKind = MediaKind | 'RENDER_OUTPUT';
+
+export const ASSET_STATUSES = ['PROCESSING', 'READY', 'QUARANTINED', 'REJECTED'] as const;
+export type AssetStatus = (typeof ASSET_STATUSES)[number];
+
+export type AssetSource = 'OWN' | 'CLIENT_PROVIDED' | 'LICENSED' | 'AI_GENERATED' | 'RENDERED';
+export type RightsStatus = 'UNCONFIRMED' | 'CONFIRMED' | 'REVOKED';
+export type AssetWarning = 'HDR_SOURCE' | 'DATA_STREAMS_IGNORED';
+
+/**
+ * A signed URL for one file, valid until `expires_at` (5 minutes). Whoever holds it can fetch the file:
+ * use it at once (an <img>/<video> src or a download) and never store, log or share it.
+ */
+export interface SignedUrl {
+  url: string;
+  expires_at: string;
+  /** The same lifetime counted from signing: measure it with this browser's clock, from the request. */
+  expires_in_seconds: number;
+}
+
+export interface AssetVersion {
+  id: string;
+  version_number: number;
+  /** PENDING, SCANNING, CLEAN, QUARANTINED or REJECTED. */
+  scan_status: string;
+  /** Why a version was quarantined or rejected (a fixed code such as MALWARE_DETECTED). */
+  reason_code: string | null;
+  mime_type: string;
+  size_bytes: number;
+  created_at: string;
+  processed_at: string | null;
+  duration_seconds: number | null;
+  display_width: number | null;
+  display_height: number | null;
+  has_audio: boolean | null;
+  warnings: AssetWarning[];
+}
+
+export interface Asset {
+  id: string;
+  business_unit_id: string;
+  kind: AssetKind;
+  title: string;
+  description: string | null;
+  tags: string[];
+  status: AssetStatus;
+  source: AssetSource;
+  license_note: string | null;
+  rights_status: RightsStatus;
+  rights_decided_by: UserRef | null;
+  rights_decided_at: string | null;
+  rights_note: string | null;
+  bound_project_id: string | null;
+  original_filename: string | null;
+  created_by: UserRef | null;
+  created_at: string;
+  updated_at: string;
+  archived_at: string | null;
+  /** Optimistic-concurrency version; edits and rights decisions send it back as `expected_version`. */
+  version: number;
+  latest_version: AssetVersion | null;
+  thumbnail: SignedUrl | null;
+}
+
+/** A declared upload: PUT the file to `upload_url` with exactly `headers`, then complete it. */
+export interface UploadIntent {
+  id: string;
+  business_unit_id: string;
+  kind: MediaKind;
+  status: string;
+  filename: string;
+  mime_type: string;
+  size_bytes: number;
+  upload_url: string;
+  method: 'PUT';
+  headers: Record<string, string>;
+  upload_url_expires_at: string;
+  expires_at: string;
+  created_at: string;
+}
+
+// Phase 2: Creative Studio (docs/phase-2/DESIGN.md §5.2–§5.3). Seconds unless a name ends in _ms.
+
+export const PROJECT_STATUSES = [
+  'DRAFT',
+  'BRIEF_APPROVED',
+  'PLANNED',
+  'GENERATING',
+  'EDITING',
+  'QA',
+  'REVIEW',
+  'APPROVED',
+  'DELIVERED',
+] as const;
+export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+
+export const RENDER_PROFILES = ['landscape_1080p', 'vertical_1080p', 'square_1080'] as const;
+export type RenderProfile = (typeof RENDER_PROFILES)[number];
+
+export interface CreativeProject {
+  id: string;
+  business_unit_id: string;
+  title: string;
+  description: string | null;
+  status: ProjectStatus | string;
+  task_id: string | null;
+  revision_round: number;
+  approved_brief_id: string | null;
+  approved_version_id: string | null;
+  output_asset_id: string | null;
+  created_by: UserRef;
+  created_at: string;
+  updated_at: string;
+  /** Optimistic-concurrency version; a title or description edit sends it back as `expected_version`. */
+  version: number;
+}
+
+export interface SelectedAsset {
+  asset: Asset;
+  added_by: UserRef;
+  added_at: string;
+}
+
+export interface Brief {
+  id: string;
+  project_id: string;
+  version_number: number;
+  objective: string;
+  audience: string;
+  key_messages: string[];
+  target_duration_seconds: number;
+  profile: RenderProfile | string;
+  style_notes: string | null;
+  /** DRAFT or APPROVED. */
+  status: string;
+  created_by: UserRef;
+  /** Set when an agent run wrote this version (`draft_creative_brief`). */
+  created_by_run_id: string | null;
+  created_at: string;
+  approved_by: UserRef | null;
+  approved_at: string | null;
+}
+
+export interface BriefApproval {
+  brief: Brief;
+  project: CreativeProject;
+}
+
+export const TEXT_POSITIONS = ['TOP', 'CENTER', 'BOTTOM'] as const;
+export type TextPosition = (typeof TEXT_POSITIONS)[number];
+export const TEXT_SIZES = ['S', 'M', 'L'] as const;
+export type TextSize = (typeof TEXT_SIZES)[number];
+
+export interface TextOverlay {
+  content: string;
+  position: TextPosition;
+  size: TextSize;
+}
+
+/** One scene of a storyboard: a whole or trimmed clip, or a still image shown for `duration_s`. */
+export interface Scene {
+  asset_version_id: string;
+  kind: 'VIDEO' | 'IMAGE';
+  in_s?: number | null;
+  out_s?: number | null;
+  duration_s?: number | null;
+  fit: 'FIT' | 'FILL';
+  keep_audio: boolean;
+  audio_volume: number;
+  transition: 'CUT' | 'CROSSFADE';
+  transition_s: number;
+  text?: TextOverlay | null;
+}
+
+export interface Music {
+  asset_version_id: string;
+  volume: number;
+  fade_in_s: number;
+  fade_out_s: number;
+}
+
+/** What the API accepts as a storyboard (`StoryboardSpec`, no other keys). */
+export interface StoryboardSpec {
+  profile: RenderProfile;
+  scenes: Scene[];
+  music?: Music | null;
+}
+
+export interface Storyboard {
+  id: string;
+  project_id: string;
+  version_number: number;
+  profile: RenderProfile | string;
+  /** Null: stored under earlier rules and no longer readable; listed, but neither opened nor rendered. */
+  spec: StoryboardSpec | null;
+  spec_hash: string;
+  total_duration_seconds: number;
+  created_by: UserRef;
+  created_by_run_id: string | null;
+  created_at: string;
+}
+
+export interface StoryboardCreated {
+  project: CreativeProject;
+  storyboard: Storyboard;
+}
+
+export const RENDER_STATUSES = ['QUEUED', 'RENDERING', 'QA', 'SUCCEEDED', 'QA_FAILED', 'FAILED'] as const;
+export type RenderStatus = (typeof RENDER_STATUSES)[number];
+
+export interface QaFormat {
+  container: string;
+  video_streams: number;
+  audio_streams: number;
+  other_streams: number;
+  video_codec: string | null;
+  video_profile: string | null;
+  pixel_format: string | null;
+  width: number | null;
+  height: number | null;
+  square_pixels: boolean;
+  frame_rate: string | null;
+  nominal_frame_rate: string | null;
+  audio_codec: string | null;
+  sample_rate: number | null;
+  channels: number | null;
+}
+
+/** The QA report of a render (DESIGN §8): fixed codes and measures, written by the sandbox, checked again. */
+export interface QaReport {
+  expected_duration_ms: number;
+  still_ms: number;
+  duration_ms?: number | null;
+  failures?: string[];
+  warnings?: string[];
+  boxes?: string[];
+  format?: QaFormat | null;
+  analysis?: { black_ms: number; frozen_ms: number; loudness_lufs: number } | null;
+}
+
+export interface RenderJob {
+  id: string;
+  project_id: string;
+  storyboard_id: string;
+  storyboard_version: number;
+  profile: RenderProfile | string;
+  status: RenderStatus | string;
+  failure_code: string | null;
+  qa_report: QaReport | null;
+  output_version_id: string | null;
+  output_version_number: number | null;
+  requested_by: UserRef;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  updated_at: string;
+}
+
+export interface RenderRequested {
+  project: CreativeProject;
+  render: RenderJob;
+}
+
+/** One version of a project's output: what one successful render made. */
+export interface Version {
+  id: string;
+  project_id: string;
+  asset_id: string;
+  version_number: number;
+  render_id: string;
+  storyboard_id: string;
+  storyboard_version: number;
+  profile: RenderProfile | string;
+  size_bytes: number;
+  duration_seconds: number | null;
+  display_width: number | null;
+  display_height: number | null;
+  has_audio: boolean | null;
+  approved: boolean;
+  /** The output asset's current version: the newest render. */
+  latest: boolean;
+  requested_by: UserRef;
+  created_at: string;
+  thumbnail?: SignedUrl | null;
+}
+
+/** An input of a version: rights and archive state as they are now, source and licence note as rendered. */
+export interface VersionInput {
+  asset_id: string;
+  asset_title: string;
+  version_id: string;
+  version_number: number;
+  kind: MediaKind;
+  source: AssetSource;
+  license_note: string | null;
+  rights_status: RightsStatus;
+  archived: boolean;
+}
+
+export interface VersionDetail extends Version {
+  qa_report: QaReport | null;
+  tool_versions: Record<string, string>;
+  scanner_engine: string | null;
+  scanner_signatures: string | null;
+  scanner_signature_date: string | null;
+  inputs: VersionInput[];
+  /** Active delivery links to other versions that approving this one would revoke. */
+  active_links_to_supersede: number;
+}
+
+/** A comment on a version: at a moment of it (seconds, to the hundredth), or on the whole of it. */
+export interface VersionComment {
+  id: string;
+  project_id: string;
+  version_id: string;
+  at_seconds: number | null;
+  body: string;
+  author: UserRef;
+  created_at: string;
+}
+
+export const REVIEW_DECISIONS = ['APPROVE', 'REQUEST_CHANGES'] as const;
+export type ReviewDecisionKind = (typeof REVIEW_DECISIONS)[number];
+
+/** A review decision on the latest version of a project in review. */
+export interface ReviewDecision {
+  id: string;
+  project_id: string;
+  version_id: string;
+  version_number: number;
+  decision: ReviewDecisionKind | string;
+  note: string | null;
+  /** The revision round the version was made in. */
+  revision_round: number;
+  decided_by: UserRef;
+  created_at: string;
+}
+
+export interface DecisionResult {
+  decision: ReviewDecision;
+  project: CreativeProject;
+  /** Active delivery links to other versions that the approval revoked. */
+  superseded_links: number;
+}
+
+/** An approved or delivered project opened again for another revision round. */
+export interface Reopening {
+  id: string;
+  project_id: string;
+  from_status: 'APPROVED' | 'DELIVERED' | string;
+  approved_version_id: string;
+  approved_version_number: number;
+  reason: string;
+  revision_round: number;
+  reopened_by: UserRef;
+  created_at: string;
+}
+
+export interface ReopenResult {
+  project: CreativeProject;
+  reopening: Reopening;
+}
+
+export const DELIVERY_LINK_STATES = ['ACTIVE', 'EXPIRED', 'USED_UP', 'LOCKED', 'REVOKED'] as const;
+export type DeliveryLinkState = (typeof DELIVERY_LINK_STATES)[number];
+
+/** A delivery link as staff see it: never its secret or URL, which are shown once when it is made. */
+export interface DeliveryLink {
+  id: string;
+  project_id: string;
+  version_id: string;
+  version_number: number;
+  label: string | null;
+  state: DeliveryLinkState | string;
+  /** For an ACTIVE link, what refuses every download now beyond the link itself (the redeem's own checks). */
+  blocked_reason: 'VERSION_NOT_APPROVED' | 'FILE_NOT_READY' | 'RIGHTS_NOT_CONFIRMED' | string | null;
+  expires_at: string;
+  max_downloads: number;
+  download_count: number;
+  failed_attempts: number;
+  locked_at: string | null;
+  revoked_at: string | null;
+  revoke_reason: 'MANUAL' | 'SUPERSEDED' | string | null;
+  revoked_by: UserRef | null;
+  last_redeemed_at: string | null;
+  created_by: UserRef;
+  created_at: string;
+}
+
+export interface DeliveryCreated {
+  link: DeliveryLink;
+  /** `<origin>/d/<link id>#<secret>`: shown once, the API keeps only a hash of the secret. */
+  url: string;
+  project: CreativeProject;
+}
+
+/** A redeemed link: a 5-minute signed `attachment` URL for the approved version. */
+export interface Redeemed {
+  url: string;
+  filename: string;
+  expires_at: string;
+  expires_in_seconds: number;
+}

@@ -13,9 +13,11 @@ from typing import Annotated, Any, Literal
 
 import email_validator
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PlainSerializer
+from pydantic.json_schema import WithJsonSchema
 from pydantic_core import PydanticCustomError
 
 from app.core.text import TextRejected, clean_multi_line, clean_single_line
+from app.domains.creative.storyboard import StoryboardSpec
 from app.domains.identity.policy import RoleCode, ScopeType
 
 _USD_SCALE = Decimal("0.00000001")  # the scale of every numeric(20, 8) money column
@@ -51,6 +53,42 @@ def _multi_line(max_length: int) -> AfterValidator:
         return cleaned or None
 
     return AfterValidator(validate)
+
+
+def _required_multi_line(max_length: int) -> AfterValidator:
+    def validate(value: str) -> str:
+        try:
+            cleaned = clean_multi_line(value, max_length=max_length)
+        except TextRejected as exc:
+            raise PydanticCustomError(exc.code, "text rejected") from exc
+        if not cleaned:
+            raise PydanticCustomError("too_short", "text rejected")
+        return cleaned
+
+    return AfterValidator(validate)
+
+
+def _optional_single_line(max_length: int) -> AfterValidator:
+    """A single line that may be left blank: blank is no value."""
+
+    def validate(value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            return clean_single_line(value, max_length=max_length, min_length=0) or None
+        except TextRejected as exc:
+            raise PydanticCustomError(exc.code, "text rejected") from exc
+
+    return AfterValidator(validate)
+
+
+def _tag(value: str) -> str:
+    """One tag: a single line of at most 40 characters. A blank tag passes as "" and is dropped by the
+    library, with repeats that differ only in case."""
+    try:
+        return clean_single_line(value, max_length=40, min_length=0)
+    except TextRejected as exc:
+        raise PydanticCustomError(exc.code, "text rejected") from exc
 
 
 def _email(value: str) -> str:
@@ -583,6 +621,587 @@ class NotificationSummaryOut(BaseModel):
 
 class MarkedCount(BaseModel):
     marked: int
+
+
+# ---------------------------------------------------------------------- assets
+MediaKindName = Literal["VIDEO", "IMAGE", "AUDIO"]
+UploadSourceName = Literal["OWN", "CLIENT_PROVIDED", "LICENSED", "AI_GENERATED"]
+AssetKindName = Literal["VIDEO", "IMAGE", "AUDIO", "RENDER_OUTPUT"]
+AssetStatusName = Literal["PROCESSING", "READY", "QUARANTINED", "REJECTED"]
+PreviewVariantName = Literal["thumbnail", "preview"]
+
+
+class UploadIntentCreate(RequestModel):
+    """What the browser is about to upload. The file name, MIME type, size and SHA-256 are checked in the
+    domain (``media.declarations``), which reports every problem as a field error."""
+
+    business_unit_id: uuid.UUID
+    kind: MediaKindName
+    filename: Annotated[str, Field(min_length=1, max_length=1024)]
+    mime_type: Annotated[str, Field(min_length=1, max_length=100)]
+    size_bytes: Annotated[int, Field(strict=True)]
+    sha256: Annotated[str, Field(min_length=1, max_length=128)]
+    title: Annotated[str, Field(max_length=1000), _single_line(200)]
+    source: UploadSourceName
+    license_note: Annotated[str | None, Field(default=None, max_length=4000), _multi_line(1000)] = None
+    project_id: uuid.UUID | None = None
+
+
+class UploadIntentOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    kind: str
+    status: str
+    filename: str
+    mime_type: str
+    size_bytes: int
+    upload_url: str  # signed for one PUT of exactly size_bytes with the Content-Type in headers
+    method: Literal["PUT"]
+    headers: dict[str, str]
+    upload_url_expires_at: datetime
+    expires_at: datetime  # complete the upload before this time
+    created_at: datetime
+
+
+class AssetVersionOut(BaseModel):
+    id: uuid.UUID
+    version_number: int
+    scan_status: str
+    reason_code: str | None
+    mime_type: str
+    size_bytes: int
+    created_at: datetime
+    processed_at: datetime | None
+    duration_seconds: float | None = Field(
+        description="Length of a clean video or audio file in seconds; null for images and before the scan."
+    )
+    display_width: int | None = Field(description="Width as displayed (after rotation); null for audio.")
+    display_height: int | None = Field(description="Height as displayed (after rotation); null for audio.")
+    has_audio: bool | None = Field(description="Whether the clean file has an audio track.")
+    warnings: list[Literal["HDR_SOURCE", "DATA_STREAMS_IGNORED"]] = Field(
+        description="Accepted with a warning: HDR_SOURCE (HDR colours are converted on a best-effort basis), "
+        "DATA_STREAMS_IGNORED (data tracks such as timecode or GPS are dropped from the derivatives)."
+    )
+
+
+class SignedUrlOut(BaseModel):
+    """A signed GET URL for one file: anyone holding it can fetch the file until ``expires_at`` (5 minutes).
+    Use it at once; do not store, log or share it."""
+
+    url: str
+    expires_at: datetime
+    expires_in_seconds: int = Field(
+        description="The URL's lifetime from when it was signed. A client counts it from when it asked for "
+        "the URL, by its own clock, so a clock that differs from the server's does not cut the URL short or "
+        "outlive it."
+    )
+
+
+class AssetOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    kind: str
+    title: str
+    description: str | None
+    tags: list[str]
+    status: str
+    source: str
+    license_note: str | None
+    rights_status: str
+    rights_decided_by: UserRef | None
+    rights_decided_at: datetime | None
+    rights_note: str | None  # the approver's note on the decision
+    bound_project_id: uuid.UUID | None
+    original_filename: str | None
+    created_by: UserRef | None
+    created_at: datetime
+    updated_at: datetime
+    archived_at: datetime | None
+    version: int
+    latest_version: AssetVersionOut | None
+    thumbnail: SignedUrlOut | None = None  # signed when the asset has a clean version with a thumbnail
+
+
+class AssetPageOut(BaseModel):
+    items: list[AssetOut]
+    next_cursor: str | None
+
+
+class AssetUpdate(RequestModel):
+    """Only the fields present in the body change; ``description`` and ``license_note`` may be set to null.
+    The source of an upload cannot change. Changing the license note of an asset whose rights were confirmed
+    puts them back to UNCONFIRMED; revoked rights stay revoked."""
+
+    expected_version: Annotated[int, Field(ge=1, strict=True)]
+    # Title and tags may be left out but not set to null (400 null_not_allowed): their schemas show no null.
+    # The type stays optional for validation: a union with a schema-less None would change the error paths.
+    title: Annotated[
+        Annotated[str, Field(max_length=1000), _single_line(200)] | None,
+        WithJsonSchema({"type": "string", "maxLength": 1000}),
+    ] = None
+    description: Annotated[str | None, Field(max_length=8000), _multi_line(2000)] = None
+    tags: Annotated[
+        Annotated[
+            list[Annotated[str, Field(max_length=400), AfterValidator(_tag)]],
+            Field(max_length=50),  # at most 10 remain once blanks and repeats are dropped
+        ]
+        | None,
+        WithJsonSchema({"type": "array", "items": {"type": "string", "maxLength": 400}, "maxItems": 50}),
+    ] = None
+    license_note: Annotated[str | None, Field(max_length=4000), _multi_line(1000)] = None
+
+
+class AssetArchive(RequestModel):
+    reason: Annotated[str, Field(max_length=2000), _single_line(300)]
+
+
+class RightsDecisionIn(RequestModel):
+    """Confirm or revoke the right to use an upload, for the version (license note) the approver has read."""
+
+    decision: Literal["CONFIRM", "REVOKE"]
+    note: Annotated[str, Field(max_length=4000), _required_multi_line(500)]
+    expected_version: Annotated[int, Field(ge=1, strict=True)]
+
+
+class OriginalUrlIn(RequestModel):
+    purpose: Literal["PLAY", "DOWNLOAD"]  # PLAY opens inline in the browser; DOWNLOAD saves the file
+
+
+# ---------------------------------------------------------------------- creative studio
+ProjectStatusName = Literal[
+    "DRAFT", "BRIEF_APPROVED", "PLANNED", "GENERATING", "EDITING", "QA", "REVIEW", "APPROVED", "DELIVERED"
+]
+RenderProfileName = Literal["landscape_1080p", "vertical_1080p", "square_1080"]
+
+
+class CreativeProjectCreate(RequestModel):
+    business_unit_id: uuid.UUID
+    title: Annotated[str, Field(max_length=1000), _single_line(200)]
+    description: Annotated[str | None, Field(default=None, max_length=16_000), _multi_line(4000)] = None
+    task_id: uuid.UUID | None = Field(
+        default=None, description="A task of the same unit with no project yet."
+    )
+
+
+class CreativeProjectUpdate(RequestModel):
+    """Only the fields present in the body change; ``description`` may be set to null. The title is not part
+    of the approved work: it can change whatever the status."""
+
+    expected_version: Annotated[int, Field(ge=1, strict=True)]
+    # The title may be left out but not set to null (400 null_not_allowed); see AssetUpdate.title.
+    title: Annotated[
+        Annotated[str, Field(max_length=1000), _single_line(200)] | None,
+        WithJsonSchema({"type": "string", "maxLength": 1000}),
+    ] = None
+    description: Annotated[str | None, Field(max_length=16_000), _multi_line(4000)] = None
+
+
+class CreativeProjectOut(BaseModel):
+    id: uuid.UUID
+    business_unit_id: uuid.UUID
+    title: str
+    description: str | None
+    status: str
+    task_id: uuid.UUID | None
+    revision_round: int
+    approved_brief_id: uuid.UUID | None
+    approved_version_id: uuid.UUID | None
+    output_asset_id: uuid.UUID | None
+    created_by: UserRef
+    created_at: datetime
+    updated_at: datetime
+    version: int
+
+
+class CreativeProjectPageOut(BaseModel):
+    items: list[CreativeProjectOut]
+    next_cursor: str | None
+
+
+class AssetSelectionIn(RequestModel):
+    asset_id: uuid.UUID
+
+
+class SelectedAssetOut(BaseModel):
+    asset: AssetOut
+    added_by: UserRef
+    added_at: datetime
+
+
+class SelectedAssetListOut(BaseModel):
+    items: list[SelectedAssetOut]  # at most 50, in the order they were selected
+
+
+class BriefIn(RequestModel):
+    """A new version of the project's brief. Every text field is plain text, shown as text."""
+
+    objective: Annotated[str, Field(max_length=4000), _required_multi_line(1000)]
+    audience: Annotated[str, Field(max_length=1000), _single_line(200)]
+    key_messages: Annotated[
+        list[Annotated[str, Field(max_length=1000), _single_line(200)]], Field(min_length=1, max_length=5)
+    ]
+    target_duration_seconds: Annotated[int, Field(ge=5, le=180, strict=True)]
+    profile: RenderProfileName
+    style_notes: Annotated[str | None, Field(default=None, max_length=4000), _multi_line(1000)] = None
+
+
+class BriefOut(BaseModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    version_number: int
+    objective: str
+    audience: str
+    key_messages: list[str]
+    target_duration_seconds: int
+    profile: str
+    style_notes: str | None
+    status: str  # DRAFT or APPROVED; the project's approved_brief_id names the current one
+    created_by: UserRef
+    created_by_run_id: uuid.UUID | None  # set when an agent run drafted the version
+    created_at: datetime
+    approved_by: UserRef | None
+    approved_at: datetime | None
+
+
+class BriefPageOut(BaseModel):
+    items: list[BriefOut]
+    next_cursor: str | None
+
+
+class BriefApprovalOut(BaseModel):
+    brief: BriefOut
+    project: CreativeProjectOut
+
+
+class StoryboardOut(BaseModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    version_number: int
+    # As checked and stored: seconds and volumes in hundredths. Null when the stored version no longer reads
+    # under the current rules (it was valid when written): it is listed, but not opened or rendered.
+    spec: StoryboardSpec | None
+    spec_hash: str  # SHA-256 of the canonical JSON of ``spec``
+    profile: str
+    total_duration_seconds: float  # the scenes minus the crossfade overlaps
+    created_by: UserRef
+    created_by_run_id: uuid.UUID | None  # set when an agent run drafted the version
+    created_at: datetime
+
+
+class StoryboardPageOut(BaseModel):
+    items: list[StoryboardOut]
+    next_cursor: str | None
+
+
+class StoryboardCreatedOut(BaseModel):
+    storyboard: StoryboardOut
+    project: CreativeProjectOut  # the first storyboard moves the project to PLANNED
+
+
+class RenderRequestIn(RequestModel):
+    """Render one storyboard version of the project. The render's profile is the storyboard's."""
+
+    storyboard_id: uuid.UUID
+
+
+class QaFormatOut(BaseModel):
+    container: str
+    video_streams: int
+    audio_streams: int
+    other_streams: int
+    video_codec: str | None
+    video_profile: str | None
+    pixel_format: str | None
+    width: int | None
+    height: int | None
+    square_pixels: bool
+    frame_rate: str | None = Field(description="Average frame rate as a fraction, e.g. 30/1.")
+    nominal_frame_rate: str | None
+    audio_codec: str | None
+    sample_rate: int | None
+    channels: int | None
+
+
+class QaAnalysisOut(BaseModel):
+    black_ms: int = Field(description="Black pictures, in intervals of at least half a second.")
+    frozen_ms: int = Field(description="Frozen pictures, in intervals of at least half a second.")
+    loudness_lufs: float = Field(description="Integrated loudness (EBU R128); silence measures -70.")
+
+
+class QaReportOut(BaseModel):
+    """What automatic QA measured on the output (docs/phase-2/DESIGN.md section 8). Each stage runs only if
+    the one before passed, so later fields may be missing. ``failures`` and ``warnings`` are codes such as
+    ``QA_TOO_MUCH_BLACK``; a warning never fails a render."""
+
+    format: QaFormatOut | None = None
+    boxes: list[str] = Field(default_factory=list, description="Top-level MP4 boxes, in file order.")
+    duration_ms: int | None = Field(default=None, description="Decoded duration of the output.")
+    expected_duration_ms: int
+    still_ms: int = Field(description="How long the timeline shows still images (not judged as frozen).")
+    analysis: QaAnalysisOut | None = None
+    failures: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+RenderStatusName = Literal["QUEUED", "RENDERING", "QA", "SUCCEEDED", "QA_FAILED", "FAILED"]
+
+
+class RenderJobOut(BaseModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    storyboard_id: uuid.UUID
+    storyboard_version: int
+    profile: str
+    status: RenderStatusName
+    failure_code: str | None = Field(
+        description="Why a render failed: the first QA failure for QA_FAILED, otherwise e.g. "
+        "ASSET_UNAVAILABLE, RENDER_FAILED, RENDER_TIMEOUT or RENDER_UNAVAILABLE."
+    )
+    qa_report: QaReportOut | None
+    output_version_id: uuid.UUID | None  # the version a SUCCEEDED render made
+    output_version_number: int | None
+    requested_by: UserRef
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    updated_at: datetime
+
+
+class RenderPageOut(BaseModel):
+    items: list[RenderJobOut]
+    next_cursor: str | None
+
+
+class RenderRequestedOut(BaseModel):
+    render: RenderJobOut
+    project: CreativeProjectOut  # PLANNED and REVIEW go to EDITING
+
+
+class VersionOut(BaseModel):
+    """A version of the project's output: the video one successful render made. Never changed or deleted."""
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    asset_id: uuid.UUID  # the project's output asset
+    version_number: int
+    render_id: uuid.UUID
+    storyboard_id: uuid.UUID
+    storyboard_version: int
+    profile: str
+    size_bytes: int
+    duration_seconds: float | None
+    display_width: int | None
+    display_height: int | None
+    has_audio: bool | None
+    approved: bool = Field(description="This is the project's approved version.")
+    latest: bool = Field(description="This is the newest version, the one a review decides on.")
+    requested_by: UserRef = Field(description="Who requested the render that made this version.")
+    created_at: datetime
+    thumbnail: SignedUrlOut | None = None
+
+
+class VersionInputOut(BaseModel):
+    """An asset version the render used. ``rights_status`` is the asset's now: delivery needs CONFIRMED for
+    every input. ``source`` and ``license_note`` are as they were when the version was rendered."""
+
+    asset_id: uuid.UUID
+    asset_title: str
+    version_id: uuid.UUID
+    version_number: int
+    kind: MediaKindName
+    source: UploadSourceName
+    license_note: str | None
+    rights_status: Literal["UNCONFIRMED", "CONFIRMED", "REVOKED"]
+    archived: bool = Field(description="The asset is archived now; it stays an input of this version.")
+
+
+class VersionDetailOut(VersionOut):
+    qa_report: QaReportOut | None
+    tool_versions: dict[str, str] = Field(description="The tools that made the video, e.g. ffmpeg.")
+    scanner_engine: str | None
+    scanner_signatures: str | None
+    scanner_signature_date: datetime | None
+    inputs: list[VersionInputOut] = Field(description="In the order the storyboard first uses them.")
+    active_links_to_supersede: int = Field(
+        description="Active delivery links to other versions of the project: approving this version revokes "
+        "them."
+    )
+
+
+class VersionPageOut(BaseModel):
+    items: list[VersionOut]
+    next_cursor: str | None
+
+
+class VersionMediaUrlIn(RequestModel):
+    purpose: Literal["PLAY", "DOWNLOAD"]  # PLAY opens inline in the browser; DOWNLOAD saves the file
+
+
+# ---------------------------------------------------------------------- review
+class CommentIn(RequestModel):
+    """A comment on a version, at a moment of it or, without ``at_seconds``, on the whole of it. The moment is
+    kept in hundredths of a second, rounded down, and may not be later than the version's end."""
+
+    body: Annotated[str, Field(max_length=8000), _required_multi_line(2000)]
+    at_seconds: Annotated[float, Field(ge=0, le=600, allow_inf_nan=False)] | None = None
+
+
+class CommentOut(BaseModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    version_id: uuid.UUID
+    at_seconds: float | None = Field(
+        description="The moment of the version the comment is about, in seconds; null: the whole version."
+    )
+    body: str
+    author: UserRef
+    created_at: datetime
+
+
+class CommentPageOut(BaseModel):
+    items: list[CommentOut]
+    next_cursor: str | None
+
+
+DecisionName = Literal["APPROVE", "REQUEST_CHANGES"]
+
+
+class DecisionIn(RequestModel):
+    """Decide on the latest version of a project in review. APPROVE needs a fresh MFA step-up (401
+    ``STEP_UP_REQUIRED`` otherwise) and revokes the project's active delivery links to other versions;
+    REQUEST_CHANGES sends the project back to editing for the next revision round."""
+
+    decision: DecisionName
+    note: Annotated[str, Field(max_length=4000), _multi_line(1000)] | None = None
+
+
+class DecisionOut(BaseModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    version_id: uuid.UUID
+    version_number: int
+    decision: DecisionName
+    note: str | None
+    revision_round: int = Field(description="The revision round the version was made in.")
+    decided_by: UserRef
+    created_at: datetime
+
+
+class DecisionPageOut(BaseModel):
+    items: list[DecisionOut]
+    next_cursor: str | None
+
+
+class DecisionResultOut(BaseModel):
+    decision: DecisionOut
+    project: CreativeProjectOut  # APPROVED, or EDITING in the next revision round
+    superseded_links: int = Field(description="Active delivery links to other versions the approval revoked.")
+
+
+class ReopeningOut(BaseModel):
+    """An approved or delivered project reopened for another revision round, and why."""
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    from_status: Literal["APPROVED", "DELIVERED"]
+    approved_version_id: uuid.UUID = Field(description="The version approved when the project was reopened.")
+    approved_version_number: int
+    revision_round: int = Field(description="The revision round the reopening started.")
+    reason: str
+    reopened_by: UserRef
+    created_at: datetime
+
+
+class ReopeningPageOut(BaseModel):
+    items: list[ReopeningOut]
+    next_cursor: str | None
+
+
+class ReopenedOut(BaseModel):
+    project: CreativeProjectOut  # EDITING, still naming the version approved before
+    reopening: ReopeningOut
+
+
+# ---------------------------------------------------------------------- delivery (Task 15)
+DeliveryLinkStateName = Literal["ACTIVE", "EXPIRED", "USED_UP", "LOCKED", "REVOKED"]
+DeliveryLinkBlockName = Literal["VERSION_NOT_APPROVED", "FILE_NOT_READY", "RIGHTS_NOT_CONFIRMED"]
+RevokeReasonName = Literal["MANUAL", "SUPERSEDED"]
+
+
+class DeliveryIn(RequestModel):
+    """A link that delivers the project's approved version to a client. It needs ``deliveries.manage``, a
+    fresh MFA step-up (401 ``STEP_UP_REQUIRED``), an approved or delivered project (409
+    ``PROJECT_NOT_APPROVED``), confirmed rights for every input of the version (409 ``RIGHTS_NOT_CONFIRMED``)
+    and fewer than 10 active links (409 ``DELIVERY_LINK_LIMIT``). The first link moves the project to
+    ``DELIVERED``."""
+
+    expires_in_hours: Annotated[int, Field(ge=1, le=720, strict=True)] = 72
+    max_downloads: Annotated[int, Field(ge=1, le=20, strict=True)] = 5
+    label: Annotated[str | None, Field(max_length=1000), _optional_single_line(80)] = Field(
+        default=None, description="Who the link is for, for the team's eyes only; blank is no label."
+    )
+
+
+class DeliveryLinkOut(BaseModel):
+    """A delivery link, never with its secret: that is shown once, in the URL returned when the link is
+    made."""
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    version_id: uuid.UUID
+    version_number: int
+    label: str | None
+    state: DeliveryLinkStateName = Field(
+        description="The first that applies: REVOKED, LOCKED (too many wrong secrets), USED_UP, EXPIRED, "
+        "else ACTIVE."
+    )
+    blocked_reason: DeliveryLinkBlockName | None = Field(
+        description="For an ACTIVE link, what refuses every redeem now beyond the link, the first that "
+        "applies: the project no longer approves its version, the version has no clean file, or an input's "
+        "rights are not confirmed. Null when nothing does, and for a link that is not active."
+    )
+    expires_at: datetime
+    max_downloads: int
+    download_count: int
+    failed_attempts: int
+    locked_at: datetime | None
+    revoked_at: datetime | None
+    revoke_reason: RevokeReasonName | None
+    revoked_by: UserRef | None
+    last_redeemed_at: datetime | None
+    created_by: UserRef
+    created_at: datetime
+
+
+class DeliveryLinkPageOut(BaseModel):
+    items: list[DeliveryLinkOut]
+    next_cursor: str | None
+
+
+class DeliveryCreatedOut(BaseModel):
+    link: DeliveryLinkOut
+    url: str = Field(
+        description="The link to give the client, shown this once. Its secret is in the fragment (after "
+        "'#'), which browsers do not send to servers. Share it over a channel you trust: it cannot be shown "
+        "again."
+    )
+    project: CreativeProjectOut  # DELIVERED
+
+
+class RedeemIn(RequestModel):
+    """The secret from the fragment of a delivery link's URL (everything after '#')."""
+
+    secret: Annotated[str, Field(min_length=1, max_length=128, strict=True)]
+
+
+class RedeemOut(BaseModel):
+    """A signed URL that saves the delivered file, for one download: use it at once (5 minutes). Every redeem
+    takes one of the link's downloads."""
+
+    url: str
+    filename: str = Field(description="The name the file is saved as.")
+    expires_at: datetime
+    expires_in_seconds: int = Field(description="The URL's lifetime from when it was signed.")
 
 
 # ---------------------------------------------------------------------- health

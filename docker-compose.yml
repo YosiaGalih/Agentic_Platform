@@ -5,9 +5,15 @@
 #   open http://localhost:3000   (dev identity provider: http://localhost:9000)
 #
 # Topology (docs/runbooks/LOCAL_DEVELOPMENT.md):
-#   browser -> edge (nginx, 127.0.0.1:3000) -> /api/* api:8000 | /* web:3000
-#   api -> postgres, redis, dev-idp           migrate (one-shot) -> postgres
+#   browser -> edge (nginx, 127.0.0.1:3000) -> /api/* api:8000 | /kbt-incoming/*, /kbt-media/* storage:7070
+#                                              | /* web:3000
+#   api -> postgres, redis, dev-idp           db-roles, then migrate (one-shots) -> postgres
+#   api signs storage URLs but never connects to storage; storage-init (one-shot) -> storage admin API
 #   worker (AI agents) -> postgres            nothing connects to the worker
+#   media-worker -> postgres, storage, clamav  ingests uploads; nothing connects to it
+#   clamav (virus scanner, signatures from the image) is reached by the media worker only
+#   media-sandbox (ffprobe/FFmpeg on untrusted media) has no network at all: it only shares the mediaspool
+#   volume with the media worker
 # Only edge and dev-idp publish ports, on 127.0.0.1. The other networks are internal (no egress).
 # The worker runs the scripted planner here (no model, no network, no key). To use Claude, add
 # docker-compose.anthropic.yml (docs/runbooks/AGENT_OPERATIONS.md): only then does the worker get
@@ -51,10 +57,11 @@ services:
       POSTGRES_DB: kbt
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       POSTGRES_INITDB_ARGS: "--auth-local=scram-sha-256 --auth-host=scram-sha-256"
-    secrets: [postgres_password, db_migrator_password, db_app_password]
+    secrets: [postgres_password, db_migrator_password, db_app_password, db_media_password, db_agent_worker_password]
     volumes:
       - pgdata:/var/lib/postgresql
       - ./infra/postgres/initdb:/docker-entrypoint-initdb.d:ro
+      - ./infra/postgres/roles.sh:/opt/kbt/roles.sh:ro
     tmpfs:
       - /var/run/postgresql:size=8m,mode=1777
       - /tmp:size=64m,mode=1777
@@ -111,6 +118,32 @@ services:
     networks: [idp, idp_public]
     restart: unless-stopped
 
+  db-roles:
+    <<: *hardening
+    image: postgres:18.7-alpine
+    user: "70:70"
+    # Applies infra/postgres/roles.sh on every start, as the bootstrap superuser: an existing volume gets the roles
+    # added by later phases (kbt_media, kbt_agent_worker) and any rotated role password, without a reset.
+    entrypoint: ["/bin/sh", "/opt/kbt/roles.sh"]
+    command: []
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGDATABASE: kbt
+      PGCONNECT_TIMEOUT: "10"
+      KBT_SUPERUSER_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password, db_migrator_password, db_app_password, db_media_password, db_agent_worker_password]
+    volumes:
+      - ./infra/postgres/roles.sh:/opt/kbt/roles.sh:ro
+    tmpfs:
+      - /tmp:size=1m,mode=1777
+    networks: [data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   migrate:
     <<: *hardening
     image: kbt-api:dev
@@ -128,13 +161,16 @@ services:
         python -m app.cli audit-verify
     environment:
       <<: *api-environment
+      # Roles the migrations grant privileges to (backend/migrations/env.py); roles.sh creates them.
+      DB_MEDIA_ROLE: kbt_media
+      DB_AGENT_WORKER_ROLE: kbt_agent_worker
     secrets: [migration_database_url, database_url, redis_url, oidc_client_secret, audit_hmac_keys]
     tmpfs:
       - /tmp:size=16m,mode=1777
     networks: [data]
     depends_on:
-      postgres:
-        condition: service_healthy
+      db-roles:
+        condition: service_completed_successfully
     restart: "no"
 
   api:
@@ -147,12 +183,24 @@ services:
       <<: *api-environment
       # X-Forwarded-For/Proto are honoured only from the edge proxy's fixed address.
       FORWARDED_ALLOW_IPS: ${KBT_EDGE_NET_PREFIX:-10.213.47}.2
-    secrets: [database_url, redis_url, oidc_client_secret, audit_hmac_keys]
+      # The API signs storage URLs for APP_BASE_URL (the edge forwards them) with its storage account,
+      # which may only PutObject into kbt-incoming and GetObject from kbt-media. It is not on the storage
+      # network and never connects to storage; the endpoint is the media worker's.
+      STORAGE_ENDPOINT_URL: http://storage:7070
+    secrets:
+      - database_url
+      - redis_url
+      - oidc_client_secret
+      - audit_hmac_keys
+      - source: storage_api_credentials
+        target: storage_credentials
     tmpfs:
       - /tmp:size=64m,mode=1777
     networks: [edge_api, data, idp]
     depends_on:
       migrate:
+        condition: service_completed_successfully
+      storage-init:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
@@ -171,11 +219,14 @@ services:
       LOG_LEVEL: INFO
       LOG_JSON: "true"
       KBT_SECRETS_DIR: /run/secrets
-      DB_RUNTIME_ROLE: kbt_app
       AGENT_PROVIDER: scripted
       WORKER_HEARTBEAT_FILE: /tmp/worker-heartbeat
-    # The database and the audit key only: no Redis, no OIDC secret, no model key in this file.
-    secrets: [database_url, audit_hmac_keys]
+    # The database and the audit key only: no Redis, no OIDC secret, no model key in this file. The worker connects
+    # as its own role, kbt_agent_worker (agent tables and the few columns it reads; never e-mail addresses).
+    secrets:
+      - source: agent_worker_database_url
+        target: database_url
+      - audit_hmac_keys
     tmpfs:
       - /tmp:size=16m,mode=1777
     networks: [data]
@@ -194,6 +245,168 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+    restart: unless-stopped
+
+  storage:
+    <<: *hardening
+    build:
+      context: ./infra/storage
+    image: kbt-storage:dev
+    init: true
+    # VersityGW over a POSIX directory (infra/storage/start.sh): S3 on :7070 for the edge and the media
+    # worker, the admin API on :7071 for storage-init only. Three private buckets; ACLs are ignored, the
+    # bucket policies applied by storage-init are the only grants. Request logging is off: the query
+    # string of a signed URL is a credential.
+    secrets: [storage_root_credentials]
+    volumes:
+      - storagedata:/var/lib/versitygw
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    networks: [storage]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7070/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+  storage-init:
+    <<: *hardening
+    image: kbt-api:dev
+    pull_policy: never
+    # Creates or updates the api and media storage accounts, the buckets kbt-incoming, kbt-media and
+    # kbt-quarantine and their bucket policies on every start (idempotent; a rotated account secret takes
+    # effect here). The only container besides storage that holds the storage root key.
+    command: ["python", "-m", "app.cli", "storage-init"]
+    environment:
+      APP_ENV: local
+      KBT_SECRETS_DIR: /run/secrets
+      STORAGE_ENDPOINT_URL: http://storage:7070
+      STORAGE_ADMIN_URL: http://storage:7071
+    secrets: [storage_root_credentials, storage_api_credentials, storage_media_credentials]
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    networks: [storage]
+    depends_on:
+      storage:
+        condition: service_healthy
+    restart: "no"
+
+  clamav:
+    <<: *hardening
+    image: clamav/clamav:1.5.5@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56
+    user: "100:101"
+    # clamd only (infra/clamav/clamd.conf): signatures come from the pinned image, freshclam does not run,
+    # and the scan network has no egress. No secret. INSTREAM uploads (up to 2.1 GB) are spooled on a
+    # disk volume, not in memory.
+    entrypoint: ["clamd", "--foreground", "--config-file=/etc/kbt/clamd.conf"]
+    command: []
+    volumes:
+      - ./infra/clamav/clamd.conf:/etc/kbt/clamd.conf:ro
+      - clamavtmp:/tmp
+    networks: [scan]
+    mem_limit: 3g
+    healthcheck:
+      test: ["CMD-SHELL", "echo PING | nc -w 3 127.0.0.1 3310 | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 180s
+    restart: unless-stopped
+
+  media-sandbox:
+    <<: *hardening
+    image: kbt-media-sandbox:dev
+    pull_policy: never
+    init: true
+    # ffprobe/FFmpeg on untrusted media (docs/phase-2/DESIGN.md section 4): no network, no secret, a user of its
+    # own (uid 10100: RLIMIT_NPROC counts per user), and a small process budget. It sees only the spool volume,
+    # which it shares with the media worker through the group kbt-media-spool (gid 10100).
+    #   docker compose exec media-sandbox python -m app.media_sandbox.selfcheck   (CI runs it)
+    user: "10100:10100"
+    network_mode: none
+    pids_limit: 64
+    mem_limit: 4g
+    memswap_limit: 4g
+    cpus: 2
+    environment:
+      MEDIA_SPOOL_DIR: /spool
+      # In the spool: the media worker claims no upload while this file is stale.
+      SANDBOX_HEARTBEAT_FILE: /spool/sandbox-heartbeat
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    volumes:
+      - mediaspool:/spool
+    healthcheck:
+      # The runner touches the file between jobs and every few seconds while a tool runs.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime('/spool/sandbox-heartbeat') < 30 else 1)"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  media-worker:
+    <<: *hardening
+    image: kbt-api:dev
+    pull_policy: never
+    init: true
+    # Ingest jobs (docs/phase-2/DESIGN.md sections 4 to 6): downloads an upload into the spool, checks it, has
+    # clamd scan it and the sandbox probe and decode it, then stores it in kbt-media (or kbt-quarantine). It
+    # never runs FFmpeg itself. Database role kbt_media, the media storage account, no Redis, no OIDC secret,
+    # no model key. It joins the spool group kbt-media-spool (10100). One media worker per spool.
+    command: ["python", "-m", "app.media_worker"]
+    group_add: ["10100"]
+    environment:
+      APP_ENV: local
+      LOG_LEVEL: INFO
+      LOG_JSON: "true"
+      KBT_SECRETS_DIR: /run/secrets
+      STORAGE_ENDPOINT_URL: http://storage:7070
+      CLAMD_HOST: clamav
+      CLAMD_PORT: "3310"
+      MEDIA_SPOOL_DIR: /spool
+      MEDIA_WORKER_HEARTBEAT_FILE: /tmp/media-worker-heartbeat
+    secrets:
+      - source: media_database_url
+        target: database_url
+      - source: storage_media_credentials
+        target: storage_credentials
+      - audit_hmac_keys
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    volumes:
+      - mediaspool:/spool
+    networks: [data, storage, scan]
+    healthcheck:
+      # Rewritten every few seconds, also during a long job; a stale file means a stuck process.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/media-worker-heartbeat') < 60 else 1)"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    # SIGTERM stops it after the current job; a job cut short is retried once its lease expires.
+    stop_grace_period: 60s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      storage-init:
+        condition: service_completed_successfully
+      # Not "healthy": while clamd or the sandbox is down the worker claims no upload (it checks both).
+      clamav:
+        condition: service_started
+      media-sandbox:
+        condition: service_started
     restart: unless-stopped
 
   web:
@@ -219,6 +432,7 @@ services:
     command: []
     volumes:
       - ./infra/edge/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./infra/edge/kbt-storage-proxy.conf:/etc/nginx/kbt-storage-proxy.conf:ro
     tmpfs:
       - /tmp:size=64m,mode=1777
     ports:
@@ -228,10 +442,13 @@ services:
       edge_web: {}
       edge_api:
         ipv4_address: ${KBT_EDGE_NET_PREFIX:-10.213.47}.2
+      storage: {}
     depends_on:
       api:
         condition: service_healthy
       web:
+        condition: service_healthy
+      storage:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/_edge/healthz"]
@@ -256,9 +473,18 @@ networks:
   idp:
     internal: true
   idp_public: {}
+  storage:
+    internal: true
+  scan:
+    internal: true
 
 volumes:
   pgdata: {}
+  storagedata: {}
+  clamavtmp: {}
+  # Created from the image's /spool (root:10100, sticky and setgid 3770; both images create it alike) the first
+  # time it is mounted. A volume created before that layout keeps its old modes: docs/runbooks/MEDIA_OPERATIONS.md.
+  mediaspool: {}
 
 secrets:
   postgres_password:
@@ -267,6 +493,10 @@ secrets:
     file: ./.secrets/db_migrator_password
   db_app_password:
     file: ./.secrets/db_app_password
+  db_media_password:
+    file: ./.secrets/db_media_password
+  db_agent_worker_password:
+    file: ./.secrets/db_agent_worker_password
   redis_password:
     file: ./.secrets/redis_password
   oidc_client_secret:
@@ -277,5 +507,15 @@ secrets:
     file: ./.secrets/database_url
   migration_database_url:
     file: ./.secrets/migration_database_url
+  agent_worker_database_url:
+    file: ./.secrets/agent_worker_database_url
+  media_database_url:
+    file: ./.secrets/media_database_url
   redis_url:
     file: ./.secrets/redis_url
+  storage_root_credentials:
+    file: ./.secrets/storage_root_credentials
+  storage_api_credentials:
+    file: ./.secrets/storage_api_credentials
+  storage_media_credentials:
+    file: ./.secrets/storage_media_credentials

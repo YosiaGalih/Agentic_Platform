@@ -155,7 +155,7 @@ class Executor:
                 return await self._fail_step(
                     uow, run, step, error="tool_unavailable", code=FailureCode.TOOL_FAILED, now=now
                 )
-            if not actor.can_in_business_unit(tool.permission, run.business_unit_id):
+            if not all(actor.can_in_business_unit(p, run.business_unit_id) for p in tool.permissions):
                 return await self._fail_step(
                     uow,
                     run,
@@ -200,11 +200,17 @@ class Executor:
                 )
 
             step.started_at = now
+            tool_ctx = ToolContext(
+                session=session, run=run, step_id=step.id, now=now, limits=ctx.settings.media_limits
+            )
             try:
                 async with session.begin_nested():  # a failing handler rolls back only its own writes
-                    output = await tool.handler(
-                        ToolContext(session=session, run=run, step_id=step.id, now=now), args
-                    )
+                    output = await tool.handler(tool_ctx, args)
+            except ToolArgsInvalid as exc:  # refused by a domain rule (e.g. the project is finalized)
+                log.info("tool_refused", tool=step.tool_name, reason=exc.reason)
+                return await self._fail_step(
+                    uow, run, step, error=exc.reason, code=FailureCode.TOOL_FAILED, now=now
+                )
             except Exception as exc:  # noqa: BLE001 - any handler failure fails the step, never the worker
                 log.warning("tool_handler_failed", tool=step.tool_name, error=type(exc).__name__)
                 return await self._fail_step(
@@ -214,6 +220,8 @@ class Executor:
             step.status = StepStatus.SUCCEEDED.value
             step.output = output
             step.finished_at = ctx.clock.now()
+            for event in tool_ctx.audit:  # the tool's own changes, e.g. a storyboard written
+                uow.record(event)
             await events.append(
                 session,
                 run_id=run.id,
