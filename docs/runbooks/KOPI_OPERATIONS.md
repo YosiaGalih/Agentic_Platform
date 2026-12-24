@@ -316,7 +316,8 @@ menulis angka, mencatat, atau mengirim pesan (`send_client_message` ditolak di u
 
 - Pemohon run butuh `kopi.catalog.read` dan `kopi.costs.read` (pratinjau HPP) atau `kopi.reports.read` (ringkasan).
   Finance tidak bisa memulai run (tanpa izin run dan task) dan kasir tidak memegang kedua izin itu, jadi **dalam
-  praktik hanya Owner** yang mendapat draf; Finance bisa membaca dan mengisi draf.
+  praktik hanya Owner** yang mendapat draf; Finance bisa membaca dan mengisi draf. Ini keputusan pemilik produk
+  (2026-12-24, ADR-008 addendum #4); mengubahnya berarti mengubah `policy.py` lalu `sync-rbac`.
 - Panel "Draf agent Kopi": "Hitung" (pratinjau HPP, `kopi.costs.read`) menghitung dengan rata-rata, harga, dan
   potongan hari ini tanpa menyimpan; "Isi angka" lalu "Salin" (ringkasan, `kopi.reports.read`) mengisi placeholder
   dari laporan harian dengan izin pembaca.

@@ -249,7 +249,9 @@ membuat ringkasan "besok". Tool simulasi `send_client_message` (Phase 1) kini ju
 `phase1.spec.ts` untuk alur pesan dipindah ke `STOCK_VIDEO`. Seperti addendum sebelumnya, `offered_tools` hanya
 mempersempit yang dilihat model dan tidak mengotorisasi apa pun. Dengan role bawaan, Finance tidak memegang
 `tasks.create`/`agent_runs.create` dan kasir (Sales/CS) tidak memegang `kopi.costs.read` maupun `kopi.reports.read`,
-jadi praktis hanya Owner yang menjalankan draf agent Kopi; Finance membaca dan mengisinya.
+jadi praktis hanya Owner yang menjalankan draf agent Kopi; Finance membaca dan mengisinya. Pemilik produk memutuskan
+pada 2026-12-24 bahwa ini tetap begitu ("Tetap Owner saja"): Finance tidak mendapat `tasks.create` maupun
+`agent_runs.create` untuk Kopi.
 
 **Validasi.**
 - Argumen `extra="forbid"`, `strict`, tanpa id produk, unit, atau biaya. `request_hpp_preview`: `product_code` dengan
@@ -307,8 +309,8 @@ pesan ke pelanggan. Semua itu tetap tindakan manusia lewat API dengan aturannya 
   bisa mengira angkanya dari tanggal itu.
 - (-) Aturan grup diperiksa terhadap snapshot saat rencana dan saat langkah berjalan, karena worker tidak membaca aturan
   resep; resep yang berubah setelah run diminta meninggalkan draf yang terisi `DRAFT_STALE`.
-- (-) Dengan role bawaan hanya Owner yang memulai run Kopi; menambah hak run ke Finance adalah perubahan kebijakan
-  tersendiri.
+- (-) Dengan role bawaan hanya Owner yang memulai run Kopi, sesuai keputusan pemilik produk (2026-12-24); menambah hak
+  run ke Finance nanti adalah perubahan kebijakan tersendiri lewat `policy.py` dan `sync-rbac`.
 - (-) `input_snapshot` run memperlihatkan nama produk, pilihan, barang, dan kanal kepada pembaca run
   (`agent.runs.read`) yang tidak memegang `kopi.catalog.read`; hanya nama, tidak pernah angka (diterima, pola yang sama
   dengan nama klien Phase 4).

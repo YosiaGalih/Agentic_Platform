@@ -26,8 +26,8 @@
 5. **Kunci Anthropic yang pernah ditempel di percakapan belum terkonfirmasi dicabut.**
 6. **Dengan peran bawaan, hanya Owner yang bisa meminta draf agent Kopi.** Finance memegang `kopi.costs.read` dan
    `kopi.reports.read`, tetapi tidak `tasks.create`/`agent.runs.create`; kasir tidak memegang keduanya. Finance bisa
-   membaca dan mengisi draf. Memberi Finance hak menjalankan agent adalah keputusan pemilik produk (ADR-008
-   addendum #4), tidak diubah diam-diam.
+   membaca dan mengisi draf. Pemilik produk memutuskan pada 2026-12-24 bahwa ini tetap begitu ("Tetap Owner saja",
+   ADR-008 addendum #4).
 7. **E2E `phase5.spec.ts` menutup hari bisnis tempat ia berjalan**, jadi hanya bisa dijalankan sekali per hari bisnis
    per database; untuk mengulang, reset data Kopi dev (`docs/runbooks/KOPI_OPERATIONS.md` §16). Tes yang melintasi jam
    batas 04.00 WIB bisa gagal `ORDER_DAY_PASSED` (minor yang ditunda, §6).
@@ -206,7 +206,7 @@ Semua keputusan pembangun (240 ruling) dan minor yang ditunda tercatat di `docs/
 - **Pemakaian nyata:** data toko sungguhan, transaksi QRIS/transfer dan pencairan marketplace asli, laci kas sungguhan,
   dan beban sekitar 300 pesanan per hari per outlet.
 - **Mutu draf Kopi dari model nyata** dan biayanya (`make up-anthropic`).
-- **Keputusan pemilik:** hak Finance menjalankan agent (§0 butir 6); masa simpan dan anonimisasi pelanggan; ganti
+- **Keputusan pemilik:** masa simpan dan anonimisasi pelanggan; ganti
   pengguna cepat di tablet bersama (DESIGN §20).
 - **Belum dibangun:** penjadwalan `kopi-verify-stock` dengan alarm, pemeriksaan `avg_cost`, void penerimaan (koreksi
   lewat opname), dan penjaga perubahan jam batas di tengah hari (ruling; runbook memberi aturan kerja).
