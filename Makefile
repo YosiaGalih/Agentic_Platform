@@ -11,10 +11,12 @@ BUILD_SECRET = $(if $(EXTRA_CA_FILE),--secret id=extra_ca$(comma)src=$(EXTRA_CA_
 # Throw-away services for the backend test suite (tests/conftest.py defaults), bound to 127.0.0.1.
 TEST_PG_CONTAINER := kbt-test-pg
 TEST_REDIS_CONTAINER := kbt-test-redis
+LOADTEST_PG_CONTAINER := kbt-loadtest-pg
+LOADTEST_REDIS_CONTAINER := kbt-loadtest-redis
 
 .PHONY: help secrets anthropic-key build up up-anthropic down ps logs worker-logs scheduler-logs reset audit-verify \
         backup restore-drill backup-storage storage-restore-drill \
-        test-services test-services-down test test-backend test-idp test-frontend e2e \
+        test-services test-services-down test test-backend test-idp test-frontend e2e loadtest loadtest-down \
         lint typecheck scan bundle-check secret-scan unicode-scan edge-check check
 
 help: ## list the targets
@@ -105,9 +107,24 @@ test: test-backend test-idp test-frontend ## all unit and integration tests
 e2e: ## Playwright end-to-end tests against the running stack (make up first)
 	cd frontend && npx playwright test
 
+# PostgreSQL on a disk of its own (the image's volume), as a server has it: tmpfs would hide the cost of writing.
+loadtest: ## load test: a year of data, ten times the peak, 10 minutes (not in CI; backend/loadtest/README.md)
+	@docker inspect $(LOADTEST_PG_CONTAINER) >/dev/null 2>&1 || docker run -d --name $(LOADTEST_PG_CONTAINER) \
+		-p 127.0.0.1:55442:5432 -e POSTGRES_PASSWORD=postgres --shm-size 256m postgres:18.7-alpine
+	@docker inspect $(LOADTEST_REDIS_CONTAINER) >/dev/null 2>&1 || docker run -d --name $(LOADTEST_REDIS_CONTAINER) \
+		-p 127.0.0.1:56389:6379 redis:8.12.2-alpine
+	@docker start $(LOADTEST_PG_CONTAINER) $(LOADTEST_REDIS_CONTAINER) >/dev/null
+	@until docker exec $(LOADTEST_PG_CONTAINER) pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do sleep 1; done
+	cd backend && $(foreach name,MINUTES DAYS ORDERS_PER_DAY KEEP_DATA,$(if $(LOADTEST_$(name)),LOADTEST_$(name)=$(LOADTEST_$(name)))) \
+		uv run --frozen python -m loadtest.run
+
+loadtest-down: ## remove the load test's containers and their data
+	-docker rm -f -v $(LOADTEST_PG_CONTAINER) $(LOADTEST_REDIS_CONTAINER)
+
 # ---------------------------------------------------------------- static checks
 lint: ## ruff (backend, dev-idp) and eslint (frontend)
-	cd backend && uv run --frozen ruff check app migrations tests && uv run --frozen ruff format --check app migrations tests
+	cd backend && uv run --frozen ruff check app migrations tests loadtest && \
+		uv run --frozen ruff format --check app migrations tests loadtest
 	cd tools/dev-idp && uv run --frozen ruff check . && uv run --frozen ruff format --check .
 	cd frontend && npm run lint
 

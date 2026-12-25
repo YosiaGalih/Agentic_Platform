@@ -44,7 +44,7 @@ package = false
 [tool.ruff]
 line-length = 110
 target-version = "py313"
-src = ["app", "tests", "migrations"]
+src = ["app", "tests", "migrations", "loadtest"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "BLE", "C4", "DTZ", "RUF", "SIM", "PT", "N"]
@@ -59,7 +59,7 @@ ignore = ["S101", "N818"]
 python_version = "3.13"
 strict = true
 plugins = ["pydantic.mypy"]
-files = ["app"]
+files = ["app", "loadtest"]
 
 [[tool.mypy.overrides]]
 module = ["asyncpg.*"]
