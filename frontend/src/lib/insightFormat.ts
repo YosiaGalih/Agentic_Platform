@@ -26,7 +26,7 @@ export const RULE_INFO: Record<string, { label: string; threshold: readonly [str
   CLIENT_MILESTONE_OVERDUE: { label: 'Tahap proyek terlambat', threshold: ['Tampilkan setelah lewat', 'hari'] },
   CLIENT_SLIP_MISSING: { label: 'Bukti potong PPh 23 belum ada', threshold: ['Tampilkan setelah', 'hari sejak pembayaran'] },
   CLIENT_PAYMENT_UNVERIFIED: { label: 'Pembayaran menunggu verifikasi', threshold: ['Tampilkan setelah', 'hari'] },
-  STOCK_READY_NOT_SUBMITTED: { label: 'Klip siap jual belum diajukan', threshold: ['Tampilkan setelah', 'hari'] },
+  STOCK_READY_NOT_SUBMITTED: { label: 'Klip belum diajukan atau diunggah', threshold: ['Tampilkan setelah', 'hari'] },
   STOCK_REVIEW_STALE: { label: 'Pengajuan tanpa keputusan', threshold: ['Tampilkan setelah', 'hari'] },
   STOCK_REJECTED_OPEN: { label: 'Ditolak dan belum diajukan ulang', threshold: ['Tampilkan setelah', 'hari'] },
   STOCK_BEST_SELLER: { label: 'Klip paling laku', threshold: ['Tampilkan bila terjual paling sedikit', 'unit dalam 90 hari'] },

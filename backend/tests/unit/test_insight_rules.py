@@ -29,6 +29,7 @@ from app.domains.insights.rules import (
     SlipFact,
     StockLevelFact,
     UnpaidPayoutFact,
+    UnsentFact,
     client_invoice_overdue,
     client_milestone_overdue,
     client_payment_unverified,
@@ -40,6 +41,7 @@ from app.domains.insights.rules import (
     kopi_stock_low,
     kopi_stock_negative,
     kopi_thin_margin,
+    most_urgent,
     ranked,
     stock_best_seller,
     stock_ready_not_submitted,
@@ -170,6 +172,10 @@ def seller(units: int) -> BestSellerFact:
     return BestSellerFact(UNIT, ONE, "Barista tuang latte", units)
 
 
+def ready_or_unsent(facts: Sequence[ReadyItemFact], days: int) -> list[Recommendation]:
+    return stock_ready_not_submitted(facts, [], days)
+
+
 # Rule, its threshold, the facts that fire at the threshold, and the facts one step beyond it.
 AT_THRESHOLD: list[
     tuple[str, Callable[..., list[Recommendation]], int | None, Sequence[Any], Sequence[Any]]
@@ -185,7 +191,7 @@ AT_THRESHOLD: list[
     ("CLIENT_MILESTONE_OVERDUE", client_milestone_overdue, 1, [milestone(1)], [milestone(0)]),
     ("CLIENT_SLIP_MISSING", client_slip_missing, 30, [slip(30)], [slip(29)]),
     ("CLIENT_PAYMENT_UNVERIFIED", client_payment_unverified, 2, [pending(2)], [pending(1)]),
-    ("STOCK_READY_NOT_SUBMITTED", stock_ready_not_submitted, 7, [ready(7)], [ready(6)]),
+    ("STOCK_READY_NOT_SUBMITTED", ready_or_unsent, 7, [ready(7)], [ready(6)]),
     ("STOCK_REVIEW_STALE", stock_review_stale, 30, [review(30)], [review(29)]),
     ("STOCK_REJECTED_OPEN", stock_rejected_open, 14, [rejected(14)], [rejected(13)]),
     ("STOCK_BEST_SELLER", stock_best_seller, 3, [seller(3)], [seller(2)]),
@@ -295,6 +301,15 @@ def test_low_stock_suggests_whole_purchase_units() -> None:
     assert found.link == f"/kopi/items/{ONE}"
 
 
+def test_the_use_of_a_new_item_is_averaged_over_the_days_it_was_there() -> None:
+    """Over fourteen days, three days of use would suggest a fifth of what is needed."""
+    [found] = kopi_stock_low([level(used_14_days=D(9000), days_seen=3)], 7)
+    # 3000 ml a day is 21000 ml for seven days, and 2000 ml are left.
+    assert found.detail.endswith("Beli ± 19 karton (dihitung dari 3 hari pemakaian).")
+    [unused] = kopi_stock_low([level(used_14_days=D(0), days_seen=1)], 7)
+    assert unused.detail.endswith("Beli ± 3 karton.")
+
+
 def test_low_stock_buys_at_least_back_to_the_minimum() -> None:
     # Hardly used: seven days need 70 ml, so the minimum is the target, and part of a carton is a whole one.
     [found] = kopi_stock_low([level(on_hand=D(4100), used_14_days=D(140))], 7)
@@ -373,11 +388,28 @@ def test_late_payouts_are_grouped_by_channel_and_month() -> None:
     assert "Rp 112.000" in december.detail
 
 
+def test_a_payout_line_knows_since_when_its_newest_order_is_late() -> None:
+    [found] = kopi_payout_late([payout(20), payout(24), payout(3)], 14)
+    assert found.newest == ago(6)  # the order of 20 days ago became late 6 days ago
+
+
 def test_an_open_day_links_to_the_close_of_that_date() -> None:
     [found] = kopi_day_not_closed([open_day(2)], 1)
     assert found.title == "Hari usaha 23 Des 2026 belum ditutup"
+    assert found.detail == "12 transaksi tercatat pada tanggal itu."
     assert found.link == "/kopi/day-close?date=2026-12-23"
-    assert found.age_days == 2
+    assert (found.age_days, found.newest) == (2, ago(1))
+
+
+def test_many_open_days_are_one_line_that_starts_with_the_oldest() -> None:
+    other = uuid.UUID(int=9)
+    facts = [open_day(2), open_day(40), open_day(1), OpenDayFact(other, ago(1), 5, TODAY)]
+    [found, elsewhere] = kopi_day_not_closed(facts, 1)
+    assert found.title == "3 hari usaha belum ditutup"
+    assert found.detail == "Paling lama 15 Nov 2026. 36 transaksi tercatat pada hari-hari itu."
+    assert found.link == "/kopi/day-close?date=2026-11-15"
+    assert (found.age_days, found.newest) == (40, TODAY)
+    assert elsewhere.business_unit_id == other
 
 
 # ---------------------------------------------------------------------- client services
@@ -405,11 +437,47 @@ def test_a_quote_says_when_it_ends(days_left: int, words: str) -> None:
 
 
 # ---------------------------------------------------------------------- stock video
+def test_a_clip_nobody_submitted_is_not_called_ready_for_a_marketplace() -> None:
+    """The facts know the rights and that metadata exists, not what each marketplace's checklist says."""
+    [found] = stock_ready_not_submitted([ready(9)], [], 7)
+    assert found.title == "“Barista tuang latte” belum diajukan ke marketplace"
+    assert found.detail == (
+        "Hak jual lengkap dan metadata sudah ada sejak 16 Des 2026. "
+        "Cek checklist marketplace di halaman klip."
+    )
+
+
+@pytest.mark.parametrize(
+    ("approved", "title", "detail"),
+    [
+        (
+            True,
+            "“Barista tuang latte” sudah disetujui untuk Adobe Stock, belum diunggah",
+            "Disetujui 16 Des 2026. Unduh paketnya, unggah di portal marketplace, lalu catat statusnya.",
+        ),
+        (
+            False,
+            "“Barista tuang latte” menunggu persetujuan untuk Adobe Stock",
+            "Diminta 16 Des 2026. Setujui atau tolak pengajuannya.",
+        ),
+    ],
+)
+def test_a_submission_that_never_reached_the_marketplace_says_where_it_waits(
+    approved: bool, title: str, detail: str
+) -> None:
+    fact = UnsentFact(UNIT, TWO, ONE, "Barista tuang latte", "Adobe Stock", approved, ago(9), TODAY)
+    [found] = stock_ready_not_submitted([], [fact], 7)
+    assert (found.title, found.detail) == (title, detail)
+    assert (found.subject_id, found.link, found.age_days) == (str(TWO), f"/stock/items/{ONE}", 9)
+    assert stock_ready_not_submitted([], [fact], 10) == []
+
+
 def test_only_the_five_best_sellers_are_shown() -> None:
     facts = [BestSellerFact(UNIT, uuid.UUID(int=100 + n), f"Klip {n}", 20 - n) for n in range(7)]
     found = stock_best_seller(facts, 3)
     assert [item.subject_id for item in found] == [str(uuid.UUID(int=100 + n)) for n in range(5)]
     assert found[0].title == "“Klip 0” termasuk paling laku"
+    assert ranked(found) == found  # the best first, on the page too
     assert "20 unit" in found[0].detail
 
 
@@ -424,12 +492,25 @@ def test_order_is_level_then_money_then_age() -> None:
         item("CLIENT_INVOICE_OVERDUE", D(500), 2),
         item("KOPI_DAY_NOT_CLOSED", None, 4),
         item("CLIENT_MILESTONE_OVERDUE", None, 3),
-        item("KOPI_STOCK_LOW", None, None, "a"),
-        item("KOPI_STOCK_LOW", None, None, "b"),
+        item("KOPI_STOCK_LOW", None, None),
         item("KOPI_STOCK_NEGATIVE", None, None),
         item("CLIENT_SLIP_MISSING", D(10_000_000), 90),
         item("STOCK_REVIEW_STALE", None, 40),
         item("STOCK_BEST_SELLER", None, None),
     ]
     assert ranked(reversed(expected)) == expected
+    # What is equal in all of that stays as the rule gave it.
+    same = [item("KOPI_STOCK_LOW", None, None, subject) for subject in ("b", "a", "c")]
+    assert ranked(same) == same
     assert [level.value for level in Level] == ["PENTING", "PERIKSA", "IDE"]
+
+
+def test_a_long_list_of_one_problem_leaves_room_for_the_others() -> None:
+    def item(rule: str, subject: int, age: int | None = None) -> Recommendation:
+        return Recommendation(rule, RULES[rule].level, UNIT, str(subject), "t", "d", None, age, "/kopi/cash")
+
+    invoices = [item("CLIENT_INVOICE_OVERDUE", n, 100 - n) for n in range(60)]
+    slips = [item("CLIENT_SLIP_MISSING", n, 100 - n) for n in range(3)]
+    kept = most_urgent([*slips, *invoices], 50)
+    assert kept == [*invoices[:47], *slips]
+    assert most_urgent([*slips, *invoices[:10]], 50) == [*invoices[:10], *slips]

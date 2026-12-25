@@ -2,10 +2,11 @@
 (docs/phase-6/DESIGN.md section 5.3).
 
 * ``recommendations`` reads the facts of every rule that is on, applies the rule, and leaves out what someone
-  snoozed or dismissed. At most ``MAX_PER_UNIT`` of a unit are given, the most urgent first, and a unit that
-  was cut is named. The page and the scheduler share it; it changes nothing.
+  snoozed or dismissed. At most ``MAX_PER_UNIT`` of a unit are given, the most urgent of every rule first, and
+  a unit that was cut is named. The page and the scheduler share it; it changes nothing.
 * A snooze lasts ``SNOOZE_DAYS``, a dismissal ``DISMISS_DAYS`` with a reason. Both hold for one rule and one
-  subject, for every Owner, and end by themselves, so no problem disappears for good.
+  subject, for every Owner, and end by themselves, so no problem disappears for good. A line that stands for
+  several problems (``newest``) comes back after a dismissal as soon as it holds one that is newer.
 * Only the Owner reads or manages them (``insights.read``, ``insights.manage``, both global).
 """
 
@@ -15,7 +16,7 @@ import builtins
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from enum import StrEnum
 from types import MappingProxyType
 
@@ -27,7 +28,6 @@ from app.core.clock import Clock
 from app.core.errors import FieldError, NotFound, ValidationFailed
 from app.domains.audit.service import ActorType, AuditEvent, Outcome
 from app.domains.audit.unit_of_work import UnitOfWork
-from app.domains.clients.numbering import JAKARTA
 from app.domains.clients.units import CLIENT_UNIT_CODE
 from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission
@@ -37,7 +37,7 @@ from app.domains.insights.catalog import RULES, Level, RuleSetting, checked_thre
 from app.domains.insights.facts import clients as client_facts
 from app.domains.insights.facts import kopi as kopi_facts
 from app.domains.insights.facts import stock as stock_facts
-from app.domains.insights.rules import Recommendation, ranked
+from app.domains.insights.rules import Recommendation, most_urgent, ranked
 from app.domains.kopi.business_day import business_date, cutoff_hour
 from app.domains.kopi.records import version_conflict
 from app.domains.kopi.units import KOPI_UNIT_CODE
@@ -96,9 +96,8 @@ class _Enabled:
 
 
 async def _kopi(
-    session: AsyncSession, unit: uuid.UUID, now: datetime, enabled: _Enabled
+    session: AsyncSession, unit: uuid.UUID, today: date, enabled: _Enabled
 ) -> list[Recommendation]:
-    today = business_date(now, await cutoff_hour(session, unit))
     found: list[Recommendation] = []
     if "KOPI_STOCK_LOW" in enabled or "KOPI_STOCK_NEGATIVE" in enabled:
         levels = await kopi_facts.stock_levels(session, unit, today)
@@ -122,9 +121,8 @@ async def _kopi(
 
 
 async def _clients(
-    session: AsyncSession, unit: uuid.UUID, now: datetime, enabled: _Enabled
+    session: AsyncSession, unit: uuid.UUID, today: date, enabled: _Enabled
 ) -> list[Recommendation]:
-    today = now.astimezone(JAKARTA).date()
     found: list[Recommendation] = []
     if "CLIENT_INVOICE_OVERDUE" in enabled:
         invoices = await client_facts.overdue_invoices(session, unit, today)
@@ -145,13 +143,13 @@ async def _clients(
 
 
 async def _stock(
-    session: AsyncSession, unit: uuid.UUID, now: datetime, enabled: _Enabled
+    session: AsyncSession, unit: uuid.UUID, today: date, enabled: _Enabled
 ) -> list[Recommendation]:
-    today = now.astimezone(JAKARTA).date()
     found: list[Recommendation] = []
     if "STOCK_READY_NOT_SUBMITTED" in enabled:
         ready = await stock_facts.ready_items(session, unit, today)
-        found += rules.stock_ready_not_submitted(ready, enabled.at("STOCK_READY_NOT_SUBMITTED"))
+        unsent = await stock_facts.unsent_submissions(session, unit, today)
+        found += rules.stock_ready_not_submitted(ready, unsent, enabled.at("STOCK_READY_NOT_SUBMITTED"))
     if "STOCK_REVIEW_STALE" in enabled:
         waiting = await stock_facts.undecided_submissions(session, unit, today)
         found += rules.stock_review_stale(waiting, enabled.at("STOCK_REVIEW_STALE"))
@@ -164,7 +162,7 @@ async def _stock(
     return found
 
 
-_Find = Callable[[AsyncSession, uuid.UUID, datetime, _Enabled], Awaitable[list[Recommendation]]]
+_Find = Callable[[AsyncSession, uuid.UUID, date, _Enabled], Awaitable[list[Recommendation]]]
 _FIND: Mapping[str, _Find] = MappingProxyType(
     {
         KOPI_UNIT_CODE: _kopi,
@@ -188,15 +186,41 @@ async def _stored(session: AsyncSession) -> dict[str, InsightRuleSetting]:
     return {row.rule: row for row in rows if row.rule in RULES}
 
 
-async def _hidden(
-    session: AsyncSession, units: Mapping[str, uuid.UUID], now: datetime
-) -> set[tuple[uuid.UUID, str, str]]:
+class _Hidden:
+    """What someone snoozed or dismissed in one unit, as of now."""
+
+    def __init__(self) -> None:
+        self._snoozed: set[tuple[str, str]] = set()
+        self._dismissed: dict[tuple[str, str], date] = {}  # the last date each was seen and dismissed
+
+    def add(self, rule: str, subject_id: str, kind: str, day: date) -> None:
+        key = (rule, subject_id)
+        if kind == DismissKind.SNOOZE.value:
+            self._snoozed.add(key)
+        else:
+            self._dismissed[key] = max(day, self._dismissed.get(key, day))
+
+    def __contains__(self, item: Recommendation) -> bool:
+        key = (item.rule, item.subject_id)
+        if key in self._snoozed:
+            return True
+        dismissed = self._dismissed.get(key)
+        return dismissed is not None and (item.newest is None or item.newest <= dismissed)
+
+
+async def _hidden(session: AsyncSession, unit: uuid.UUID, now: datetime, cutoff: int) -> _Hidden:
     rows = await session.execute(
-        select(InsightDismissal.business_unit_id, InsightDismissal.rule, InsightDismissal.subject_id).where(
-            InsightDismissal.business_unit_id.in_(units.values()), InsightDismissal.until_at > now
-        )
+        select(
+            InsightDismissal.rule,
+            InsightDismissal.subject_id,
+            InsightDismissal.kind,
+            InsightDismissal.created_at,
+        ).where(InsightDismissal.business_unit_id == unit, InsightDismissal.until_at > now)
     )
-    return {(row.business_unit_id, row.rule, row.subject_id) for row in rows}
+    hidden = _Hidden()
+    for row in rows:
+        hidden.add(row.rule, row.subject_id, row.kind, business_date(row.created_at, cutoff))
+    return hidden
 
 
 async def recommendations(
@@ -207,17 +231,20 @@ async def recommendations(
     enabled = _Enabled(
         {rule: _setting(stored[rule]) if rule in stored else default_setting(rule) for rule in RULES}
     )
-    hidden = await _hidden(session, units, now)
     shown: list[Recommendation] = []
     truncated: list[uuid.UUID] = []
     for code, find in _FIND.items():
         if code not in units:
             continue
-        found = ranked(await find(session, units[code], now, enabled))
-        open_ = [item for item in found if (item.business_unit_id, item.rule, item.subject_id) not in hidden]
+        unit = units[code]
+        # The date of a unit: the coffee shop's day ends some hours after midnight, the others' at midnight.
+        cutoff = await cutoff_hour(session, unit) if code == KOPI_UNIT_CODE else 0
+        found = await find(session, unit, business_date(now, cutoff), enabled)
+        hidden = await _hidden(session, unit, now, cutoff)
+        open_ = [item for item in found if item not in hidden]
         if len(open_) > MAX_PER_UNIT:
-            truncated.append(units[code])
-        shown += open_[:MAX_PER_UNIT]
+            truncated.append(unit)
+        shown += most_urgent(open_, MAX_PER_UNIT)
     return Recommendations(items=ranked(shown), truncated_units=truncated)
 
 

@@ -209,7 +209,8 @@ Ringkasan & Rekomendasi            Desember 2026 ▾
 - **Tidak ada total gabungan ketiga unit.** Kopi dihitung dari penjualan, klien dari uang yang masuk, stock dari royalti
   dalam beberapa mata uang. Menjumlahkannya menghasilkan angka yang tidak berarti. Tiap kolom menyebut dasar hitungnya.
 - **Pembanding berbeda per unit, supaya tidak menipu:**
-  - Kopi: persen naik/turun terhadap tanggal yang sama bulan sebelumnya. Hari yang belum ditutup ditandai "sementara".
+  - Kopi: persen naik/turun terhadap tanggal yang sama bulan sebelumnya; bulan yang sudah penuh dibandingkan dengan
+    seluruh bulan sebelumnya, dan kedua rentang tanggalnya ditulis di layar. Hari yang belum ditutup ditandai "sementara".
   - Klien (uang masuk) dan stock (royalti): angka bulan sebelumnya ditampilkan penuh sebagai rujukan, **tanpa** persen
     naik/turun, karena laporannya per bulan utuh dan royalti baru masuk saat diimpor.
   - Piutang selalu posisi hari ini, juga saat bulan lampau dipilih, dan ditulis begitu di layar.
@@ -221,25 +222,28 @@ di kode.
 
 | Kunci | Menyala bila | Ambang bawaan (batas) | Tingkat |
 |---|---|---|---|
-| `KOPI_STOCK_LOW` | stok barang aktif ≤ stok minimum | saran beli untuk 7 hari (1–30) dari pemakaian rata-rata 14 hari terakhir, dibulatkan ke satuan beli | PENTING |
+| `KOPI_STOCK_LOW` | stok barang aktif ≤ stok minimum | saran beli untuk 7 hari (1–30) dari pemakaian rata-rata 14 hari terakhir (barang yang lebih baru: sejak pertama tercatat), dibulatkan ke satuan beli | PENTING |
 | `KOPI_STOCK_NEGATIVE` | stok < 0 | – | PENTING |
 | `KOPI_THIN_MARGIN` | margin kotor produk aktif dengan pilihan bawaan, per kanal setelah komisi, di bawah ambang | 30 % (0–90) | PERIKSA |
-| `KOPI_DAY_NOT_CLOSED` | tanggal bisnis dengan transaksi belum ditutup | 1 hari (1–7) | PENTING |
+| `KOPI_DAY_NOT_CLOSED` | tanggal bisnis dengan transaksi belum ditutup; satu baris untuk semua tanggal | 1 hari (1–7) | PENTING |
 | `KOPI_CASH_SHORT` | kas kurang dalam 7 tutup hari terakhir | 3 kali (1–7) | PERIKSA |
-| `KOPI_PAYOUT_LATE` | pesanan marketplace belum masuk pencairan mana pun | 14 hari (1–60) | PERIKSA |
+| `KOPI_PAYOUT_LATE` | pesanan marketplace belum masuk pencairan mana pun; satu baris per kanal dan bulan | 14 hari (1–60) | PERIKSA |
 | `CLIENT_INVOICE_OVERDUE` | tagihan lewat jatuh tempo | 1 hari (1–60) | PENTING |
 | `CLIENT_QUOTE_EXPIRING` | penawaran terkirim akan atau sudah kedaluwarsa tanpa jawaban | 3 hari (0–14) | PERIKSA |
 | `CLIENT_MILESTONE_OVERDUE` | tahap proyek lewat tanggal | 1 hari (1–30) | PENTING |
 | `CLIENT_SLIP_MISSING` | bukti potong PPh 23 belum ada | 30 hari (1–120) | PERIKSA |
 | `CLIENT_PAYMENT_UNVERIFIED` | pembayaran belum diverifikasi | 2 hari (1–14) | PENTING |
-| `STOCK_READY_NOT_SUBMITTED` | video dengan hak jual dan metadata lengkap belum diajukan ke satu pun platform aktif | 7 hari (1–60) | PERIKSA |
+| `STOCK_READY_NOT_SUBMITTED` | video dengan hak jual lengkap dan metadata belum diajukan ke satu pun platform aktif, atau pengajuannya berhenti sebelum diunggah (menunggu persetujuan, atau disetujui tetapi belum diunggah) | 7 hari (1–60) | PERIKSA |
 | `STOCK_REVIEW_STALE` | pengajuan tanpa keputusan tercatat | 30 hari (7–120) | PERIKSA |
 | `STOCK_REJECTED_OPEN` | ditolak dan belum diajukan ulang | 14 hari (1–90) | PERIKSA |
 | `STOCK_BEST_SELLER` | lima video terlaris 90 hari terakhir | minimal 3 unit (1–50) | IDE |
 
 - Urutan: tingkat, lalu nilai uang bila ada, lalu umur. Maksimal 50 per unit, dengan keterangan bila terpotong.
+  Bila terpotong, setiap aturan mendapat giliran yang sama, jadi banyaknya kasus satu aturan tidak menghapus aturan lain.
 - **Tunda 7 hari** dan **Abaikan** (alasan wajib) berlaku untuk pasangan aturan + objek, untuk semua Owner, dan tercatat
   siapa. "Abaikan" berakhir sendiri setelah 90 hari supaya masalah tidak hilang selamanya.
+  Satu baris yang mewakili beberapa masalah (hari belum ditutup, pencairan sebulan) muncul lagi setelah "Abaikan" begitu
+  ada masalah yang lebih baru di dalamnya: mengabaikan Rp 40.000 tidak menyembunyikan jutaan yang terlambat kemudian.
 - Rekomendasi tidak pernah menjalankan apa pun. Tautannya membuka halaman tempat orang bertindak.
 
 ### 5.4 Otomatisasi

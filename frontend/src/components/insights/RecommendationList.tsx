@@ -157,7 +157,7 @@ export function RecommendationList({
           ) : null}
           {data.truncated_unit_codes.map((code) => (
             <p key={code} className="text-xs text-amber-200">
-              {`Unit ${insightUnitLabel(code)} punya lebih dari 50 hal; yang ditampilkan 50 yang paling mendesak.`}
+              {`Unit ${insightUnitLabel(code)} punya lebih dari 50 hal; yang ditampilkan 50, yang paling mendesak dari setiap jenis.`}
             </p>
           ))}
         </>

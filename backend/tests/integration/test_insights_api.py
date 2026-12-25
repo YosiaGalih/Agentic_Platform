@@ -33,12 +33,13 @@ async def owner(harness: Harness, seed_user: SeedUser, business_units: dict[str,
 
 
 async def low_items(admin_db: asyncpg.Connection, owner: Member, count: int) -> list[str]:
-    """``count`` materials with a minimum of 10 and nothing in stock, as ids in the order they are shown."""
+    """``count`` materials with a minimum of 10 and nothing in stock, as ids in the order they are shown
+    (by name)."""
     rows = await admin_db.fetch(
         "INSERT INTO app.kopi_items (id, business_unit_id, code, name, kind, base_unit, min_stock, status, "
         "created_by, created_at, updated_at) "
         "SELECT gen_random_uuid(), $1, 'BAHAN_' || n, 'Bahan ' || n, 'BAHAN', 'GRAM', 10, 'ACTIVE', $2, "
-        "now(), now() FROM generate_series(1, $3::int) n RETURNING id",
+        "now(), now() FROM generate_series(1, $3::int) n RETURNING id, name",
         owner.unit,
         owner.user.id,
         count,
@@ -48,7 +49,7 @@ async def low_items(admin_db: asyncpg.Connection, owner: Member, count: int) -> 
         "SELECT id, business_unit_id, now() FROM app.kopi_items WHERE id = ANY($1::uuid[])",
         [row["id"] for row in rows],
     )
-    return sorted(str(row["id"]) for row in rows)
+    return [str(row["id"]) for row in sorted(rows, key=lambda row: str(row["name"]))]
 
 
 async def shown(http: httpx.AsyncClient) -> dict[str, Any]:
@@ -112,6 +113,40 @@ async def test_more_than_fifty_of_a_unit_are_cut_with_a_note(
     body = await shown(owner.client)
     assert [item["subject_id"] for item in body["items"]] == ids[:50]
     assert body["truncated_unit_codes"] == ["KOPI_RETAIL"]
+
+
+async def test_open_days_and_low_stock_leave_room_for_the_rest(
+    owner: Member, admin_db: asyncpg.Connection
+) -> None:
+    """A shop that uses the cashier but never closes a day has more open days than the list has places."""
+    await low_items(admin_db, owner, 55)
+    await admin_db.execute(
+        "INSERT INTO app.kopi_cash_movements (id, business_unit_id, business_date, kind, amount, "
+        "currency_code, reason, status, recorded_by, recorded_at, idempotency_key, request_fingerprint, "
+        "updated_at) "
+        "SELECT gen_random_uuid(), $1, current_date - 2 - n, 'KAS_KELUAR', 5000, 'IDR', 'Es batu', "
+        "'TERCATAT', $2, now(), 'kas-lama-' || n, repeat('a', 64), now() FROM generate_series(1, 55) n",
+        owner.unit,
+        owner.user.id,
+    )
+    await admin_db.execute(
+        "INSERT INTO app.kopi_day_closes (id, business_unit_id, business_date, expected_cash, expected_qris, "
+        "expected_transfer, counted_cash, counted_qris, counted_transfer, currency_code, note, closed_by, "
+        "closed_at, step_up_at, closed_by_recorder, idempotency_key, request_fingerprint) "
+        "SELECT gen_random_uuid(), $1, current_date - 100 - n, 100000, 0, 0, 90000, 0, 0, 'IDR', 'Kurang', "
+        "$2, now(), now(), false, 'tutup-lama-' || n, repeat('b', 64) FROM generate_series(1, 3) n",
+        owner.unit,
+        owner.user.id,
+    )
+
+    body = await shown(owner.client)
+
+    rules = [item["rule"] for item in body["items"]]
+    assert len(rules) == 50
+    assert (rules.count("KOPI_DAY_NOT_CLOSED"), rules.count("KOPI_CASH_SHORT")) == (1, 1)
+    assert rules.count("KOPI_STOCK_LOW") == 48
+    [days] = [item for item in body["items"] if item["rule"] == "KOPI_DAY_NOT_CLOSED"]
+    assert days["title"] == "55 hari usaha belum ditutup"
 
 
 @pytest.mark.parametrize(
@@ -260,8 +295,9 @@ async def test_a_changed_threshold_applies_at_once_and_is_audited(
     await admin_db.execute(
         "INSERT INTO app.kopi_stock_movements (id, business_unit_id, item_id, business_date, kind, quantity, "
         "unit_cost, value, on_hand_after, avg_after, source_type, source_id, recorded_by, created_at) "
-        "VALUES (gen_random_uuid(), $1, $2, current_date - 3, 'PEMAKAIAN_PESANAN', -1400, 0, 0, 0, 0, "
-        "'ORDER', gen_random_uuid(), $3, now())",
+        "SELECT gen_random_uuid(), $1, $2, current_date - used.ago, 'PEMAKAIAN_PESANAN', used.quantity, 0, "
+        "0, 0, 0, 'ORDER', gen_random_uuid(), $3, now() "
+        "FROM (VALUES (20, -9), (3, -1400)) used (ago, quantity)",
         owner.unit,
         uuid.UUID(item_id),
         owner.user.id,

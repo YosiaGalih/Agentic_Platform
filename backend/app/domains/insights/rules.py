@@ -9,10 +9,10 @@ come from people, so readers show titles and details as text.
 from __future__ import annotations
 
 import uuid
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 from app.domains.clients.pricing import format_rupiah
@@ -42,6 +42,9 @@ class Recommendation:
     amount: Decimal | None  # whole rupiah at stake, for the order
     age_days: int | None
     link: str
+    # Of a line that stands for several problems: the date its newest one began to count. A dismissal made
+    # before that date does not hide the line, since nobody has seen that problem yet.
+    newest: date | None = None
 
 
 # ---------------------------------------------------------------------- facts
@@ -56,6 +59,7 @@ class StockLevelFact:
     used_14_days: Decimal
     purchase_unit: str | None
     purchase_factor: Decimal | None
+    days_seen: int = USAGE_DAYS  # days since its first movement, at most ``USAGE_DAYS``
     produced: bool = False  # made here (processed material or finished goods), not bought
 
 
@@ -160,12 +164,27 @@ class PendingPaymentFact:
 
 @dataclass(frozen=True, slots=True)
 class ReadyItemFact:
-    """A clip with sale rights and complete metadata that was never submitted anywhere."""
+    """A clip with sale rights and metadata that nobody submitted anywhere. What each marketplace's checklist
+    says about it is not known here."""
 
     business_unit_id: uuid.UUID
     item_id: uuid.UUID
     title: str
     ready_since: date
+    today: date
+
+
+@dataclass(frozen=True, slots=True)
+class UnsentFact:
+    """A submission that waits for its approval, or is approved and waits for someone to upload it."""
+
+    business_unit_id: uuid.UUID
+    submission_id: uuid.UUID
+    item_id: uuid.UUID
+    title: str
+    platform_name: str
+    approved: bool
+    since: date
     today: date
 
 
@@ -232,9 +251,10 @@ def _found(
     *,
     amount: Decimal | None = None,
     age_days: int | None = None,
+    newest: date | None = None,
 ) -> Recommendation:
     return Recommendation(
-        rule, RULES[rule].level, business_unit_id, str(subject), title, detail, amount, age_days, link
+        rule, RULES[rule].level, business_unit_id, str(subject), title, detail, amount, age_days, link, newest
     )
 
 
@@ -243,7 +263,7 @@ _LEVELS = {level: position for position, level in enumerate(Level)}
 
 
 def ranked(found: Iterable[Recommendation]) -> list[Recommendation]:
-    """By level, then the most money, then the oldest; the rule and subject keep the order stable."""
+    """By level, then the most money, then the oldest, then by rule; equals stay as their rule gave them."""
     return sorted(
         found,
         key=lambda item: (
@@ -253,21 +273,35 @@ def ranked(found: Iterable[Recommendation]) -> list[Recommendation]:
             item.age_days is None,
             -(item.age_days or 0),
             item.rule,
-            item.subject_id,
         ),
     )
 
 
+def most_urgent(found: Iterable[Recommendation], limit: int) -> list[Recommendation]:
+    """The first ``limit``, but never so that many cases of one rule push another rule off the list: a rule
+    gets its next line only when every rule has had as many."""
+    seen: Counter[str] = Counter()
+    turns = []
+    for item in ranked(found):
+        turns.append((seen[item.rule], item))
+        seen[item.rule] += 1
+    return ranked(item for _, item in sorted(turns, key=lambda turn: turn[0])[:limit])
+
+
 # ---------------------------------------------------------------------- coffee shop
 def _purchase(fact: StockLevelFact, days: int) -> str:
-    target = max(fact.used_14_days / USAGE_DAYS * days, fact.min_stock)
+    """For ``days`` at the average use of the last fourteen days, or of a newer item's days so far."""
+    seen = min(max(fact.days_seen, 1), USAGE_DAYS)
+    target = max(fact.used_14_days / seen * days, fact.min_stock)
     missing = max(target - fact.on_hand, _ZERO)
+    basis = f" (dihitung dari {seen} hari pemakaian)" if fact.used_14_days and seen < USAGE_DAYS else ""
     if fact.produced:
         return "Buat batch baru."
     if fact.purchase_unit is None or not fact.purchase_factor:
-        return f"Beli ± {_amount(max(missing.to_integral_value(ROUND_CEILING), Decimal(1)), fact.base_unit)}."
+        amount = max(missing.to_integral_value(ROUND_CEILING), Decimal(1))
+        return f"Beli ± {_amount(amount, fact.base_unit)}{basis}."
     units = max((missing / fact.purchase_factor).to_integral_value(ROUND_CEILING), Decimal(1))
-    return f"Beli ± {_number(units)} {fact.purchase_unit}."
+    return f"Beli ± {_number(units)} {fact.purchase_unit}{basis}."
 
 
 def kopi_stock_low(facts: Sequence[StockLevelFact], days: int) -> list[Recommendation]:
@@ -330,19 +364,37 @@ def kopi_thin_margin(facts: Sequence[ChannelMarginFact], percent: int) -> list[R
 
 
 def kopi_day_not_closed(facts: Sequence[OpenDayFact], days: int) -> list[Recommendation]:
-    return [
-        _found(
-            "KOPI_DAY_NOT_CLOSED",
-            fact.business_unit_id,
-            fact.business_date.isoformat(),
-            f"Hari usaha {short_date(fact.business_date)} belum ditutup",
-            f"{fact.transactions} transaksi tercatat pada tanggal itu.",
-            f"/kopi/day-close?date={fact.business_date.isoformat()}",
-            age_days=(fact.today - fact.business_date).days,
+    """One recommendation per unit: a shop that forgets to close has one problem, not one a day."""
+    by_unit: dict[uuid.UUID, list[OpenDayFact]] = defaultdict(list)
+    for fact in facts:
+        if (fact.today - fact.business_date).days >= days:
+            by_unit[fact.business_unit_id].append(fact)
+    found = []
+    for unit, open_ in by_unit.items():
+        oldest = min(open_, key=lambda fact: fact.business_date)
+        transactions = sum(fact.transactions for fact in open_)
+        if len(open_) == 1:
+            title = f"Hari usaha {short_date(oldest.business_date)} belum ditutup"
+            detail = f"{transactions} transaksi tercatat pada tanggal itu."
+        else:
+            title = f"{len(open_)} hari usaha belum ditutup"
+            detail = (
+                f"Paling lama {short_date(oldest.business_date)}. "
+                f"{transactions} transaksi tercatat pada hari-hari itu."
+            )
+        found.append(
+            _found(
+                "KOPI_DAY_NOT_CLOSED",
+                unit,
+                "open-days",
+                title,
+                detail,
+                f"/kopi/day-close?date={oldest.business_date.isoformat()}",
+                age_days=(oldest.today - oldest.business_date).days,
+                newest=max(fact.business_date for fact in open_) + timedelta(days=days),
+            )
         )
-        for fact in facts
-        if (fact.today - fact.business_date).days >= days
-    ]
+    return found
 
 
 def kopi_cash_short(facts: Sequence[CashCloseFact], times: int) -> list[Recommendation]:
@@ -394,6 +446,7 @@ def kopi_payout_late(facts: Sequence[UnpaidPayoutFact], days: int) -> list[Recom
                 "/kopi/payouts",
                 amount=amount,
                 age_days=(oldest.today - oldest.business_date).days,
+                newest=max(fact.business_date for fact in late) + timedelta(days=days),
             )
         )
     return found
@@ -498,20 +551,41 @@ def client_payment_unverified(facts: Sequence[PendingPaymentFact], days: int) ->
 
 
 # ---------------------------------------------------------------------- stock video
-def stock_ready_not_submitted(facts: Sequence[ReadyItemFact], days: int) -> list[Recommendation]:
+def stock_ready_not_submitted(
+    ready: Sequence[ReadyItemFact], unsent: Sequence[UnsentFact], days: int
+) -> list[Recommendation]:
+    """Clips no marketplace has yet: nobody submitted them, or the submission stopped before the upload,
+    which a person does by hand."""
     return [
         _found(
             "STOCK_READY_NOT_SUBMITTED",
             fact.business_unit_id,
             fact.item_id,
-            f"“{fact.title}” siap jual, belum diajukan",
-            f"Hak jual dan metadata lengkap sejak {short_date(fact.ready_since)}, "
-            "belum diajukan ke marketplace mana pun.",
+            f"“{fact.title}” belum diajukan ke marketplace",
+            f"Hak jual lengkap dan metadata sudah ada sejak {short_date(fact.ready_since)}. "
+            "Cek checklist marketplace di halaman klip.",
             f"/stock/items/{fact.item_id}",
             age_days=(fact.today - fact.ready_since).days,
         )
-        for fact in facts
+        for fact in ready
         if (fact.today - fact.ready_since).days >= days
+    ] + [
+        _found(
+            "STOCK_READY_NOT_SUBMITTED",
+            fact.business_unit_id,
+            fact.submission_id,
+            f"“{fact.title}” sudah disetujui untuk {fact.platform_name}, belum diunggah"
+            if fact.approved
+            else f"“{fact.title}” menunggu persetujuan untuk {fact.platform_name}",
+            f"Disetujui {short_date(fact.since)}. Unduh paketnya, unggah di portal marketplace, "
+            "lalu catat statusnya."
+            if fact.approved
+            else f"Diminta {short_date(fact.since)}. Setujui atau tolak pengajuannya.",
+            f"/stock/items/{fact.item_id}",
+            age_days=(fact.today - fact.since).days,
+        )
+        for fact in unsent
+        if (fact.today - fact.since).days >= days
     ]
 
 

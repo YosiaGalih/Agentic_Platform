@@ -110,7 +110,7 @@ SCHEDULER_READS = {
     "agent_draft_feedback": "business_unit_id, step_id, verdict, decided_at",
     "tasks": "id, business_unit_id, title, status, requested_by, assigned_agent_key, created_at, updated_at, version",
     "insight_rule_settings": "*",
-    "insight_dismissals": "business_unit_id, rule, subject_id, until_at",
+    "insight_dismissals": "business_unit_id, rule, subject_id, kind, until_at, created_at",
     "automations": "*",
     "automation_firings": "*",
     "scheduler_heartbeats": "*",
@@ -153,7 +153,7 @@ SCHEDULER_READS = {
     "current_metadata_version_id",
     "stock_metadata_versions": "id, business_unit_id, title, keywords, created_at",
     "stock_submissions": "id, business_unit_id, item_id, platform_key, metadata_version_id, status, requested_at, "
-    "submitted_at, updated_at",
+    "approved_at, submitted_at, updated_at",
     "stock_submission_transitions": "id, business_unit_id, submission_id, to_status, created_at",
     "assets": "id, business_unit_id, title, source, rights_status, rights_decided_at, archived_at",
     "review_decisions": "id, business_unit_id, version_id, decision, created_at",

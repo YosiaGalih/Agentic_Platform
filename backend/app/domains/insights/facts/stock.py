@@ -1,5 +1,5 @@
-"""Stock video: clips ready but not submitted, submissions without a decision, rejections left open, and best
-sellers. ``today`` is the Jakarta date.
+"""Stock video: clips not submitted or not uploaded, submissions without a decision, rejections left open, and
+best sellers. ``today`` is the Jakarta date.
 """
 
 from __future__ import annotations
@@ -15,7 +15,14 @@ from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.clients.numbering import JAKARTA
-from app.domains.insights.rules import BEST_SELLERS, BestSellerFact, ReadyItemFact, RejectedFact, ReviewFact
+from app.domains.insights.rules import (
+    BEST_SELLERS,
+    BestSellerFact,
+    ReadyItemFact,
+    RejectedFact,
+    ReviewFact,
+    UnsentFact,
+)
 from app.domains.stock.best_sellers import best_sellers
 from app.domains.stock.reports import PLATFORM_NAMES
 from app.domains.stock.rights import AssetRights, GateFacts, Origin, gate
@@ -64,6 +71,21 @@ _RENDER_INPUTS = text(
     WHERE n.business_unit_id = :unit AND n.output_version_id = ANY(:versions)
     """
 ).bindparams(_IDS)
+
+# Asked for or approved, but nobody uploaded it. A marketplace that is switched off takes no uploads.
+_UNSENT = text(
+    """
+    SELECT s.id, s.item_id, s.platform_key, v.title, s.status = 'APPROVED_TO_SUBMIT' AS approved,
+           coalesce(s.approved_at, s.requested_at) AS since
+    FROM app.stock_submissions s
+    JOIN app.stock_items i ON i.id = s.item_id AND i.status = 'ACTIVE'
+    JOIN app.stock_platforms p
+      ON p.business_unit_id = :unit AND p.platform_key = s.platform_key AND p.is_enabled
+    JOIN app.stock_metadata_versions v ON v.id = s.metadata_version_id
+    WHERE s.business_unit_id = :unit AND s.status IN ('READY_FOR_APPROVAL', 'APPROVED_TO_SUBMIT')
+    ORDER BY since, s.id
+    """
+)
 
 _UNDECIDED = text(
     """
@@ -151,6 +173,22 @@ async def ready_items(session: AsyncSession, unit: uuid.UUID, today: date) -> li
         if not blocks:
             ready.append(ReadyItemFact(unit, row.id, row.title, _day(since), today))
     return ready
+
+
+async def unsent_submissions(session: AsyncSession, unit: uuid.UUID, today: date) -> list[UnsentFact]:
+    return [
+        UnsentFact(
+            business_unit_id=unit,
+            submission_id=row.id,
+            item_id=row.item_id,
+            title=row.title,
+            platform_name=_platform(row.platform_key),
+            approved=row.approved,
+            since=_day(row.since),
+            today=today,
+        )
+        for row in await session.execute(_UNSENT, {"unit": unit})
+    ]
 
 
 async def undecided_submissions(session: AsyncSession, unit: uuid.UUID, today: date) -> list[ReviewFact]:

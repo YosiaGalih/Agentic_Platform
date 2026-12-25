@@ -146,7 +146,9 @@ async def test_low_stock_suggests_a_purchase_from_what_orders_used(
     returned = await sold(owner.client, menu, menu.langsung, 20, "500000", "batal")
     await cancel(owner.client, returned, "BELUM_DIBUAT")  # its 3000 ml went back: not a use
 
-    [found] = await look.after(1, "KOPI_STOCK_LOW")
+    [opened] = await look.after(1, "KOPI_STOCK_LOW")  # one day of use: 4950 ml a day
+    assert opened.detail.endswith("Beli ± 35 liter (dihitung dari 1 hari pemakaian).")
+    [found] = await look.after(14, "KOPI_STOCK_LOW")
 
     assert (found.business_unit_id, found.subject_id) == (menu.unit, menu.items["SUSU_SAPI"])
     # 4950 ml in 14 days is 2475 for 7 days; 50 on hand leaves 2425: three cartons of a litre.
@@ -242,7 +244,7 @@ async def test_a_day_with_business_waits_to_be_closed(owner: Member, menu: SaleM
 
     assert await look.after(0, "KOPI_DAY_NOT_CLOSED") == []  # today is still going on
     [found] = await look.after(1, "KOPI_DAY_NOT_CLOSED")
-    assert (found.subject_id, found.age_days) == (day, 1)
+    assert (found.link, found.age_days) == (f"/kopi/day-close?date={day}", 1)
     assert found.detail == "2 transaksi tercatat pada tanggal itu."  # the paid order once, and the cash out
 
     await close_day(owner.client, menu.unit, day, "20000")
@@ -347,6 +349,62 @@ async def test_marketplace_orders_wait_for_a_payout(owner: Member, menu: SaleMen
     )
     assert recorded.status_code == 201, recorded.text
     assert await look.after(14, "KOPI_PAYOUT_LATE") == []
+
+
+async def order_of(admin_db: asyncpg.Connection, order: dict[str, Any], day: date, number: int) -> None:
+    """The same order on an earlier business date (an order's date never changes, so this is another one)."""
+    await admin_db.execute(
+        "INSERT INTO app.kopi_orders SELECT (jsonb_populate_record(o, jsonb_build_object('id', "
+        "gen_random_uuid(), 'number', left(o.number, -4) || $3::text, 'business_date', $2::date, "
+        "'confirm_idempotency_key', 'lama-' || o.id || $3::text))).* FROM app.kopi_orders o WHERE o.id = $1",
+        uuid.UUID(order["id"]),
+        day,
+        str(number),
+    )
+
+
+async def dismissed(
+    admin_db: asyncpg.Connection, owner: Member, found: Recommendation, kind: str, at: datetime
+) -> None:
+    await admin_db.execute(
+        "INSERT INTO app.insight_dismissals (id, business_unit_id, rule, subject_id, kind, until_at, reason, "
+        "dismissed_by, created_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8)",
+        found.business_unit_id,
+        found.rule,
+        found.subject_id,
+        kind,
+        at + timedelta(days=90),
+        "Sudah ditanyakan" if kind == "DISMISS" else None,
+        owner.user.id,
+        at,
+    )
+
+
+@pytest.mark.parametrize(("kind", "hidden"), [("DISMISS", False), ("SNOOZE", True)])
+async def test_a_dismissal_does_not_hide_the_orders_that_became_late_after_it(
+    owner: Member,
+    menu: SaleMenu,
+    look: Look,
+    admin_db: asyncpg.Connection,
+    kind: str,
+    hidden: bool,
+) -> None:
+    """Dismissing Rp 40.000 of a month says nothing about the millions the same month still owes later. A
+    snooze only asks to be left alone for a while, so it hides the whole line."""
+    today = date.fromisoformat(await business_day(owner.client, menu.unit))
+    month = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
+    sample = await sold(owner.client, menu, menu.pesan_antar, 2, "50000", "contoh")
+    await order_of(admin_db, sample, month.replace(day=3), 9001)
+    [first] = await look.after(5, "KOPI_PAYOUT_LATE")
+    assert first.amount == Decimal(40000)
+    noon = datetime(month.year, month.month, 18, 5, tzinfo=UTC)  # the order of the 3rd was late on the 17th
+    await dismissed(admin_db, owner, first, kind, noon)
+    assert await look.after(5, "KOPI_PAYOUT_LATE") == []
+
+    await order_of(admin_db, sample, month.replace(day=20), 9002)
+
+    found = await look.after(5, "KOPI_PAYOUT_LATE")
+    assert [item.amount for item in found] == ([] if hidden else [Decimal(80000)])
 
 
 async def test_a_full_refund_or_a_cancelled_order_is_not_a_late_payout(
@@ -520,12 +578,43 @@ async def test_a_ready_clip_waits_only_while_no_marketplace_has_it(
 
     asked = await request(operator, body_for(item, version))
     assert asked.status_code == 201, asked.text
-    assert await look.after(30, "STOCK_READY_NOT_SUBMITTED") == []
+    [waiting] = await look.after(30, "STOCK_READY_NOT_SUBMITTED")
+    assert waiting.subject_id == asked.json()["id"]  # now its request waits, not the clip
     withdrawn = await operator.client.post(
         f"/api/v1/stock/submissions/{asked.json()['id']}/withdraw", json={"reason": "Ganti judul"}
     )
     assert withdrawn.status_code == 200, withdrawn.text
-    assert len(await look.after(30, "STOCK_READY_NOT_SUBMITTED")) == 1  # back where it was
+    [back] = await look.after(30, "STOCK_READY_NOT_SUBMITTED")
+    assert back.subject_id == item["id"]
+
+
+async def test_each_state_of_a_submission_raises_at_most_the_rule_that_moves_it_on(
+    stock_owner: Member, operator: Member, look: Look, admin_db: asyncpg.Connection
+) -> None:
+    """Uploads are done by hand, so the likely mistake is to forget one after its approval."""
+    await enable(admin_db, operator)
+    item, version = await ready_item(operator, admin_db)
+
+    async def raised() -> list[tuple[str, str]]:
+        return [(found.rule, found.title.partition("” ")[2]) for found in await look.all(days=40)]
+
+    assert await raised() == [("STOCK_READY_NOT_SUBMITTED", "belum diajukan ke marketplace")]
+    submission = (await request(operator, body_for(item, version))).json()
+    assert await raised() == [("STOCK_READY_NOT_SUBMITTED", "menunggu persetujuan untuk Adobe Stock")]
+    approve = await stock_owner.client.post(
+        f"/api/v1/stock/submissions/{submission['id']}/approve",
+        json={"payload_hash": submission["payload_hash"]},
+    )
+    assert approve.status_code == 200, approve.text
+    assert await raised() == [
+        ("STOCK_READY_NOT_SUBMITTED", "sudah disetujui untuk Adobe Stock, belum diunggah")
+    ]
+    assert (await mark(operator, submission, "submitted")).status_code == 200
+    assert await raised() == [("STOCK_REVIEW_STALE", "di Adobe Stock belum ada keputusan")]
+    assert (await mark(operator, submission, "under-review")).status_code == 200
+    assert await raised() == [("STOCK_REVIEW_STALE", "di Adobe Stock belum ada keputusan")]
+    assert (await mark(operator, submission, "accepted", external_asset_id="A1")).status_code == 200
+    assert await raised() == []
 
 
 async def test_a_submission_without_a_decision_grows_old(

@@ -344,7 +344,7 @@ describe('what needs a person', () => {
     const many = Array.from({ length: 12 }, (_, index) => recommendationFixture({ subject_id: `subjek-${index}`, title: `Tagihan ${index}` }));
     renderInsights({}, { [`GET ${INSIGHTS}/recommendations`]: listOf(many, ['CLIENT_SERVICES']) });
     expect(await screen.findAllByTestId('recommendation')).toHaveLength(10);
-    expect(screen.getByText('Unit Klien punya lebih dari 50 hal; yang ditampilkan 50 yang paling mendesak.')).toBeInTheDocument();
+    expect(screen.getByText('Unit Klien punya lebih dari 50 hal; yang ditampilkan 50, yang paling mendesak dari setiap jenis.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Tampilkan 2 lainnya' }));
     expect(screen.getAllByTestId('recommendation')).toHaveLength(12);
   });
