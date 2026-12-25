@@ -4,8 +4,8 @@ import { resolve as resolvePath } from 'node:path';
 /**
  * Checks a value against a schema of the committed OpenAPI document (api/openapi.v1.json), so a test can
  * prove that what the UI sends is what the API declares. It covers the JSON Schema the API's request models
- * use: $ref, anyOf, enum, type, required, properties, additionalProperties: false, min/max, lengths and the
- * uuid format. Anything else in a schema fails loudly instead of being skipped.
+ * use: $ref, anyOf, enum, type, required, properties, additionalProperties, propertyNames, min/max, lengths,
+ * pattern and the uuid format. Anything else in a schema fails loudly instead of being skipped.
  */
 
 type Schema = Record<string, unknown>;
@@ -37,6 +37,10 @@ const UNDERSTOOD = new Set([
   'maxLength',
   'minItems',
   'maxItems',
+  'minProperties',
+  'maxProperties',
+  'propertyNames',
+  'pattern',
   'format',
   'title',
   'description',
@@ -120,6 +124,10 @@ function check(raw: Schema, value: unknown, path: string, errors: string[]): voi
     if (typeof schema.maxLength === 'number' && length > schema.maxLength) {
       errors.push(`${path}: longer than ${schema.maxLength}`);
     }
+    // The API's patterns are ECMAScript-compatible (Pydantic writes them as JSON Schema `pattern`).
+    if (typeof schema.pattern === 'string' && !new RegExp(schema.pattern, 'u').test(value)) {
+      errors.push(`${path}: does not match ${schema.pattern}`);
+    }
     if (schema.format === 'uuid' && !UUID.test(value)) {
       errors.push(`${path}: not a uuid`);
     }
@@ -143,12 +151,25 @@ function check(raw: Schema, value: unknown, path: string, errors: string[]): voi
         errors.push(`${path}.${name}: required`);
       }
     }
+    const count = Object.keys(record).length;
+    if (typeof schema.minProperties === 'number' && count < schema.minProperties) {
+      errors.push(`${path}: fewer than ${schema.minProperties} properties`);
+    }
+    if (typeof schema.maxProperties === 'number' && count > schema.maxProperties) {
+      errors.push(`${path}: more than ${schema.maxProperties} properties`);
+    }
     for (const [name, item] of Object.entries(record)) {
+      if (typeof schema.propertyNames === 'object' && schema.propertyNames !== null) {
+        check(schema.propertyNames as Schema, name, `${path}[${JSON.stringify(name)}]`, errors);
+      }
       const property = properties[name];
       if (property) {
         check(property, item, `${path}.${name}`, errors);
       } else if (schema.additionalProperties === false) {
         errors.push(`${path}.${name}: not allowed`);
+      } else if (typeof schema.additionalProperties === 'object' && schema.additionalProperties !== null) {
+        // A map such as metadata categories: every value follows the one schema.
+        check(schema.additionalProperties as Schema, item, `${path}.${name}`, errors);
       }
     }
   }

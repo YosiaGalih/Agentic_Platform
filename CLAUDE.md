@@ -123,3 +123,26 @@ For each task:
   `docs/runbooks/MEDIA_OPERATIONS.md`.
 - Read first for Phase 2 decisions: `docs/phase-2/DESIGN.md`, `adr/ADR-012`…`ADR-015`,
   `security/THREAT_MODEL_PHASE2.md`.
+
+## Phase 3 additions to the repository map (the rules above are unchanged)
+- Stock Video domain: `backend/app/domains/stock/` — `ideas.py`, `items.py` (items from clean uploads or approved
+  renders, content facts), `rights.py` (deterministic rights gate: only `OWN`/`AI_GENERATED` sell), `metadata.py`
+  (immutable versions; only a person's version is submitted), `rules/` (versioned marketplace rule sets in code) +
+  `checklist.py`, `submissions.py` + `submission_status.py` (state machine, step-up approval bound by
+  `payload_hash`), `package.py` (package file URL and marketplace CSV), `royalties/` (mapping, strict parser,
+  posting with approval hash and advisory lock, void, matching), `reports.py`, `text.py` (refuses invisible/bidi
+  characters, formula prefixes and commas instead of rewriting), `drafts.py` (agent snapshot and drafts).
+- No marketplace credentials and no marketplace egress: people upload the package by hand and record the status
+  (ADR-016). Rule set changes are a new versioned `RuleSet` with boundary tests; never edit a shipped version.
+- Money: `numeric(14,4)` per currency, gross/withholding/net kept apart, no FX; every total comes from SQL; posting
+  and void need another person with `stock.royalties.approve` and step-up (ADR-017). No row is edited or deleted:
+  correct with void + re-import.
+- Agent: `create_stock_idea_draft` and `draft_stock_metadata` (orchestrator v3, `orchestrator.v3` prompt). The item
+  comes from the run snapshot (exactly one active item linked to the task), never from the model; no agent tool
+  requests approval, downloads a package, records a status or touches royalties (ADR-008 addendum #2).
+- CSV out: `QUOTE_ALL`; package CSV refuses formula cells, report CSV prefixes them with `'`. CSV in: parsed in the
+  API (≤ 1 MB, UTF-8), every cell untrusted, raw file never served back.
+- Operations (rule set re-verification, enabling marketplaces, manual upload, takedown, royalty import/void,
+  error codes): `docs/runbooks/STOCK_OPERATIONS.md`.
+- Read first for Phase 3 decisions: `docs/phase-3/DESIGN.md` (§18 builder decisions, §21 as-built),
+  `adr/ADR-016`, `adr/ADR-017`, `security/THREAT_MODEL_PHASE3.md`.

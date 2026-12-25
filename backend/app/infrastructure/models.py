@@ -1,4 +1,5 @@
-"""SQLAlchemy mappings for the schema `app` (Phase 0 foundation, Phase 1 agents, Phase 2 creative studio).
+"""SQLAlchemy mappings for the schema `app` (Phase 0 foundation, Phase 1 agents, Phase 2 creative studio,
+Phase 3 stock video business).
 
 The schema itself is owned by Alembic migrations (`migrations/versions`); these mappings must stay
 in sync, which `tests/integration/test_migrations.py` checks.
@@ -7,7 +8,7 @@ in sync, which `tests/integration/test_migrations.py` checks.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network
 from typing import Any
@@ -16,6 +17,7 @@ from sqlalchemy import (
     CHAR,
     BigInteger,
     Boolean,
+    Date,
     DateTime,
     ForeignKey,
     Identity,
@@ -672,6 +674,217 @@ class MediaJob(Base):
     updated_at: Mapped[datetime] = _ts()
 
 
+# --- Phase 3: stock video business (migration 0005_stock_video, docs/phase-3/DESIGN.md section 8)
+
+
+class StockPlatform(Base):
+    __tablename__ = "stock_platforms"
+
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id", primary_key=True)
+    platform_key: Mapped[str] = mapped_column(String(30), primary_key=True)
+    is_enabled: Mapped[bool] = mapped_column(Boolean)
+    updated_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    updated_at: Mapped[datetime] = _ts()
+
+
+class StockIdea(Base):
+    __tablename__ = "stock_ideas"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    title: Mapped[str] = mapped_column(String(120))
+    concept: Mapped[str] = mapped_column(Text)
+    shot_notes: Mapped[str | None] = mapped_column(Text)
+    keywords_seed: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    target_platforms: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    priority: Mapped[str] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(20))
+    source: Mapped[str] = mapped_column(String(10))
+    rationale: Mapped[str | None] = mapped_column(Text)
+    task_id: Mapped[uuid.UUID | None] = _uuid()
+    created_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    created_by_run_id: Mapped[uuid.UUID | None] = _uuid()
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class StockItem(Base):
+    __tablename__ = "stock_items"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    asset_id: Mapped[uuid.UUID] = _uuid()
+    asset_version_id: Mapped[uuid.UUID] = _uuid()
+    origin: Mapped[str] = mapped_column(String(10))
+    project_id: Mapped[uuid.UUID | None] = _uuid()
+    idea_id: Mapped[uuid.UUID | None] = _uuid()
+    task_id: Mapped[uuid.UUID | None] = _uuid()
+    has_identifiable_people: Mapped[bool | None] = mapped_column(Boolean)
+    has_identifiable_property: Mapped[bool | None] = mapped_column(Boolean)
+    release_names: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    content_note: Mapped[str | None] = mapped_column(Text)
+    ai_generated: Mapped[bool] = mapped_column(Boolean)
+    ai_generated_derived: Mapped[bool] = mapped_column(Boolean)
+    ai_tool: Mapped[str | None] = mapped_column(String(60))
+    facts_updated_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    facts_updated_at: Mapped[datetime | None] = _ts()
+    status: Mapped[str] = mapped_column(String(10))
+    archived_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    archived_at: Mapped[datetime | None] = _ts()
+    current_metadata_version_id: Mapped[uuid.UUID | None] = _uuid()
+    created_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class StockMetadataVersion(Base):
+    __tablename__ = "stock_metadata_versions"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    item_id: Mapped[uuid.UUID] = _uuid()
+    version_number: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(String(200))
+    keywords: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    categories: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    content_hash: Mapped[str] = mapped_column(CHAR(64))
+    adopted_from_id: Mapped[uuid.UUID | None] = _uuid()
+    created_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    created_by_run_id: Mapped[uuid.UUID | None] = _uuid()
+    created_at: Mapped[datetime] = _ts()
+
+
+class StockSubmission(Base):
+    __tablename__ = "stock_submissions"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    item_id: Mapped[uuid.UUID] = _uuid()
+    platform_key: Mapped[str] = mapped_column(String(30))
+    metadata_version_id: Mapped[uuid.UUID] = _uuid()
+    rule_set_version: Mapped[str] = mapped_column(String(60))
+    checklist: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    attestations: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    package_filename: Mapped[str] = mapped_column(String(30))
+    # The release names at the request: bound by the payload hash and written to the package CSV.
+    release_names: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    file_sha256: Mapped[str] = mapped_column(CHAR(64))
+    payload_hash: Mapped[str] = mapped_column(CHAR(64))
+    status: Mapped[str] = mapped_column(String(30))
+    requested_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    requested_at: Mapped[datetime] = _ts()
+    approved_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    approved_at: Mapped[datetime | None] = _ts()
+    step_up_at: Mapped[datetime | None] = _ts()
+    decline_reason: Mapped[str | None] = mapped_column(String(500))
+    submitted_at: Mapped[datetime | None] = _ts()
+    external_asset_id: Mapped[str | None] = mapped_column(String(64))
+    rejection_code: Mapped[str | None] = mapped_column(String(30))
+    status_note: Mapped[str | None] = mapped_column(String(1000))
+    idempotency_key: Mapped[str] = mapped_column(String(100))
+    request_fingerprint: Mapped[str] = mapped_column(CHAR(64))
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class StockSubmissionTransition(Base):
+    __tablename__ = "stock_submission_transitions"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    submission_id: Mapped[uuid.UUID] = _uuid()
+    from_status: Mapped[str | None] = mapped_column(String(30))
+    to_status: Mapped[str] = mapped_column(String(30))
+    actor_id: Mapped[uuid.UUID] = _uuid("app.users.id")
+    note: Mapped[str | None] = mapped_column(String(1000))
+    idempotency_key: Mapped[str | None] = mapped_column(String(100))
+    request_fingerprint: Mapped[str | None] = mapped_column(CHAR(64))
+    created_at: Mapped[datetime] = _ts()
+
+
+class RoyaltyMapping(Base):
+    __tablename__ = "royalty_mappings"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    platform_key: Mapped[str] = mapped_column(String(30))
+    name: Mapped[str] = mapped_column(String(100))
+    version_number: Mapped[int] = mapped_column(Integer)
+    columns: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    fixed_currency: Mapped[str | None] = mapped_column(CHAR(3))
+    date_format: Mapped[str] = mapped_column(String(10))
+    decimal_separator: Mapped[str] = mapped_column(CHAR(1))
+    delimiter: Mapped[str] = mapped_column(CHAR(1))
+    created_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
+
+
+class RoyaltyImport(Base):
+    __tablename__ = "royalty_imports"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    platform_key: Mapped[str] = mapped_column(String(30))
+    kind: Mapped[str] = mapped_column(String(10))
+    mapping_id: Mapped[uuid.UUID | None] = _uuid()
+    file_sha256: Mapped[str | None] = mapped_column(CHAR(64))
+    file_bytes: Mapped[bytes | None] = mapped_column(LargeBinary)
+    original_filename: Mapped[str | None] = mapped_column(String(100))
+    status: Mapped[str] = mapped_column(String(20))
+    line_counts: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    totals: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    approval_hash: Mapped[str | None] = mapped_column(CHAR(64))
+    created_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    requested_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    requested_at: Mapped[datetime | None] = _ts()
+    approved_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    approved_at: Mapped[datetime | None] = _ts()
+    step_up_at: Mapped[datetime | None] = _ts()
+    rejected_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    rejected_at: Mapped[datetime | None] = _ts()
+    rejection_note: Mapped[str | None] = mapped_column(String(1000))
+    voided_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    voided_at: Mapped[datetime | None] = _ts()
+    void_step_up_at: Mapped[datetime | None] = _ts()
+    void_reason: Mapped[str | None] = mapped_column(String(500))
+    discarded_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    discarded_at: Mapped[datetime | None] = _ts()
+    idempotency_key: Mapped[str] = mapped_column(String(100))
+    request_fingerprint: Mapped[str] = mapped_column(CHAR(64))
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class RoyaltyLine(Base):
+    __tablename__ = "royalty_lines"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    import_id: Mapped[uuid.UUID] = _uuid()
+    row_number: Mapped[int] = mapped_column(Integer)
+    period_date: Mapped[date | None] = mapped_column(Date)
+    external_asset_id: Mapped[str | None] = mapped_column(String(200))
+    filename: Mapped[str | None] = mapped_column(String(255))
+    gross_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
+    withholding_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
+    net_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
+    currency: Mapped[str | None] = mapped_column(CHAR(3))
+    units: Mapped[int | None] = mapped_column(Integer)
+    transaction_ref: Mapped[str | None] = mapped_column(String(200))
+    license_type: Mapped[str | None] = mapped_column(String(200))
+    title_text: Mapped[str | None] = mapped_column(String(2000))
+    parse_status: Mapped[str] = mapped_column(String(10))
+    error_code: Mapped[str | None] = mapped_column(String(40))
+    line_hash: Mapped[str | None] = mapped_column(CHAR(64))
+    submission_id: Mapped[uuid.UUID | None] = _uuid()
+    match_status: Mapped[str | None] = mapped_column(String(10))
+
+
 __all__ = [
     "SCHEMA",
     "AgentControl",
@@ -699,6 +912,15 @@ __all__ = [
     "ReviewDecision",
     "Role",
     "RolePermission",
+    "RoyaltyImport",
+    "RoyaltyLine",
+    "RoyaltyMapping",
+    "StockIdea",
+    "StockItem",
+    "StockMetadataVersion",
+    "StockPlatform",
+    "StockSubmission",
+    "StockSubmissionTransition",
     "Storyboard",
     "Task",
     "ToolExecution",

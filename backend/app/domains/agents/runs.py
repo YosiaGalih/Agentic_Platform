@@ -42,6 +42,7 @@ from app.domains.creative.drafts import agent_context
 from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
+from app.domains.stock import drafts as stock_drafts
 from app.domains.tasks.service import CLOSED_STATUSES
 from app.infrastructure.models import (
     AgentControl,
@@ -213,7 +214,7 @@ def _may_cancel(principal: Principal, run: AgentRun) -> bool:
 
 def snapshot_of(task: Task, unit: BusinessUnit) -> dict[str, Any]:
     """What the agent may see of the task: the brief, frozen at request time (untrusted user content).
-    ``creative_snapshot`` adds the task's creative project, if any."""
+    ``creative_snapshot`` adds the task's creative project, if any, and ``stock_snapshot`` its stock item."""
     return {
         "task": {
             "id": str(task.id),
@@ -239,6 +240,20 @@ async def creative_snapshot(session: AsyncSession, principal: Principal, task: T
         task_id=task.id,
         business_unit_id=unit,
         with_catalog=principal.can_in_business_unit(Permission.ASSETS_READ, unit),
+    )
+
+
+async def stock_snapshot(session: AsyncSession, principal: Principal, task: Task) -> dict[str, Any]:
+    """Whether the task is stock work the requester may draft for (``stock.edit`` in the stock unit), and
+    its one linked item when they may read it (``stock.read``), frozen at request time (docs/phase-3/DESIGN.md
+    section 10)."""
+    unit = task.business_unit_id
+    return await stock_drafts.stock_context(
+        session,
+        task_id=task.id,
+        business_unit_id=unit,
+        can_edit=principal.can_in_business_unit(Permission.STOCK_EDIT, unit),
+        can_read=principal.can_in_business_unit(Permission.STOCK_READ, unit),
     )
 
 
@@ -361,7 +376,11 @@ class RunService:
         unit = (
             await session.execute(select(BusinessUnit).where(BusinessUnit.id == task.business_unit_id))
         ).scalar_one()
-        snapshot = snapshot_of(task, unit) | await creative_snapshot(session, principal, task)
+        snapshot = (
+            snapshot_of(task, unit)
+            | await creative_snapshot(session, principal, task)
+            | await stock_snapshot(session, principal, task)
+        )
         run = AgentRun(
             id=uuid.uuid4(),
             business_unit_id=task.business_unit_id,

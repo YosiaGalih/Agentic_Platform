@@ -3979,6 +3979,1173 @@
         "title": "RosterEntryOut",
         "type": "object"
       },
+      "RoyaltyDependentDuplicatesOut": {
+        "properties": {
+          "import_id": {
+            "format": "uuid",
+            "title": "Import Id",
+            "type": "string"
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "integer"
+          },
+          "original_filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Filename"
+          }
+        },
+        "required": [
+          "import_id",
+          "original_filename",
+          "lines"
+        ],
+        "title": "RoyaltyDependentDuplicatesOut",
+        "type": "object"
+      },
+      "RoyaltyHeaderOut": {
+        "properties": {
+          "header": {
+            "description": "The report's column names, as written (untrusted text).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Header",
+            "type": "array"
+          }
+        },
+        "required": [
+          "header"
+        ],
+        "title": "RoyaltyHeaderOut",
+        "type": "object"
+      },
+      "RoyaltyImportOut": {
+        "properties": {
+          "approval_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Hash"
+          },
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "approved_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "dependent_duplicates": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RoyaltyDependentDuplicatesOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only on GET of one POSTED import: per later posted import, its lines flagged DUPLICATE only because of this import's lines. A void leaves them counted nowhere until that import is voided and imported again. Null in lists and for other statuses.",
+            "title": "Dependent Duplicates"
+          },
+          "discarded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discarded At"
+          },
+          "discarded_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "file_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Sha256"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "CSV",
+              "MANUAL"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "line_counts": {
+            "$ref": "#/components/schemas/RoyaltyLineCountsOut"
+          },
+          "mapping": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoyaltyMappingRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "original_filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Filename"
+          },
+          "overlapping_lines": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only on GET of one PREVIEW or PENDING_APPROVAL import: its OK lines whose clip, day and currency already have a posted OK line with other money facts (maybe the same sales reported twice). A warning; null in lists and for other statuses.",
+            "title": "Overlapping Lines"
+          },
+          "platform_key": {
+            "title": "Platform Key",
+            "type": "string"
+          },
+          "rejected_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejected At"
+          },
+          "rejected_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rejection_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejection Note"
+          },
+          "requested_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested At"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "PREVIEW",
+              "PENDING_APPROVAL",
+              "POSTED",
+              "VOIDED",
+              "DISCARDED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "totals": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RoyaltyTotalOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Per currency, set when posting is requested; what the approval hash seals.",
+            "title": "Totals"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "void_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Reason"
+          },
+          "voided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided At"
+          },
+          "voided_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "platform_key",
+          "kind",
+          "mapping",
+          "file_sha256",
+          "original_filename",
+          "status",
+          "line_counts",
+          "totals",
+          "approval_hash",
+          "created_by",
+          "created_at",
+          "requested_by",
+          "requested_at",
+          "approved_by",
+          "approved_at",
+          "rejected_by",
+          "rejected_at",
+          "rejection_note",
+          "voided_by",
+          "voided_at",
+          "void_reason",
+          "discarded_by",
+          "discarded_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "RoyaltyImportOut",
+        "type": "object"
+      },
+      "RoyaltyImportPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RoyaltyImportOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "RoyaltyImportPageOut",
+        "type": "object"
+      },
+      "RoyaltyImportVoid": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "description": "1-500 characters, kept as written.",
+            "maxLength": 4000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "RoyaltyImportVoid",
+        "type": "object"
+      },
+      "RoyaltyLineCountsOut": {
+        "properties": {
+          "DUPLICATE": {
+            "default": 0,
+            "title": "Duplicate",
+            "type": "integer"
+          },
+          "ERROR": {
+            "default": 0,
+            "title": "Error",
+            "type": "integer"
+          },
+          "OK": {
+            "default": 0,
+            "title": "Ok",
+            "type": "integer"
+          },
+          "SKIPPED": {
+            "default": 0,
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "title": "RoyaltyLineCountsOut",
+        "type": "object"
+      },
+      "RoyaltyLineMatch": {
+        "additionalProperties": false,
+        "properties": {
+          "submission_id": {
+            "format": "uuid",
+            "title": "Submission Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "submission_id"
+        ],
+        "title": "RoyaltyLineMatch",
+        "type": "object"
+      },
+      "RoyaltyLineOut": {
+        "properties": {
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "external_asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Asset Id"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          },
+          "gross_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross Amount"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "import_id": {
+            "format": "uuid",
+            "title": "Import Id",
+            "type": "string"
+          },
+          "license_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License Type"
+          },
+          "match_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "MATCHED",
+                  "UNMATCHED",
+                  "MANUAL"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Status"
+          },
+          "net_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Amount"
+          },
+          "parse_status": {
+            "enum": [
+              "OK",
+              "ERROR",
+              "DUPLICATE",
+              "SKIPPED"
+            ],
+            "title": "Parse Status",
+            "type": "string"
+          },
+          "period_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period Date"
+          },
+          "row_number": {
+            "title": "Row Number",
+            "type": "integer"
+          },
+          "submission_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submission Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "transaction_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transaction Ref"
+          },
+          "units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Units"
+          },
+          "withholding_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withholding Amount"
+          }
+        },
+        "required": [
+          "id",
+          "import_id",
+          "row_number",
+          "period_date",
+          "external_asset_id",
+          "filename",
+          "gross_amount",
+          "withholding_amount",
+          "net_amount",
+          "currency",
+          "units",
+          "transaction_ref",
+          "license_type",
+          "title",
+          "parse_status",
+          "error_code",
+          "match_status",
+          "submission_id"
+        ],
+        "title": "RoyaltyLineOut",
+        "type": "object"
+      },
+      "RoyaltyLinePageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RoyaltyLineOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "RoyaltyLinePageOut",
+        "type": "object"
+      },
+      "RoyaltyManualImportCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/RoyaltyManualLine"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "platform_key": {
+            "enum": [
+              "adobe_stock",
+              "shutterstock"
+            ],
+            "title": "Platform Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "platform_key",
+          "lines"
+        ],
+        "title": "RoyaltyManualImportCreate",
+        "type": "object"
+      },
+      "RoyaltyManualLine": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "enum": [
+              "USD",
+              "EUR",
+              "GBP",
+              "IDR",
+              "AUD",
+              "CAD",
+              "JPY",
+              "SGD"
+            ],
+            "title": "Currency",
+            "type": "string"
+          },
+          "external_asset_id": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 200 characters.",
+            "title": "External Asset Id"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 255 characters.",
+            "title": "Filename"
+          },
+          "gross_amount": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A decimal with at most 4 places, e.g. 12.50.",
+            "title": "Gross Amount"
+          },
+          "license_type": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 200 characters.",
+            "title": "License Type"
+          },
+          "net_amount": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Amount"
+          },
+          "period_date": {
+            "format": "date",
+            "title": "Period Date",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 2000 characters.",
+            "title": "Title"
+          },
+          "transaction_ref": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 200 characters.",
+            "title": "Transaction Ref"
+          },
+          "units": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": -1000000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Units"
+          },
+          "withholding_amount": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withholding Amount"
+          }
+        },
+        "required": [
+          "period_date",
+          "currency"
+        ],
+        "title": "RoyaltyManualLine",
+        "type": "object"
+      },
+      "RoyaltyMappingCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "columns": {
+            "additionalProperties": {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            "description": "Report column name per royalty field (1-200 characters each). A date, an asset id or a filename, a gross or net amount and a currency (or fixed_currency) are required.",
+            "maxProperties": 11,
+            "propertyNames": {
+              "enum": [
+                "period_date",
+                "external_asset_id",
+                "filename",
+                "gross_amount",
+                "withholding_amount",
+                "net_amount",
+                "currency",
+                "units",
+                "transaction_ref",
+                "license_type",
+                "title"
+              ]
+            },
+            "title": "Columns",
+            "type": "object"
+          },
+          "date_format": {
+            "enum": [
+              "YYYY-MM-DD",
+              "MM/DD/YYYY",
+              "DD/MM/YYYY",
+              "YYYY-MM"
+            ],
+            "title": "Date Format",
+            "type": "string"
+          },
+          "decimal_separator": {
+            "enum": [
+              ".",
+              ","
+            ],
+            "title": "Decimal Separator",
+            "type": "string"
+          },
+          "delimiter": {
+            "enum": [
+              ",",
+              ";",
+              "\t"
+            ],
+            "title": "Delimiter",
+            "type": "string"
+          },
+          "fixed_currency": {
+            "anyOf": [
+              {
+                "enum": [
+                  "USD",
+                  "EUR",
+                  "GBP",
+                  "IDR",
+                  "AUD",
+                  "CAD",
+                  "JPY",
+                  "SGD"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The currency of lines whose currency cell is blank or not mapped.",
+            "title": "Fixed Currency"
+          },
+          "name": {
+            "description": "1-100 characters; the same name saves a new version.",
+            "maxLength": 1000,
+            "title": "Name",
+            "type": "string"
+          },
+          "platform_key": {
+            "enum": [
+              "adobe_stock",
+              "shutterstock"
+            ],
+            "title": "Platform Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "platform_key",
+          "name",
+          "columns",
+          "date_format",
+          "decimal_separator",
+          "delimiter"
+        ],
+        "title": "RoyaltyMappingCreate",
+        "type": "object"
+      },
+      "RoyaltyMappingListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RoyaltyMappingOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "RoyaltyMappingListOut",
+        "type": "object"
+      },
+      "RoyaltyMappingOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "columns": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Columns",
+            "type": "object"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "date_format": {
+            "title": "Date Format",
+            "type": "string"
+          },
+          "decimal_separator": {
+            "title": "Decimal Separator",
+            "type": "string"
+          },
+          "delimiter": {
+            "title": "Delimiter",
+            "type": "string"
+          },
+          "fixed_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fixed Currency"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "platform_key": {
+            "title": "Platform Key",
+            "type": "string"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "platform_key",
+          "name",
+          "version_number",
+          "columns",
+          "fixed_currency",
+          "date_format",
+          "decimal_separator",
+          "delimiter",
+          "created_by",
+          "created_at"
+        ],
+        "title": "RoyaltyMappingOut",
+        "type": "object"
+      },
+      "RoyaltyMappingRefOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version_number"
+        ],
+        "title": "RoyaltyMappingRefOut",
+        "type": "object"
+      },
+      "RoyaltyPostingApprove": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_hash": {
+            "description": "The approval hash the approver's screen showed.",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Approval Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approval_hash"
+        ],
+        "title": "RoyaltyPostingApprove",
+        "type": "object"
+      },
+      "RoyaltyPostingReject": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "description": "1-1000 characters, kept as written.",
+            "maxLength": 4000,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "title": "RoyaltyPostingReject",
+        "type": "object"
+      },
+      "RoyaltyTotalOut": {
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "gross": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sum of the OK lines' gross amounts, 4 decimals; null when none.",
+            "title": "Gross"
+          },
+          "net": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net"
+          },
+          "withholding": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withholding"
+          }
+        },
+        "required": [
+          "currency",
+          "gross",
+          "withholding",
+          "net"
+        ],
+        "title": "RoyaltyTotalOut",
+        "type": "object"
+      },
       "RunEventOut": {
         "properties": {
           "actor_type": {
@@ -4424,6 +5591,2644 @@
           "finished_at"
         ],
         "title": "StepOut",
+        "type": "object"
+      },
+      "StockChecklistItemOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "kind": {
+            "description": "AUTO, ATTEST or INFO.",
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "description": "Fixed Indonesian text for message_id, filled only with params.",
+            "title": "Message",
+            "type": "string"
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "title": "Params",
+            "type": "object"
+          },
+          "result": {
+            "description": "PASS, FAIL, ATTEST_REQUIRED or INFO.",
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "kind",
+          "result",
+          "message_id",
+          "message",
+          "params"
+        ],
+        "title": "StockChecklistItemOut",
+        "type": "object"
+      },
+      "StockChecklistOut": {
+        "properties": {
+          "attestations_required": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Attestations Required",
+            "type": "array"
+          },
+          "disclaimer": {
+            "title": "Disclaimer",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StockChecklistItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "metadata_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The current version it read; null if none.",
+            "title": "Metadata Version Id"
+          },
+          "passed": {
+            "description": "Metadata present and no FAIL; attestations are asked at the request.",
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "platform_key": {
+            "title": "Platform Key",
+            "type": "string"
+          },
+          "rule_set_version": {
+            "title": "Rule Set Version",
+            "type": "string"
+          },
+          "rules_stale": {
+            "description": "Rules checked more than 180 days ago: verify them again.",
+            "title": "Rules Stale",
+            "type": "boolean"
+          },
+          "verified_at": {
+            "format": "date",
+            "title": "Verified At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform_key",
+          "rule_set_version",
+          "verified_at",
+          "rules_stale",
+          "metadata_version_id",
+          "passed",
+          "attestations_required",
+          "disclaimer",
+          "items"
+        ],
+        "title": "StockChecklistOut",
+        "type": "object"
+      },
+      "StockContentFactsOut": {
+        "description": "NULL until a person attests them; until then the checklist fails.",
+        "properties": {
+          "ai_generated": {
+            "title": "Ai Generated",
+            "type": "boolean"
+          },
+          "ai_generated_derived": {
+            "title": "Ai Generated Derived",
+            "type": "boolean"
+          },
+          "ai_tool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Tool"
+          },
+          "content_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Note"
+          },
+          "has_identifiable_people": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Identifiable People"
+          },
+          "has_identifiable_property": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Identifiable Property"
+          },
+          "release_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Release Names",
+            "type": "array"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "has_identifiable_people",
+          "has_identifiable_property",
+          "release_names",
+          "content_note",
+          "ai_generated",
+          "ai_generated_derived",
+          "ai_tool",
+          "updated_by",
+          "updated_at"
+        ],
+        "title": "StockContentFactsOut",
+        "type": "object"
+      },
+      "StockIdeaCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "concept": {
+            "description": "1-2000 characters.",
+            "maxLength": 16000,
+            "title": "Concept",
+            "type": "string"
+          },
+          "keywords_seed": {
+            "description": "At most 20 keywords: lowercase, unique, no commas.",
+            "items": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Keywords Seed",
+            "type": "array"
+          },
+          "priority": {
+            "default": "MEDIUM",
+            "enum": [
+              "LOW",
+              "MEDIUM",
+              "HIGH"
+            ],
+            "title": "Priority",
+            "type": "string"
+          },
+          "shot_notes": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 2000 characters.",
+            "title": "Shot Notes"
+          },
+          "target_platforms": {
+            "items": {
+              "enum": [
+                "adobe_stock",
+                "shutterstock"
+              ],
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Target Platforms",
+            "type": "array"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A task of the same unit.",
+            "title": "Task Id"
+          },
+          "title": {
+            "description": "1-120 characters, one line.",
+            "maxLength": 1000,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "title",
+          "concept"
+        ],
+        "title": "StockIdeaCreate",
+        "type": "object"
+      },
+      "StockIdeaMove": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "StockIdeaMove",
+        "type": "object"
+      },
+      "StockIdeaOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "concept": {
+            "title": "Concept",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_by_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Run Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "keywords_seed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Keywords Seed",
+            "type": "array"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "string"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rationale"
+          },
+          "shot_notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shot Notes"
+          },
+          "source": {
+            "description": "HUMAN, or AGENT for a proposal an agent drafted from general knowledge.",
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "target_platforms": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Target Platforms",
+            "type": "array"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "title",
+          "concept",
+          "shot_notes",
+          "keywords_seed",
+          "target_platforms",
+          "priority",
+          "status",
+          "source",
+          "rationale",
+          "task_id",
+          "created_by",
+          "created_by_run_id",
+          "created_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "StockIdeaOut",
+        "type": "object"
+      },
+      "StockIdeaPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StockIdeaOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "StockIdeaPageOut",
+        "type": "object"
+      },
+      "StockIdeaUpdate": {
+        "additionalProperties": false,
+        "description": "Only the fields present in the body change; ``shot_notes`` and ``task_id`` may be set to null, the\nothers may be left out but not set to null (400 ``null_not_allowed``).",
+        "properties": {
+          "concept": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concept"
+          },
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "keywords_seed": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keywords Seed"
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "enum": [
+                  "LOW",
+                  "MEDIUM",
+                  "HIGH"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority"
+          },
+          "shot_notes": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shot Notes"
+          },
+          "target_platforms": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "adobe_stock",
+                    "shutterstock"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Platforms"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "StockIdeaUpdate",
+        "type": "object"
+      },
+      "StockItemArchive": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "StockItemArchive",
+        "type": "object"
+      },
+      "StockItemCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_version_id": {
+            "description": "A clean video version of a STOCK_VIDEO unit: an upload's current version, or an approved render's.",
+            "format": "uuid",
+            "title": "Asset Version Id",
+            "type": "string"
+          },
+          "idea_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An ACCEPTED or IN_PRODUCTION idea of the unit.",
+            "title": "Idea Id"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A task of the same unit.",
+            "title": "Task Id"
+          }
+        },
+        "required": [
+          "asset_version_id"
+        ],
+        "title": "StockItemCreate",
+        "type": "object"
+      },
+      "StockItemDetailOut": {
+        "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "archived_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "asset_title": {
+            "title": "Asset Title",
+            "type": "string"
+          },
+          "asset_version_id": {
+            "format": "uuid",
+            "title": "Asset Version Id",
+            "type": "string"
+          },
+          "asset_version_number": {
+            "title": "Asset Version Number",
+            "type": "integer"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "content": {
+            "$ref": "#/components/schemas/StockContentFactsOut"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "current_metadata_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Always a person's version.",
+            "title": "Current Metadata Version Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "idea_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idea Id"
+          },
+          "origin": {
+            "description": "UPLOAD or RENDER.",
+            "title": "Origin",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "rights_blocks": {
+            "description": "What the rights gate refuses now (section 5.5), in a fixed order; empty when it passes.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Rights Blocks",
+            "type": "array"
+          },
+          "royalties": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StockItemRoyaltyOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Posted royalties per currency, all months; null without stock.royalties.read.",
+            "title": "Royalties"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "technical": {
+            "$ref": "#/components/schemas/StockTechnicalFactsOut"
+          },
+          "timeline": {
+            "items": {
+              "$ref": "#/components/schemas/StockTimelineEntryOut"
+            },
+            "title": "Timeline",
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "asset_id",
+          "asset_version_id",
+          "asset_title",
+          "asset_version_number",
+          "origin",
+          "project_id",
+          "idea_id",
+          "task_id",
+          "status",
+          "technical",
+          "content",
+          "current_metadata_version_id",
+          "created_by",
+          "created_at",
+          "updated_at",
+          "archived_by",
+          "archived_at",
+          "version",
+          "rights_blocks",
+          "timeline",
+          "royalties"
+        ],
+        "title": "StockItemDetailOut",
+        "type": "object"
+      },
+      "StockItemFactsUpdate": {
+        "additionalProperties": false,
+        "description": "Every content fact at once: the attestation replaces the previous one.",
+        "properties": {
+          "ai_generated": {
+            "description": "Stays true when the system derived it from the material.",
+            "title": "Ai Generated",
+            "type": "boolean"
+          },
+          "ai_tool": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for an AI clip (1-60 characters), absent otherwise.",
+            "title": "Ai Tool"
+          },
+          "content_note": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the clip shows, at most 1000 characters.",
+            "title": "Content Note"
+          },
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "has_identifiable_people": {
+            "title": "Has Identifiable People",
+            "type": "boolean"
+          },
+          "has_identifiable_property": {
+            "description": "Logos and brands count, KOPI BUKA TUTUP's included.",
+            "title": "Has Identifiable Property",
+            "type": "boolean"
+          },
+          "release_names": {
+            "description": "At most 10 names (1-100 characters, no commas) of releases uploaded to the marketplaces.",
+            "items": {
+              "maxLength": 500,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Release Names",
+            "type": "array"
+          }
+        },
+        "required": [
+          "expected_version",
+          "has_identifiable_people",
+          "has_identifiable_property",
+          "ai_generated"
+        ],
+        "title": "StockItemFactsUpdate",
+        "type": "object"
+      },
+      "StockItemOut": {
+        "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "archived_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "asset_title": {
+            "title": "Asset Title",
+            "type": "string"
+          },
+          "asset_version_id": {
+            "format": "uuid",
+            "title": "Asset Version Id",
+            "type": "string"
+          },
+          "asset_version_number": {
+            "title": "Asset Version Number",
+            "type": "integer"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "content": {
+            "$ref": "#/components/schemas/StockContentFactsOut"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "current_metadata_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Always a person's version.",
+            "title": "Current Metadata Version Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "idea_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idea Id"
+          },
+          "origin": {
+            "description": "UPLOAD or RENDER.",
+            "title": "Origin",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "technical": {
+            "$ref": "#/components/schemas/StockTechnicalFactsOut"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "asset_id",
+          "asset_version_id",
+          "asset_title",
+          "asset_version_number",
+          "origin",
+          "project_id",
+          "idea_id",
+          "task_id",
+          "status",
+          "technical",
+          "content",
+          "current_metadata_version_id",
+          "created_by",
+          "created_at",
+          "updated_at",
+          "archived_by",
+          "archived_at",
+          "version"
+        ],
+        "title": "StockItemOut",
+        "type": "object"
+      },
+      "StockItemPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StockItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "StockItemPageOut",
+        "type": "object"
+      },
+      "StockItemRoyaltyOut": {
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "gross": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Decimal string with 4 places; null when no line carries it.",
+            "title": "Gross"
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "integer"
+          },
+          "net": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net"
+          },
+          "units": {
+            "title": "Units",
+            "type": "integer"
+          },
+          "withholding": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withholding"
+          }
+        },
+        "required": [
+          "currency",
+          "gross",
+          "withholding",
+          "net",
+          "units",
+          "lines"
+        ],
+        "title": "StockItemRoyaltyOut",
+        "type": "object"
+      },
+      "StockItemTaskLink": {
+        "additionalProperties": false,
+        "description": "The task an agent run may draft this item's metadata for; ``null`` unlinks it.",
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A task of the item's unit, or null.",
+            "title": "Task Id"
+          }
+        },
+        "required": [
+          "expected_version",
+          "task_id"
+        ],
+        "title": "StockItemTaskLink",
+        "type": "object"
+      },
+      "StockMetadataCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "categories": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "maxLength": 500,
+                    "type": "string"
+                  },
+                  "maxItems": 20,
+                  "type": "array"
+                }
+              ]
+            },
+            "description": "Per marketplace key, a category or a list of at most 5 (1-100 characters, no commas); checked against the marketplace's list by the checklist.",
+            "maxProperties": 10,
+            "title": "Categories",
+            "type": "object"
+          },
+          "description": {
+            "description": "1-200 characters, one line.",
+            "maxLength": 1000,
+            "title": "Description",
+            "type": "string"
+          },
+          "keywords": {
+            "description": "1-50 keywords of 1-50 characters: stored lowercase and unique, no commas.",
+            "items": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Keywords",
+            "type": "array"
+          },
+          "title": {
+            "description": "1-200 characters, one line, no commas.",
+            "maxLength": 1000,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "keywords"
+        ],
+        "title": "StockMetadataCreate",
+        "type": "object"
+      },
+      "StockMetadataVersionOut": {
+        "properties": {
+          "adopted_from_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adopted From Id"
+          },
+          "author": {
+            "description": "PERSON, or AGENT for a draft an agent run wrote (never current).",
+            "title": "Author",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "categories": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              ]
+            },
+            "title": "Categories",
+            "type": "object"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_by_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Run Id"
+          },
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "keywords": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Keywords",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "item_id",
+          "business_unit_id",
+          "version_number",
+          "title",
+          "description",
+          "keywords",
+          "categories",
+          "content_hash",
+          "author",
+          "created_by",
+          "created_by_run_id",
+          "adopted_from_id",
+          "created_at",
+          "current"
+        ],
+        "title": "StockMetadataVersionOut",
+        "type": "object"
+      },
+      "StockMetadataVersionPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StockMetadataVersionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "StockMetadataVersionPageOut",
+        "type": "object"
+      },
+      "StockPackageCsvRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "platform_key": {
+            "enum": [
+              "adobe_stock",
+              "shutterstock"
+            ],
+            "title": "Platform Key",
+            "type": "string"
+          },
+          "submission_ids": {
+            "description": "1-500 APPROVED_TO_SUBMIT submissions of one unit for this marketplace, in CSV row order.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Submission Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "platform_key",
+          "submission_ids"
+        ],
+        "title": "StockPackageCsvRequest",
+        "type": "object"
+      },
+      "StockPackageFileOut": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "expires_in_seconds": {
+            "description": "The URL's lifetime from when it was signed. A client counts it from when it asked for the URL, by its own clock, so a clock that differs from the server's does not cut the URL short or outlive it.",
+            "title": "Expires In Seconds",
+            "type": "integer"
+          },
+          "filename": {
+            "description": "The package name the browser saves the file as.",
+            "title": "Filename",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "expires_at",
+          "expires_in_seconds",
+          "filename"
+        ],
+        "title": "StockPackageFileOut",
+        "type": "object"
+      },
+      "StockPlatformListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StockPlatformOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "StockPlatformListOut",
+        "type": "object"
+      },
+      "StockPlatformOut": {
+        "properties": {
+          "enableable": {
+            "description": "False while the marketplace's official category list is unverified.",
+            "title": "Enableable",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "platform_key": {
+            "title": "Platform Key",
+            "type": "string"
+          },
+          "rule_set_version": {
+            "title": "Rule Set Version",
+            "type": "string"
+          },
+          "stale": {
+            "description": "Checked more than 180 days ago: verify the rules again.",
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verified_at": {
+            "description": "When the rule values were checked against the official pages.",
+            "format": "date",
+            "title": "Verified At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform_key",
+          "enabled",
+          "enableable",
+          "rule_set_version",
+          "verified_at",
+          "stale",
+          "updated_by",
+          "updated_at"
+        ],
+        "title": "StockPlatformOut",
+        "type": "object"
+      },
+      "StockPlatformSet": {
+        "additionalProperties": false,
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "enabled"
+        ],
+        "title": "StockPlatformSet",
+        "type": "object"
+      },
+      "StockReportOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "from": {
+            "title": "From",
+            "type": "string"
+          },
+          "group_by": {
+            "enum": [
+              "item",
+              "platform",
+              "category",
+              "month"
+            ],
+            "title": "Group By",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/StockReportRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "to": {
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "group_by",
+          "from",
+          "to",
+          "rows"
+        ],
+        "title": "StockReportOut",
+        "type": "object"
+      },
+      "StockReportRowOut": {
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "gross": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Decimal string with 4 places; null when no line carries it.",
+            "title": "Gross"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Item id, marketplace key, category or YYYY-MM; \"\" for an item without a category; null for unmatched lines.",
+            "title": "Key"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "integer"
+          },
+          "net": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net"
+          },
+          "units": {
+            "title": "Units",
+            "type": "integer"
+          },
+          "withholding": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withholding"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "currency",
+          "gross",
+          "withholding",
+          "net",
+          "units",
+          "lines"
+        ],
+        "title": "StockReportRowOut",
+        "type": "object"
+      },
+      "StockSubmissionApprove": {
+        "additionalProperties": false,
+        "properties": {
+          "payload_hash": {
+            "description": "The payload hash the approver's screen showed.",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Payload Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "payload_hash"
+        ],
+        "title": "StockSubmissionApprove",
+        "type": "object"
+      },
+      "StockSubmissionChecklistOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StockChecklistItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "platform_key": {
+            "title": "Platform Key",
+            "type": "string"
+          },
+          "rule_set_version": {
+            "title": "Rule Set Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform_key",
+          "rule_set_version",
+          "passed",
+          "items"
+        ],
+        "title": "StockSubmissionChecklistOut",
+        "type": "object"
+      },
+      "StockSubmissionCreate": {
+        "additionalProperties": false,
+        "description": "What the requester reviewed: the item's current metadata version, the marketplace's current rules and\neach ATTEST check, checked.",
+        "properties": {
+          "attestations": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "description": "Every ATTEST code of the checklist, true.",
+            "maxProperties": 20,
+            "propertyNames": {
+              "maxLength": 50
+            },
+            "title": "Attestations",
+            "type": "object"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "metadata_version_id": {
+            "description": "The current metadata version the requester reviewed.",
+            "format": "uuid",
+            "title": "Metadata Version Id",
+            "type": "string"
+          },
+          "platform_key": {
+            "enum": [
+              "adobe_stock",
+              "shutterstock"
+            ],
+            "title": "Platform Key",
+            "type": "string"
+          },
+          "rule_set_version": {
+            "description": "The rule set version of the checklist the requester reviewed.",
+            "maxLength": 100,
+            "title": "Rule Set Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "platform_key",
+          "metadata_version_id",
+          "rule_set_version"
+        ],
+        "title": "StockSubmissionCreate",
+        "type": "object"
+      },
+      "StockSubmissionDecline": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "description": "1-500 characters, kept as written.",
+            "maxLength": 4000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "StockSubmissionDecline",
+        "type": "object"
+      },
+      "StockSubmissionDetailOut": {
+        "properties": {
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "approved_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attestations": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Attestations",
+            "type": "object"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "checklist": {
+            "$ref": "#/components/schemas/StockSubmissionChecklistOut",
+            "description": "The checklist as it was at the request."
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decline_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decline Reason"
+          },
+          "external_asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Asset Id"
+          },
+          "file_sha256": {
+            "title": "File Sha256",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "item_title": {
+            "title": "Item Title",
+            "type": "string"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/StockSubmittedMetadataOut",
+            "description": "The metadata version this submission carries."
+          },
+          "metadata_version_id": {
+            "format": "uuid",
+            "title": "Metadata Version Id",
+            "type": "string"
+          },
+          "needs_takedown": {
+            "description": "Sent to, under review at or accepted by the marketplace, and the rights gate refuses the clip now.",
+            "title": "Needs Takedown",
+            "type": "boolean"
+          },
+          "package_filename": {
+            "title": "Package Filename",
+            "type": "string"
+          },
+          "payload_hash": {
+            "description": "What the approver confirms (section 5.6).",
+            "title": "Payload Hash",
+            "type": "string"
+          },
+          "platform_key": {
+            "title": "Platform Key",
+            "type": "string"
+          },
+          "rejection_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejection Code"
+          },
+          "release_names": {
+            "description": "The item's release names at the request: what the package CSV carries.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Release Names",
+            "type": "array"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "rights_blocks": {
+            "description": "What the rights gate refuses now; empty when it passes.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Rights Blocks",
+            "type": "array"
+          },
+          "rule_set_version": {
+            "title": "Rule Set Version",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Note"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "transitions": {
+            "items": {
+              "$ref": "#/components/schemas/StockSubmissionTransitionOut"
+            },
+            "title": "Transitions",
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "item_id",
+          "item_title",
+          "platform_key",
+          "status",
+          "metadata_version_id",
+          "rule_set_version",
+          "package_filename",
+          "release_names",
+          "file_sha256",
+          "payload_hash",
+          "requested_by",
+          "requested_at",
+          "approved_by",
+          "approved_at",
+          "decline_reason",
+          "submitted_at",
+          "external_asset_id",
+          "rejection_code",
+          "status_note",
+          "needs_takedown",
+          "created_at",
+          "updated_at",
+          "version",
+          "attestations",
+          "checklist",
+          "rights_blocks",
+          "metadata",
+          "transitions"
+        ],
+        "title": "StockSubmissionDetailOut",
+        "type": "object"
+      },
+      "StockSubmissionMarkAccepted": {
+        "additionalProperties": false,
+        "properties": {
+          "external_asset_id": {
+            "description": "The marketplace's id of the clip; unique per unit and marketplace.",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "External Asset Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "external_asset_id"
+        ],
+        "title": "StockSubmissionMarkAccepted",
+        "type": "object"
+      },
+      "StockSubmissionMarkRejected": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 1000 characters, kept as written.",
+            "title": "Note"
+          },
+          "rejection_code": {
+            "enum": [
+              "TECHNICAL_QUALITY",
+              "METADATA",
+              "SIMILAR_CONTENT",
+              "RELEASE_MISSING",
+              "IP_TRADEMARK",
+              "AI_POLICY",
+              "OTHER"
+            ],
+            "title": "Rejection Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rejection_code"
+        ],
+        "title": "StockSubmissionMarkRejected",
+        "type": "object"
+      },
+      "StockSubmissionMarkRemoved": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 500 characters.",
+            "title": "Note"
+          }
+        },
+        "title": "StockSubmissionMarkRemoved",
+        "type": "object"
+      },
+      "StockSubmissionMarkSubmitted": {
+        "additionalProperties": false,
+        "properties": {
+          "submitted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the clip was uploaded: between the approval and now; default now.",
+            "title": "Submitted At"
+          }
+        },
+        "title": "StockSubmissionMarkSubmitted",
+        "type": "object"
+      },
+      "StockSubmissionMarkUnderReview": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "StockSubmissionMarkUnderReview",
+        "type": "object"
+      },
+      "StockSubmissionOut": {
+        "properties": {
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "approved_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decline_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decline Reason"
+          },
+          "external_asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Asset Id"
+          },
+          "file_sha256": {
+            "title": "File Sha256",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "item_title": {
+            "title": "Item Title",
+            "type": "string"
+          },
+          "metadata_version_id": {
+            "format": "uuid",
+            "title": "Metadata Version Id",
+            "type": "string"
+          },
+          "needs_takedown": {
+            "description": "Sent to, under review at or accepted by the marketplace, and the rights gate refuses the clip now.",
+            "title": "Needs Takedown",
+            "type": "boolean"
+          },
+          "package_filename": {
+            "title": "Package Filename",
+            "type": "string"
+          },
+          "payload_hash": {
+            "description": "What the approver confirms (section 5.6).",
+            "title": "Payload Hash",
+            "type": "string"
+          },
+          "platform_key": {
+            "title": "Platform Key",
+            "type": "string"
+          },
+          "rejection_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejection Code"
+          },
+          "release_names": {
+            "description": "The item's release names at the request: what the package CSV carries.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Release Names",
+            "type": "array"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "rule_set_version": {
+            "title": "Rule Set Version",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Note"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "item_id",
+          "item_title",
+          "platform_key",
+          "status",
+          "metadata_version_id",
+          "rule_set_version",
+          "package_filename",
+          "release_names",
+          "file_sha256",
+          "payload_hash",
+          "requested_by",
+          "requested_at",
+          "approved_by",
+          "approved_at",
+          "decline_reason",
+          "submitted_at",
+          "external_asset_id",
+          "rejection_code",
+          "status_note",
+          "needs_takedown",
+          "created_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "StockSubmissionOut",
+        "type": "object"
+      },
+      "StockSubmissionPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StockSubmissionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "StockSubmissionPageOut",
+        "type": "object"
+      },
+      "StockSubmissionTransitionOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "from_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Status"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "to_status": {
+            "title": "To Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_status",
+          "to_status",
+          "by",
+          "note",
+          "at"
+        ],
+        "title": "StockSubmissionTransitionOut",
+        "type": "object"
+      },
+      "StockSubmissionWithdraw": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 500 characters.",
+            "title": "Reason"
+          }
+        },
+        "title": "StockSubmissionWithdraw",
+        "type": "object"
+      },
+      "StockSubmittedMetadataOut": {
+        "properties": {
+          "categories": {
+            "description": "The categories for this marketplace.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "keywords": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Keywords",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version_number",
+          "title",
+          "description",
+          "keywords",
+          "categories"
+        ],
+        "title": "StockSubmittedMetadataOut",
+        "type": "object"
+      },
+      "StockTechnicalFactsOut": {
+        "properties": {
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "extension": {
+            "title": "Extension",
+            "type": "string"
+          },
+          "fps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fps"
+          },
+          "has_audio": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Audio"
+          },
+          "hdr": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hdr"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "video_codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Codec"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Display width, after rotation.",
+            "title": "Width"
+          }
+        },
+        "required": [
+          "duration_seconds",
+          "width",
+          "height",
+          "fps",
+          "video_codec",
+          "has_audio",
+          "hdr",
+          "size_bytes",
+          "extension"
+        ],
+        "title": "StockTechnicalFactsOut",
+        "type": "object"
+      },
+      "StockTimelineEntryOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person; null for an agent run."
+          },
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Params",
+            "type": "object"
+          },
+          "ref_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref Id"
+          }
+        },
+        "required": [
+          "at",
+          "event",
+          "by",
+          "ref_id",
+          "params"
+        ],
+        "title": "StockTimelineEntryOut",
         "type": "object"
       },
       "StoryboardCreatedOut": {
@@ -9711,6 +13516,2928 @@
         "summary": "Revoke Session",
         "tags": [
           "sessions"
+        ]
+      }
+    },
+    "/api/v1/stock/ideas": {
+      "get": {
+        "operationId": "list_ideas_api_v1_stock_ideas_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "PROPOSED",
+                    "ACCEPTED",
+                    "IN_PRODUCTION",
+                    "DONE",
+                    "DISCARDED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockIdeaPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Ideas",
+        "tags": [
+          "stock"
+        ]
+      },
+      "post": {
+        "description": "A person's idea starts ACCEPTED.",
+        "operationId": "create_idea_api_v1_stock_ideas_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockIdeaCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockIdeaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Idea",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/ideas/{idea_id}": {
+      "get": {
+        "operationId": "get_idea_api_v1_stock_ideas__idea_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "idea_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Idea Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockIdeaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Idea",
+        "tags": [
+          "stock"
+        ]
+      },
+      "patch": {
+        "description": "Edit a PROPOSED or ACCEPTED idea (409 ``IDEA_NOT_EDITABLE`` otherwise).",
+        "operationId": "update_idea_api_v1_stock_ideas__idea_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "idea_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Idea Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockIdeaUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockIdeaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Idea",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/ideas/{idea_id}/accept": {
+      "post": {
+        "description": "PROPOSED -> ACCEPTED (409 ``INVALID_IDEA_TRANSITION`` from any other status).",
+        "operationId": "accept_idea_api_v1_stock_ideas__idea_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "idea_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Idea Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockIdeaMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockIdeaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Accept Idea",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/ideas/{idea_id}/discard": {
+      "post": {
+        "description": "PROPOSED, ACCEPTED or IN_PRODUCTION -> DISCARDED.",
+        "operationId": "discard_idea_api_v1_stock_ideas__idea_id__discard_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "idea_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Idea Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockIdeaMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockIdeaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discard Idea",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/ideas/{idea_id}/done": {
+      "post": {
+        "description": "IN_PRODUCTION -> DONE.",
+        "operationId": "finish_idea_api_v1_stock_ideas__idea_id__done_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "idea_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Idea Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockIdeaMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockIdeaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Finish Idea",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/items": {
+      "get": {
+        "operationId": "list_items_api_v1_stock_items_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "ACTIVE",
+                    "ARCHIVED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "idea_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idea Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockItemPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Items",
+        "tags": [
+          "stock"
+        ]
+      },
+      "post": {
+        "description": "Make an item from a clean video version. 409: ``ITEM_EXISTS``, ``NOT_A_VIDEO``, ``ASSET_NOT_READY``,\n``VERSION_NOT_CURRENT``, ``ASSET_ARCHIVED``, ``RENDER_NOT_APPROVED``, ``IDEA_NOT_OPEN``,\n``NOT_A_STOCK_UNIT``.",
+        "operationId": "create_item_api_v1_stock_items_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockItemCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockItemDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Item",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/items/{item_id}": {
+      "get": {
+        "operationId": "get_item_api_v1_stock_items__item_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockItemDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Item",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/items/{item_id}/archive": {
+      "post": {
+        "description": "ACTIVE -> ARCHIVED. 409: ``VERSION_CONFLICT``, ``ITEM_ARCHIVED``, ``SUBMISSION_OPEN`` (an open\nsubmission: withdraw it, or record its marketplace outcome, first).",
+        "operationId": "archive_item_api_v1_stock_items__item_id__archive_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockItemArchive"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockItemDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive Item",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/items/{item_id}/checklist": {
+      "get": {
+        "description": "The item's checklist for one marketplace, under its current rule set. A passing checklist does not\nguarantee that the marketplace accepts the clip.",
+        "operationId": "get_checklist_api_v1_stock_items__item_id__checklist_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "platform",
+            "required": true,
+            "schema": {
+              "enum": [
+                "adobe_stock",
+                "shutterstock"
+              ],
+              "title": "Platform",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockChecklistOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Checklist",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/items/{item_id}/facts": {
+      "patch": {
+        "description": "Attest the content facts. 409: ``VERSION_CONFLICT``, ``ITEM_ARCHIVED``, ``AI_FLAG_DERIVED``.",
+        "operationId": "update_facts_api_v1_stock_items__item_id__facts_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockItemFactsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockItemDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Facts",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/items/{item_id}/metadata-versions": {
+      "get": {
+        "description": "Newest first: people's versions and agents' drafts.",
+        "operationId": "list_metadata_versions_api_v1_stock_items__item_id__metadata_versions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockMetadataVersionPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Metadata Versions",
+        "tags": [
+          "stock"
+        ]
+      },
+      "post": {
+        "description": "A new version by the caller, now the item's current one. 409 ``ITEM_ARCHIVED``.",
+        "operationId": "create_metadata_version_api_v1_stock_items__item_id__metadata_versions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockMetadataCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockMetadataVersionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Metadata Version",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/items/{item_id}/metadata-versions/{version_id}/adopt": {
+      "post": {
+        "description": "Save an agent's draft as the caller's own new version. 409: ``ALREADY_HUMAN``, ``ITEM_ARCHIVED``.",
+        "operationId": "adopt_metadata_version_api_v1_stock_items__item_id__metadata_versions__version_id__adopt_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockMetadataVersionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Adopt Metadata Version",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/items/{item_id}/task": {
+      "put": {
+        "description": "Link the item to a task of its unit (or unlink it with ``null``); an agent run of that task may\ndraft the item's metadata. 404: another unit's or a missing task. 409: ``VERSION_CONFLICT``,\n``ITEM_ARCHIVED``.",
+        "operationId": "link_task_api_v1_stock_items__item_id__task_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockItemTaskLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockItemDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Link Task",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/platforms": {
+      "get": {
+        "operationId": "list_platforms_api_v1_stock_platforms_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Unit Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockPlatformListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Platforms",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/platforms/{platform_key}": {
+      "put": {
+        "description": "Enable or disable a marketplace for the unit (Owner, Administrator).\n\n409: ``PLATFORM_RULES_UNVERIFIED``, ``NOT_A_STOCK_UNIT``.",
+        "operationId": "set_platform_api_v1_stock_platforms__platform_key__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "platform_key",
+            "required": true,
+            "schema": {
+              "enum": [
+                "adobe_stock",
+                "shutterstock"
+              ],
+              "title": "Platform Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockPlatformSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockPlatformOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Platform",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/reports/performance": {
+      "get": {
+        "description": "Totals of the ``OK`` lines of posted imports of one Stock Video unit per group and currency, from\n``from`` to ``to`` (YYYY-MM, both included, at most 36 months; ``stock.royalties.read``). Gross,\nwithholding and net stay separate; unmatched lines are one group with key ``null``. ``format=csv``\nreturns the same rows as a CSV attachment and is audited. 400: ``to`` ``BEFORE_FROM`` or\n``RANGE_TOO_LONG``; 409: ``NOT_A_STOCK_UNIT``.",
+        "operationId": "performance_report_api_v1_stock_reports_performance_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Unit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_by",
+            "required": true,
+            "schema": {
+              "enum": [
+                "item",
+                "platform",
+                "category",
+                "month"
+              ],
+              "title": "Group By",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "maxLength": 7,
+              "minLength": 7,
+              "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "maxLength": 7,
+              "minLength": 7,
+              "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+              "title": "To",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockReportOut"
+                }
+              },
+              "text/csv": {}
+            },
+            "description": "With format=csv, the report as an attachment."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Performance Report",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/royalties/header": {
+      "post": {
+        "description": "The header row of a ``text/csv`` report, for the mapping editor (``stock.royalties.import``); nothing\nis stored. 400 field ``file``: ``ENCODING``, ``TOO_LARGE``, ``NO_HEADER``, ``TOO_MANY_COLUMNS``,\n``CELL_TOO_LONG``, ``MALFORMED_CSV``. 415 ``UNSUPPORTED_MEDIA_TYPE``.",
+        "operationId": "read_report_header_api_v1_stock_royalties_header_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "delimiter",
+            "required": false,
+            "schema": {
+              "default": ",",
+              "enum": [
+                ",",
+                ";",
+                "\t"
+              ],
+              "title": "Delimiter",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "text/csv": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "description": "The marketplace report as UTF-8 CSV, at most 1,000,000 bytes.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoyaltyHeaderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Report Header",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/royalties/imports": {
+      "get": {
+        "description": "Newest import first, ``limit`` at a time (``stock.royalties.read``).",
+        "operationId": "list_imports_api_v1_stock_royalties_imports_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "platform_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "adobe_stock",
+                    "shutterstock"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Platform Key"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "PREVIEW",
+                    "PENDING_APPROVAL",
+                    "POSTED",
+                    "VOIDED",
+                    "DISCARDED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoyaltyImportPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Imports",
+        "tags": [
+          "stock"
+        ]
+      },
+      "post": {
+        "description": "Imports a ``text/csv`` report with a mapping into ``PREVIEW`` (``stock.royalties.import``,\nIdempotency-Key). 400 field ``file`` (as for the header) or ``filename``; 404 a mapping of another unit;\n409: ``PLATFORM_MISMATCH``, ``MAPPING_MISMATCH`` (field errors ``columns.<field>``), ``DUPLICATE_FILE``,\n``IDEMPOTENCY_KEY_REUSED``, ``NOT_A_STOCK_UNIT``; 415 ``UNSUPPORTED_MEDIA_TYPE``.",
+        "operationId": "import_csv_api_v1_stock_royalties_imports_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Unit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "platform_key",
+            "required": true,
+            "schema": {
+              "enum": [
+                "adobe_stock",
+                "shutterstock"
+              ],
+              "title": "Platform Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mapping_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Mapping Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "filename",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Filename"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "text/csv": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "description": "The marketplace report as UTF-8 CSV, at most 1,000,000 bytes.",
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoyaltyImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Csv",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/royalties/imports/manual": {
+      "post": {
+        "description": "Up to 50 lines typed by hand into ``PREVIEW`` (``stock.royalties.import``, Idempotency-Key). 400 field\nerrors ``lines.<n>.<field>``: amount codes (``BAD_AMOUNT``, ``SCALE_TOO_LARGE``, ``AMOUNT_OUT_OF_RANGE``),\ntext codes, ``MISSING_ASSET_REF``, ``MISSING_AMOUNT``. 409: ``IDEMPOTENCY_KEY_REUSED``,\n``NOT_A_STOCK_UNIT``.",
+        "operationId": "import_manual_api_v1_stock_royalties_imports_manual_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoyaltyManualImportCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoyaltyImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Manual",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/royalties/imports/{import_id}": {
+      "get": {
+        "description": "One import (``stock.royalties.read``); another unit's is 404.",
+        "operationId": "get_import_api_v1_stock_royalties_imports__import_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoyaltyImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Import",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/royalties/imports/{import_id}/approve": {
+      "post": {
+        "description": "PENDING_APPROVAL -> POSTED (``stock.royalties.approve``, MFA within 15 minutes: 401\n``STEP_UP_REQUIRED``), then the lines are matched. 409: ``SELF_APPROVAL`` (the importer, unless the global\nOwner), ``PAYLOAD_CHANGED``, ``DUPLICATES_CHANGED``, ``INVALID_IMPORT_TRANSITION``.",
+        "operationId": "approve_posting_api_v1_stock_royalties_imports__import_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoyaltyPostingApprove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoyaltyImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Posting",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/royalties/imports/{import_id}/discard": {
+      "post": {
+        "description": "PREVIEW or PENDING_APPROVAL -> DISCARDED (``stock.royalties.import``): the file is dropped at once,\nits SHA-256 stays. 409 ``INVALID_IMPORT_TRANSITION``.",
+        "operationId": "discard_import_api_v1_stock_royalties_imports__import_id__discard_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoyaltyImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discard Import",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/royalties/imports/{import_id}/lines": {
+      "get": {
+        "description": "The import's lines in row order, ``limit`` at a time (``stock.royalties.read``).",
+        "operationId": "list_lines_api_v1_stock_royalties_imports__import_id__lines_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "parse_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "OK",
+                    "ERROR",
+                    "DUPLICATE",
+                    "SKIPPED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Parse Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "match_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "MATCHED",
+                    "UNMATCHED",
+                    "MANUAL"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Match Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoyaltyLinePageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Lines",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/royalties/imports/{import_id}/reject": {
+      "post": {
+        "description": "PENDING_APPROVAL -> PREVIEW with a note (``stock.royalties.approve``). 409\n``INVALID_IMPORT_TRANSITION``.",
+        "operationId": "reject_posting_api_v1_stock_royalties_imports__import_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoyaltyPostingReject"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoyaltyImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject Posting",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/royalties/imports/{import_id}/request-posting": {
+      "post": {
+        "description": "PREVIEW -> PENDING_APPROVAL (``stock.royalties.import``): duplicates re-checked, counts and\nper-currency totals computed and sealed by ``approval_hash``. 409: ``IMPORT_HAS_ERRORS``,\n``NOTHING_TO_POST``, ``INVALID_IMPORT_TRANSITION``.",
+        "operationId": "request_posting_api_v1_stock_royalties_imports__import_id__request_posting_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoyaltyImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Request Posting",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/royalties/imports/{import_id}/void": {
+      "post": {
+        "description": "POSTED -> VOIDED with a reason (``stock.royalties.approve``, MFA within 15 minutes: 401\n``STEP_UP_REQUIRED``); the lines stay and leave the reports. 409 ``INVALID_IMPORT_TRANSITION``.",
+        "operationId": "void_import_api_v1_stock_royalties_imports__import_id__void_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoyaltyImportVoid"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoyaltyImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Void Import",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/royalties/lines/{line_id}/match": {
+      "post": {
+        "description": "Matches an OK line of a posted import to an ACCEPTED or REMOVED submission by hand (``MANUAL``,\n``stock.royalties.import``); 404 a submission the caller cannot see. 409: ``LINE_NOT_MATCHABLE``,\n``PLATFORM_MISMATCH``, ``SUBMISSION_NOT_ACCEPTED``.",
+        "operationId": "match_line_api_v1_stock_royalties_lines__line_id__match_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "line_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Line Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoyaltyLineMatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoyaltyLineOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Match Line",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/royalties/mappings": {
+      "get": {
+        "description": "Every mapping version of the units the caller reads royalties in, by marketplace and name, newest\nversion first.",
+        "operationId": "list_mappings_api_v1_stock_royalties_mappings_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "platform_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "adobe_stock",
+                    "shutterstock"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Platform Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoyaltyMappingListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Mappings",
+        "tags": [
+          "stock"
+        ]
+      },
+      "post": {
+        "description": "Saves a column mapping (``stock.royalties.import``); the same name saves the next version. 400 field\nerrors: text codes on ``name`` and ``columns.<field>``, ``MAPPING_REQUIRED_FIELD``,\n``CURRENCY_NOT_ALLOWED``. 409: ``NOT_A_STOCK_UNIT``, ``TOO_MANY_VERSIONS``.",
+        "operationId": "create_mapping_api_v1_stock_royalties_mappings_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoyaltyMappingCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoyaltyMappingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Mapping",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/submissions": {
+      "get": {
+        "description": "Submissions of the units the principal reads (``stock.read``), newest change first; ``item_id``\nnarrows the list to one item's submissions.",
+        "operationId": "list_submissions_api_v1_stock_submissions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "READY_FOR_APPROVAL",
+                    "APPROVED_TO_SUBMIT",
+                    "DECLINED",
+                    "WITHDRAWN",
+                    "SUBMITTED",
+                    "UNDER_REVIEW",
+                    "ACCEPTED",
+                    "REJECTED",
+                    "REMOVED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "platform_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "adobe_stock",
+                    "shutterstock"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Platform Key"
+            }
+          },
+          {
+            "in": "query",
+            "name": "item_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Item Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockSubmissionPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Submissions",
+        "tags": [
+          "stock"
+        ]
+      },
+      "post": {
+        "description": "Ask for approval to submit an item to a marketplace (``stock.edit``). 409: ``ITEM_ARCHIVED``,\n``PLATFORM_DISABLED``, ``RIGHTS_BLOCKED``, ``NO_METADATA``, ``METADATA_NOT_HUMAN``, ``METADATA_CHANGED``,\n``RULES_CHANGED``, ``CHECKLIST_FAILED``, ``ATTESTATION_MISSING``, ``SUBMISSION_OPEN_EXISTS``,\n``IDEMPOTENCY_KEY_REUSED``. A retry with the same ``Idempotency-Key`` returns the same submission (header\n``Idempotent-Replayed: true``).",
+        "operationId": "request_submission_api_v1_stock_submissions_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockSubmissionCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockSubmissionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Request Submission",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/submissions/package/csv": {
+      "post": {
+        "description": "The marketplace CSV of 1-500 ``APPROVED_TO_SUBMIT`` submissions of one unit (``stock.edit``). 409:\n``MIXED_UNITS``, ``MIXED_PLATFORMS``, ``NOT_APPROVED`` and ``RIGHTS_BLOCKED`` (per submission in\n``field_errors``), ``PACKAGE_CSV_TOO_LARGE`` (over 1 MB: choose fewer).",
+        "operationId": "export_package_csv_api_v1_stock_submissions_package_csv_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockPackageCsvRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {}
+            },
+            "description": "The marketplace CSV, as an attachment."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Package Csv",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/submissions/{submission_id}": {
+      "get": {
+        "operationId": "get_submission_api_v1_stock_submissions__submission_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Submission Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockSubmissionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Submission",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/submissions/{submission_id}/approve": {
+      "post": {
+        "description": "READY_FOR_APPROVAL -> APPROVED_TO_SUBMIT (``stock.approve``, MFA within 15 minutes: 401\n``STEP_UP_REQUIRED``). 409: ``PAYLOAD_CHANGED``, ``SELF_APPROVAL``, ``ITEM_ARCHIVED``,\n``PLATFORM_DISABLED``, ``RIGHTS_BLOCKED``, ``CHECKLIST_FAILED``, ``ATTESTATION_MISSING``,\n``INVALID_SUBMISSION_TRANSITION``.",
+        "operationId": "approve_submission_api_v1_stock_submissions__submission_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Submission Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockSubmissionApprove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockSubmissionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Submission",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/submissions/{submission_id}/decline": {
+      "post": {
+        "description": "READY_FOR_APPROVAL -> DECLINED with a reason (``stock.approve``).",
+        "operationId": "decline_submission_api_v1_stock_submissions__submission_id__decline_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Submission Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockSubmissionDecline"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockSubmissionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decline Submission",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/submissions/{submission_id}/mark-accepted": {
+      "post": {
+        "description": "SUBMITTED or UNDER_REVIEW -> ACCEPTED with the marketplace's id (``stock.edit``). 409\n``EXTERNAL_ID_TAKEN``.",
+        "operationId": "mark_accepted_api_v1_stock_submissions__submission_id__mark_accepted_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Submission Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockSubmissionMarkAccepted"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockSubmissionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Accepted",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/submissions/{submission_id}/mark-rejected": {
+      "post": {
+        "description": "SUBMITTED or UNDER_REVIEW -> REJECTED with a code and the marketplace's note (``stock.edit``).",
+        "operationId": "mark_rejected_api_v1_stock_submissions__submission_id__mark_rejected_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Submission Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockSubmissionMarkRejected"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockSubmissionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Rejected",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/submissions/{submission_id}/mark-removed": {
+      "post": {
+        "description": "ACCEPTED -> REMOVED: the clip was taken down (``stock.edit``).",
+        "operationId": "mark_removed_api_v1_stock_submissions__submission_id__mark_removed_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Submission Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockSubmissionMarkRemoved"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockSubmissionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Removed",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/submissions/{submission_id}/mark-submitted": {
+      "post": {
+        "description": "APPROVED_TO_SUBMIT -> SUBMITTED: a person uploaded the package (``stock.edit``). 409\n``INVALID_SUBMITTED_AT`` outside approval..now.",
+        "operationId": "mark_submitted_api_v1_stock_submissions__submission_id__mark_submitted_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Submission Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockSubmissionMarkSubmitted"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockSubmissionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Submitted",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/submissions/{submission_id}/mark-under-review": {
+      "post": {
+        "description": "SUBMITTED -> UNDER_REVIEW (``stock.edit``).",
+        "operationId": "mark_under_review_api_v1_stock_submissions__submission_id__mark_under_review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Submission Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockSubmissionMarkUnderReview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockSubmissionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Under Review",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/submissions/{submission_id}/package/file-url": {
+      "post": {
+        "description": "A 5-minute signed URL of the clip, saved as the package name (``stock.edit``; counts against the\nhourly full-resolution quota: 429 ``RATE_LIMITED``). 409: ``NOT_APPROVED`` (only APPROVED_TO_SUBMIT or\nSUBMITTED), ``RIGHTS_BLOCKED``.",
+        "operationId": "package_file_url_api_v1_stock_submissions__submission_id__package_file_url_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Submission Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockPackageFileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Package File Url",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/submissions/{submission_id}/withdraw": {
+      "post": {
+        "description": "READY_FOR_APPROVAL or APPROVED_TO_SUBMIT -> WITHDRAWN (``stock.edit``).",
+        "operationId": "withdraw_submission_api_v1_stock_submissions__submission_id__withdraw_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Submission Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockSubmissionWithdraw"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockSubmissionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Withdraw Submission",
+        "tags": [
+          "stock"
         ]
       }
     },

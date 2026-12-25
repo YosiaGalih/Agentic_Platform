@@ -24,12 +24,31 @@ function disabledEntry(label: string): HTMLElement {
   return entry;
 }
 
-describe('Sidebar modules in Phase 2', () => {
+describe('Sidebar modules in Phase 3', () => {
   it('says when later modules arrive', () => {
     render(<NavList me={makeMe()} />);
 
-    expect(disabledEntry('Stock Video Business')).toHaveAttribute('title', 'Tersedia pada Phase 3');
-    expect(disabledEntry('Stock Video Business')).toHaveTextContent('Phase 3');
+    expect(disabledEntry('Client Projects')).toHaveAttribute('title', 'Tersedia pada Phase 4');
+    expect(disabledEntry('Client Projects')).toHaveTextContent('Phase 4');
+  });
+
+  it('links the Stock module and its catalogue for a stock reader', () => {
+    pathname.current = '/stock/items/7d1f5c1e-3c55-4d3c-9a43-6f0b1f4e2a10';
+    render(<NavList me={makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['stock.read'])] })} />);
+
+    expect(screen.getByRole('link', { name: 'Stock Video Business' })).toHaveAttribute('href', '/stock');
+    expect(screen.getByRole('link', { name: 'Ide' })).toHaveAttribute('href', '/stock/ideas');
+    const items = screen.getByRole('link', { name: 'Katalog item' });
+    expect(items).toHaveAttribute('href', '/stock/items');
+    expect(items).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('gives a Creative Operator no Stock link', () => {
+    render(<NavList me={makeMe({ global_permissions: [], business_units: [unit(BU.stock, MEDIA_VIEWER_PERMISSIONS)] })} />);
+
+    expect(screen.queryByRole('link', { name: 'Stock Video Business' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Katalog item' })).not.toBeInTheDocument();
+    expect(disabledEntry('Stock Video Business')).toHaveAttribute('title', 'Anda tidak memiliki akses ke modul ini');
   });
 
   it('links the Creative Studio for a reader and marks it current on a project page', () => {

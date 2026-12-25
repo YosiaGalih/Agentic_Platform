@@ -844,3 +844,419 @@ export interface Redeemed {
   expires_at: string;
   expires_in_seconds: number;
 }
+
+// Phase 3: Stock Video Business (docs/phase-3/DESIGN.md sections 5 and 11; api/openapi.v1.json Stock* schemas).
+
+export const STOCK_PLATFORM_KEYS = ['adobe_stock', 'shutterstock'] as const;
+export type StockPlatformKey = (typeof STOCK_PLATFORM_KEYS)[number];
+
+export const IDEA_STATUSES = ['PROPOSED', 'ACCEPTED', 'IN_PRODUCTION', 'DONE', 'DISCARDED'] as const;
+export type IdeaStatus = (typeof IDEA_STATUSES)[number];
+
+export const IDEA_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH'] as const;
+export type IdeaPriority = (typeof IDEA_PRIORITIES)[number];
+
+export interface StockIdea {
+  id: string;
+  business_unit_id: string;
+  title: string;
+  concept: string;
+  shot_notes: string | null;
+  keywords_seed: string[];
+  target_platforms: Array<StockPlatformKey | string>;
+  priority: IdeaPriority | string;
+  status: IdeaStatus | string;
+  /** HUMAN or AGENT; an agent idea starts PROPOSED and a person accepts or discards it. */
+  source: 'HUMAN' | 'AGENT' | string;
+  rationale: string | null;
+  task_id: string | null;
+  created_by: UserRef | null;
+  created_by_run_id: string | null;
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+export const ITEM_STATUSES = ['ACTIVE', 'ARCHIVED'] as const;
+export type StockItemStatus = (typeof ITEM_STATUSES)[number];
+
+export interface StockTechnicalFacts {
+  duration_seconds: number | null;
+  width: number | null;
+  height: number | null;
+  fps: number | null;
+  video_codec: string | null;
+  has_audio: boolean | null;
+  hdr: boolean | null;
+  size_bytes: number;
+  extension: string;
+}
+
+export interface StockContentFacts {
+  /** NULL until a person attests them. */
+  has_identifiable_people: boolean | null;
+  has_identifiable_property: boolean | null;
+  release_names: string[];
+  content_note: string | null;
+  ai_generated: boolean;
+  /** True when the material says AI: a person cannot switch it off. */
+  ai_generated_derived: boolean;
+  ai_tool: string | null;
+  updated_by: UserRef | null;
+  updated_at: string | null;
+}
+
+export interface StockItem {
+  id: string;
+  business_unit_id: string;
+  asset_id: string;
+  asset_title: string;
+  asset_version_id: string;
+  asset_version_number: number;
+  origin: 'UPLOAD' | 'RENDER' | string;
+  project_id: string | null;
+  idea_id: string | null;
+  task_id: string | null;
+  status: StockItemStatus | string;
+  technical: StockTechnicalFacts;
+  content: StockContentFacts;
+  current_metadata_version_id: string | null;
+  created_by: UserRef;
+  created_at: string;
+  updated_at: string;
+  archived_at: string | null;
+  archived_by: UserRef | null;
+  version: number;
+}
+
+export type StockRightsBlock =
+  | 'SOURCE_NOT_ALLOWED'
+  | 'RIGHTS_NOT_CONFIRMED'
+  | 'ASSET_ARCHIVED'
+  | 'VERSION_NOT_APPROVED'
+  | 'INPUT_SOURCE_NOT_ALLOWED'
+  | 'INPUT_RIGHTS_NOT_CONFIRMED';
+
+export interface StockTimelineEntry {
+  at: string;
+  event: string;
+  by: UserRef | null;
+  ref_id: string | null;
+  params: Record<string, unknown>;
+}
+
+/** What the item earned per currency, from the OK lines of posted imports matched to its submissions. */
+export interface StockItemRoyalty {
+  currency: string;
+  /** Decimal strings with 4 places (never parsed into a float); null when no line carries the column. */
+  gross: string | null;
+  withholding: string | null;
+  net: string | null;
+  units: number;
+  lines: number;
+}
+
+export interface StockItemDetail extends StockItem {
+  /** Read live from the asset library; empty when the clip may be offered. */
+  rights_blocks: Array<StockRightsBlock | string>;
+  timeline: StockTimelineEntry[];
+  /** Null when the reader lacks stock.royalties.read in the item's unit; an empty list when nothing is posted. */
+  royalties: StockItemRoyalty[] | null;
+}
+
+export interface StockMetadataVersion {
+  id: string;
+  business_unit_id: string;
+  item_id: string;
+  version_number: number;
+  title: string;
+  description: string;
+  keywords: string[];
+  categories: Record<string, string | string[]>;
+  content_hash: string;
+  /** PERSON or AGENT: an agent draft is never current until a person saves it as their own version. */
+  author: 'PERSON' | 'AGENT' | string;
+  created_by: UserRef | null;
+  created_by_run_id: string | null;
+  adopted_from_id: string | null;
+  created_at: string;
+  current: boolean;
+}
+
+export type StockCheckKind = 'AUTO' | 'ATTEST' | 'INFO';
+export type StockCheckResult = 'PASS' | 'FAIL' | 'ATTEST_REQUIRED' | 'INFO';
+
+export interface StockChecklistItem {
+  code: string;
+  kind: StockCheckKind | string;
+  result: StockCheckResult | string;
+  message_id: string;
+  message: string;
+  params: Record<string, unknown>;
+}
+
+export interface StockChecklist {
+  platform_key: StockPlatformKey | string;
+  rule_set_version: string;
+  verified_at: string;
+  /** True when the rule set was last checked against the marketplace's rules more than 180 days ago. */
+  rules_stale: boolean;
+  metadata_version_id: string | null;
+  passed: boolean;
+  attestations_required: string[];
+  disclaimer: string;
+  items: StockChecklistItem[];
+}
+
+export interface StockPlatform {
+  platform_key: StockPlatformKey | string;
+  enabled: boolean;
+  /** False while the marketplace's official category list is unverified: it cannot be enabled. */
+  enableable: boolean;
+  rule_set_version: string;
+  verified_at: string;
+  /** The rules were checked against the official pages more than 180 days ago. */
+  stale: boolean;
+  updated_by: UserRef | null;
+  updated_at: string | null;
+}
+
+export const SUBMISSION_STATUSES = [
+  'READY_FOR_APPROVAL',
+  'APPROVED_TO_SUBMIT',
+  'DECLINED',
+  'WITHDRAWN',
+  'SUBMITTED',
+  'UNDER_REVIEW',
+  'ACCEPTED',
+  'REJECTED',
+  'REMOVED',
+] as const;
+export type SubmissionStatus = (typeof SUBMISSION_STATUSES)[number];
+
+export const REJECTION_CODES = [
+  'TECHNICAL_QUALITY',
+  'METADATA',
+  'SIMILAR_CONTENT',
+  'RELEASE_MISSING',
+  'IP_TRADEMARK',
+  'AI_POLICY',
+  'OTHER',
+] as const;
+export type RejectionCode = (typeof REJECTION_CODES)[number];
+
+/** A marketplace submission (DESIGN section 5.6): the package a person asked to send, and where it stands. */
+export interface StockSubmission {
+  id: string;
+  business_unit_id: string;
+  item_id: string;
+  item_title: string;
+  platform_key: StockPlatformKey | string;
+  status: SubmissionStatus | string;
+  metadata_version_id: string;
+  rule_set_version: string;
+  /** `kbt_` + 12 characters + the original extension: the name the file is uploaded under. */
+  package_filename: string;
+  /** The item's release names at the request: what the package CSV carries. */
+  release_names: string[];
+  file_sha256: string;
+  /** What the approver confirms; the API recomputes it from the stored data. */
+  payload_hash: string;
+  requested_by: UserRef;
+  requested_at: string;
+  approved_by: UserRef | null;
+  approved_at: string | null;
+  decline_reason: string | null;
+  submitted_at: string | null;
+  external_asset_id: string | null;
+  rejection_code: RejectionCode | string | null;
+  status_note: string | null;
+  /** Accepted, and the rights gate refuses the clip now: take it down at the marketplace. */
+  needs_takedown: boolean;
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+export interface StockSubmittedMetadata {
+  version_number: number;
+  title: string;
+  description: string;
+  keywords: string[];
+  categories: string[];
+}
+
+export interface StockSubmissionTransition {
+  from_status: SubmissionStatus | string | null;
+  to_status: SubmissionStatus | string;
+  by: UserRef;
+  note: string | null;
+  at: string;
+}
+
+export interface StockSubmissionDetail extends StockSubmission {
+  /** The attestation codes the requester checked. */
+  attestations: Record<string, boolean>;
+  /** The checklist as it was at the request. */
+  checklist: { platform_key: string; rule_set_version: string; passed: boolean; items: StockChecklistItem[] };
+  /** What the rights gate refuses now; empty when it passes. */
+  rights_blocks: Array<StockRightsBlock | string>;
+  metadata: StockSubmittedMetadata;
+  transitions: StockSubmissionTransition[];
+}
+
+/** A 5-minute signed `attachment` URL for the package file. */
+export interface StockPackageFile {
+  url: string;
+  filename: string;
+  expires_at: string;
+  expires_in_seconds: number;
+}
+
+// Royalties and reports (DESIGN sections 5.8 and 5.9; api/openapi.v1.json Royalty* and StockReport* schemas).
+
+export const ROYALTY_FIELDS = [
+  'period_date',
+  'external_asset_id',
+  'filename',
+  'gross_amount',
+  'withholding_amount',
+  'net_amount',
+  'currency',
+  'units',
+  'transaction_ref',
+  'license_type',
+  'title',
+] as const;
+export type RoyaltyField = (typeof ROYALTY_FIELDS)[number];
+
+export const ROYALTY_CURRENCIES = ['USD', 'EUR', 'GBP', 'IDR', 'AUD', 'CAD', 'JPY', 'SGD'] as const;
+export type RoyaltyCurrency = (typeof ROYALTY_CURRENCIES)[number];
+
+export const ROYALTY_DATE_FORMATS = ['YYYY-MM-DD', 'MM/DD/YYYY', 'DD/MM/YYYY', 'YYYY-MM'] as const;
+export type RoyaltyDateFormat = (typeof ROYALTY_DATE_FORMATS)[number];
+
+export const ROYALTY_DELIMITERS = [',', ';', '\t'] as const;
+export type RoyaltyDelimiter = (typeof ROYALTY_DELIMITERS)[number];
+
+export const IMPORT_STATUSES = ['PREVIEW', 'PENDING_APPROVAL', 'POSTED', 'VOIDED', 'DISCARDED'] as const;
+export type ImportStatus = (typeof IMPORT_STATUSES)[number];
+
+export const PARSE_STATUSES = ['OK', 'ERROR', 'DUPLICATE', 'SKIPPED'] as const;
+export type ParseStatus = (typeof PARSE_STATUSES)[number];
+
+export type MatchStatus = 'MATCHED' | 'UNMATCHED' | 'MANUAL';
+
+/** A versioned column mapping of one marketplace's report; the column names are untrusted header text. */
+export interface RoyaltyMapping {
+  id: string;
+  business_unit_id: string;
+  platform_key: StockPlatformKey | string;
+  name: string;
+  version_number: number;
+  columns: Partial<Record<RoyaltyField, string>>;
+  fixed_currency: string | null;
+  date_format: RoyaltyDateFormat | string;
+  decimal_separator: '.' | ',' | string;
+  delimiter: RoyaltyDelimiter | string;
+  created_by: UserRef;
+  created_at: string;
+}
+
+export interface RoyaltyTotal {
+  currency: string;
+  gross: string | null;
+  withholding: string | null;
+  net: string | null;
+}
+
+export interface RoyaltyImport {
+  id: string;
+  business_unit_id: string;
+  platform_key: StockPlatformKey | string;
+  kind: 'CSV' | 'MANUAL';
+  mapping: { id: string; name: string; version_number: number } | null;
+  file_sha256: string | null;
+  original_filename: string | null;
+  status: ImportStatus | string;
+  line_counts: Record<ParseStatus, number>;
+  /** Set when posting is requested: what `approval_hash` seals, per currency. */
+  totals: RoyaltyTotal[] | null;
+  approval_hash: string | null;
+  created_by: UserRef;
+  created_at: string;
+  requested_by: UserRef | null;
+  requested_at: string | null;
+  approved_by: UserRef | null;
+  approved_at: string | null;
+  rejected_by: UserRef | null;
+  rejected_at: string | null;
+  rejection_note: string | null;
+  voided_by: UserRef | null;
+  voided_at: string | null;
+  void_reason: string | null;
+  discarded_by: UserRef | null;
+  discarded_at: string | null;
+  updated_at: string;
+  version: number;
+  /**
+   * Only on one POSTED import read on its own (null in lists and other statuses): per later posted import, its
+   * lines flagged DUPLICATE only because of this import's lines — after a void they count nowhere.
+   */
+  dependent_duplicates: RoyaltyDependentDuplicates[] | null;
+  /**
+   * Only on one PREVIEW or PENDING_APPROVAL import read on its own (null elsewhere): its OK lines whose clip, day
+   * and currency already have posted royalty with other amounts — maybe the same sales reported twice.
+   */
+  overlapping_lines: number | null;
+}
+
+export interface RoyaltyDependentDuplicates {
+  import_id: string;
+  original_filename: string | null;
+  lines: number;
+}
+
+export interface RoyaltyLine {
+  id: string;
+  import_id: string;
+  row_number: number;
+  period_date: string | null;
+  external_asset_id: string | null;
+  filename: string | null;
+  gross_amount: string | null;
+  withholding_amount: string | null;
+  net_amount: string | null;
+  currency: string | null;
+  units: number | null;
+  transaction_ref: string | null;
+  license_type: string | null;
+  title: string | null;
+  parse_status: ParseStatus | string;
+  error_code: string | null;
+  match_status: MatchStatus | string | null;
+  submission_id: string | null;
+}
+
+export const REPORT_GROUPS = ['month', 'platform', 'item', 'category'] as const;
+export type ReportGroup = (typeof REPORT_GROUPS)[number];
+
+export interface StockReportRow {
+  /** Item id, marketplace key, category or YYYY-MM; "" for an item without a category; null for unmatched lines. */
+  key: string | null;
+  label: string;
+  currency: string;
+  gross: string | null;
+  withholding: string | null;
+  net: string | null;
+  units: number;
+  lines: number;
+}
+
+export interface StockReport {
+  business_unit_id: string;
+  group_by: ReportGroup;
+  from: string;
+  to: string;
+  rows: StockReportRow[];
+}

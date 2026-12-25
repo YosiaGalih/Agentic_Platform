@@ -1,0 +1,3 @@
+"Sale Date","Content ID","Title","License Type","Units","Gross Revenue","Royalty","Currency"
+"{{DATE}}","{{ASSET}}","Bar warna SMPTE","Standard","2","10.00","3.30","USD"
+"{{DATE}}","{{ASSET}}-X","Klip lain","Standard","1","5.00","1.65","USD"

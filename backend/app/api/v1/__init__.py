@@ -15,6 +15,12 @@ from app.api.v1 import (
     notifications,
     office,
     sessions,
+    stock_ideas,
+    stock_items,
+    stock_platforms,
+    stock_reports,
+    stock_royalties,
+    stock_submissions,
     tasks,
     users,
 )
@@ -35,6 +41,12 @@ for module in (
     assets,
     creative_projects,
     deliveries,
+    stock_ideas,
+    stock_items,
+    stock_platforms,
+    stock_submissions,
+    stock_royalties,
+    stock_reports,
 ):
     api_router.include_router(module.router)
 

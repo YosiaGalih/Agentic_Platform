@@ -51,6 +51,12 @@ tool ffmpeg -nostdin -y -framerate 30 -f h264 -i switch.h264 -c copy \
     -fflags +bitexact -map_metadata -1 -movflags +faststart \
     clip_size_switch.mp4
 rm "$out/switch_160x120.h264" "$out/switch_320x240.h264" "$out/switch.h264"
+# 6 s at 1920x1080 and 10 fps, H.264, no audio: the smallest clip that meets the Adobe Stock video rules
+# (duration 5-60 s, H.264, at least 1920x1080). smptebars compresses to almost nothing.
+tool ffmpeg -nostdin -y -f lavfi -i "smptebars=size=1920x1080:rate=10:duration=6" \
+    -c:v libx264 -preset medium -crf 40 -pix_fmt yuv420p -threads 1 \
+    -fflags +bitexact -flags:v +bitexact -map_metadata -1 -movflags +faststart \
+    clip_stock_1080p.mp4
 # A 64x48 PNG.
 tool ffmpeg -nostdin -y -f lavfi -i "testsrc2=size=64x48:rate=1" -frames:v 1 \
     -fflags +bitexact -flags:v +bitexact -map_metadata -1 \
@@ -81,7 +87,7 @@ tool ffmpeg -nostdin -y -f lavfi -i "sine=frequency=330:sample_rate=44100:durati
     -fflags +bitexact -flags:a +bitexact -map_metadata -1 \
     music.mp3
 
-for file in clip_a.mp4 clip_b.mp4 clip_rotated.mp4 clip_size_switch.mp4 photo.png photo_rotated.jpg music.mp3; do
+for file in clip_a.mp4 clip_b.mp4 clip_rotated.mp4 clip_size_switch.mp4 clip_stock_1080p.mp4 photo.png photo_rotated.jpg music.mp3; do
     printf '%s\t%s bytes\t' "$file" "$(wc -c < "$out/$file" | tr -d ' ')"
     tool ffprobe -show_entries stream=codec_name,width,height:stream_side_data=rotation:format=duration \
         -of compact=p=0:nk=1 "$file" | tr '\n' ' '

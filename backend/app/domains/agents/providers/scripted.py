@@ -6,6 +6,7 @@ nobody mistakes them for model output.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -19,6 +20,12 @@ _MIN_SCENE_SECONDS = Decimal("0.5")
 _MAX_SCENES = 30
 _MESSAGE_WORDS = ("pesan", "klien", "client", "message", "pelanggan", "customer")
 _PUBLISH_WORDS = ("posting", "publish", "publikasi", "instagram", "tiktok", "sosial", "social")
+_IDEA_WORDS = frozenset({"ide", "idea", "ideas", "konsep"})  # whole words: "video" holds the letters of "ide"
+_WORDS = re.compile(r"[^\W_]+")  # letters and digits: no comma, formula sign or invisible character
+_STOCK_TITLE_MAX = 70  # Adobe Stock's title limit
+_STOCK_DESCRIPTION_MAX = 150  # Shutterstock's description limit
+_STOCK_KEYWORDS = (7, 30)  # within both marketplaces' keyword ranges
+_FILLER_KEYWORDS = ("stock video", "footage", "klip", "rekaman", "visual", "hd", "video")
 
 
 class ScriptedProvider:
@@ -45,6 +52,7 @@ class ScriptedProvider:
         # Like a model, it can only call the tools it was offered (``tools.offered_tools``).
         offered = {tool.get("name") for tool in request.tools}
         proposals.extend(p for p in _creative(request.snapshot, title) if p.name in offered)
+        proposals.extend(p for p in _stock(request.snapshot, title) if p.name in offered)
         if any(word in haystack for word in _BRIEF_WORDS):
             proposals.append(
                 ToolProposal(
@@ -179,3 +187,64 @@ def _storyboard(brief: Mapping[str, Any], catalog: Sequence[Any]) -> dict[str, A
     if not scenes:
         return None
     return {"profile": brief.get("profile"), "scenes": scenes, "music": music}
+
+
+def _words(text: object) -> list[str]:
+    return _WORDS.findall(text) if isinstance(text, str) else []
+
+
+def _cut(words: Sequence[str], limit: int) -> str:
+    """The words, as many as fit in ``limit`` characters."""
+    kept = ""
+    for word in words:
+        candidate = f"{kept} {word}" if kept else word
+        if len(candidate) > limit:
+            break
+        kept = candidate
+    return kept
+
+
+def _stock(snapshot: Mapping[str, Any], title: str) -> list[ToolProposal]:
+    """For stock work: a metadata draft for the task's item, made from the words of its note (else its idea,
+    else the task), within every marketplace's limits; without an item, an idea when the task asks for one."""
+    if snapshot.get("stock_unit") is not True:
+        return []
+    item = snapshot.get("stock_item")
+    if not isinstance(item, Mapping):
+        task: Mapping[str, Any] = snapshot.get("task") or {}
+        asked = _words(f"{task.get('title') or ''} {task.get('description') or ''}")
+        if not _IDEA_WORDS & {word.lower() for word in asked}:
+            return []
+        subject = _cut([word for word in _words(title) if word.lower() not in _IDEA_WORDS], 100) or "Klip"
+        return [
+            ToolProposal(
+                "create_stock_idea_draft",
+                {
+                    "title": f"Ide: {subject}",
+                    "concept": f"Klip stock untuk: {subject}",
+                    "shot_notes": None,
+                    "keywords_seed": list(dict.fromkeys(w.lower() for w in _words(title)))[:20],
+                    "target_platforms": ["adobe_stock"],
+                    "priority": "MEDIUM",
+                    "rationale": "Simulasi provider scripted (bukan Claude), tanpa data pasar.",
+                },
+            )
+        ]
+    found = item.get("idea")
+    idea: Mapping[str, Any] = found if isinstance(found, Mapping) else {}
+    source = _words(item.get("content_note")) or _words(idea.get("title")) or _words(title) or ["Klip"]
+    detail = _words(item.get("content_note")) or _words(idea.get("concept")) or source
+    keywords = list(dict.fromkeys(word.lower() for word in [*source, *detail] if len(word) >= 3))
+    keywords += [word for word in _FILLER_KEYWORDS if word not in keywords]
+    low, high = _STOCK_KEYWORDS
+    return [
+        ToolProposal(
+            "draft_stock_metadata",
+            {
+                "title": _cut(source, _STOCK_TITLE_MAX),
+                "description": _cut(detail, _STOCK_DESCRIPTION_MAX),
+                "keywords": keywords[: max(low, min(high, len(keywords)))],
+                "categories": {"adobe_stock": [], "shutterstock": []},
+            },
+        )
+    ]

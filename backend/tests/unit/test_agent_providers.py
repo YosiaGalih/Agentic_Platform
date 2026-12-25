@@ -430,3 +430,74 @@ async def test_scripted_provider_storyboards_the_catalog_after_the_brief_is_appr
     # Nothing it could use: no storyboard, and no proposal that would only fail.
     silent = await provider.plan(_request(snapshot=_creative_snapshot(brief, [_asset(1, "AUDIO", "60")])))
     assert not [p for p in silent.proposals if p.name in CREATIVE]
+
+
+STOCK = ("create_stock_idea_draft", "draft_stock_metadata")
+
+
+def _stock_snapshot(
+    item: dict[str, Any] | None, *, stock_unit: bool = True, title: str = "Klip barista untuk Adobe Stock"
+) -> dict[str, Any]:
+    return {
+        "task": {"title": title, "description": "Siapkan metadata."},
+        "business_unit": {"code": "STOCK_VIDEO"},
+        "stock_unit": stock_unit,
+        "stock_item": item,
+    }
+
+
+async def test_scripted_provider_drafts_stock_metadata_from_what_the_item_says() -> None:
+    from datetime import UTC, datetime
+
+    provider = ScriptedProvider()
+    item = {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "content_note": "  -Barista, menuang susu\nke gelas kaca berisi espresso; latte art!  ",
+        "idea": {"title": "Latte art pagi", "concept": "Tangan barista.", "shot_notes": None},
+    }
+    response = await provider.plan(_request(snapshot=_stock_snapshot(item)))
+    assert [p.name for p in response.proposals if p.name in STOCK] == ["draft_stock_metadata"]
+    [proposal] = [p for p in response.proposals if p.name in STOCK]
+    args = TOOLS["draft_stock_metadata"].validate_args(proposal.input, datetime.now(UTC))
+    meta = args.model_dump(mode="json")
+    assert meta["title"] == "Barista menuang susu ke gelas kaca berisi espresso latte art"
+    assert len(meta["title"]) <= 70  # Adobe Stock's limit
+    assert len(meta["description"]) <= 150  # Shutterstock's limit
+    assert 7 <= len(meta["keywords"]) <= 49  # within both marketplaces' ranges
+    assert meta["keywords"][:3] == ["barista", "menuang", "susu"]
+    assert meta["categories"] == {"adobe_stock": [], "shutterstock": []}  # it knows no category list
+    # Without a note it describes the item from its idea, then from the task.
+    for fallback, title in (
+        ({"idea": item["idea"]}, "Latte art pagi"),
+        ({}, "Klip barista untuk Adobe Stock"),
+    ):
+        response = await provider.plan(_request(snapshot=_stock_snapshot({"id": item["id"], **fallback})))
+        [proposal] = [p for p in response.proposals if p.name in STOCK]
+        assert TOOLS[proposal.name].validate_args(proposal.input, datetime.now(UTC)).title == title
+
+
+async def test_scripted_provider_proposes_a_stock_idea_without_an_item() -> None:
+    from datetime import UTC, datetime
+
+    provider = ScriptedProvider()
+    asked = _stock_snapshot(None, title="Ide klip barista untuk Adobe Stock")
+    response = await provider.plan(_request(snapshot=asked))
+    [proposal] = [p for p in response.proposals if p.name in STOCK]
+    assert proposal.name == "create_stock_idea_draft"
+    idea = TOOLS[proposal.name].validate_args(proposal.input, datetime.now(UTC))
+    assert idea.title == "Ide: klip barista untuk Adobe Stock"
+    assert "bukan Claude" in idea.rationale
+    # Not stock work (or the requester may not draft there): no stock proposal at all.
+    other = await provider.plan(_request(snapshot={**asked, "stock_unit": False}))
+    assert not [p for p in other.proposals if p.name in STOCK]
+
+
+async def test_scripted_provider_proposes_a_stock_idea_only_when_the_task_asks_for_one() -> None:
+    provider = ScriptedProvider()
+    # "video" holds the letters of "ide" and "ideal" starts with them: only the whole word counts.
+    for title in ("Rapikan arsip footage", "Video barista untuk Adobe Stock", "Klip ideal untuk arsip"):
+        response = await provider.plan(_request(snapshot=_stock_snapshot(None, title=title)))
+        assert not [p for p in response.proposals if p.name in STOCK], title
+    for title in ("Ide klip musim hujan", "Cari konsep klip barista", "New stock idea: rain"):
+        response = await provider.plan(_request(snapshot=_stock_snapshot(None, title=title)))
+        assert [p.name for p in response.proposals if p.name in STOCK] == ["create_stock_idea_draft"], title

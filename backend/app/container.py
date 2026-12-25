@@ -33,6 +33,14 @@ from app.domains.identity.login import LoginService
 from app.domains.identity.oidc import OidcClient
 from app.domains.identity.sessions import SessionPolicy, SessionService
 from app.domains.office.overview import OfficeOverviewService
+from app.domains.stock.ideas import IdeaService
+from app.domains.stock.items import StockItemService
+from app.domains.stock.metadata import MetadataService
+from app.domains.stock.package import PackageService
+from app.domains.stock.platforms import PlatformService
+from app.domains.stock.reports import ReportService
+from app.domains.stock.royalties.service import RoyaltyService
+from app.domains.stock.submissions import SubmissionService
 from app.domains.tasks.service import TaskService
 from app.infrastructure.db import Database
 from app.infrastructure.storage import ObjectStorage
@@ -71,6 +79,14 @@ class Services:
     creative_review: ReviewService
     deliveries: DeliveryService
     delivery_redeem: RedeemService
+    stock_ideas: IdeaService
+    stock_items: StockItemService
+    stock_metadata: MetadataService
+    stock_platforms: PlatformService
+    stock_submissions: SubmissionService
+    stock_packages: PackageService
+    stock_royalties: RoyaltyService
+    stock_reports: ReportService
 
     @classmethod
     def build(
@@ -117,6 +133,7 @@ class Services:
             authorizer=authorizer, storage=storage, clock=clock, settings=settings, limiter=limiter
         )
         asset_library = AssetLibrary(authorizer=authorizer, clock=clock, media_urls=media_urls)
+        stock_items = StockItemService(authorizer=authorizer, clock=clock)
         return cls(
             settings=settings,
             clock=clock,
@@ -179,6 +196,18 @@ class Services:
                 clock=clock,
                 settings=settings,
             ),
+            stock_ideas=IdeaService(authorizer=authorizer, clock=clock),
+            stock_items=stock_items,
+            stock_metadata=MetadataService(authorizer=authorizer, clock=clock, items=stock_items),
+            stock_platforms=PlatformService(authorizer=authorizer, clock=clock),
+            stock_submissions=SubmissionService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            stock_packages=PackageService(authorizer=authorizer, clock=clock, media_urls=media_urls),
+            stock_royalties=RoyaltyService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            stock_reports=ReportService(authorizer=authorizer),
         )
 
     async def aclose(self) -> None:

@@ -61,3 +61,41 @@ hanya akan menambah kanal injection kedua. Tinjauan ini diulang bila ada tool ba
 - (+) Proyek ditentukan server dari task, bukan oleh model; render, review, dan delivery tidak tersedia untuk
   agent.
 - (−) Model tidak melihat hasil draf yang ditolak validasi bisnis; run gagal dan orang menyusun ulang.
+
+## Addendum #2 — tool stock Phase 3 (2026-12-20)
+- Status: Accepted (Phase 3). Terkait: `docs/phase-3/DESIGN.md` §10, §18 #3 dan #9; IMPLEMENTATION_PLAN Task 13;
+  `backend/app/domains/stock/drafts.py`; ADR-016.
+
+**Keputusan: tetap satu panggilan model per run, tanpa loop observasi.** Tool Phase 3 hanya menyusun draf:
+`create_stock_idea_draft` (ide `PROPOSED`, `source = AGENT`) dan `draft_stock_metadata` (versi metadata draf yang
+tidak pernah menjadi `current`). Tidak ada tool stock yang membutuhkan hasil tool lain dalam run yang sama. Riset
+pasar tanpa sumber data juga tidak mendapat manfaat dari loop; ia hanya menambah kanal injection.
+
+**Yang dilihat model.** Snapshot run (dibekukan di `input_snapshot`) memuat item stock **hanya bila tepat satu**
+item `ACTIVE` di unit run terhubung ke task (`stock_items.task_id`); nol atau lebih dari satu → tidak ada item, dan
+`draft_stock_metadata` tidak ditawarkan. Item ditentukan server, bukan model; argumen tool tidak punya `item_id`
+atau unit (`extra="forbid"`). Isinya: fakta teknis, fakta konten (tanpa nama release, hanya jumlahnya; tanpa
+nama tool AI, hanya `ai_generated`), `content_note`, ide terkait, metadata manusia terakhir, serta batas dan
+kategori marketplace aktif. Semua di blok `<stock_item source="user" trust="untrusted">` yang di-escape.
+Panduan "Stock video" di system prompt (`orchestrator.v3`) hanya ada bersama tool stock.
+
+**Penawaran tool.** Tool stock ditawarkan hanya bila unit run berkode `STOCK_VIDEO` dan peminta memegang
+`stock.edit` di sana; `draft_stock_metadata` juga butuh `stock.read` dan item di snapshot. Seperti addendum
+pertama, ini mempersempit yang dilihat model dan **tidak mengotorisasi apa pun**: planner dan executor memeriksa
+ulang setiap usulan, dan role DB `kbt_agent_worker` hanya bisa `INSERT` ide `PROPOSED` dan versi metadata atas nama
+run (tidak bisa menulis pengajuan, royalti, atau versi atas nama user).
+
+**Validasi.** Argumen dicek dengan aturan teks stock (`stock/text.py`: tanpa karakter tak terlihat/bidi, tanpa
+awalan formula, tanpa koma di kata kunci) dan batas marketplace. Argumen tak valid ditolak saat rencana dibuat
+(langkah `DENIED`, run `FAILED` dengan `invalid_arguments:<kode>`), bukan dipotong. Aturan bisnis yang berubah
+antara rencana dan eksekusi (item diarsipkan, task dilepas) menggagalkan langkah (`business_rule:<kode>`).
+Penomoran versi metadata memakai advisory lock transaksi yang sama untuk draf agent dan simpanan manusia.
+
+**Tidak menjadi tool agent:** `request_stock_submission_approval`, unduh paket, pencatatan status marketplace,
+impor/posting royalti. Pengajuan dan keuangan tetap keputusan manusia (ADR-016, ADR-017).
+
+**Konsekuensi tambahan:**
+- (+) Agent tidak bisa memilih item atau unit di luar yang ditentukan server (`target_platforms` ide hanya usulan
+  dalam draf); tidak ada jalur dari model ke marketplace atau ke angka keuangan.
+- (−) Model tidak melihat isi video (tanpa vision); kualitas draf bergantung pada `content_note` manusia.
+- (−) Task yang terhubung ke beberapa item tidak mendapat draf metadata sampai hanya satu item yang aktif.

@@ -29,8 +29,8 @@ describe('NAV_MODULES', () => {
     ]);
   });
 
-  it('marks Office, Settings and the Phase 1 and 2 modules as live and tags the rest with their phase', () => {
-    expect(CURRENT_PHASE).toBe(2);
+  it('marks Office, Settings and the Phase 1 to 3 modules as live and tags the rest with their phase', () => {
+    expect(CURRENT_PHASE).toBe(3);
     const phases = Object.fromEntries(NAV_MODULES.map((module) => [module.key, module.phase]));
     expect(phases).toEqual({
       office: 0,
@@ -53,10 +53,12 @@ describe('NAV_MODULES', () => {
       'office',
       'agents',
       'creative',
+      'stock',
       'assets',
       'approvals',
       'settings',
     ]);
+    expect(NAV_MODULES.find((module) => module.key === 'stock')?.href).toBe('/stock');
     expect(NAV_MODULES.find((module) => module.key === 'agents')?.href).toBe('/agents');
     expect(NAV_MODULES.find((module) => module.key === 'approvals')?.href).toBe('/approvals');
     expect(NAV_MODULES.find((module) => module.key === 'assets')?.href).toBe('/assets');
@@ -149,6 +151,37 @@ describe('navigationFor', () => {
     // Only unit entries count: /me lists the unit permissions of a global grant under every unit.
     const globalOnly = makeMe({ global_permissions: ['agents.read', 'approvals.read'], business_units: [] });
     expect(hrefs(globalOnly)).toEqual({ agents: 'locked', approvals: 'locked' });
+  });
+
+  it('links the Stock module only for holders of stock.read or stock.royalties.read in a STOCK_VIDEO unit', () => {
+    const stock = (me: Me | null) => {
+      const entry = navigationFor(me).find((module) => module.key === 'stock');
+      return entry?.locked ? 'locked' : { href: entry?.href, children: (entry?.children ?? []).map((child) => child.href) };
+    };
+    const operator = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['stock.read', 'stock.edit'])] });
+    expect(stock(operator)).toEqual({ href: '/stock', children: ['/stock/ideas', '/stock/items'] });
+    // Finance reads royalties only: the module opens with the royalty and report links, not the catalogue.
+    const finance = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['stock.royalties.read', 'stock.royalties.approve'])] });
+    expect(stock(finance)).toEqual({ href: '/stock', children: ['/stock/royalties', '/stock/reports'] });
+    const both = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['stock.read', 'stock.royalties.read'])] });
+    expect(stock(both)).toEqual({ href: '/stock', children: ['/stock/ideas', '/stock/items', '/stock/royalties', '/stock/reports'] });
+    // A Creative Operator holds no stock permission.
+    const creative = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['creative.read', 'assets.read'])] });
+    expect(stock(creative)).toBe('locked');
+    // Stock data lives only in STOCK_VIDEO units: a stock role granted in another unit opens nothing.
+    const elsewhere = makeMe({ global_permissions: [], business_units: [unit(BU.client, ['stock.read', 'stock.royalties.read'])] });
+    expect(stock(elsewhere)).toBe('locked');
+    expect(stock(makeMe({ global_permissions: ['stock.read'], business_units: [] }))).toBe('locked');
+    expect(stock(null)).toBe('locked');
+  });
+
+  it('lists the marketplace settings only for stock.platforms.manage in a STOCK_VIDEO unit', () => {
+    const owner = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['stock.read', 'stock.platforms.manage'])] });
+    expect(childHrefs(owner)).toContain('/settings/stock-platforms');
+    const operator = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['stock.read', 'stock.edit'])] });
+    expect(childHrefs(operator)).not.toContain('/settings/stock-platforms');
+    const elsewhere = makeMe({ global_permissions: [], business_units: [unit(BU.client, ['stock.platforms.manage'])] });
+    expect(childHrefs(elsewhere)).not.toContain('/settings/stock-platforms');
   });
 
   it('does not mutate the module definitions', () => {
