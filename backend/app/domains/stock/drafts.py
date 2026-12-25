@@ -177,7 +177,7 @@ async def _item_context(session: AsyncSession, item: StockItem) -> dict[str, Any
             "shot_notes": _text(idea.shot_notes, ideas.SHOT_NOTES_MAX),
         },
         "latest_human_metadata": None if meta is None else _metadata(meta),
-        "platforms": [_platform(key) for key in PlatformKey if key in enabled],
+        "platforms": [platform_context(key) for key in PlatformKey if key in enabled],
     }
 
 
@@ -200,7 +200,7 @@ def _metadata(meta: StockMetadataVersion) -> dict[str, Any]:
     }
 
 
-def _platform(key: PlatformKey) -> dict[str, Any]:
+def platform_context(key: PlatformKey) -> dict[str, Any]:
     rules = RULE_SETS[key]
     return {
         "key": key.value,

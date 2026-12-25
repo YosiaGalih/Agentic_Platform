@@ -27,6 +27,7 @@ from tests.support.agents import (
     start_run,
 )
 from tests.support.creative import Member, member
+from tests.support.eval_shapes import cases_unlike
 from tests.support.royalties import COLUMNS, accepted, create_mapping, csv_file, posted
 from tests.support.stock import AGENT_IDEA, create_idea, linked_item
 from tests.support.stock_submissions import enable
@@ -111,7 +112,9 @@ async def test_the_idea_context_holds_thirty_titles_and_five_sellers_at_most(
     provider = FakeProvider(plan(SUBTASK))
     run_id, _ = await run_task(harness, operator, task["id"], provider)
 
-    context = (await snapshot_of(admin_db, run_id))["stock_idea_context"]
+    snapshot = await snapshot_of(admin_db, run_id)
+    assert [*cases_unlike(snapshot, "stock_idea"), *cases_unlike(snapshot, "umum")] == []
+    context = snapshot["stock_idea_context"]
     assert set(context) == {"platforms", "recent_titles", "best_sellers"}
     assert context["platforms"] == ["adobe_stock"]
     assert context["recent_titles"] == [f"Ide nomor {index}" for index in range(31, 1, -1)]

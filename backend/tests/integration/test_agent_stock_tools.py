@@ -27,6 +27,7 @@ from tests.support.agents import (
     start_run,
 )
 from tests.support.creative import Member, member
+from tests.support.eval_shapes import cases_unlike
 from tests.support.stock import (
     AGENT_IDEA,
     AGENT_METADATA,
@@ -121,6 +122,7 @@ async def test_a_task_with_its_item_is_shown_the_item_without_release_names(
 
     assert offered(provider) >= STOCK_TOOLS
     snapshot = await snapshot_of(admin_db, run_id)
+    assert cases_unlike(snapshot, "stock_metadata") == []
     assert snapshot["stock_unit"] is True
     shown = snapshot["stock_item"]
     assert shown["id"] == item["id"]

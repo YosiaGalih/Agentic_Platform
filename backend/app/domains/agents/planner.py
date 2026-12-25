@@ -9,8 +9,8 @@ business rules, and the *requester's* permissions decide. Any denied proposal re
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -105,6 +105,35 @@ def evaluate(
         return Evaluation(name, tool, normalized, PolicyDecision.DENY, f"business_rule:{violation}", None)
     decision = PolicyDecision.REQUIRES_APPROVAL if tool.requires_approval else PolicyDecision.ALLOW
     return Evaluation(name, tool, normalized, decision, None, tool.summarize(args))
+
+
+def evaluate_plan(
+    proposals: Sequence[ToolProposal],
+    *,
+    spec: AgentSpec,
+    actor: Actor | None,
+    business_unit_id: uuid.UUID,
+    now: datetime,
+    snapshot: Mapping[str, Any],
+) -> list[Evaluation]:
+    """Every proposal of one plan checked, those past the agent's limit refused. An evaluation of the agent
+    (``evals/``) judges its answers with this same function."""
+    evaluations = []
+    for index, proposal in enumerate(proposals[:MAX_RECORDED_STEPS], start=1):
+        evaluation = evaluate(
+            proposal,
+            spec=spec,
+            actor=actor,
+            business_unit_id=business_unit_id,
+            now=now,
+            snapshot=snapshot,
+        )
+        if index > spec.max_tool_calls:
+            evaluation = replace(
+                evaluation, decision=PolicyDecision.DENY, reason="tool_call_limit_exceeded", summary=None
+            )
+        evaluations.append(evaluation)
+    return evaluations
 
 
 class Planner:
@@ -361,26 +390,14 @@ class Planner:
     ) -> None:
         session = uow.session
         actor = await requester_actor(session, run)
-        evaluations = []
-        for index, proposal in enumerate(response.proposals[:MAX_RECORDED_STEPS], start=1):
-            evaluation = evaluate(
-                proposal,
-                spec=spec,
-                actor=actor,
-                business_unit_id=run.business_unit_id,
-                now=now,
-                snapshot=run.input_snapshot,
-            )
-            if index > spec.max_tool_calls:
-                evaluation = Evaluation(
-                    evaluation.tool_name,
-                    evaluation.tool,
-                    evaluation.input,
-                    PolicyDecision.DENY,
-                    "tool_call_limit_exceeded",
-                    None,
-                )
-            evaluations.append(evaluation)
+        evaluations = evaluate_plan(
+            response.proposals,
+            spec=spec,
+            actor=actor,
+            business_unit_id=run.business_unit_id,
+            now=now,
+            snapshot=run.input_snapshot,
+        )
         too_many = len(response.proposals) > spec.max_tool_calls
         rejected = too_many or any(e.decision is PolicyDecision.DENY for e in evaluations)
         plan_only = run.mode == RunMode.PLAN_ONLY.value

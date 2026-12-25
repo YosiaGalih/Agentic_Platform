@@ -433,6 +433,8 @@ async def test_scripted_provider_storyboards_the_catalog_after_the_brief_is_appr
 
 
 STOCK = ("create_stock_idea_draft", "draft_stock_metadata")
+STOCK_OFFER = ("create_subtask_draft", "create_stock_idea_draft")
+KOPI_OFFER = ("create_subtask_draft", "request_hpp_preview", "draft_kopi_daily_summary")
 
 
 def _stock_snapshot(
@@ -595,3 +597,109 @@ async def test_scripted_provider_drafts_a_project_update_with_placeholders_only(
     # A requester who may not draft for clients is offered neither tool: nothing is proposed.
     plain = await provider.plan(_offering(snapshot, ("create_subtask_draft",)))
     assert not [p for p in plain.proposals if p.name in CLIENT or p.name == "send_client_message"]
+
+
+# ---------------------------------------------------------------------- the simulator reads what is asked
+@pytest.mark.parametrize(
+    ("title", "automation_max", "ideas"),
+    [
+        ("Ide klip barista", None, 1),
+        ("3 ide klip barista", None, 3),
+        ("Dua ide klip barista", None, 2),
+        ("Ide klip barista", 3, 3),
+        ("Satu ide klip barista", 3, 1),
+        ("9 ide klip barista", 3, 3),
+        ("9 ide klip barista", None, 5),
+        ("0 ide klip barista", None, 1),
+    ],
+)
+async def test_scripted_provider_proposes_as_many_ideas_as_asked(
+    title: str, automation_max: int | None, ideas: int
+) -> None:
+    snapshot = _stock_snapshot(None, title=title)
+    if automation_max is not None:
+        snapshot["automation"] = {"key": "k", "tools": [], "max_proposals": automation_max}
+    response = await ScriptedProvider().plan(_offering(snapshot, STOCK_OFFER))
+    titles = [p.input["title"] for p in response.proposals if p.name == "create_stock_idea_draft"]
+    assert len(titles) == len(set(titles)) == ideas
+
+
+@pytest.mark.parametrize(
+    ("title", "kind"),
+    [
+        ("Kabari klien soal proyek", "PROJECT_UPDATE"),
+        ("Pengingat tagihan pelunasan", "INVOICE_REMINDER"),
+        ("Pengantar preview video pertama", "PREVIEW_COVER"),
+    ],
+)
+async def test_scripted_provider_picks_the_kind_of_message_asked_for(title: str, kind: str) -> None:
+    from datetime import UTC, datetime
+
+    project = {"code": "PRJ", "title": "Video", "scope": None, "delivery_due": "2027-01-31", "videos": []}
+    snapshot = _client_snapshot(project, title=title)
+    response = await ScriptedProvider().plan(_offering(snapshot, CLIENT_OFFER))
+    [proposal] = [p for p in response.proposals if p.name == "draft_client_message"]
+    assert TOOLS[proposal.name].validate_args(proposal.input, datetime.now(UTC)).kind == kind
+
+
+def _kopi_menu(title: str, description: str | None = None) -> dict[str, Any]:
+    return {
+        "task": {"title": title, "description": description},
+        "business_unit": {"code": "KOPI_RETAIL"},
+        "kopi_unit": True,
+        "kopi_catalog": {
+            "business_date": "2026-12-24",
+            "products": [
+                {"code": "KOPI_SUSU", "name": "Kopi Susu", "kind": "RACIK", "groups": [], "options": []},
+                {"code": "AMERICANO", "name": "Americano", "kind": "RACIK", "groups": [], "options": []},
+            ],
+            "items": [{"code": "BIJI", "name": "Biji Kopi"}, {"code": "SUSU", "name": "Susu UHT"}],
+            "channels": [],
+            "truncated": False,
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("Hitung HPP hari ini", {"product_code": "KOPI_SUSU", "cost_changes": [], "new_price": None}),
+        ("HPP americano", {"product_code": "AMERICANO", "cost_changes": [], "new_price": None}),
+        (
+            "HPP Americano bila Biji Kopi naik 10 persen dan Susu UHT turun 5%",
+            {
+                "product_code": "AMERICANO",
+                "cost_changes": [{"item_code": "BIJI", "percent": 10}, {"item_code": "SUSU", "percent": -5}],
+                "new_price": None,
+            },
+        ),
+        (
+            "Kopi Susu dengan harga jual baru 22000",
+            {"product_code": "KOPI_SUSU", "cost_changes": [], "new_price": 22000},
+        ),
+    ],
+)
+async def test_scripted_provider_previews_the_product_and_changes_asked_for(
+    title: str, expected: dict[str, Any]
+) -> None:
+    from datetime import UTC, datetime
+
+    response = await ScriptedProvider().plan(_offering(_kopi_menu(title), KOPI_OFFER))
+    [proposal] = [p for p in response.proposals if p.name == "request_hpp_preview"]
+    args = TOOLS[proposal.name].validate_args(proposal.input, datetime.now(UTC))
+    assert args.model_dump(mode="json") == {**expected, "option_codes": []}
+
+
+@pytest.mark.parametrize(
+    ("title", "day"),
+    [
+        ("Ringkasan hari ini", "2026-12-24"),
+        ("Ringkasan kemarin", "2026-12-23"),
+        ("Ringkasan untuk 2026-12-20", "2026-12-20"),
+        ("Ringkasan untuk 2026-13-45", "2026-12-24"),
+    ],
+)
+async def test_scripted_provider_summarises_the_day_asked_for(title: str, day: str) -> None:
+    response = await ScriptedProvider().plan(_offering(_kopi_menu(title), KOPI_OFFER))
+    [proposal] = [p for p in response.proposals if p.name == "draft_kopi_daily_summary"]
+    assert proposal.input["business_date"] == day

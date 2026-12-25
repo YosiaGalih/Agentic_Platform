@@ -27,6 +27,7 @@ from tests.support.agents import (
 )
 from tests.support.assets import error_of, last_denial
 from tests.support.creative import Member, member
+from tests.support.eval_shapes import cases_unlike
 from tests.support.kopi import (
     CUSTOMERS,
     PRODUCTS,
@@ -179,6 +180,8 @@ async def test_a_kopi_task_offers_the_owner_both_drafts_and_shows_no_cost_price_
     assert "Kopi work:" in request.system_prompt
     assert '<kopi_context source="system">' in request.user_message
     snapshot = await snapshot_of(admin_db, run_id)
+    for suite in ("hpp_preview", "kopi_summary", "content_brief"):
+        assert cases_unlike(snapshot, suite) == []
     assert snapshot["kopi_unit"] is True
     catalog = snapshot["kopi_catalog"]
     assert catalog["business_date"] == day

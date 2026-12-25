@@ -39,6 +39,7 @@ from tests.support.creative import (
     project_events,
     video_task,
 )
+from tests.support.eval_shapes import cases_unlike
 
 CREATIVE_TOOLS = {"draft_creative_brief", "draft_storyboard"}
 BRIEF_ARGS = AGENT_BRIEF
@@ -191,6 +192,7 @@ async def test_a_run_drafts_a_storyboard_from_the_catalog_and_plans_the_project(
     # What the run was shown, frozen at request time: the approved brief and the usable assets only, with
     # no storage location.
     snapshot = await snapshot_of(admin_db, run_id)
+    assert [*cases_unlike(snapshot, "creative_brief"), *cases_unlike(snapshot, "storyboard")] == []
     assert snapshot["creative_project"]["brief"]["status"] == "APPROVED"
     assert {e["version_id"] for e in snapshot["asset_catalog"]} == {
         str(clip.version_id),
@@ -242,6 +244,7 @@ async def test_the_project_and_the_creative_tools_follow_the_requesters_permissi
     assert not CREATIVE_TOOLS & {tool["name"] for tool in request.tools}
     snapshot = await snapshot_of(admin_db, run_id)
     assert (snapshot["creative_project"], snapshot["asset_catalog"]) == (None, [])
+    assert cases_unlike(snapshot, "subtask") == []
     assert await items(creative.client, f"{PROJECTS}/{project['id']}/briefs") == []
 
 
