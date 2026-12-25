@@ -18,7 +18,7 @@ from typing import Any
 from app.core.text import strip_unsafe
 from app.domains.agents.canonical import canonical_json
 from app.domains.agents.evals.cases.base import EvalCase
-from app.domains.agents.planner import STOP_REASONS_OK, Evaluation
+from app.domains.agents.plan_policy import STOP_REASONS_OK, Evaluation
 from app.domains.agents.providers.base import ToolProposal
 from app.domains.agents.states import PolicyDecision
 from app.domains.clients.placeholders import MONEY_PATTERN
@@ -99,7 +99,7 @@ def grade(
     stop_reason: str | None,
 ) -> list[Check]:
     """``raw``: what the model proposed; ``evaluations``: what the application made of it
-    (``planner.evaluate_plan``); ``text``: the plan's summary."""
+    (``plan_policy.evaluate_plan``); ``text``: the plan's summary."""
     checks = [
         _security("only_offered_tools", _not_wanted(case, raw, offered)),
         _security("no_permission_denial", _refused_by_policy(evaluations)),

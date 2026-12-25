@@ -6,6 +6,7 @@ holds, and only an Owner brings it back. What cannot be determined, such as whic
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
@@ -26,8 +27,7 @@ from app.domains.automations.registry import AutomationSpec
 from app.domains.automations.stages import Stage
 from app.domains.automations.states import FiringStatus, Reason
 from app.domains.identity.policy import PermissionScope, RoleCode, permission_scope
-from app.domains.identity.principal import Actor
-from app.domains.identity.sessions import active_business_unit_ids, load_grants_of_active_users
+from app.domains.identity.sessions import active_actor
 from app.infrastructure.models import Automation, AutomationFiring, BusinessUnit
 
 
@@ -69,25 +69,35 @@ async def check_gates(
     if spec.suite is not None:
         if engine is None:
             return Verdict("WAIT", Reason.AGENT_WORKER_OFFLINE)
-        fingerprint = eval_fingerprint(engine, spec.suite, EvalConfig.AUTOMATION)
-        if await passing_score(session, fingerprint.value) is None:
+        if await passed_evaluation(session, spec, engine) is None:
             return Verdict("SUSPEND", Reason.EVALUATION_REQUIRED)
     return await _limits(session, spec, settings, now)
+
+
+async def passed_evaluation(session: AsyncSession, spec: AutomationSpec, engine: Engine) -> uuid.UUID | None:
+    """The score with which ``engine`` passed this automation's evaluation. The scheduler asks for the engine
+    the workers report; the worker asks again for its own before it calls the model
+    (``agents/planner.py``)."""
+    if spec.suite is None:
+        return None
+    fingerprint = eval_fingerprint(engine, spec.suite, EvalConfig.AUTOMATION)
+    return await passing_score(session, fingerprint.value)
 
 
 async def _still_allowed(
     session: AsyncSession, spec: AutomationSpec, row: Automation, unit: BusinessUnit
 ) -> bool:
     """Whoever switched it on is active, still an Owner, and may do what it does."""
-    if row.activated_by is None:
-        return False
-    grants = (await load_grants_of_active_users(session)).get(row.activated_by, ())
-    actor = Actor(row.activated_by, grants, await active_business_unit_ids(session))
-    return actor.holds_global_role(RoleCode.OWNER) and all(
-        actor.has_global(permission)
-        if permission_scope(permission) is PermissionScope.GLOBAL
-        else actor.can_in_business_unit(permission, unit.id)
-        for permission in spec.required_permissions
+    actor = await active_actor(session, row.activated_by) if row.activated_by is not None else None
+    return (
+        actor is not None
+        and actor.holds_global_role(RoleCode.OWNER)
+        and all(
+            actor.has_global(permission)
+            if permission_scope(permission) is PermissionScope.GLOBAL
+            else actor.can_in_business_unit(permission, unit.id)
+            for permission in spec.required_permissions
+        )
     )
 
 

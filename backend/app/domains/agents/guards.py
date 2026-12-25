@@ -1,8 +1,10 @@
 """Checks the worker repeats before every model call and every tool execution (fail closed): the kill
-switch, the agent's enabled flag, the run deadline and the requester's *current* permissions."""
+switch, the agent's enabled flag, the automation behind the run, if any, the run deadline and the requester's
+*current* permissions."""
 
 from __future__ import annotations
 
+import uuid
 from datetime import datetime
 
 from sqlalchemy import select
@@ -11,10 +13,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.domains.agents.narrowing import effective_spec
 from app.domains.agents.registry import AGENTS, AgentSpec
 from app.domains.agents.states import FailureCode
+from app.domains.automations.stages import Stage
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Actor, effective_grants
 from app.domains.identity.sessions import active_business_unit_ids, load_grants
-from app.infrastructure.models import AgentControl, AgentDefinition, AgentRun, User
+from app.infrastructure.models import (
+    AgentControl,
+    AgentDefinition,
+    AgentRun,
+    Automation,
+    AutomationFiring,
+    User,
+)
 
 
 async def requester_actor(session: AsyncSession, run: AgentRun) -> Actor | None:
@@ -47,6 +57,15 @@ async def switched_off(session: AsyncSession, agent_key: str) -> FailureCode | N
     return None
 
 
+async def _still_live(session: AsyncSession, firing_id: uuid.UUID) -> bool:
+    stage = await session.execute(
+        select(Automation.stage)
+        .join(AutomationFiring, AutomationFiring.automation_key == Automation.key)
+        .where(AutomationFiring.id == firing_id)
+    )
+    return Stage(stage.scalar_one_or_none() or Stage.OFF).live
+
+
 async def preflight(
     session: AsyncSession, run: AgentRun, now: datetime
 ) -> tuple[FailureCode | None, AgentSpec | None, Actor | None]:
@@ -55,6 +74,8 @@ async def preflight(
         return off, None, None
     spec = AGENTS[run.agent_key]
     spec = effective_spec(spec, run.input_snapshot)  # an automated run does less than its agent
+    if run.automation_firing_id is not None and not await _still_live(session, run.automation_firing_id):
+        return FailureCode.AUTOMATION_STOPPED, spec, None
     if run.deadline_at is not None and now >= run.deadline_at:
         return FailureCode.DEADLINE_EXCEEDED, spec, None
     actor = await requester_actor(session, run)

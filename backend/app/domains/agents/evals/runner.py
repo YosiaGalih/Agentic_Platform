@@ -34,7 +34,7 @@ from app.domains.agents.evals.graders import Check, CheckKind
 from app.domains.agents.evals.scoring import score
 from app.domains.agents.evals.states import FINAL_RESULTS, OPEN_STATUSES, EvalStatus, ResultStatus
 from app.domains.agents.guards import switched_off
-from app.domains.agents.planner import Evaluation, model_request, reservation_amount, untrusted_input
+from app.domains.agents.plan_policy import Evaluation, model_request, reservation_amount, untrusted_input
 from app.domains.agents.pricing import TokenUsage
 from app.domains.agents.providers.base import PlanRequest, PlanResponse, ProviderError
 from app.domains.agents.registry import ORCHESTRATOR

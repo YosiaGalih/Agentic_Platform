@@ -30,12 +30,10 @@ from app.core.pagination import decode_cursor, encode_cursor
 from app.domains.agents import budget
 from app.domains.agents.approvals import user_names
 from app.domains.agents.engine import Engine, current_engine
-from app.domains.agents.evals.cases import EvalConfig
-from app.domains.agents.evals.fingerprint import eval_fingerprint
-from app.domains.agents.evals.service import passing_score
 from app.domains.audit.service import ActorType, AuditEvent, Outcome
 from app.domains.audit.unit_of_work import UnitOfWork
 from app.domains.automations.evidence import trial_evidence
+from app.domains.automations.gates import passed_evaluation
 from app.domains.automations.registry import AUTOMATIONS, AutomationSpec
 from app.domains.automations.schedule import next_period
 from app.domains.automations.stages import (
@@ -280,8 +278,7 @@ class AutomationService:
                 "No AI worker is running, or the running workers use different models.",
                 code="AGENT_WORKER_OFFLINE",
             )
-        fingerprint = eval_fingerprint(engine, spec.suite, EvalConfig.AUTOMATION)
-        score_id = await passing_score(session, fingerprint.value)
+        score_id = await passed_evaluation(session, spec, engine)
         if score_id is None:
             raise Conflict(
                 "This needs a passed evaluation of the model in use now.", code="EVALUATION_REQUIRED"
@@ -369,8 +366,7 @@ class AutomationService:
             evidence = await trial_evidence(session, spec, row.evidence_since)
         passed = None
         if spec.suite is not None:
-            fingerprint = eval_fingerprint(engine, spec.suite, EvalConfig.AUTOMATION) if engine else None
-            passed = fingerprint is not None and await passing_score(session, fingerprint.value) is not None
+            passed = engine is not None and await passed_evaluation(session, spec, engine) is not None
         spent = None
         if spec.uses_ai:
             offset = self._settings.agent_budget_utc_offset_minutes

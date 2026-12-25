@@ -13,9 +13,22 @@ from typing import Any
 
 import asyncpg
 import httpx
+from app.core.config import to_asyncpg_url
 from app.domains.agents.engine import Engine
 from app.domains.agents.evals.cases import EvalConfig
 from app.domains.agents.evals.fingerprint import eval_fingerprint
+from app.domains.agents.registry import ORCHESTRATOR
+from app.domains.agents.run_creation import Requester, create_run
+from app.domains.agents.states import RunMode
+from app.domains.audit.service import ActorType, AuditWriter
+from app.domains.audit.unit_of_work import UnitOfWork
+from app.domains.automations.registry import AUTOMATIONS, IDEAS_TASK_TEXT, IDEAS_TASK_TITLE, automation_block
+from app.domains.identity.sessions import active_actor
+from app.domains.stock.drafts import stock_context
+from app.infrastructure.db import Database, RlsContext
+from app.infrastructure.models import AutomationFiring, Task
+
+from tests.conftest import Harness
 
 HASH = "e" * 64
 IDEAS = "stock_weekly_ideas"
@@ -212,6 +225,92 @@ async def seed_step(
         finished_at=at,
     )
     return step_id
+
+
+def scheduler_database(harness: Harness) -> Database:
+    """A connection as the scheduler's own role."""
+    url = to_asyncpg_url(harness.database.scheduler_url)
+    database = Database(url, pool_size=1, max_overflow=1, application_name="kbt-scheduler-test")
+    harness.on_close(database.dispose)
+    return database
+
+
+async def automated_run(
+    harness: Harness,
+    admin_db: asyncpg.Connection,
+    unit: uuid.UUID,
+    *,
+    by: uuid.UUID,
+    key: str = IDEAS,
+) -> uuid.UUID:
+    """A weekly task and its run, made with the scheduler's role as the scheduler makes them."""
+    now = harness.clock.now()
+    if await admin_db.fetchval("SELECT count(*) FROM app.automations WHERE key = $1", key) == 0:
+        await live_automation(admin_db, key, by=by, at=now)
+    stage = await admin_db.fetchval("SELECT stage FROM app.automations WHERE key = $1", key)
+    task_id, firing_id = uuid.uuid4(), uuid.uuid4()
+    database = scheduler_database(harness)
+    audit = AuditWriter(database, harness.settings.audit_keyring, harness.clock)
+    async with database.session(RlsContext(user_id=None, business_unit_ids=frozenset({unit}))) as session:
+        uow = UnitOfWork(session, audit)
+        firing = AutomationFiring(
+            id=firing_id,
+            automation_key=key,
+            business_unit_id=unit,
+            period_key=f"2032-W{next(_periods):02d}",
+            stage=stage,
+            status="RUNNING",
+            task_id=task_id,
+            created_at=now,
+        )
+        session.add(firing)
+        await session.flush()  # the firing names its task before the task exists
+        task = Task(
+            id=task_id,
+            business_unit_id=unit,
+            title=IDEAS_TASK_TITLE,
+            description=IDEAS_TASK_TEXT,
+            task_type="GENERAL",
+            status="QUEUED",
+            priority=3,
+            requested_by=by,
+            created_at=now,
+            updated_at=now,
+            version=1,
+        )
+        session.add(task)
+        await session.flush()
+        actor = await active_actor(session, by)
+        assert actor is not None
+        run = await create_run(
+            uow,
+            task=task,
+            requester=Requester(actor, session_id=None, mfa=True, actor_type=ActorType.SYSTEM),
+            spec=ORCHESTRATOR,
+            mode=RunMode.PLAN_AND_EXECUTE,
+            idempotency_key=f"automation-{firing_id}",
+            fingerprint=HASH,
+            snapshot={
+                "task": {"id": str(task_id), "title": task.title, "description": task.description},
+                "business_unit": {"id": str(unit), "code": "STOCK_VIDEO", "name": "Stock Video"},
+                **await stock_context(
+                    session,
+                    task_id=task_id,
+                    business_unit_id=unit,
+                    can_edit=True,
+                    can_read=True,
+                    can_read_royalties=True,
+                    today=now.date(),
+                ),
+                "automation": automation_block(AUTOMATIONS[IDEAS]),
+            },
+            settings=harness.settings,
+            now=now,
+            automation_firing_id=firing_id,
+        )
+        run_id = run.id
+        await uow.commit()
+    return run_id
 
 
 async def rated_ideas(

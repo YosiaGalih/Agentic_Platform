@@ -293,6 +293,8 @@ const FAILURE_LABELS: Record<string, string> = {
   APPROVAL_INVALID: 'Approval tidak lagi cocok dengan langkah yang akan dijalankan.',
   TOOL_FAILED: 'Tool gagal; perubahan langkah itu dibatalkan.',
   TASK_CLOSED: 'Task ditutup saat run aktif.',
+  AUTOMATION_STOPPED: 'Otomatisasi dimatikan atau ditangguhkan sebelum run ini selesai.',
+  EVALUATION_REQUIRED: 'Model yang dipakai belum lulus evaluasi untuk otomatisasi ini.',
   WORKER_ERROR: 'Worker mengalami kesalahan tak terduga.',
 };
 export const failureLabel = (code: string | null | undefined) => (code ? (FAILURE_LABELS[code] ?? code) : '');

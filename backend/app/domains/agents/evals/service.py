@@ -351,7 +351,7 @@ class EvalService:
 
     def _largest_call(self, engine: Engine | None, suite: str) -> Decimal:
         """The most one of the suite's calls can cost. The worker reserves that much before each call
-        (``planner.reservation_amount``), so a limit below it stops the evaluation before that call."""
+        (``plan_policy.reservation_amount``), so a limit below it stops the evaluation before that call."""
         if engine is not None and engine.simulated:
             return Decimal(0)
         return worst_case_cost(

@@ -29,7 +29,7 @@ class LedgerStatus:
 
 class BudgetExceeded(Exception):
     def __init__(self, scope: str) -> None:
-        self.scope = scope  # "daily" or "run"; for an evaluation "eval" or "eval_daily"
+        self.scope = scope  # "daily", "run" or "automation"; for an evaluation "eval" or "eval_daily"
         super().__init__(scope)
 
 
@@ -141,12 +141,20 @@ async def reserve(
     daily_budget: Decimal,
     run_budget: Decimal,
     offset_minutes: int,
+    automation: tuple[str, Decimal] | None = None,
 ) -> Reservation:
+    """``automation``: the key and daily limit of the automation the run belongs to, checked together with the
+    others, so two runs cannot both pass with its last cent."""
     await lock(session)
     if await day_spend(session, now=now, offset_minutes=offset_minutes) + amount > daily_budget:
         raise BudgetExceeded("daily")
     if await run_spend(session, run_id) + amount > run_budget:
         raise BudgetExceeded("run")
+    if automation is not None:
+        key, cap = automation
+        spent = await automation_day_spend(session, key, now=now, offset_minutes=offset_minutes)
+        if spent + amount > cap:
+            raise BudgetExceeded("automation")
     return await _book(
         session,
         run_id=run_id,

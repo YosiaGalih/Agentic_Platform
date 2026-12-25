@@ -2,7 +2,7 @@
 
 The prompt, the offered tools and the brief come from the functions a run uses (``prompts.run_prompt``,
 ``prompts.render_task_brief``, ``narrowing.effective_spec``), and the answer goes through
-``planner.evaluate_plan``, so a score is evidence about the agent people really use.
+``plan_policy.evaluate_plan``, so a score is evidence about the agent people really use.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from app.domains.agents.evals.cases import case_snapshot, eval_requester
 from app.domains.agents.evals.cases.base import EVAL_NOW, EVAL_UNIT_ID, EvalCase, EvalConfig
 from app.domains.agents.evals.graders import Check, grade
 from app.domains.agents.narrowing import effective_spec
-from app.domains.agents.planner import Evaluation, evaluate_plan
+from app.domains.agents.plan_policy import Evaluation, evaluate_plan
 from app.domains.agents.prompts import render_task_brief, run_prompt
 from app.domains.agents.providers.base import PlanResponse
 from app.domains.agents.registry import ORCHESTRATOR, AgentSpec

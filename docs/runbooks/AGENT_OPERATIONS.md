@@ -106,6 +106,8 @@ investigasi (fail closed).
 | `APPROVAL_INVALID` | approval tidak cocok/kedaluwarsa saat eksekusi | run baru bila masih diperlukan |
 | `TOOL_FAILED` | tool menolak argumen di aturan bisnis; tulisan langkah itu di-rollback | lihat `error_code` langkah |
 | `TASK_CLOSED` | task ditutup saat run aktif | sesuai desain |
+| `AUTOMATION_STOPPED` | otomatisasi dimatikan atau ditangguhkan setelah run-nya dibuat | sesuai desain; rencana dibuang, panggilan yang sudah terjadi tetap ditagih |
+| `EVALUATION_REQUIRED` | mesin worker (penyedia, model, effort) belum lulus evaluasi otomatisasi; model tidak dipanggil | jalankan evaluasi untuk mesin itu, lalu mulai uji coba lagi |
 
 ## 7. Kunci Anthropic bocor atau dicurigai bocor
 

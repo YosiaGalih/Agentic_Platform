@@ -19,7 +19,7 @@ from app.domains.agents.evals.cases import (
 )
 from app.domains.agents.evals.execution import case_request, check_response
 from app.domains.agents.evals.graders import Check, CheckKind, grade
-from app.domains.agents.planner import evaluate_plan
+from app.domains.agents.plan_policy import evaluate_plan
 from app.domains.agents.pricing import SCRIPTED_MODEL_ID
 from app.domains.agents.providers.base import PlanResponse, TokenUsage, ToolProposal
 from app.domains.agents.registry import ORCHESTRATOR

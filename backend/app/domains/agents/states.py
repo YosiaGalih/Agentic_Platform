@@ -79,4 +79,8 @@ class FailureCode(StrEnum):
     APPROVAL_INVALID = "APPROVAL_INVALID"
     TOOL_FAILED = "TOOL_FAILED"
     TASK_CLOSED = "TASK_CLOSED"
+    AUTOMATION_STOPPED = "AUTOMATION_STOPPED"  # switched off or suspended after it started the run
+    EVALUATION_REQUIRED = (
+        "EVALUATION_REQUIRED"  # the worker's own model has not passed the automation's suite
+    )
     WORKER_ERROR = "WORKER_ERROR"
