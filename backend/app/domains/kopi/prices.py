@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import builtins
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import Clock
@@ -164,6 +165,27 @@ async def current_price(
         unit_price=price.base_price if on_channel is None else on_channel,
         add_ons={row.option_code: row.add_on for row in add_ons},
     )
+
+
+async def current_prices(
+    session: AsyncSession, product_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, PriceView]:
+    """Each product's newest price version; a product that was never priced is left out."""
+    if not product_ids:
+        return {}
+    newest = (
+        (
+            await session.execute(
+                select(KopiProductPrice)
+                .where(KopiProductPrice.product_id.in_(product_ids))
+                .ext(distinct_on(KopiProductPrice.product_id))
+                .order_by(KopiProductPrice.product_id, KopiProductPrice.version_number.desc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return {view.product_id: view for view in await _views(session, newest)}
 
 
 class PriceService:

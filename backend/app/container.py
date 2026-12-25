@@ -51,6 +51,7 @@ from app.domains.identity.authz import Authorizer
 from app.domains.identity.login import LoginService
 from app.domains.identity.oidc import OidcClient
 from app.domains.identity.sessions import SessionPolicy, SessionService
+from app.domains.insights.service import InsightService
 from app.domains.kopi.adjustments import StockCountService
 from app.domains.kopi.cash import CashService
 from app.domains.kopi.catalog import CatalogService
@@ -108,6 +109,7 @@ class Services:
     agent_runs: RunService
     agent_evals: EvalService
     agent_feedback: FeedbackService
+    insights: InsightService
     notifications: NotificationService
     activity: ActivityService
     uploads: UploadService
@@ -251,6 +253,7 @@ class Services:
                 authorizer=authorizer, clock=clock, settings=settings, has_fresh_mfa=sessions.has_fresh_mfa
             ),
             agent_feedback=FeedbackService(authorizer=authorizer, clock=clock),
+            insights=InsightService(authorizer=authorizer, clock=clock),
             notifications=NotificationService(clock=clock),
             activity=ActivityService(authorizer=authorizer),
             uploads=UploadService(

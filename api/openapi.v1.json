@@ -3710,6 +3710,67 @@
         "title": "DiscountPolicyOut",
         "type": "object"
       },
+      "DismissIn": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/DismissKind",
+            "description": "SNOOZE: 7 days. DISMISS: 90 days, with a reason."
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "rule": {
+            "pattern": "^[A-Z][A-Z0-9_]{2,39}$",
+            "title": "Rule",
+            "type": "string"
+          },
+          "subject_id": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Subject Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "subject_id",
+          "kind"
+        ],
+        "title": "DismissIn",
+        "type": "object"
+      },
+      "DismissKind": {
+        "enum": [
+          "SNOOZE",
+          "DISMISS"
+        ],
+        "title": "DismissKind",
+        "type": "string"
+      },
+      "DismissedOut": {
+        "properties": {
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "until"
+        ],
+        "title": "DismissedOut",
+        "type": "object"
+      },
       "DocumentFileOut": {
         "description": "A proof sent in by a person: private, scanned by the media worker, never rendered.",
         "properties": {
@@ -8975,6 +9036,16 @@
         ],
         "title": "KopiUnpaidOrderOut",
         "type": "object"
+      },
+      "Level": {
+        "description": "In order of urgency.",
+        "enum": [
+          "PENTING",
+          "PERIKSA",
+          "IDE"
+        ],
+        "title": "Level",
+        "type": "string"
       },
       "MarkedCount": {
         "properties": {
@@ -15613,6 +15684,108 @@
         "title": "RecipeReplace",
         "type": "object"
       },
+      "RecommendationListOut": {
+        "properties": {
+          "items": {
+            "description": "The most urgent first; at most 50 per unit.",
+            "items": {
+              "$ref": "#/components/schemas/RecommendationOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "truncated_unit_codes": {
+            "description": "Units that had more than 50.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Truncated Unit Codes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "truncated_unit_codes"
+        ],
+        "title": "RecommendationListOut",
+        "type": "object"
+      },
+      "RecommendationOut": {
+        "properties": {
+          "age_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Days"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whole rupiah as a string, e.g. \"4500000\".",
+            "title": "Amount"
+          },
+          "business_unit_code": {
+            "title": "Business Unit Code",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "level": {
+            "$ref": "#/components/schemas/Level"
+          },
+          "link": {
+            "description": "The page in this application where a person acts on it.",
+            "title": "Link",
+            "type": "string"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          },
+          "subject_id": {
+            "description": "What it is about; with the rule it names one recommendation.",
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "title": {
+            "description": "May hold names typed by people: show it as text.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "level",
+          "business_unit_id",
+          "business_unit_code",
+          "subject_id",
+          "title",
+          "detail",
+          "amount",
+          "age_days",
+          "link"
+        ],
+        "title": "RecommendationOut",
+        "type": "object"
+      },
       "RedeemIn": {
         "additionalProperties": false,
         "description": "The secret from the fragment of a delivery link's URL (everything after '#').",
@@ -18393,6 +18566,144 @@
           "net"
         ],
         "title": "RoyaltyTotalOut",
+        "type": "object"
+      },
+      "RuleIn": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "rule": {
+            "pattern": "^[A-Z][A-Z0-9_]{2,39}$",
+            "title": "Rule",
+            "type": "string"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "maximum": 365.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threshold"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rule",
+          "enabled",
+          "threshold",
+          "version"
+        ],
+        "title": "RuleIn",
+        "type": "object"
+      },
+      "RuleListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RuleOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "RuleListOut",
+        "type": "object"
+      },
+      "RuleOut": {
+        "properties": {
+          "business_unit_code": {
+            "title": "Business Unit Code",
+            "type": "string"
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "level": {
+            "$ref": "#/components/schemas/Level"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a rule that takes none.",
+            "title": "Threshold"
+          },
+          "version": {
+            "description": "0 until somebody changes the rule; send it back with a change.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rule",
+          "business_unit_code",
+          "level",
+          "enabled",
+          "threshold",
+          "default",
+          "minimum",
+          "maximum",
+          "version"
+        ],
+        "title": "RuleOut",
         "type": "object"
       },
       "RunEventOut": {
@@ -32115,6 +32426,131 @@
         "summary": "Redeem Delivery",
         "tags": [
           "deliveries"
+        ]
+      }
+    },
+    "/api/v1/insights/recommendations": {
+      "get": {
+        "description": "What needs a person, computed now from the units' own records.",
+        "operationId": "recommendations_api_v1_insights_recommendations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Recommendations",
+        "tags": [
+          "insights"
+        ]
+      }
+    },
+    "/api/v1/insights/recommendations/dismiss": {
+      "post": {
+        "description": "Hide one recommendation that is shown now, for every Owner, until ``until``.",
+        "operationId": "dismiss_api_v1_insights_recommendations_dismiss_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DismissIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DismissedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss",
+        "tags": [
+          "insights"
+        ]
+      }
+    },
+    "/api/v1/insights/rules": {
+      "get": {
+        "operationId": "rules_api_v1_insights_rules_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rules",
+        "tags": [
+          "insights"
+        ]
+      },
+      "put": {
+        "description": "Switch a rule on or off, or move its threshold inside the bounds.",
+        "operationId": "set_rule_api_v1_insights_rules_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Rule",
+        "tags": [
+          "insights"
         ]
       }
     },
