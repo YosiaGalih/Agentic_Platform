@@ -24,12 +24,43 @@ function disabledEntry(label: string): HTMLElement {
   return entry;
 }
 
-describe('Sidebar modules in Phase 3', () => {
-  it('says when later modules arrive', () => {
+describe('Sidebar modules in Phase 5', () => {
+  it('says when later modules arrive, and locks Sales & Finance for a reader without the Kopi day close', () => {
     render(<NavList me={makeMe()} />);
 
-    expect(disabledEntry('Client Projects')).toHaveAttribute('title', 'Tersedia pada Phase 4');
-    expect(disabledEntry('Client Projects')).toHaveTextContent('Phase 4');
+    expect(disabledEntry('Marketing & Social Media')).toHaveAttribute('title', 'Tersedia pada Phase 6');
+    expect(disabledEntry('Marketing & Social Media')).toHaveTextContent('Phase 6');
+    expect(disabledEntry('Sales & Finance')).toHaveAttribute('title', 'Anda tidak memiliki akses ke modul ini');
+  });
+
+  it('links Sales & Finance to the day close and Reports & Analytics to the Kopi reports for Finance', () => {
+    render(<NavList me={makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['kopi.catalog.read', 'kopi.dayclose.manage', 'kopi.reports.read'])] })} />);
+
+    expect(screen.getByRole('link', { name: 'Sales & Finance' })).toHaveAttribute('href', '/kopi/day-close');
+    expect(screen.getByRole('link', { name: 'Reports & Analytics' })).toHaveAttribute('href', '/kopi/reports');
+    expect(screen.getByRole('link', { name: 'Tutup Hari' })).toHaveAttribute('href', '/kopi/day-close');
+    expect(screen.getByRole('link', { name: 'Laporan Kopi' })).toHaveAttribute('href', '/kopi/reports');
+  });
+
+  it('links the Kopi module and its catalogue pages for a catalogue reader', () => {
+    pathname.current = '/kopi/items';
+    render(<NavList me={makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['kopi.catalog.read'])] })} />);
+
+    expect(screen.getByRole('link', { name: 'KOPI BUKA TUTUP' })).toHaveAttribute('href', '/kopi');
+    expect(screen.getByRole('link', { name: 'Bahan & Stok' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Produk & Harga' })).toHaveAttribute('href', '/kopi/products');
+    expect(screen.queryByRole('link', { name: 'Pembelian' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Pengaturan Kopi' })).not.toBeInTheDocument();
+  });
+
+  it('links the Klien module without quotes for a names-only reader', () => {
+    pathname.current = '/clients';
+    render(<NavList me={makeMe({ global_permissions: [], business_units: [unit(BU.client, ['clients.summary.read'])] })} />);
+
+    const link = screen.getByRole('link', { name: 'Klien' });
+    expect(link).toHaveAttribute('href', '/clients');
+    expect(link).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('link', { name: 'Penawaran' })).not.toBeInTheDocument();
   });
 
   it('links the Stock module and its catalogue for a stock reader', () => {

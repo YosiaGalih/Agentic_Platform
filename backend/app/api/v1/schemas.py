@@ -176,12 +176,61 @@ class BusinessUnitList(BaseModel):
 
 
 # ---------------------------------------------------------------------- office
+class ClientCardsOut(BaseModel):
+    """Client Services counts; a card is null for a reader without the permission that acts on it."""
+
+    quotes_pending_approval: int | None = Field(
+        description="Quotes waiting for approval (clients.quotes.approve)."
+    )
+    payments_pending_verification: int | None = Field(
+        description="Payments to verify (clients.payments.verify)."
+    )
+    refunds_pending_approval: int | None = Field(description="Refunds to decide (clients.refunds.approve).")
+    withholding_refs_missing: int | None = Field(
+        description=(
+            "Verified payments with PPh 23 withheld and no bukti potong number (clients.payments.verify)."
+        )
+    )
+    receivables_overdue: int | None = Field(
+        description="Issued invoices past their due date that still ask for money (clients.reports.read)."
+    )
+    milestones_overdue: int | None = Field(
+        description="Open milestones of open projects past their date (clients.summary.read)."
+    )
+
+
+class KopiCardsOut(BaseModel):
+    """KOPI BUKA TUTUP cards; a card is null for a reader without the permission that reads or acts on it."""
+
+    net_sales_today: str | None = Field(
+        description="Net sales of the current business date, whole rupiah (kopi.reports.read)."
+    )
+    gross_profit_yesterday: str | None = Field(
+        description="Yesterday's gross profit, only once yesterday is closed (kopi.reports.read)."
+    )
+    yesterday_closed: bool | None = Field(description="Whether yesterday is closed (kopi.reports.read).")
+    low_stock: int | None = Field(
+        description="Active items below their minimum or below zero (kopi.catalog.read)."
+    )
+    pending_discounts: int | None = Field(
+        description="Orders waiting for a discount decision (kopi.discounts.approve)."
+    )
+    pending_stock_counts: int | None = Field(description="Stock counts to approve (kopi.inventory.approve).")
+    pending_refunds: int | None = Field(description="Refunds to decide (kopi.refunds.approve).")
+
+
 class UnitOverviewOut(BaseModel):
     id: uuid.UUID
     code: str
     name: str
     task_counts: dict[str, int]
     open_task_count: int
+    client_cards: ClientCardsOut | None = Field(
+        default=None, description="Client Services units only, when the reader holds a permission for a card."
+    )
+    kopi_cards: KopiCardsOut | None = Field(
+        default=None, description="KOPI BUKA TUTUP units only, when the reader holds a permission for a card."
+    )
 
 
 class OverviewTotals(BaseModel):
@@ -439,6 +488,14 @@ class ReasonBody(RequestModel):
 
 class RequiredReasonBody(RequestModel):
     reason: Annotated[str, Field(max_length=2000), _single_line(500)]
+
+
+class ReopenIn(RequiredReasonBody):
+    client_requested: bool | None = Field(
+        default=None,
+        description="Required when the studio project is linked to a client video: whether the client asked "
+        "for the round (counted against the video's revision allowance). Ignored otherwise.",
+    )
 
 
 class AgentControlsOut(BaseModel):
@@ -1073,6 +1130,12 @@ class DecisionIn(RequestModel):
 
     decision: DecisionName
     note: Annotated[str, Field(max_length=4000), _multi_line(1000)] | None = None
+    client_requested: bool | None = Field(
+        default=None,
+        description="REQUEST_CHANGES of a studio project linked to a client video: whether the client asked "
+        "for the round (required there; client rounds count against the video's revision allowance, 409 "
+        "REVISION_ALLOWANCE_EXCEEDED beyond it). Ignored otherwise.",
+    )
 
 
 class DecisionOut(BaseModel):
@@ -1124,8 +1187,10 @@ class ReopenedOut(BaseModel):
 
 # ---------------------------------------------------------------------- delivery (Task 15)
 DeliveryLinkStateName = Literal["ACTIVE", "EXPIRED", "USED_UP", "LOCKED", "REVOKED"]
-DeliveryLinkBlockName = Literal["VERSION_NOT_APPROVED", "FILE_NOT_READY", "RIGHTS_NOT_CONFIRMED"]
-RevokeReasonName = Literal["MANUAL", "SUPERSEDED"]
+DeliveryLinkBlockName = Literal[
+    "VERSION_NOT_APPROVED", "FILE_NOT_READY", "RIGHTS_NOT_CONFIRMED", "PAYMENT_REQUIRED", "PROJECT_CANCELLED"
+]
+RevokeReasonName = Literal["MANUAL", "SUPERSEDED", "PROJECT_CANCELLED"]
 
 
 class DeliveryIn(RequestModel):

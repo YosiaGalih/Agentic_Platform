@@ -3,7 +3,10 @@ docs/phase-2/IMPLEMENTATION_PLAN.md Task 12): listed newest first, read with the
 rights as they are now, played or saved through an audited 5-minute URL that counts towards the hourly quota.
 
 The versions are recorded by the media worker's own code without the sandbox (``tests/support/versions.py``);
-``test_media_render.py`` renders real ones and reads them back through these routes."""
+``test_media_render.py`` renders real ones and reads them back through these routes.
+
+The members work in the KOPI_RETAIL unit: a full-resolution download of a Client Services studio project
+waits for its client video and payment (Phase 4, ``test_client_gates.py``), not the subject here."""
 
 from __future__ import annotations
 
@@ -47,19 +50,17 @@ ISSUED = "asset.media_url_issued"
 
 @pytest.fixture
 async def creative(harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]) -> Member:
-    return await member(harness, seed_user, business_units, "kreatif", "creative_operator", "CLIENT_SERVICES")
+    return await member(harness, seed_user, business_units, "kreatif", "creative_operator", "KOPI_RETAIL")
 
 
 @pytest.fixture
 async def owner(harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]) -> Member:
-    return await member(harness, seed_user, business_units, "pemilik", "owner", "CLIENT_SERVICES")
+    return await member(harness, seed_user, business_units, "pemilik", "owner", "KOPI_RETAIL")
 
 
 @pytest.fixture
 async def marketing(harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]) -> Member:
-    return await member(
-        harness, seed_user, business_units, "pemasaran", "marketing_operator", "CLIENT_SERVICES"
-    )
+    return await member(harness, seed_user, business_units, "pemasaran", "marketing_operator", "KOPI_RETAIL")
 
 
 @pytest.fixture
@@ -365,9 +366,7 @@ async def test_version_urls_count_towards_the_hourly_quota(
     project, storyboard = await planned_project(creative, owner, clip)
     version = await _rendered(make_context, creative, project, storyboard)
     limited = await make_harness(media_url_rate_limit_per_hour=2)
-    viewer = await member(
-        limited, seed_user, business_units, "penonton", "marketing_operator", "CLIENT_SERVICES"
-    )
+    viewer = await member(limited, seed_user, business_units, "penonton", "marketing_operator", "KOPI_RETAIL")
 
     issued = [await _media_url(viewer.client, project["id"], version) for _ in range(2)]
     refused = await _media_url(viewer.client, project["id"], version, "DOWNLOAD")
@@ -396,7 +395,7 @@ async def test_a_user_without_creative_access_gets_no_version_and_no_url(
     clip = await insert_asset(admin_db, creative.unit, creative.user.id)
     project, storyboard = await planned_project(creative, owner, clip)
     version = await _rendered(make_context, creative, project, storyboard)
-    finance, client = await signed_in(harness, seed_user, "keuangan", ("finance", "CLIENT_SERVICES"))
+    finance, client = await signed_in(harness, seed_user, "keuangan", ("finance", "KOPI_RETAIL"))
     path = _versions(project["id"])
 
     attempts: list[tuple[str, Callable[[], Awaitable[httpx.Response]]]] = [

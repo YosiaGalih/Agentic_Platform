@@ -29,6 +29,7 @@ import { schemaErrors } from './openapiSchema';
 import {
   approvedBrief,
   BRIEF_ID,
+  CLIENT_LINK_PATH,
   CLIP,
   CLIP_B,
   OTHER_PROJECT_ID,
@@ -42,10 +43,11 @@ import {
   specFixture,
   STORYBOARD_ID,
   storyboardFixture,
+  UNLINKED,
+  VERSION_ID,
   versionDetail,
   versionFixture,
   versionInput,
-  VERSION_ID,
 } from './studioFixtures';
 
 const search = vi.hoisted(() => ({ current: '' }));
@@ -80,6 +82,7 @@ function renderProject(me: Me, project: CreativeProject | (() => CreativeProject
     'GET /api/v1/me': () => jsonResponse(me),
     'GET /api/v1/notifications/summary': () => jsonResponse(NO_NOTIFICATIONS),
     [`GET ${PROJECT_PATH}`]: () => jsonResponse(typeof project === 'function' ? project() : project),
+    [`GET ${CLIENT_LINK_PATH}`]: () => jsonResponse(UNLINKED),
     ...routes,
   });
   render(

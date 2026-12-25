@@ -7,13 +7,15 @@ import { signIn } from './support';
  * (docs/phase-1/DESIGN.md). Exit criterion: the Owner can create a task, see the plan, approve or
  * reject actions, track runs and audit the result. The scripted provider plans from keywords in the
  * task: "kampanye" adds a content brief (LOW), "pesan"/"klien" a client message (MEDIUM),
- * "posting"/"instagram" a social post (HIGH); two subtask drafts (LOW) are always proposed.
+ * "posting"/"instagram" a social post (HIGH); two subtask drafts (LOW) are always proposed. The tasks are in
+ * Stock Video Business: Client Services and KOPI BUKA TUTUP never offer the agent a client message, a person sends
+ * it by hand (docs/phase-4/DESIGN.md and docs/phase-5/DESIGN.md section 10).
  */
 
 test.describe.configure({ mode: 'serial' });
 
 const STAMP = Date.now();
-const FULL_TASK_TITLE = `E2E kampanye kopi ${STAMP}`;
+const FULL_TASK_TITLE = `E2E kampanye stock ${STAMP}`;
 const REJECT_TASK_TITLE = `E2E pesan klien ${STAMP}`;
 const PAUSE_TASK_TITLE = `E2E jeda ${STAMP}`;
 
@@ -21,10 +23,10 @@ let fullTaskId: string | null = null;
 let fullRunId: string | null = null;
 let fullApprovalIds: string[] = [];
 
-/** Creates a draft task in KOPI BUKA TUTUP through the tasks page and returns its id. */
-async function createKopiTask(page: Page, title: string, description = ''): Promise<string> {
+/** Creates a draft task in Stock Video Business through the tasks page and returns its id. */
+async function createStockTask(page: Page, title: string, description = ''): Promise<string> {
   await page.goto('/tasks');
-  await page.locator('#task-bu').selectOption({ label: 'KOPI BUKA TUTUP' });
+  await page.locator('#task-bu').selectOption({ label: 'Stock Video Business' });
   await page.locator('#task-title').fill(title);
   if (description) {
     await page.locator('#task-description').fill(description);
@@ -83,11 +85,11 @@ async function applyAuditFilter(page: Page, action: string) {
   expect((await loaded).status()).toBe(200);
 }
 
-test('Owner plans a KOPI task, approves the MEDIUM and HIGH actions, and the run completes and is audited', async ({
+test('Owner plans a Stock Video task, approves the MEDIUM and HIGH actions, and the run completes and is audited', async ({
   page,
 }) => {
   await signIn(page, 'owner@kbt.test', 'Owner Demo');
-  fullTaskId = await createKopiTask(page, FULL_TASK_TITLE, 'Kirim pesan ke klien lalu posting ke Instagram.');
+  fullTaskId = await createStockTask(page, FULL_TASK_TITLE, 'Kirim pesan ke klien lalu posting ke Instagram.');
   fullRunId = await startRun(page, fullTaskId, /Rencana & eksekusi/);
 
   // The worker plans; nothing runs before every risky action is decided.
@@ -159,9 +161,9 @@ test('Owner sees the finished run in notifications, the run list and the office'
   await expect(page.locator(`[data-testid="run-rows"] a[href="/agents/runs/${fullRunId}"]`)).toBeVisible();
 });
 
-test('Stock operator cannot open the KOPI run or its approvals', async ({ page }) => {
+test('A KOPI BUKA TUTUP cashier cannot open the Stock Video run or its approvals', async ({ page }) => {
   expect(fullRunId, 'the run must have been created by the first scenario').not.toBeNull();
-  await signIn(page, 'stock@kbt.test', 'Stock Operator Demo', { mfa: false });
+  await signIn(page, 'kasir@kbt.test', 'Kasir Demo', { mfa: false });
 
   const statuses = await page.evaluate(
     async ({ runId, approvalIds }) => {
@@ -180,7 +182,7 @@ test('Stock operator cannot open the KOPI run or its approvals', async ({ page }
 
 test('Owner rejects a client message with a reason: the run ends as rejected and nothing runs', async ({ page }) => {
   await signIn(page, 'owner@kbt.test', 'Owner Demo');
-  const taskId = await createKopiTask(page, REJECT_TASK_TITLE);
+  const taskId = await createStockTask(page, REJECT_TASK_TITLE);
   await startRun(page, taskId, /Rencana & eksekusi/);
 
   await expect(page.getByTestId('run-status')).toHaveText('Menunggu approval', { timeout: 30_000 });
@@ -209,7 +211,7 @@ test('Owner rejects a client message with a reason: the run ends as rejected and
 
 test('The kill switch stops new runs until the Owner resumes them', async ({ page }) => {
   await signIn(page, 'owner@kbt.test', 'Owner Demo');
-  const taskId = await createKopiTask(page, PAUSE_TASK_TITLE);
+  const taskId = await createStockTask(page, PAUSE_TASK_TITLE);
 
   try {
     await page.goto('/agents');

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { AppShell } from '@/components/AppShell';
 import { OfficeDashboard } from '@/components/office/OfficeDashboard';
 import { setCsrfToken } from '@/lib/api';
+import { GROSS_PROFIT_NOTE } from '@/lib/kopiFormat';
 import { SessionProvider } from '@/lib/session';
 import type { ActivityItem, AgentsOverview, OfficeOverview, OfficeOverviewUnit, RosterState } from '@/lib/types';
 
@@ -210,6 +211,136 @@ describe('Office dashboard', () => {
 
     const card = await screen.findByTestId('unit-card');
     expect(within(card).getAllByTestId('kpi-count').map((node) => node.textContent)).toEqual(['3', '2', '1']);
+  });
+
+  it('shows the client service cards with links and hides the counts the API withholds', async () => {
+    const client: OfficeOverviewUnit = {
+      ...overviewUnit(BU.client),
+      client_cards: {
+        quotes_pending_approval: 2,
+        payments_pending_verification: 3,
+        refunds_pending_approval: 1,
+        withholding_refs_missing: 0,
+        receivables_overdue: 4,
+        milestones_overdue: null,
+      },
+    };
+    renderOffice(overview([client]));
+
+    const card = await screen.findByTestId('unit-card');
+    const items = within(card).getAllByTestId('client-card');
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Penawaran menunggu persetujuan2',
+      'Pembayaran menunggu verifikasi3',
+      'Refund menunggu persetujuan1',
+      'Bukti potong PPh 23 belum dicatat0',
+      'Invoice lewat jatuh tempo4',
+    ]);
+    expect(within(card).getByRole('link', { name: /Penawaran menunggu persetujuan/ })).toHaveAttribute('href', '/clients/quotes');
+    expect(within(card).getByRole('link', { name: /Pembayaran menunggu verifikasi/ })).toHaveAttribute('href', '/clients/payments');
+    expect(within(card).getByRole('link', { name: /Refund menunggu persetujuan/ })).toHaveAttribute('href', '/clients/refunds');
+    expect(within(card).getByRole('link', { name: /Bukti potong PPh 23/ })).toHaveAttribute('href', '/clients/payments');
+    expect(within(card).getByRole('link', { name: /Invoice lewat jatuh tempo/ })).toHaveAttribute('href', '/clients/reports');
+    expect(within(card).queryByText(/Milestone lewat tenggat/)).not.toBeInTheDocument();
+  });
+
+  it('links overdue milestones to the project board and shows no client cards without them', async () => {
+    const client: OfficeOverviewUnit = {
+      ...overviewUnit(BU.client),
+      client_cards: {
+        quotes_pending_approval: null,
+        payments_pending_verification: null,
+        refunds_pending_approval: null,
+        withholding_refs_missing: null,
+        receivables_overdue: null,
+        milestones_overdue: 5,
+      },
+    };
+    renderOffice(overview([client, overviewUnit(BU.kopi)]));
+
+    const [clientCard, kopiCard] = await screen.findAllByTestId('unit-card');
+    if (!clientCard || !kopiCard) throw new Error('expected two unit cards');
+    expect(within(clientCard).getByRole('link', { name: /Milestone lewat tenggat/ })).toHaveAttribute('href', '/clients/projects');
+    expect(within(clientCard).getAllByTestId('client-card')).toHaveLength(1);
+    expect(within(kopiCard).queryAllByTestId('client-card')).toHaveLength(0);
+  });
+
+  it('shows the Owner every Kopi card with the money, the gross-profit note and where to act', async () => {
+    const kopi: OfficeOverviewUnit = {
+      ...overviewUnit(BU.kopi),
+      kopi_cards: {
+        net_sales_today: '66000',
+        gross_profit_yesterday: '55000',
+        yesterday_closed: true,
+        low_stock: 1,
+        pending_discounts: 2,
+        pending_stock_counts: 1,
+        pending_refunds: 3,
+      },
+    };
+    renderOffice(overview([kopi]));
+
+    const card = await screen.findByTestId('unit-card');
+    expect(within(card).getAllByTestId('kopi-card').map((item) => item.textContent)).toEqual([
+      'Penjualan bersih hari iniRp 66.000',
+      'Laba kotor kemarinRp 55.000',
+      'Tutup hari kemarinSudah',
+      'Stok menipis atau minus1',
+      'Diskon menunggu persetujuan2',
+      'Opname menunggu persetujuan1',
+      'Refund menunggu persetujuan3',
+    ]);
+    expect(within(card).getByText(GROSS_PROFIT_NOTE)).toBeInTheDocument();
+    expect(within(card).getByRole('link', { name: /Penjualan bersih hari ini/ })).toHaveAttribute('href', '/kopi/reports');
+    expect(within(card).getByRole('link', { name: /Laba kotor kemarin/ })).toHaveAttribute('href', '/kopi/reports');
+    expect(within(card).getByRole('link', { name: /Tutup hari kemarin/ })).toHaveAttribute('href', '/kopi/day-close');
+    expect(within(card).getByRole('link', { name: /Stok menipis/ })).toHaveAttribute('href', '/kopi/items');
+    expect(within(card).getByRole('link', { name: /Diskon menunggu/ })).toHaveAttribute('href', '/kopi/orders');
+    expect(within(card).getByRole('link', { name: /Opname menunggu/ })).toHaveAttribute('href', '/kopi/stock-counts');
+    expect(within(card).getByRole('link', { name: /Refund menunggu/ })).toHaveAttribute('href', '/kopi/refunds');
+  });
+
+  it('shows the cashier only the low-stock card', async () => {
+    const cashier: OfficeOverviewUnit = {
+      ...overviewUnit(BU.kopi),
+      kopi_cards: {
+        net_sales_today: null,
+        gross_profit_yesterday: null,
+        yesterday_closed: null,
+        low_stock: 4,
+        pending_discounts: null,
+        pending_stock_counts: null,
+        pending_refunds: null,
+      },
+    };
+    renderOffice(overview([cashier]));
+    const card = await screen.findByTestId('unit-card');
+    expect(within(card).getAllByTestId('kopi-card').map((item) => item.textContent)).toEqual(['Stok menipis atau minus4']);
+    expect(within(card).queryByText(GROSS_PROFIT_NOTE)).toBeNull();
+  });
+
+  it('says yesterday is not closed yet, and shows no gross profit until it is', async () => {
+    const finance: OfficeOverviewUnit = {
+      ...overviewUnit(BU.kopi),
+      kopi_cards: {
+        net_sales_today: '0',
+        gross_profit_yesterday: null,
+        yesterday_closed: false,
+        low_stock: 0,
+        pending_discounts: null,
+        pending_stock_counts: 0,
+        pending_refunds: null,
+      },
+    };
+    renderOffice(overview([finance]));
+    const card = await screen.findByTestId('unit-card');
+    expect(within(card).getAllByTestId('kopi-card').map((item) => item.textContent)).toEqual([
+      'Penjualan bersih hari iniRp 0',
+      'Tutup hari kemarinBelum',
+      'Stok menipis atau minus0',
+      'Opname menunggu persetujuan0',
+    ]);
+    expect(within(card).queryByText(GROSS_PROFIT_NOTE)).toBeNull();
   });
 
   it('greets the signed-in user and only enables the task draft quick action', async () => {

@@ -99,6 +99,8 @@ def evaluate(
     if actor is None or not all(actor.can_in_business_unit(p, business_unit_id) for p in tool.permissions):
         return Evaluation(name, tool, normalized, PolicyDecision.DENY, "requester_lacks_permission", None)
     violation = tool.precondition(snapshot) if tool.precondition is not None else None
+    if not violation and tool.snapshot_rule is not None:  # e.g. a package the run was not shown
+        violation = tool.snapshot_rule(args, snapshot)
     if violation:  # e.g. a drafting tool for a task without a creative project
         return Evaluation(name, tool, normalized, PolicyDecision.DENY, f"business_rule:{violation}", None)
     decision = PolicyDecision.REQUIRES_APPROVAL if tool.requires_approval else PolicyDecision.ALLOW

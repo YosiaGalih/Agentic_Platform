@@ -37,6 +37,7 @@ from app.core.pagination import decode_cursor, encode_cursor
 from app.core.text import TextRejected, clean_single_line
 from app.domains.assets.views import user_names
 from app.domains.audit.unit_of_work import UnitOfWork
+from app.domains.clients.gates import FinalFilePurpose, require_final_file
 from app.domains.creative.projects import ProjectView, changeable_project, project_views, visible_project
 from app.domains.creative.status import CONTENT_LOCKED, ProjectStatus, parse_status, require_transition
 from app.domains.delivery.links import (
@@ -180,6 +181,9 @@ class DeliveryService:
                 code="RIGHTS_NOT_CONFIRMED",
             )
         now = self._clock.now()
+        # A studio project of the Client Services unit delivers only once its client project is paid, or
+        # with an Owner override that this link uses up (Phase 4).
+        override = await require_final_file(uow, principal, project, purpose=FinalFilePurpose.LINK, now=now)
         active = await session.scalar(
             select(func.count())
             .select_from(DeliveryLink)
@@ -211,6 +215,7 @@ class DeliveryService:
             created_by=principal.user_id,
             created_at=now,
             version=1,
+            client_override_id=None if override is None else override.id,
         )
         session.add(link)
         await session.flush()
@@ -227,6 +232,7 @@ class DeliveryService:
                     "max_downloads": link.max_downloads,
                     "status_from": status_from,
                     "status_to": project.status,
+                    "client_override_id": None if override is None else str(override.id),
                 },
             )
         )

@@ -19,6 +19,23 @@ from app.domains.assets.library import AssetLibrary
 from app.domains.assets.media_urls import MediaUrlService
 from app.domains.assets.uploads import UploadService
 from app.domains.audit.service import AuditWriter
+from app.domains.clients.cancellation import CancellationService
+from app.domains.clients.clients import ClientService
+from app.domains.clients.drafts import ClientDraftService
+from app.domains.clients.invoices import InvoiceService
+from app.domains.clients.overrides import OverrideService
+from app.domains.clients.payments import PaymentService
+from app.domains.clients.previews import PreviewService
+from app.domains.clients.profile import ProfileService
+from app.domains.clients.project_service import ClientProjectService
+from app.domains.clients.proofs import ProofService
+from app.domains.clients.quotes import QuoteService
+from app.domains.clients.rate_card import RateCardService
+from app.domains.clients.receipts import ReceiptService
+from app.domains.clients.refunds import RefundService
+from app.domains.clients.reports import ReportService as ClientReportService
+from app.domains.clients.task_links import ClientTaskLinkService
+from app.domains.clients.video_service import ClientVideoService
 from app.domains.creative.briefs import BriefService
 from app.domains.creative.projects import ProjectService
 from app.domains.creative.renders import RenderService
@@ -32,6 +49,27 @@ from app.domains.identity.authz import Authorizer
 from app.domains.identity.login import LoginService
 from app.domains.identity.oidc import OidcClient
 from app.domains.identity.sessions import SessionPolicy, SessionService
+from app.domains.kopi.adjustments import StockCountService
+from app.domains.kopi.cash import CashService
+from app.domains.kopi.catalog import CatalogService
+from app.domains.kopi.channels import ChannelService
+from app.domains.kopi.customers import CustomerService
+from app.domains.kopi.day_close import DayCloseService
+from app.domains.kopi.discounts import DiscountService
+from app.domains.kopi.drafts import KopiDraftService
+from app.domains.kopi.inventory import StockService
+from app.domains.kopi.menu import MenuService
+from app.domains.kopi.orders import OrderService
+from app.domains.kopi.payments import PaymentService as KopiPaymentService
+from app.domains.kopi.payouts import PayoutService
+from app.domains.kopi.prices import PriceService
+from app.domains.kopi.production import ProductionService
+from app.domains.kopi.receipts import ReceiptService as KopiReceiptService
+from app.domains.kopi.recipes import RecipeService
+from app.domains.kopi.refunds import RefundService as KopiRefundService
+from app.domains.kopi.reports import ReportService as KopiReportService
+from app.domains.kopi.settings import KopiSettingsService
+from app.domains.kopi.waste import WasteService
 from app.domains.office.overview import OfficeOverviewService
 from app.domains.stock.ideas import IdeaService
 from app.domains.stock.items import StockItemService
@@ -87,6 +125,44 @@ class Services:
     stock_packages: PackageService
     stock_royalties: RoyaltyService
     stock_reports: ReportService
+    clients: ClientService
+    client_rate_cards: RateCardService
+    client_profiles: ProfileService
+    client_quotes: QuoteService
+    client_projects: ClientProjectService
+    client_videos: ClientVideoService
+    client_overrides: OverrideService
+    client_previews: PreviewService
+    client_invoices: InvoiceService
+    client_files: ProofService
+    client_payments: PaymentService
+    client_receipts: ReceiptService
+    client_cancellation: CancellationService
+    client_refunds: RefundService
+    client_reports: ClientReportService
+    client_task_links: ClientTaskLinkService
+    client_drafts: ClientDraftService
+    kopi_settings: KopiSettingsService
+    kopi_catalog: CatalogService
+    kopi_customers: CustomerService
+    kopi_channels: ChannelService
+    kopi_prices: PriceService
+    kopi_recipes: RecipeService
+    kopi_stock: StockService
+    kopi_receipts: KopiReceiptService
+    kopi_waste: WasteService
+    kopi_production: ProductionService
+    kopi_stock_counts: StockCountService
+    kopi_menu: MenuService
+    kopi_orders: OrderService
+    kopi_discounts: DiscountService
+    kopi_payments: KopiPaymentService
+    kopi_refunds: KopiRefundService
+    kopi_cash: CashService
+    kopi_day_closes: DayCloseService
+    kopi_payouts: PayoutService
+    kopi_reports: KopiReportService
+    kopi_drafts: KopiDraftService
 
     @classmethod
     def build(
@@ -134,6 +210,8 @@ class Services:
         )
         asset_library = AssetLibrary(authorizer=authorizer, clock=clock, media_urls=media_urls)
         stock_items = StockItemService(authorizer=authorizer, clock=clock)
+        creative_projects = ProjectService(authorizer=authorizer, clock=clock, asset_library=asset_library)
+        client_projects = ClientProjectService(authorizer=authorizer, clock=clock)
         return cls(
             settings=settings,
             clock=clock,
@@ -172,7 +250,7 @@ class Services:
             ),
             media_urls=media_urls,
             asset_library=asset_library,
-            creative_projects=ProjectService(authorizer=authorizer, clock=clock, asset_library=asset_library),
+            creative_projects=creative_projects,
             creative_briefs=BriefService(authorizer=authorizer, clock=clock),
             creative_storyboards=StoryboardService(
                 authorizer=authorizer, clock=clock, limits=settings.media_limits
@@ -208,6 +286,83 @@ class Services:
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
             stock_reports=ReportService(authorizer=authorizer),
+            clients=ClientService(authorizer=authorizer, clock=clock),
+            client_rate_cards=RateCardService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            client_profiles=ProfileService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            client_quotes=QuoteService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            client_projects=client_projects,
+            client_task_links=ClientTaskLinkService(
+                authorizer=authorizer, clock=clock, projects=client_projects
+            ),
+            client_drafts=ClientDraftService(authorizer=authorizer, clock=clock),
+            client_videos=ClientVideoService(
+                authorizer=authorizer, clock=clock, projects=client_projects, studio=creative_projects
+            ),
+            client_overrides=OverrideService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            client_previews=PreviewService(authorizer=authorizer, clock=clock, media_urls=media_urls),
+            client_files=ProofService(
+                authorizer=authorizer,
+                clock=clock,
+                media_urls=media_urls,
+                limiter=limiter,
+                uploads_per_hour=settings.client_proof_uploads_per_user_per_hour,
+            ),
+            client_invoices=InvoiceService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            client_payments=PaymentService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            client_receipts=ReceiptService(authorizer=authorizer, clock=clock),
+            client_cancellation=CancellationService(
+                authorizer=authorizer,
+                clock=clock,
+                has_fresh_mfa=sessions.has_fresh_mfa,
+                projects=client_projects,
+            ),
+            client_refunds=RefundService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            client_reports=ClientReportService(authorizer=authorizer, clock=clock),
+            kopi_settings=KopiSettingsService(authorizer=authorizer, clock=clock),
+            kopi_catalog=CatalogService(authorizer=authorizer, clock=clock),
+            kopi_customers=CustomerService(authorizer=authorizer, clock=clock),
+            kopi_channels=ChannelService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            kopi_prices=PriceService(authorizer=authorizer, clock=clock),
+            kopi_recipes=RecipeService(authorizer=authorizer, clock=clock),
+            kopi_stock=StockService(authorizer=authorizer, clock=clock),
+            kopi_receipts=KopiReceiptService(authorizer=authorizer, clock=clock),
+            kopi_waste=WasteService(authorizer=authorizer, clock=clock),
+            kopi_production=ProductionService(authorizer=authorizer, clock=clock),
+            kopi_stock_counts=StockCountService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            kopi_menu=MenuService(authorizer=authorizer),
+            kopi_orders=OrderService(authorizer=authorizer, clock=clock),
+            kopi_discounts=DiscountService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            kopi_payments=KopiPaymentService(authorizer=authorizer, clock=clock),
+            kopi_refunds=KopiRefundService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            kopi_cash=CashService(authorizer=authorizer, clock=clock),
+            kopi_day_closes=DayCloseService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            kopi_payouts=PayoutService(authorizer=authorizer, clock=clock),
+            kopi_reports=KopiReportService(authorizer=authorizer, clock=clock),
+            kopi_drafts=KopiDraftService(authorizer=authorizer, clock=clock),
         )
 
     async def aclose(self) -> None:

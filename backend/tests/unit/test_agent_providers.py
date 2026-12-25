@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from decimal import Decimal
 from typing import Any
@@ -501,3 +501,70 @@ async def test_scripted_provider_proposes_a_stock_idea_only_when_the_task_asks_f
     for title in ("Ide klip musim hujan", "Cari konsep klip barista", "New stock idea: rain"):
         response = await provider.plan(_request(snapshot=_stock_snapshot(None, title=title)))
         assert [p.name for p in response.proposals if p.name in STOCK] == ["create_stock_idea_draft"], title
+
+
+CLIENT = ("draft_client_intake", "draft_client_message")
+CLIENT_OFFER = ("create_subtask_draft", "draft_content_brief", *CLIENT)
+
+
+def _client_snapshot(
+    project: dict[str, Any] | None, *, title: str = "Pesan klien soal preview"
+) -> dict[str, Any]:
+    return {
+        "task": {"title": title, "description": None},
+        "business_unit": {"code": "CLIENT_SERVICES"},
+        "client_unit": True,
+        "client": {"display_name": "PT Contoh Kopi"},
+        "project": project,
+        "packages": [{"code": "VIDEO_30S", "name": "Video promosi 30 detik", "unit": "PER_PACKAGE"}],
+    }
+
+
+def _offering(snapshot: dict[str, Any], names: Sequence[str]) -> PlanRequest:
+    return replace(_request(snapshot=snapshot), tools=tuple(TOOLS[name].api_definition() for name in names))
+
+
+async def test_scripted_provider_drafts_an_intake_for_a_client_without_a_project() -> None:
+    from datetime import UTC, datetime
+
+    provider = ScriptedProvider()
+    snapshot = _client_snapshot(None)
+    response = await provider.plan(_offering(snapshot, CLIENT_OFFER))
+    # "klien" is in the title, but sending is not offered in Client Services: never proposed.
+    assert "send_client_message" not in [p.name for p in response.proposals]
+    [proposal] = [p for p in response.proposals if p.name in CLIENT]
+    assert proposal.name == "draft_client_intake"
+    tool = TOOLS[proposal.name]
+    args = tool.validate_args(proposal.input, datetime.now(UTC))
+    assert tool.snapshot_rule is not None
+    assert tool.snapshot_rule(args, snapshot) is None
+    assert [package.code for package in args.suggested_packages] == ["VIDEO_30S"]
+
+
+async def test_scripted_provider_drafts_a_project_update_with_placeholders_only() -> None:
+    from datetime import UTC, datetime
+
+    provider = ScriptedProvider()
+    project = {
+        "code": "PRJ-2026-0001",
+        "title": "Video profil",
+        "scope": None,
+        "delivery_due": "2027-01-31",
+        "videos": [
+            {"code": "PRJ-2026-0001-V01", "title": "Video 1", "stage": "REVIEW", "allowance": 2, "used": 1}
+        ],
+    }
+    snapshot = _client_snapshot(project)
+    response = await provider.plan(_offering(snapshot, CLIENT_OFFER))
+    [proposal] = [p for p in response.proposals if p.name in CLIENT]
+    assert proposal.name == "draft_client_message"
+    tool = TOOLS[proposal.name]
+    args = tool.validate_args(proposal.input, datetime.now(UTC))
+    assert args.kind == "PROJECT_UPDATE"
+    assert "{{nama_klien}}" in args.text
+    assert "{{tenggat}}" in args.text
+    assert tool.snapshot_rule is not None
+    assert tool.snapshot_rule(args, snapshot) is None
+    # A requester who may not draft for clients is offered neither tool: nothing is proposed.
+    plain = await provider.plan(_offering(snapshot, ("create_subtask_draft",)))
+    assert not [p for p in plain.proposals if p.name in CLIENT or p.name == "send_client_message"]

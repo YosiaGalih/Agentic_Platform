@@ -35,6 +35,8 @@ class MediaJobKind(StrEnum):
     INGEST = "INGEST"
     RENDER = "RENDER"
     PURGE = "PURGE"
+    SCAN_DOCUMENT = "SCAN_DOCUMENT"  # Phase 4: ClamAV scan of an uploaded client proof
+    RENDER_PREVIEW = "RENDER_PREVIEW"  # Phase 4: 720p watermarked client preview of an approved render
 
 
 class MediaJobStatus(StrEnum):

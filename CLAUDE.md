@@ -146,3 +146,63 @@ For each task:
   error codes): `docs/runbooks/STOCK_OPERATIONS.md`.
 - Read first for Phase 3 decisions: `docs/phase-3/DESIGN.md` (§18 builder decisions, §21 as-built),
   `adr/ADR-016`, `adr/ADR-017`, `security/THREAT_MODEL_PHASE3.md`.
+
+## Phase 4 additions to the repository map (the rules above are unchanged)
+- Client Services domain: `backend/app/domains/clients/` - `units.py` (only the `CLIENT_SERVICES` unit),
+  `rate_card.py` + `profile.py` + `settings.py` (DB-versioned rate cards and document profiles with the bank account;
+  an active or retired version never changes), `pricing.py` (the only money arithmetic), `quotes.py` +
+  `quote_status.py` (approval bound by `payload_hash`), `numbering.py` (`PNW`/`INV`/`KWT` per unit and Jakarta year,
+  no gaps), `documents.py` + `pdf_store.py` (reportlab canvas only, PDFs kept in PostgreSQL), `money.py`, `gates.py`,
+  `overrides.py`, `invoices.py`, `payments.py`, `receipts.py`, `proofs.py`, `cancellation.py`, `refunds.py`,
+  `previews.py`, `placeholders.py` + `drafts.py` + `task_links.py`. Routes `api/v1/clients.py` and `client_*.py`;
+  migration `0006_client_services`.
+- Money: IDR whole rupiah in `numeric(14, 2)`, strings at the API, `Decimal`/`ROUND_HALF_UP` only in `pricing.py`;
+  payment status is derived in SQL from `VERIFIED` payments; amounts never change, even for superusers (correct with
+  void/reverse and a new entry). Another person verifies a payment, reverses it, or decides a refund (before the
+  transfer), each with step-up; the global Owner is exempt and audited `own_request`. PPh 23 is recorded from the
+  client's slip, never computed (ADR-019).
+- Gates run server-side on every path: production waits for the DP, client revision rounds count against the
+  allowance (`client_requested`), delivery links and full-resolution `DOWNLOAD` wait for full payment except the
+  Owner or a one-time override, and redeem re-checks. `PLAY` stays open to `creative.read` (accepted residual risk).
+- No email/WhatsApp/bank egress: people send PDFs and previews by hand and record it (ADR-018). Proofs (<= 5 MiB,
+  JPEG/PNG/PDF by magic bytes) wait in PostgreSQL for the media worker's `SCAN_DOCUMENT` job and are handed out only
+  `CLEAN`, never rendered. Previews: `RENDER_PREVIEW` job + sandbox `preview` step, 720p watermark from files (ADR-020).
+- Agent: `draft_client_intake`/`draft_client_message` (`orchestrator.v4`) only for a Client Services task linked to a
+  client and a requester with `clients.edit`; no contact or money in the snapshot; amounts only as the ten
+  placeholders, filled by `POST /client-drafts/{id}/fill` with the reader's own permissions; `send_client_message` is
+  refused in Client Services (ADR-008 addendum #3).
+- Operations (first rate card, payment checks, PPh 23, refunds, previews, scans): `docs/runbooks/CLIENT_OPERATIONS.md`.
+- Read first for Phase 4 decisions: `docs/phase-4/DESIGN.md`, `adr/ADR-018`...`ADR-020`, ADR-008 addendum #3,
+  `security/THREAT_MODEL_PHASE4.md`.
+
+## Phase 5 additions to the repository map (the rules above are unchanged)
+- KOPI BUKA TUTUP domain: `backend/app/domains/kopi/` - `units.py` (only the `KOPI_RETAIL` unit), `business_day.py`
+  (Jakarta date with the unit's cutoff hour), `catalog.py` + `prices.py` + `recipes.py` + `channels.py` +
+  `settings.py` (versioned prices, recipes, channel fees and promos; an active version never changes), `costing.py`
+  (the money and cost arithmetic and its precision constants), `quantities.py`, `inventory.py` (movements only,
+  moving average, negative stock allowed), `receipts.py`, `production.py`, `waste.py`, `adjustments.py` (stock counts),
+  `customers.py`, `menu.py`, `orders.py` + `order_status.py` + `numbering.py`, `discounts.py`, `money.py`,
+  `payments.py`, `refunds.py` + `refund_status.py`, `cash.py`, `day_close.py`, `payouts.py`, `reports.py` +
+  `report_csv.py`, `cards.py`, `records.py`, `text.py`, `placeholders.py` + `drafts.py`. Routes `api/v1/kopi_*.py`;
+  migration `0007_kopi_retail`.
+- Stock is a ledger of movements: no balance is edited by hand, and a wrong receipt is corrected by a stock count.
+  HPP is snapshot on each order line at confirmation; counts, above-policy discounts and refunds are decided by another
+  person with step-up (the global Owner is exempt and audited `own_request`). `python -m app.cli kopi-verify-stock`
+  re-derives every balance from its movements (ADR-021).
+- Money: rupiah in `numeric(14, 2)`, costs `numeric(18, 6)`, values and HPP `numeric(18, 4)`, strings at the API,
+  `Decimal`/`ROUND_HALF_UP` with the precisions in `costing.py`. Prices come from the price list, never the client;
+  the client's `expected_total` must match. A closed business date takes no new or changed order, payment, refund,
+  cash entry or stock movement: `ensure_open` in every writer and the `guard_kopi_day_open` trigger for every role
+  (ADR-022). No marketplace, payment or messaging egress: payouts and statements are recorded by hand.
+- Agent: `request_hpp_preview` (`kopi.costs.read`) and `draft_kopi_daily_summary` (`kopi.reports.read`),
+  `orchestrator.v5`. The snapshot carries codes, names and option-group rules only (no cost, price, fee, stock, order
+  or customer), and a preview must name a selection the recipe sells; the narrative refuses every numeral, number or
+  percentage words, `%` and unknown placeholders; figures are computed when a person opens
+  `POST /kopi-drafts/{id}/fill` with their own permissions. `send_client_message` is refused in Kopi tasks as in
+  Client Services (ADR-008 addendum #4).
+- `frontend/e2e/phase5.spec.ts` closes the business day it runs on, so it runs once per business day per database;
+  reset the dev data (`docs/runbooks/KOPI_OPERATIONS.md`) to run it again.
+- Operations (first setup, cashier, counts, cash drawer, day close, forgotten dates, payouts, error codes):
+  `docs/runbooks/KOPI_OPERATIONS.md`.
+- Read first for Phase 5 decisions: `docs/phase-5/DESIGN.md`, `adr/ADR-021`, `adr/ADR-022`, ADR-008 addendum #4,
+  `security/THREAT_MODEL_PHASE5.md`.

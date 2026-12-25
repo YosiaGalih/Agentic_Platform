@@ -5,10 +5,11 @@ import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'rea
 import { api, fieldErrorsByName } from '@/lib/api';
 import { fieldErrorText } from '@/lib/fieldErrors';
 import { useFocusTrap } from '@/lib/focus';
-import { describeStudioError } from '@/lib/studioFormat';
-import type { DecisionResult, ReviewDecisionKind, Version } from '@/lib/types';
+import { describeRevisionError } from '@/lib/clientFormat';
+import type { DecisionResult, ReviewDecisionKind, StudioClientLink, Version } from '@/lib/types';
 
 import { buttonClass, ErrorBanner, FieldHint, inputClass, labelClass } from '../ui';
+import { CLIENT_REQUESTED_MISSING, ClientRequestedQuestion } from './ClientRequestedQuestion';
 
 /** What approving a version does to the project's delivery links, in the dialog's words. */
 function supersedeText(count: number | undefined): string {
@@ -27,6 +28,10 @@ function supersedeText(count: number | undefined): string {
  * an MFA step-up of at most 15 minutes: when the API answers `STEP_UP_REQUIRED`, the API client sends the
  * user to sign in again and back to this page. The API checks permission, status and version again.
  *
+ * Asking for changes on a project linked to a client video also asks whether the client requested them (no
+ * default); so does a project the API says is linked since the page read the link (a `client_requested` field
+ * error). Only then is the answer sent.
+ *
  * It is modal: focus starts in the note, stays inside the dialog and goes back to the button that opened it
  * when it is cancelled.
  */
@@ -36,6 +41,7 @@ export function DecisionDialog({
   version,
   revisionRound,
   linksToSupersede,
+  clientLink,
   onCancel,
   onDecided,
 }: {
@@ -45,10 +51,15 @@ export function DecisionDialog({
   revisionRound: number;
   /** Undefined when unknown (the version's details need `assets.read`). */
   linksToSupersede: number | undefined;
+  /** The project's link to a client video; null or undefined while unknown. */
+  clientLink?: StudioClientLink | null;
   onCancel: () => void;
   onDecided: (result: DecisionResult) => void;
 }) {
   const [note, setNote] = useState('');
+  const [clientRequested, setClientRequested] = useState<boolean | null>(null);
+  const [missingAnswer, setMissingAnswer] = useState(false);
+  const [askedByServer, setAskedByServer] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
   const titleId = useId();
@@ -56,6 +67,7 @@ export function DecisionDialog({
   const noteField = useRef<HTMLTextAreaElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const approve = kind === 'APPROVE';
+  const ask = !approve && (clientLink?.linked === true || askedByServer);
   useFocusTrap(panel, noteField);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -67,22 +79,32 @@ export function DecisionDialog({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (ask && clientRequested === null) {
+      setMissingAnswer(true);
+      return;
+    }
+    setMissingAnswer(false);
     setBusy(true);
     setError(undefined);
     try {
       const result = await api.post<DecisionResult>(
         `/api/v1/creative-projects/${projectId}/versions/${version.id}/decisions`,
-        { decision: kind, note: note.trim() || null },
+        ask ? { decision: kind, note: note.trim() || null, client_requested: clientRequested } : { decision: kind, note: note.trim() || null },
       );
       onDecided(result);
     } catch (caught) {
+      if (!approve && fieldErrorsByName(caught).client_requested) {
+        setAskedByServer(true);
+      }
       setError(caught);
     } finally {
       setBusy(false);
     }
   }
 
-  const noteError = fieldErrorText(fieldErrorsByName(error).note);
+  const fieldErrors = fieldErrorsByName(error);
+  const noteError = fieldErrorText(fieldErrors.note);
+  const answerError = missingAnswer || fieldErrors.client_requested ? CLIENT_REQUESTED_MISSING : undefined;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onKeyDown={onKeyDown}>
       <div
@@ -135,7 +157,21 @@ export function DecisionDialog({
             />
             <FieldHint id={`${noteId}-error`} error={noteError} />
           </div>
-          {error && !noteError ? <ErrorBanner message={describeStudioError(error)} /> : null}
+          {ask ? (
+            <ClientRequestedQuestion
+              value={clientRequested}
+              onChange={(value) => {
+                setClientRequested(value);
+                setMissingAnswer(false);
+                setError(undefined);
+              }}
+              usage={clientLink?.revisions ?? null}
+              error={answerError}
+            />
+          ) : null}
+          {error && !noteError && !answerError ? (
+            <ErrorBanner message={describeRevisionError(error, clientLink?.revisions ?? null)} />
+          ) : null}
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" className={buttonClass.secondary} onClick={onCancel} disabled={busy}>
               Batal

@@ -35,11 +35,13 @@ function VersionDetailPanel({
   project,
   version,
   can,
+  clientLink,
   onDecided,
 }: {
   project: ProjectTabProps['project'];
   version: Version;
   can: ProjectAbilities;
+  clientLink: ProjectTabProps['clientLink'];
   onDecided: (result: DecisionResult) => void;
 }) {
   const me = useMe();
@@ -112,6 +114,7 @@ function VersionDetailPanel({
             can={can}
             player={player}
             linksToSupersede={detail.data?.active_links_to_supersede}
+            clientLink={clientLink}
             onDecided={onDecided}
           />
         </section>
@@ -231,7 +234,7 @@ function decisionNotice(result: DecisionResult): string {
   return `Perubahan diminta untuk v${number}. Proyek kembali ke penyuntingan (revisi ke-${result.project.revision_round}).`;
 }
 
-export function VersionsTab({ project, can, onProjectChanged }: ProjectTabProps) {
+export function VersionsTab({ project, can, clientLink, onProjectChanged }: ProjectTabProps) {
   const versions = usePaginatedList<Version>(`/api/v1/creative-projects/${project.id}/versions`, VERSION_QUERY);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -295,7 +298,14 @@ export function VersionsTab({ project, can, onProjectChanged }: ProjectTabProps)
               </div>
             ) : null}
           </Panel>
-          <VersionDetailPanel key={selected.id} project={project} version={selected} can={can} onDecided={onDecided} />
+          <VersionDetailPanel
+            key={selected.id}
+            project={project}
+            version={selected}
+            can={can}
+            clientLink={clientLink}
+            onDecided={onDecided}
+          />
         </div>
         <ReviewHistory key={`${project.id}:${project.updated_at}`} projectId={project.id} />
       </>

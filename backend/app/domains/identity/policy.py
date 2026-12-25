@@ -60,6 +60,40 @@ class Permission(StrEnum):
     STOCK_ROYALTIES_READ = "stock.royalties.read"
     STOCK_ROYALTIES_IMPORT = "stock.royalties.import"
     STOCK_ROYALTIES_APPROVE = "stock.royalties.approve"
+    # Phase 4: client video services (docs/phase-4/DESIGN.md section 9).
+    CLIENTS_SUMMARY_READ = "clients.summary.read"
+    CLIENTS_READ = "clients.read"
+    CLIENTS_EDIT = "clients.edit"
+    CLIENTS_QUOTES_EDIT = "clients.quotes.edit"
+    CLIENTS_QUOTES_APPROVE = "clients.quotes.approve"
+    CLIENTS_RATE_CARD_MANAGE = "clients.rate_card.manage"
+    CLIENTS_PREVIEWS_DOWNLOAD = "clients.previews.download"
+    CLIENTS_INVOICES_READ = "clients.invoices.read"
+    CLIENTS_INVOICES_ISSUE = "clients.invoices.issue"
+    CLIENTS_INVOICES_VOID = "clients.invoices.void"
+    CLIENTS_PAYMENTS_RECORD = "clients.payments.record"
+    CLIENTS_PAYMENTS_VERIFY = "clients.payments.verify"
+    CLIENTS_REFUNDS_REQUEST = "clients.refunds.request"
+    CLIENTS_REFUNDS_APPROVE = "clients.refunds.approve"
+    CLIENTS_PROJECTS_CANCEL = "clients.projects.cancel"
+    CLIENTS_REPORTS_READ = "clients.reports.read"
+    CLIENTS_OVERRIDES_GRANT = "clients.overrides.grant"
+    # Phase 5: KOPI BUKA TUTUP operations (docs/phase-5/DESIGN.md section 9).
+    KOPI_CATALOG_READ = "kopi.catalog.read"
+    KOPI_CATALOG_MANAGE = "kopi.catalog.manage"
+    KOPI_COSTS_READ = "kopi.costs.read"
+    KOPI_INVENTORY_RECORD = "kopi.inventory.record"
+    KOPI_INVENTORY_APPROVE = "kopi.inventory.approve"
+    KOPI_ORDERS_READ = "kopi.orders.read"
+    KOPI_ORDERS_MANAGE = "kopi.orders.manage"
+    KOPI_CUSTOMERS_READ = "kopi.customers.read"
+    KOPI_DISCOUNTS_APPROVE = "kopi.discounts.approve"
+    KOPI_REFUNDS_REQUEST = "kopi.refunds.request"
+    KOPI_REFUNDS_APPROVE = "kopi.refunds.approve"
+    KOPI_CASH_RECORD = "kopi.cash.record"
+    KOPI_DAYCLOSE_MANAGE = "kopi.dayclose.manage"
+    KOPI_PAYOUTS_RECORD = "kopi.payouts.record"
+    KOPI_REPORTS_READ = "kopi.reports.read"
 
 
 @dataclass(frozen=True)
@@ -234,6 +268,114 @@ PERMISSIONS: Mapping[Permission, PermissionDefinition] = MappingProxyType(
                 PermissionScope.BUSINESS_UNIT,
                 "Approve, reject or void royalty postings (requires recent MFA).",
             ),
+            *(
+                PermissionDefinition(code, PermissionScope.BUSINESS_UNIT, description)
+                for code, description in (
+                    (
+                        Permission.CLIENTS_SUMMARY_READ,
+                        "View client project summaries: client display name, titles, videos, deadlines, "
+                        "stages and revisions used; no contacts and no money.",
+                    ),
+                    (
+                        Permission.CLIENTS_READ,
+                        "View full client records, including contacts, and client projects.",
+                    ),
+                    (
+                        Permission.CLIENTS_EDIT,
+                        "Create and edit clients, client projects, videos and milestones.",
+                    ),
+                    (
+                        Permission.CLIENTS_QUOTES_EDIT,
+                        "Draft and submit quotes, mark them sent and record the client's answer.",
+                    ),
+                    (Permission.CLIENTS_QUOTES_APPROVE, "Approve or reject quotes (requires recent MFA)."),
+                    (
+                        Permission.CLIENTS_RATE_CARD_MANAGE,
+                        "Manage the rate card, document profile and bank account "
+                        "(activation requires recent MFA).",
+                    ),
+                    (
+                        Permission.CLIENTS_PREVIEWS_DOWNLOAD,
+                        "Download watermarked preview copies for clients.",
+                    ),
+                    (Permission.CLIENTS_INVOICES_READ, "View client invoices, receipts and amounts owed."),
+                    (Permission.CLIENTS_INVOICES_ISSUE, "Issue client invoices from accepted quotes."),
+                    (
+                        Permission.CLIENTS_INVOICES_VOID,
+                        "Void client invoices without payments (requires recent MFA).",
+                    ),
+                    (Permission.CLIENTS_PAYMENTS_RECORD, "Record client payments and upload their proofs."),
+                    (
+                        Permission.CLIENTS_PAYMENTS_VERIFY,
+                        "Verify, reject or reverse payments recorded by someone else (requires recent MFA).",
+                    ),
+                    (
+                        Permission.CLIENTS_REFUNDS_REQUEST,
+                        "Request refunds for cancelled projects and record transfers.",
+                    ),
+                    (
+                        Permission.CLIENTS_REFUNDS_APPROVE,
+                        "Approve or reject refunds before money is sent (requires recent MFA).",
+                    ),
+                    (Permission.CLIENTS_PROJECTS_CANCEL, "Cancel client projects (requires recent MFA)."),
+                    (
+                        Permission.CLIENTS_REPORTS_READ,
+                        "View receivables, cash in/out and quote pipeline reports.",
+                    ),
+                    (
+                        Permission.CLIENTS_OVERRIDES_GRANT,
+                        "Grant one-time overrides of the production, revision and delivery gates "
+                        "(requires recent MFA).",
+                    ),
+                    (
+                        Permission.KOPI_CATALOG_READ,
+                        "View kopi products, selling prices, recipe quantities, items, channels and stock "
+                        "quantities; no costs.",
+                    ),
+                    (
+                        Permission.KOPI_CATALOG_MANAGE,
+                        "Manage kopi products, prices, recipes, items, channels, fees, promos, the discount "
+                        "policy and suppliers.",
+                    ),
+                    (
+                        Permission.KOPI_COSTS_READ,
+                        "View kopi unit costs, stock values, cost of goods, margins and cost previews.",
+                    ),
+                    (
+                        Permission.KOPI_INVENTORY_RECORD,
+                        "Record goods received, waste and production batches, and submit stock counts.",
+                    ),
+                    (
+                        Permission.KOPI_INVENTORY_APPROVE,
+                        "Approve or reject stock counts submitted by someone else (requires recent MFA).",
+                    ),
+                    (Permission.KOPI_ORDERS_READ, "View kopi orders and their payments."),
+                    (
+                        Permission.KOPI_ORDERS_MANAGE,
+                        "Create, confirm, fulfil and cancel kopi orders; record and reverse payments.",
+                    ),
+                    (Permission.KOPI_CUSTOMERS_READ, "View kopi customer contact details."),
+                    (
+                        Permission.KOPI_DISCOUNTS_APPROVE,
+                        "Approve or reject discounts above the policy limit (requires recent MFA).",
+                    ),
+                    (Permission.KOPI_REFUNDS_REQUEST, "Request, complete and cancel kopi refunds."),
+                    (
+                        Permission.KOPI_REFUNDS_APPROVE,
+                        "Approve or reject kopi refunds before money is returned (requires recent MFA).",
+                    ),
+                    (Permission.KOPI_CASH_RECORD, "Record the opening float and cash paid from the drawer."),
+                    (
+                        Permission.KOPI_DAYCLOSE_MANAGE,
+                        "Close business days (requires recent MFA) and record Owner deposits and drawings.",
+                    ),
+                    (Permission.KOPI_PAYOUTS_RECORD, "Record marketplace payouts."),
+                    (
+                        Permission.KOPI_REPORTS_READ,
+                        "View kopi daily and period reports, valued stock cards and CSV exports.",
+                    ),
+                )
+            ),
         )
     }
 )
@@ -308,6 +450,64 @@ _STOCK_WORKER = frozenset(
 )
 _STOCK_FINANCE = frozenset({Permission.STOCK_ROYALTIES_READ, Permission.STOCK_ROYALTIES_APPROVE})
 _STOCK_VIEWER = frozenset({Permission.STOCK_READ, Permission.STOCK_ROYALTIES_READ})
+# Phase 4: client data and money belong to Sales/CS, Finance and the Owner (docs/phase-4/DESIGN.md section 9).
+_CLIENTS_ALL = frozenset(p for p in Permission if p.value.startswith("clients."))
+_CLIENTS_SUMMARY = frozenset({Permission.CLIENTS_SUMMARY_READ})
+_CLIENTS_SALES = frozenset(
+    {
+        Permission.CLIENTS_SUMMARY_READ,
+        Permission.CLIENTS_READ,
+        Permission.CLIENTS_EDIT,
+        Permission.CLIENTS_QUOTES_EDIT,
+        Permission.CLIENTS_PREVIEWS_DOWNLOAD,
+        Permission.CLIENTS_INVOICES_READ,
+        Permission.CLIENTS_INVOICES_ISSUE,
+        Permission.CLIENTS_PAYMENTS_RECORD,
+    }
+)
+_CLIENTS_FINANCE = frozenset(
+    {
+        Permission.CLIENTS_SUMMARY_READ,
+        Permission.CLIENTS_READ,
+        Permission.CLIENTS_INVOICES_READ,
+        Permission.CLIENTS_INVOICES_ISSUE,
+        Permission.CLIENTS_INVOICES_VOID,
+        Permission.CLIENTS_PAYMENTS_RECORD,
+        Permission.CLIENTS_PAYMENTS_VERIFY,
+        Permission.CLIENTS_REFUNDS_REQUEST,
+        Permission.CLIENTS_REPORTS_READ,
+    }
+)
+# Those who make client videos see the project summary and can hand out watermarked previews.
+_CLIENTS_PRODUCER = frozenset({Permission.CLIENTS_SUMMARY_READ, Permission.CLIENTS_PREVIEWS_DOWNLOAD})
+
+# Phase 5 (docs/phase-5/DESIGN.md section 9).
+_KOPI_ALL = frozenset(p for p in Permission if p.value.startswith("kopi."))
+_KOPI_CATALOG = frozenset({Permission.KOPI_CATALOG_READ})
+_KOPI_SALES = frozenset(
+    {
+        Permission.KOPI_CATALOG_READ,
+        Permission.KOPI_INVENTORY_RECORD,
+        Permission.KOPI_ORDERS_READ,
+        Permission.KOPI_ORDERS_MANAGE,
+        Permission.KOPI_CUSTOMERS_READ,
+        Permission.KOPI_REFUNDS_REQUEST,
+        Permission.KOPI_CASH_RECORD,
+    }
+)
+_KOPI_FINANCE = frozenset(
+    {
+        Permission.KOPI_CATALOG_READ,
+        Permission.KOPI_COSTS_READ,
+        Permission.KOPI_INVENTORY_APPROVE,
+        Permission.KOPI_ORDERS_READ,
+        Permission.KOPI_REFUNDS_REQUEST,
+        Permission.KOPI_CASH_RECORD,
+        Permission.KOPI_DAYCLOSE_MANAGE,
+        Permission.KOPI_PAYOUTS_RECORD,
+        Permission.KOPI_REPORTS_READ,
+    }
+)
 
 ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
     {
@@ -325,11 +525,15 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
             RoleDefinition(
                 RoleCode.ADMINISTRATOR,
                 "Administrator",
-                "Configures modules and users; cannot grant privileged roles.",
+                "Configures modules and users; cannot grant privileged roles; sees client summaries only.",
                 requires_mfa=True,
                 global_only=False,
                 privileged=True,
-                permissions=frozenset(Permission) - {Permission.ROLES_ASSIGN_PRIVILEGED},
+                permissions=(
+                    frozenset(Permission) - {Permission.ROLES_ASSIGN_PRIVILEGED} - _CLIENTS_ALL - _KOPI_ALL
+                )
+                | _CLIENTS_SUMMARY
+                | _KOPI_CATALOG,
             ),
             RoleDefinition(
                 RoleCode.CREATIVE_OPERATOR,
@@ -338,7 +542,7 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 requires_mfa=False,
                 global_only=False,
                 privileged=False,
-                permissions=_OPERATOR | _MEDIA_PRODUCER,
+                permissions=_OPERATOR | _MEDIA_PRODUCER | _CLIENTS_PRODUCER,
             ),
             RoleDefinition(
                 RoleCode.STOCK_OPERATOR,
@@ -356,7 +560,7 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 requires_mfa=False,
                 global_only=False,
                 privileged=False,
-                permissions=_OPERATOR | {Permission.SOCIAL_POSTS_PUBLISH} | _MEDIA_VIEWER,
+                permissions=_OPERATOR | {Permission.SOCIAL_POSTS_PUBLISH} | _MEDIA_VIEWER | _KOPI_CATALOG,
             ),
             RoleDefinition(
                 RoleCode.SALES_CS,
@@ -365,7 +569,7 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 requires_mfa=False,
                 global_only=False,
                 privileged=False,
-                permissions=_OPERATOR | {Permission.CLIENT_MESSAGES_SEND},
+                permissions=_OPERATOR | {Permission.CLIENT_MESSAGES_SEND} | _CLIENTS_SALES | _KOPI_SALES,
             ),
             RoleDefinition(
                 RoleCode.FINANCE,
@@ -376,7 +580,9 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 privileged=False,
                 permissions=frozenset({Permission.OFFICE_OVERVIEW_READ, Permission.TASKS_READ})
                 | _AGENT_OBSERVER
-                | _STOCK_FINANCE,
+                | _STOCK_FINANCE
+                | _CLIENTS_FINANCE
+                | _KOPI_FINANCE,
             ),
             RoleDefinition(
                 RoleCode.VIEWER_AUDITOR,
@@ -390,7 +596,9 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 )
                 | _AGENT_OBSERVER
                 | _MEDIA_VIEWER
-                | _STOCK_VIEWER,
+                | _STOCK_VIEWER
+                | _CLIENTS_SUMMARY
+                | _KOPI_CATALOG,
             ),
         )
     }

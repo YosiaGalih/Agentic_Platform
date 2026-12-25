@@ -40,6 +40,40 @@ export const PERMISSIONS = {
   stockRoyaltiesRead: 'stock.royalties.read',
   stockRoyaltiesImport: 'stock.royalties.import',
   stockRoyaltiesApprove: 'stock.royalties.approve',
+  // Phase 4: Client Video Services.
+  clientsSummaryRead: 'clients.summary.read',
+  clientsRead: 'clients.read',
+  clientsEdit: 'clients.edit',
+  clientsQuotesEdit: 'clients.quotes.edit',
+  clientsQuotesApprove: 'clients.quotes.approve',
+  clientsRateCardManage: 'clients.rate_card.manage',
+  clientsPreviewsDownload: 'clients.previews.download',
+  clientsInvoicesRead: 'clients.invoices.read',
+  clientsInvoicesIssue: 'clients.invoices.issue',
+  clientsInvoicesVoid: 'clients.invoices.void',
+  clientsPaymentsRecord: 'clients.payments.record',
+  clientsPaymentsVerify: 'clients.payments.verify',
+  clientsRefundsRequest: 'clients.refunds.request',
+  clientsRefundsApprove: 'clients.refunds.approve',
+  clientsProjectsCancel: 'clients.projects.cancel',
+  clientsReportsRead: 'clients.reports.read',
+  clientsOverridesGrant: 'clients.overrides.grant',
+  // Phase 5: KOPI BUKA TUTUP.
+  kopiCatalogRead: 'kopi.catalog.read',
+  kopiCatalogManage: 'kopi.catalog.manage',
+  kopiCostsRead: 'kopi.costs.read',
+  kopiInventoryRecord: 'kopi.inventory.record',
+  kopiInventoryApprove: 'kopi.inventory.approve',
+  kopiOrdersRead: 'kopi.orders.read',
+  kopiOrdersManage: 'kopi.orders.manage',
+  kopiCustomersRead: 'kopi.customers.read',
+  kopiDiscountsApprove: 'kopi.discounts.approve',
+  kopiRefundsRequest: 'kopi.refunds.request',
+  kopiRefundsApprove: 'kopi.refunds.approve',
+  kopiCashRecord: 'kopi.cash.record',
+  kopiDaycloseManage: 'kopi.dayclose.manage',
+  kopiPayoutsRecord: 'kopi.payouts.record',
+  kopiReportsRead: 'kopi.reports.read',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -125,4 +159,115 @@ export function canImportRoyalties(me: Me | null | undefined, businessUnitId?: s
 
 export function canApproveRoyalties(me: Me | null | undefined, businessUnitId?: string): boolean {
   return stockCan(me, PERMISSIONS.stockRoyaltiesApprove, businessUnitId);
+}
+
+/** The unit code whose data the client module holds (docs/phase-4/DESIGN.md section 4). */
+export const CLIENT_UNIT_CODE = 'CLIENT_SERVICES';
+
+/** CLIENT_SERVICES units in which the user holds `permission`. */
+export function clientUnitsWith(me: Me | null | undefined, permission: string): MeBusinessUnit[] {
+  return busWith(me, permission).filter((bu) => bu.code === CLIENT_UNIT_CODE);
+}
+
+/** The permission held in that CLIENT_SERVICES unit, or in any of them when no unit is given. */
+function clientCan(me: Me | null | undefined, permission: string, businessUnitId?: string): boolean {
+  if (businessUnitId === undefined) {
+    return clientUnitsWith(me, permission).length > 0;
+  }
+  return clientUnitsWith(me, permission).some((bu) => bu.id === businessUnitId);
+}
+
+/** Names-only reader (the Administrator): client names and statuses, no contacts and no money. */
+export function canReadClientSummary(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsSummaryRead, businessUnitId);
+}
+
+export function canReadClients(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsRead, businessUnitId);
+}
+
+export function canEditClients(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsEdit, businessUnitId);
+}
+
+export function canEditQuotes(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsQuotesEdit, businessUnitId);
+}
+
+export function canApproveQuotes(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsQuotesApprove, businessUnitId);
+}
+
+export function canManageClientSettings(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsRateCardManage, businessUnitId);
+}
+
+/** Sales/CS, Creative Operators and the Owner save a client video's watermarked preview. */
+export function canDownloadPreviews(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsPreviewsDownload, businessUnitId);
+}
+
+/** The Owner's exceptions to the production, revision and final-file gates (step-up and a reason). */
+export function canGrantOverrides(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsOverridesGrant, businessUnitId);
+}
+
+/** Invoices, payments, receipts and refunds of the unit (Sales/CS, Finance, Owner). */
+export function canReadInvoices(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsInvoicesRead, businessUnitId);
+}
+
+export function canIssueInvoices(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsInvoicesIssue, businessUnitId);
+}
+
+export function canVoidInvoices(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsInvoicesVoid, businessUnitId);
+}
+
+export function canRecordPayments(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsPaymentsRecord, businessUnitId);
+}
+
+/** Verifying, rejecting and reversing payments and adding withholding slips (Finance, Owner). */
+export function canVerifyPayments(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsPaymentsVerify, businessUnitId);
+}
+
+export function canRequestRefunds(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsRefundsRequest, businessUnitId);
+}
+
+export function canApproveRefunds(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsRefundsApprove, businessUnitId);
+}
+
+export function canCancelProjects(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsProjectsCancel, businessUnitId);
+}
+
+export function canReadClientReports(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return clientCan(me, PERMISSIONS.clientsReportsRead, businessUnitId);
+}
+
+/** Starting a video's studio work and asking again for a failed preview need creative.edit in the unit. */
+export function canEditCreativeIn(me: Me | null | undefined, businessUnitId: string): boolean {
+  return hasInBu(me, PERMISSIONS.creativeEdit, businessUnitId);
+}
+
+/** The unit code whose data the Kopi module holds (docs/phase-5/DESIGN.md section 4). */
+export const KOPI_UNIT_CODE = 'KOPI_RETAIL';
+
+/** KOPI_RETAIL units in which the user holds `permission`. */
+export function kopiUnitsWith(me: Me | null | undefined, permission: string): MeBusinessUnit[] {
+  return busWith(me, permission).filter((bu) => bu.code === KOPI_UNIT_CODE);
+}
+
+/**
+ * The permission held in that KOPI_RETAIL unit, or in any of them when no unit is given. Presentation only:
+ * e.g. the HPP column is not rendered without kopi.costs.read, and the API sends no cost to such a user anyway.
+ */
+export function canKopi(me: Me | null | undefined, permission: string, businessUnitId?: string): boolean {
+  const units = kopiUnitsWith(me, permission);
+  return businessUnitId === undefined ? units.length > 0 : units.some((bu) => bu.id === businessUnitId);
 }

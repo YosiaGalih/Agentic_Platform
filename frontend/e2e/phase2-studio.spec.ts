@@ -14,6 +14,9 @@ import { appOrigin, signIn } from './support';
  * the version; delivery waits until the rights of every input are confirmed; the Owner makes an expiring link,
  * the client downloads with it without an account, and revoking it stops it at once. Runs against the whole
  * stack, like phase2.spec.ts.
+ *
+ * The operator works in the STOCK_VIDEO unit: since Phase 4, a delivery link in CLIENT_SERVICES needs a studio
+ * project linked to a paid client video (409 CLIENT_PROJECT_REQUIRED otherwise), which phase4.spec.ts covers.
  */
 
 test.describe.configure({ mode: 'serial' });
@@ -70,7 +73,7 @@ test('A creative operator starts a project, picks two clips and music, adds the 
   page,
 }) => {
   test.setTimeout(5 * 60_000);
-  await signIn(page, 'client@kbt.test', 'Client Creative Demo');
+  await signIn(page, 'stock@kbt.test', 'Stock Operator Demo');
   const libraryIds = [
     await upload(page, 'clip_a.mp4', CLIP_A),
     await upload(page, 'clip_rotated.mp4', CLIP_TALL),
@@ -147,7 +150,7 @@ test('The operator storyboards two clips, the photo and music; the render passes
   page,
 }) => {
   test.setTimeout(RENDER_TIMEOUT + 2 * 60_000);
-  await signIn(page, 'client@kbt.test', 'Client Creative Demo');
+  await signIn(page, 'stock@kbt.test', 'Stock Operator Demo');
   const violations = collectCspViolations(page);
   await page.goto(projectPath());
   await expect(page.getByTestId('project-status')).toHaveText('Brief disetujui');
@@ -243,7 +246,7 @@ test('The operator storyboards two clips, the photo and music; the render passes
 test('A paused version asks for a new URL before a seek at the end of the URL life, and lands where asked', async ({
   page,
 }) => {
-  await signIn(page, 'client@kbt.test', 'Client Creative Demo');
+  await signIn(page, 'stock@kbt.test', 'Stock Operator Demo');
   const violations = collectCspViolations(page);
   // The player measures a URL's life with the page's own clock (review M2), which this test moves ahead.
   await page.clock.install();
@@ -285,7 +288,7 @@ test('A paused version asks for a new URL before a seek at the end of the URL li
 });
 
 test('The operator comments at a moment of the version and on the whole of it, but cannot decide', async ({ page }) => {
-  await signIn(page, 'client@kbt.test', 'Client Creative Demo');
+  await signIn(page, 'stock@kbt.test', 'Stock Operator Demo');
   const violations = collectCspViolations(page);
   await page.goto(projectPath());
   // A project in review opens on its versions and their review.

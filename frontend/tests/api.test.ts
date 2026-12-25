@@ -145,6 +145,28 @@ describe('apiFetch', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it('keeps only string lists from the error details', async () => {
+    stubApi({
+      'POST /api/v1/client-payments/p1/verify': () =>
+        jsonResponse(
+          {
+            code: 'DUPLICATE_BANK_REFERENCE',
+            message: 'x',
+            request_id: 'req-7',
+            details: { invoice_numbers: ['INV/2026/0001', 7, 'INV/2026/0002'], bogus: 'text', nested: { a: ['b'] } },
+          },
+          { status: 409 },
+        ),
+      'POST /api/v1/client-refunds': () => jsonResponse({ code: 'REFUND_EXCEEDS_PAID', message: 'x', request_id: 'r' }, { status: 409 }),
+    });
+
+    const duplicate = (await api.post('/api/v1/client-payments/p1/verify', {}).catch((caught: unknown) => caught)) as ApiError;
+    const refund = (await api.post('/api/v1/client-refunds', {}).catch((caught: unknown) => caught)) as ApiError;
+
+    expect(duplicate.details).toEqual({ invoice_numbers: ['INV/2026/0001', 'INV/2026/0002'] });
+    expect(refund.details).toEqual({});
+  });
+
   it('falls back to HTTP_<status> and the X-Request-ID header for non-JSON errors', async () => {
     stubApi({
       'GET /api/v1/me': () =>

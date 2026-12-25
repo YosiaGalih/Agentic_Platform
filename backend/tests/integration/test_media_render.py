@@ -6,7 +6,10 @@ the render was requested in review and its version is still undecided), and noth
 storage.
 
 The successful paths upload real media and run the real sandbox (``make test-services``); failures decided
-before the sandbox runs use assets written straight to the database (``tests/support/creative.py``)."""
+before the sandbox runs use assets written straight to the database (``tests/support/creative.py``).
+
+The members work in the KOPI_RETAIL unit: a full-resolution download of a Client Services studio project
+waits for its client video and payment (Phase 4, ``test_client_gates.py``), not the subject here."""
 
 from __future__ import annotations
 
@@ -51,12 +54,12 @@ Pixel = tuple[int, int, int]
 
 @pytest.fixture
 async def creative(harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]) -> Member:
-    return await member(harness, seed_user, business_units, "kreatif", "creative_operator", "CLIENT_SERVICES")
+    return await member(harness, seed_user, business_units, "kreatif", "creative_operator", "KOPI_RETAIL")
 
 
 @pytest.fixture
 async def owner(harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]) -> Member:
-    return await member(harness, seed_user, business_units, "pemilik", "owner", "CLIENT_SERVICES")
+    return await member(harness, seed_user, business_units, "pemilik", "owner", "KOPI_RETAIL")
 
 
 # ----------------------------------------------------------------------------------------------- helpers

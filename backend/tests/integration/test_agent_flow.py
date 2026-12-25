@@ -119,9 +119,10 @@ async def test_low_risk_plan_executes_without_approval(
 async def test_medium_risk_step_waits_for_approval_then_executes(
     harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID], admin_db: asyncpg.Connection
 ) -> None:
-    sales_user, sales = await signed_in(harness, seed_user, "sales", ("sales_cs", "CLIENT_SERVICES"))
-    _, stock = await signed_in(harness, seed_user, "stock", ("stock_operator", "STOCK_VIDEO"))
-    task = await create_task(sales, business_units["CLIENT_SERVICES"], "Kirim pesan update ke klien")
+    # Stock Video: Client Services and KOPI BUKA TUTUP refuse send_client_message (docs/phase-5/DESIGN.md 10).
+    sales_user, sales = await signed_in(harness, seed_user, "sales", ("sales_cs", "STOCK_VIDEO"))
+    _, kopi = await signed_in(harness, seed_user, "kopi", ("marketing_operator", "KOPI_RETAIL"))
+    task = await create_task(sales, business_units["STOCK_VIDEO"], "Kirim pesan update ke klien")
     run = (await start_run(sales, task["id"])).json()
     worker = make_worker(harness)
     assert await drain(worker) == 1
@@ -146,7 +147,7 @@ async def test_medium_risk_step_waits_for_approval_then_executes(
 
     requested = [n for n in await _notifications(sales) if n["kind"] == "APPROVAL_REQUESTED"]
     assert [n["link_path"] for n in requested] == [f"/approvals/{approval['id']}"]
-    assert await _notifications(stock) == []  # another unit's operator is not an eligible decider
+    assert await _notifications(kopi) == []  # another unit's operator is not an eligible decider
     summary = (await sales.get("/api/v1/notifications/summary")).json()
     assert summary["pending_approvals"] == 1
 
@@ -273,9 +274,9 @@ async def test_self_approval_of_high_risk_is_reserved_to_the_owner(
 async def test_rejecting_an_approval_rejects_the_run_and_runs_nothing(
     harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]
 ) -> None:
-    _, sales = await signed_in(harness, seed_user, "sales", ("sales_cs", "CLIENT_SERVICES"))
+    _, sales = await signed_in(harness, seed_user, "sales", ("sales_cs", "STOCK_VIDEO"))
     _, owner = await signed_in(harness, seed_user, "owner", ("owner", None))
-    task = await create_task(sales, business_units["CLIENT_SERVICES"], "Kirim pesan ke klien")
+    task = await create_task(sales, business_units["STOCK_VIDEO"], "Kirim pesan ke klien")
     run = (await start_run(sales, task["id"])).json()
     worker = make_worker(harness)
     await drain(worker)
@@ -300,8 +301,8 @@ async def test_rejecting_an_approval_rejects_the_run_and_runs_nothing(
 async def test_an_undecided_approval_expires(
     harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]
 ) -> None:
-    sales_user, sales = await signed_in(harness, seed_user, "sales", ("sales_cs", "CLIENT_SERVICES"))
-    task = await create_task(sales, business_units["CLIENT_SERVICES"], "Kirim pesan ke klien")
+    sales_user, sales = await signed_in(harness, seed_user, "sales", ("sales_cs", "STOCK_VIDEO"))
+    task = await create_task(sales, business_units["STOCK_VIDEO"], "Kirim pesan ke klien")
     run = (await start_run(sales, task["id"])).json()
     worker = make_worker(harness)
     await drain(worker)
@@ -325,9 +326,9 @@ async def test_an_undecided_approval_expires(
 async def test_cancelling_a_waiting_run_cancels_its_approvals(
     harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID], admin_db: asyncpg.Connection
 ) -> None:
-    _, sales = await signed_in(harness, seed_user, "sales", ("sales_cs", "CLIENT_SERVICES"))
-    _, other = await signed_in(harness, seed_user, "sales2", ("sales_cs", "CLIENT_SERVICES"))
-    task = await create_task(sales, business_units["CLIENT_SERVICES"], "Kirim pesan ke klien")
+    _, sales = await signed_in(harness, seed_user, "sales", ("sales_cs", "STOCK_VIDEO"))
+    _, other = await signed_in(harness, seed_user, "sales2", ("sales_cs", "STOCK_VIDEO"))
+    task = await create_task(sales, business_units["STOCK_VIDEO"], "Kirim pesan ke klien")
     run = (await start_run(sales, task["id"])).json()
     await drain(make_worker(harness))
     approval = await _approval(sales, run["id"])
@@ -414,8 +415,8 @@ async def test_activity_feed_and_roster_follow_unit_scope(
 async def test_audit_chain_verifies_after_agent_activity(
     harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]
 ) -> None:
-    _, sales = await signed_in(harness, seed_user, "sales", ("sales_cs", "CLIENT_SERVICES"))
-    task = await create_task(sales, business_units["CLIENT_SERVICES"], "Kirim pesan ke klien")
+    _, sales = await signed_in(harness, seed_user, "sales", ("sales_cs", "STOCK_VIDEO"))
+    task = await create_task(sales, business_units["STOCK_VIDEO"], "Kirim pesan ke klien")
     run = (await start_run(sales, task["id"])).json()
     worker = make_worker(harness)
     await drain(worker)

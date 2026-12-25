@@ -19,7 +19,9 @@ jobs:
   backend:
     name: backend (lint, types, security, tests)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # The suite runs against real PostgreSQL and Redis; with Phase 5 it outgrew 20 minutes (the Phase 4 job
+    # already took 19.5). The limit only stops a hung job, so it leaves room for the suite to grow.
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:18.7-alpine
@@ -56,7 +58,9 @@ jobs:
       - name: Bandit
         run: uv run --frozen bandit -q -r app -c pyproject.toml
       - name: Dependency audit
-        run: uv run --frozen pip-audit --strict
+        # One recorded exception: Pillow advisory without a fixed release, unreachable here (ADR-018, 2026-12-22).
+        # tests/unit/test_pillow_exposure.py guards it and fails once Pillow changes.
+        run: uv run --frozen pip-audit --strict --ignore-vuln GHSA-rr9w-vmjp-9cg9
       - name: Wait for the test object storage, clamd and the media sandbox
         run: ../scripts/test-media-services.sh up
       - name: Tests (unit + integration, branch coverage)

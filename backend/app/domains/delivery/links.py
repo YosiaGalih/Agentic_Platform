@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.audit.service import ActorType, AuditEvent, Outcome
 from app.domains.audit.unit_of_work import UnitOfWork
+from app.domains.clients.gates import redeem_refusals
 from app.domains.identity.principal import Principal
 from app.infrastructure.models import Asset, AssetVersion, CreativeProject, DeliveryLink, VersionInput
 
@@ -47,6 +48,9 @@ CONFIRMED = "CONFIRMED"
 class RevokeReason(StrEnum):
     MANUAL = "MANUAL"  # someone holding deliveries.manage revoked it (Task 15)
     SUPERSEDED = "SUPERSEDED"  # another version of the project was approved
+    PROJECT_CANCELLED = (
+        "PROJECT_CANCELLED"  # its client project was cancelled (Phase 4, clients/cancellation.py)
+    )
 
 
 class LinkState(StrEnum):
@@ -65,6 +69,8 @@ class LinkBlock(StrEnum):
     VERSION_NOT_APPROVED = "VERSION_NOT_APPROVED"  # the project approves another version, or none
     FILE_NOT_READY = "FILE_NOT_READY"  # the version has no clean file
     RIGHTS_NOT_CONFIRMED = "RIGHTS_NOT_CONFIRMED"  # an input's rights are not CONFIRMED now
+    PAYMENT_REQUIRED = "PAYMENT_REQUIRED"  # its client project is not paid (Phase 4, clients/gates.py)
+    PROJECT_CANCELLED = "PROJECT_CANCELLED"  # its client project was cancelled (Phase 4, clients/gates.py)
 
 
 READY_SCAN_STATUS = "CLEAN"
@@ -137,7 +143,7 @@ async def blocked_links(
     session: AsyncSession, links: Sequence[DeliveryLink], now: datetime
 ) -> dict[uuid.UUID, LinkBlock]:
     """What refuses each ACTIVE link's redeem beyond the link (``LinkBlock``), as the redeem checks it now; a
-    link left out has nothing in its way, or is not active (its state says why). Three queries for any
+    link left out has nothing in its way, or is not active (its state says why). Five queries for any
     number of links."""
     active = [link for link in links if link_state(link, now) is LinkState.ACTIVE]
     if not active:
@@ -162,6 +168,7 @@ async def blocked_links(
         if scan_status == READY_SCAN_STATUS and storage_key is not None
     }
     rights = await versions_input_rights(session, version_ids)
+    refusals = await redeem_refusals(session, active)
     blocked: dict[uuid.UUID, LinkBlock] = {}
     for link in active:
         if approved.get(link.project_id) != link.version_id:
@@ -170,6 +177,8 @@ async def blocked_links(
             blocked[link.id] = LinkBlock.FILE_NOT_READY
         elif not rights[link.version_id].all_confirmed:
             blocked[link.id] = LinkBlock.RIGHTS_NOT_CONFIRMED
+        elif link.id in refusals:
+            blocked[link.id] = LinkBlock(refusals[link.id].value)
     return blocked
 
 

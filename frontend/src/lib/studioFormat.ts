@@ -128,12 +128,15 @@ export const DELIVERY_BLOCK_LABELS: Record<string, string> = {
   VERSION_NOT_APPROVED: 'proyek tidak lagi menyetujui versi ini',
   FILE_NOT_READY: 'file versi ini tidak tersedia',
   RIGHTS_NOT_CONFIRMED: 'hak pakai salah satu input belum dikonfirmasi',
+  PAYMENT_REQUIRED: 'proyek klien belum lunas',
+  PROJECT_CANCELLED: 'proyek klien dibatalkan',
 };
 
-/** Why a link was revoked: by hand, or because another version was approved. */
+/** Why a link was revoked: by hand, because another version was approved, or its client project was cancelled. */
 export const REVOKE_REASON_LABELS: Record<string, string> = {
   MANUAL: 'dicabut manual',
   SUPERSEDED: 'digantikan oleh versi yang baru disetujui',
+  PROJECT_CANCELLED: 'proyek klien dibatalkan',
 };
 
 /** Where a delivery link may be made (the approved version; the API checks again). */
@@ -262,6 +265,14 @@ const STUDIO_ERRORS: Record<string, string> = {
   RIGHTS_NOT_CONFIRMED:
     'Hak pakai setiap input versi yang disetujui harus dikonfirmasi lebih dulu. Konfirmasi di Asset Library, lalu buat link lagi.',
   DELIVERY_LINK_LIMIT: 'Proyek ini sudah punya 10 link aktif. Cabut salah satu sebelum membuat yang baru.',
+  // Client gates (Phase 4); the same words as `clientFormat.ts`.
+  DP_NOT_PAID: 'DP belum terverifikasi, jadi produksi belum bisa dimulai. Tunggu verifikasi pembayaran DP, atau minta override Owner.',
+  REVISION_ALLOWANCE_EXCEEDED:
+    'Jatah revisi klien untuk video ini sudah habis. Tambah putaran lewat penawaran tambahan, atau minta override Owner.',
+  PAYMENT_REQUIRED: 'Proyek klien belum lunas: file final menunggu semua invoice dibayar, atau override Owner.',
+  CLIENT_PROJECT_REQUIRED:
+    'File final proyek studio di unit Client Services hanya keluar lewat video klien: diunduh atau dikirim. Tautkan ke video proyek klien dulu.',
+  PROJECT_NOT_OPEN: 'Proyek klien sudah ditutup atau dibatalkan.',
 };
 
 export function describeStudioError(error: unknown): string {

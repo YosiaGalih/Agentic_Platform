@@ -37,8 +37,10 @@ async def _waiting_run(
     seed_user: SeedUser,
     business_units: dict[str, uuid.UUID],
     *proposals: tuple[str, object],
-    requester: tuple[str, str | None] = ("sales_cs", "CLIENT_SERVICES"),
-    unit: str = "CLIENT_SERVICES",
+    # Stock Video: in Client Services and KOPI BUKA TUTUP the agent only drafts and a person sends
+    # (docs/phase-4/DESIGN.md and docs/phase-5/DESIGN.md section 10).
+    requester: tuple[str, str | None] = ("sales_cs", "STOCK_VIDEO"),
+    unit: str = "STOCK_VIDEO",
     name: str = "requester",
 ) -> tuple[httpx.AsyncClient, str, list[dict[str, Any]]]:
     _, client = await signed_in(harness, seed_user, name, requester)
@@ -54,8 +56,10 @@ async def test_approvals_are_visible_only_within_scope(
     harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID], admin_db: asyncpg.Connection
 ) -> None:
     _, run_id, [approval] = await _waiting_run(harness, seed_user, business_units, MESSAGE)
-    _, stock = await signed_in(harness, seed_user, "stock", ("stock_operator", "STOCK_VIDEO"))
-    _, viewer = await signed_in(harness, seed_user, "viewer", ("viewer_auditor", "CLIENT_SERVICES"))
+    _, stock = await signed_in(
+        harness, seed_user, "kopi", ("marketing_operator", "KOPI_RETAIL")
+    )  # another unit
+    _, viewer = await signed_in(harness, seed_user, "viewer", ("viewer_auditor", "STOCK_VIDEO"))
     _, owner = await signed_in(harness, seed_user, "owner", ("owner", None))
 
     assert (await stock.get("/api/v1/approvals")).json()["items"] == []
@@ -75,11 +79,11 @@ async def test_approvals_are_visible_only_within_scope(
     pending = (await owner.get("/api/v1/approvals", params={"status": "PENDING"})).json()["items"]
     assert [a["id"] for a in pending] == [approval["id"]]
     other_unit = await owner.get(
-        "/api/v1/approvals", params={"business_unit_id": str(business_units["KOPI_RETAIL"])}
+        "/api/v1/approvals", params={"business_unit_id": str(business_units["CLIENT_SERVICES"])}
     )
     assert other_unit.json()["items"] == []
     foreign = await stock.get(
-        "/api/v1/approvals", params={"business_unit_id": str(business_units["CLIENT_SERVICES"])}
+        "/api/v1/approvals", params={"business_unit_id": str(business_units["STOCK_VIDEO"])}
     )
     assert _error(foreign) == (403, "SCOPE_DENIED")
     for params in ({"status": "MAYBE"}, {"cursor": "garbage"}, {"limit": 1000}):
@@ -110,7 +114,7 @@ async def test_deciders_also_need_the_tool_permission(
 ) -> None:
     _, _, [approval] = await _waiting_run(harness, seed_user, business_units, MESSAGE)
     creative_user, creative = await signed_in(
-        harness, seed_user, "creative", ("creative_operator", "CLIENT_SERVICES")
+        harness, seed_user, "creative", ("creative_operator", "STOCK_VIDEO")
     )
     seen = (await creative.get(f"/api/v1/approvals/{approval['id']}")).json()
     assert seen["can_decide"] is False
@@ -138,7 +142,7 @@ async def test_a_run_waits_for_every_approval(
         MESSAGE,
         POST,
         requester=("owner", None),
-        unit="KOPI_RETAIL",
+        unit="STOCK_VIDEO",
     )
     assert [(a["tool_name"], a["risk_level"]) for a in approvals] == [
         ("send_client_message", "MEDIUM"),
@@ -166,7 +170,7 @@ async def test_rejecting_one_approval_cancels_the_others(
     harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]
 ) -> None:
     client, run_id, approvals = await _waiting_run(
-        harness, seed_user, business_units, MESSAGE, POST, requester=("owner", None), unit="KOPI_RETAIL"
+        harness, seed_user, business_units, MESSAGE, POST, requester=("owner", None), unit="STOCK_VIDEO"
     )
     approved = await client.post(
         f"/api/v1/approvals/{approvals[1]['id']}/approve", json={"payload_hash": approvals[1]["payload_hash"]}

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, get_args
 
 import pytest
@@ -99,8 +99,75 @@ VALID: dict[str, dict[str, Any]] = {
         "keywords": ["Kopi", "uap", "cangkir", "kopi", "pagi"],
         "categories": {"adobe_stock": ["Food"], "shutterstock": []},
     },
+    "draft_client_intake": {
+        "objective": "Video profil usaha untuk diputar di pameran.",
+        "audience": "Calon mitra kafe",
+        "key_message": "Kopi lokal, disangrai sendiri.",
+        "duration_s": 60,
+        "formats": ["vertical_1080p", "landscape_1080p"],
+        "deadline_text": "Sebelum pameran akhir Januari",
+        "budget_text": None,
+        "open_questions": ["Apakah ada logo versi putih?"],
+        "suggested_packages": [{"code": "VIDEO_30S", "video_count": 2}],
+    },
+    "draft_client_message": {
+        "kind": "INVOICE_REMINDER",
+        "text": "Halo {{nama_klien}},\nInvoice {{nomor_invoice}} sebesar {{jumlah_invoice}} jatuh tempo "
+        "{{jatuh_tempo}}.",
+    },
+    "request_hpp_preview": {
+        "product_code": "KOPI_SUSU",
+        "option_codes": ["BESAR", "ES", "OAT"],
+        "cost_changes": [{"item_code": "SUSU_OAT", "percent": 25}],
+        "new_price": 30000,
+    },
+    "draft_kopi_daily_summary": {
+        "business_date": "2026-12-10",
+        "text": "Hari ini {{jumlah_pesanan}} pesanan.\nLaba kotor {{laba_kotor}}, laris {{produk_terlaris}}.",
+    },
 }
 STOCK_TOOLS = ("create_stock_idea_draft", "draft_stock_metadata")
+CLIENT_TOOLS = ("draft_client_intake", "draft_client_message")
+CLIENT_SNAPSHOT: dict[str, Any] = {
+    "business_unit": {"code": "CLIENT_SERVICES"},
+    "client_unit": True,
+    "client": {"display_name": "PT Contoh"},
+    "project": None,
+    "packages": [{"code": "VIDEO_30S", "name": "Video 30 detik", "unit": "PER_PACKAGE"}],
+}
+KOPI_TOOLS = ("request_hpp_preview", "draft_kopi_daily_summary")
+KOPI_SNAPSHOT: dict[str, Any] = {
+    "business_unit": {"code": "KOPI_RETAIL"},
+    "kopi_unit": True,
+    "kopi_catalog": {
+        "business_date": "2026-12-10",
+        "products": [
+            {
+                "code": "KOPI_SUSU",
+                "name": "Kopi Susu Gula Aren",
+                "kind": "RACIK",
+                "options": [
+                    {"code": "REGULER", "name": "Reguler", "group": "UKURAN"},
+                    {"code": "BESAR", "name": "Besar", "group": "UKURAN"},
+                    {"code": "ES", "name": "Es", "group": "SUHU"},
+                    {"code": "PANAS", "name": "Panas", "group": "SUHU"},
+                    {"code": "OAT", "name": "Oat", "group": "SUSU"},
+                    {"code": "EXTRA_SHOT", "name": "Extra Shot", "group": "TAMBAHAN"},
+                    {"code": "KURANG_MANIS", "name": "Kurang Manis", "group": "TAMBAHAN"},
+                ],
+                "groups": [
+                    {"code": "UKURAN", "rule": "PILIH_SATU", "max_select": 1},
+                    {"code": "SUHU", "rule": "PILIH_SATU", "max_select": 1},
+                    {"code": "SUSU", "rule": "PILIH_SATU", "max_select": 1},
+                    {"code": "TAMBAHAN", "rule": "TAMBAHAN", "max_select": 1},
+                ],
+            },
+            {"code": "KOPI_BOTOL_1L", "name": "Kopi Botol 1L", "kind": "STOK", "options": [], "groups": []},
+        ],
+        "items": [{"code": "SUSU_OAT", "name": "Susu Oat"}, {"code": "KOPI", "name": "Kopi"}],
+        "channels": [{"code": "LANGSUNG", "name": "Langsung"}],
+    },
+}
 
 
 def _reason(tool: str, args: Any) -> str:
@@ -129,6 +196,10 @@ def test_risk_decides_approval_and_every_tool_needs_a_unit_permission() -> None:
         "draft_storyboard": RiskLevel.LOW,
         "create_stock_idea_draft": RiskLevel.LOW,
         "draft_stock_metadata": RiskLevel.LOW,
+        "draft_client_intake": RiskLevel.LOW,
+        "draft_client_message": RiskLevel.LOW,
+        "request_hpp_preview": RiskLevel.LOW,
+        "draft_kopi_daily_summary": RiskLevel.LOW,
     }
     for tool in TOOLS.values():
         assert tool.requires_approval is (tool.risk is not RiskLevel.LOW)
@@ -142,6 +213,11 @@ def test_risk_decides_approval_and_every_tool_needs_a_unit_permission() -> None:
     # Stock drafts (docs/phase-3/DESIGN.md section 10): metadata describes an item, so it needs reading it.
     assert TOOLS["create_stock_idea_draft"].permissions == (Permission.STOCK_EDIT,)
     assert TOOLS["draft_stock_metadata"].permissions == (Permission.STOCK_EDIT, Permission.STOCK_READ)
+    # Client drafts (docs/phase-4/DESIGN.md section 10): only people who may edit the client's work.
+    assert all(TOOLS[name].permissions == (Permission.CLIENTS_EDIT,) for name in CLIENT_TOOLS)
+    # Kopi drafts (docs/phase-5/DESIGN.md section 10): costs for the preview, reports for the summary.
+    assert TOOLS["request_hpp_preview"].permissions == (Permission.KOPI_COSTS_READ,)
+    assert TOOLS["draft_kopi_daily_summary"].permissions == (Permission.KOPI_REPORTS_READ,)
 
 
 def test_model_alias_resolves_from_settings_only() -> None:
@@ -263,13 +339,167 @@ def test_creative_tools_need_a_video_project_in_the_snapshot() -> None:
         assert precondition(project) is None
     assert all(
         TOOLS[name].precondition is None
-        for name in (
-            "create_subtask_draft",
-            "draft_content_brief",
-            "send_client_message",
-            "publish_social_post",
-        )
+        for name in ("create_subtask_draft", "draft_content_brief", "publish_social_post")
     )
+
+
+def test_client_messages_are_never_sent_from_a_client_services_task() -> None:
+    # docs/phase-4/DESIGN.md section 10: in Client Services the agent drafts, a person sends.
+    send = TOOLS["send_client_message"].precondition
+    assert send is not None
+    assert send({}) is None  # a snapshot without a unit: the planner's other checks decide
+    assert send({"business_unit": {"code": "KOPI_RETAIL"}}) == "kopi_task"  # docs/phase-5/DESIGN.md 10
+    assert send(KOPI_SNAPSHOT) == "kopi_task"
+    assert send({"business_unit": {"code": "STOCK_VIDEO"}}) is None
+    assert send({"business_unit": {"code": "CLIENT_SERVICES"}}) == "client_services_task"
+    assert send(CLIENT_SNAPSHOT) == "client_services_task"
+
+
+def test_client_tools_need_a_client_task_with_a_linked_client() -> None:
+    for name in CLIENT_TOOLS:
+        precondition = TOOLS[name].precondition
+        assert precondition is not None
+        assert precondition({}) == "not_a_client_task"  # a snapshot frozen before Phase 4
+        assert precondition({"client_unit": False, "client": None}) == "not_a_client_task"
+        assert precondition({"client_unit": True, "client": None}) == "no_linked_client"
+        assert precondition(CLIENT_SNAPSHOT) is None
+
+
+def test_suggested_packages_must_be_packages_the_run_was_shown() -> None:
+    intake = TOOLS["draft_client_intake"]
+    rule = intake.snapshot_rule
+    assert rule is not None
+    args = intake.validate_args(VALID["draft_client_intake"], NOW)
+    assert rule(args, CLIENT_SNAPSHOT) is None
+    assert rule(args, CLIENT_SNAPSHOT | {"packages": []}) == "unknown_package"
+    assert rule(args, {"client_unit": True}) == "unknown_package"
+    other = CLIENT_SNAPSHOT | {"packages": [{"code": "VIDEO_60S", "name": "x", "unit": "PER_PACKAGE"}]}
+    assert rule(args, other) == "unknown_package"
+    none = intake.validate_args(VALID["draft_client_intake"] | {"suggested_packages": []}, NOW)
+    assert rule(none, CLIENT_SNAPSHOT | {"packages": []}) is None
+
+
+def test_messages_about_project_work_need_a_linked_project() -> None:
+    message = TOOLS["draft_client_message"]
+    rule = message.snapshot_rule
+    assert rule is not None
+    project = {"code": "KBT-P-0001", "title": "Video profil", "videos": []}
+    for kind in ("INVOICE_REMINDER", "PROJECT_UPDATE", "PREVIEW_COVER"):
+        args = message.validate_args(VALID["draft_client_message"] | {"kind": kind}, NOW)
+        assert rule(args, CLIENT_SNAPSHOT) == "no_linked_project"
+        assert rule(args, CLIENT_SNAPSHOT | {"project": project}) is None
+    for kind in ("QUOTE_COVER", "CLARIFICATION"):  # a quote is sent before there is a project
+        args = message.validate_args(VALID["draft_client_message"] | {"kind": kind}, NOW)
+        assert rule(args, CLIENT_SNAPSHOT) is None
+    assert all(TOOLS[name].snapshot_rule is None for name in TOOLS if name not in CLIENT_TOOLS + KOPI_TOOLS)
+
+
+def test_kopi_tools_need_a_kopi_task_with_its_catalog() -> None:
+    for name in KOPI_TOOLS:
+        precondition = TOOLS[name].precondition
+        assert precondition is not None
+        assert precondition({}) == "not_a_kopi_task"  # a snapshot frozen before Phase 5
+        assert precondition({"kopi_unit": False, "kopi_catalog": None}) == "not_a_kopi_task"
+        assert precondition({"kopi_unit": True, "kopi_catalog": None}) == "no_kopi_catalog"
+        assert precondition(KOPI_SNAPSHOT) is None
+
+
+def test_an_hpp_preview_names_only_what_the_run_was_shown() -> None:
+    preview = TOOLS["request_hpp_preview"]
+    rule = preview.snapshot_rule
+    assert rule is not None
+
+    def check(**change: Any) -> str | None:
+        assert rule is not None
+        return rule(preview.validate_args(VALID["request_hpp_preview"] | change, NOW), KOPI_SNAPSHOT)
+
+    assert check() is None
+    assert check(product_code="KOPI_GRATIS") == "unknown_product"
+    assert check(option_codes=["JUMBO"]) == "unknown_option"
+    # An option of another product: the bottled coffee has no size.
+    assert check(product_code="KOPI_BOTOL_1L", option_codes=["BESAR"]) == "unknown_option"
+    assert check(product_code="KOPI_BOTOL_1L", option_codes=[]) is None
+    assert check(cost_changes=[{"item_code": "EMAS", "percent": 10}]) == "unknown_item"
+    assert rule(preview.validate_args(VALID["request_hpp_preview"], NOW), {}) == "no_kopi_catalog"
+
+
+def test_an_hpp_preview_keeps_to_the_option_group_rules_it_was_shown() -> None:
+    """Review I-2: a selection the recipe cannot sell would be stored and could never be filled."""
+    preview = TOOLS["request_hpp_preview"]
+    rule = preview.snapshot_rule
+    assert rule is not None
+
+    def check(options: list[str], snapshot: dict[str, Any] = KOPI_SNAPSHOT) -> str | None:
+        assert rule is not None
+        args = preview.validate_args(VALID["request_hpp_preview"] | {"option_codes": options}, NOW)
+        return rule(args, snapshot)
+
+    assert check([]) is None  # every group keeps its default
+    assert check(["ES", "EXTRA_SHOT"]) is None
+    assert check(["ES", "PANAS"]) == "option_selection_invalid"  # two in a choose-one group
+    assert check(["BESAR", "REGULER"]) == "option_selection_invalid"
+    assert check(["EXTRA_SHOT", "KURANG_MANIS"]) == "option_selection_invalid"  # above max_select 1
+    # A snapshot without the group rules (frozen before they were shown) cannot vouch for a selection.
+    [susu, botol] = KOPI_SNAPSHOT["kopi_catalog"]["products"]
+    bare = {k: v for k, v in susu.items() if k != "groups"}
+    old = KOPI_SNAPSHOT | {"kopi_catalog": KOPI_SNAPSHOT["kopi_catalog"] | {"products": [bare, botol]}}
+    assert check(["ES"], old) == "option_selection_invalid"
+    assert check([], old) is None
+
+
+def test_a_daily_summary_is_for_one_of_the_last_31_business_days() -> None:
+    summary = TOOLS["draft_kopi_daily_summary"]
+    rule = summary.snapshot_rule
+    assert rule is not None
+    today = date(2026, 12, 10)
+    for offset, expected in ((0, None), (-31, None), (-32, "date_out_of_range"), (1, "date_out_of_range")):
+        day = str(today + timedelta(days=offset))
+        args = summary.validate_args(VALID["draft_kopi_daily_summary"] | {"business_date": day}, NOW)
+        assert rule(args, KOPI_SNAPSHOT) == expected, offset
+
+
+def test_kopi_summaries_are_deterministic() -> None:
+    preview = TOOLS["request_hpp_preview"]
+    assert preview.summarize(preview.validate_args(VALID["request_hpp_preview"], NOW)) == (
+        "Hitung pratinjau HPP KOPI_SUSU (BESAR, ES, OAT), 1 perubahan biaya, dengan harga baru"
+    )
+    plain = preview.validate_args(
+        {"product_code": "KOPI_BOTOL_1L", "option_codes": [], "cost_changes": [], "new_price": None}, NOW
+    )
+    assert preview.summarize(plain) == "Hitung pratinjau HPP KOPI_BOTOL_1L"
+    summary = TOOLS["draft_kopi_daily_summary"]
+    assert summary.summarize(summary.validate_args(VALID["draft_kopi_daily_summary"], NOW)) == (
+        "Susun draf ringkasan harian 2026-12-10: Hari ini {{jumlah_pesanan}} pesanan. Laba kotor "
+        "{{laba_kotor}}, laris {{produk_terlaris}}."
+    )
+
+
+def test_client_summaries_are_deterministic() -> None:
+    intake = TOOLS["draft_client_intake"]
+    assert intake.summarize(intake.validate_args(VALID["draft_client_intake"], NOW)) == (
+        "Susun draf intake klien (1 paket): Video profil usaha untuk diputar di pameran."
+    )
+    message = TOOLS["draft_client_message"]
+    assert message.summarize(message.validate_args(VALID["draft_client_message"], NOW)) == (
+        "Susun draf pesan klien (INVOICE_REMINDER): Halo {{nama_klien}}, Invoice {{nomor_invoice}} sebesar "
+        "{{jumlah_invoice}} jatuh tempo {{jatuh_tempo}}."
+    )
+
+
+def test_client_arguments_are_cleaned() -> None:
+    intake = TOOLS["draft_client_intake"].validate_args(
+        VALID["draft_client_intake"]
+        | {
+            "objective": "  Video profil usaha untuk diputar di pameran. ",
+            "audience": "   ",
+            "formats": ["vertical_1080p", "landscape_1080p", "vertical_1080p"],
+        },
+        NOW,
+    )
+    assert intake.model_dump(mode="json") == VALID["draft_client_intake"] | {
+        "audience": None,
+        "formats": ["landscape_1080p", "vertical_1080p"],  # unique, in profile order
+    }
 
 
 def test_the_stock_tools_name_exactly_the_marketplaces() -> None:
@@ -480,6 +710,123 @@ def test_normalisation_is_deterministic() -> None:
             {"music": MUSIC | {"url": "https://x.test/a.mp3"}},
             "invalid_arguments:extra_forbidden",
         ),
+        # Client drafts: the client, project and unit come from the run's task; no amounts, ever.
+        ("draft_client_intake", {"client_id": CLIP}, "invalid_arguments:extra_forbidden"),
+        ("draft_client_intake", {"business_unit_id": "x"}, "invalid_arguments:extra_forbidden"),
+        ("draft_client_intake", {"objective": "  "}, "invalid_arguments:EMPTY"),
+        ("draft_client_intake", {"objective": "x" * 501}, "invalid_arguments:TOO_LONG"),
+        ("draft_client_intake", {"objective": "Total Rp 5.000.000"}, "invalid_arguments:MONEY_IN_TEXT"),
+        ("draft_client_intake", {"audience": "a\u202eb"}, "invalid_arguments:INVISIBLE_CHARACTER"),
+        ("draft_client_intake", {"key_message": "Anggaran 5 juta"}, "invalid_arguments:MONEY_IN_TEXT"),
+        ("draft_client_intake", {"budget_text": "Sekitar Rp 10 juta"}, "invalid_arguments:MONEY_IN_TEXT"),
+        ("draft_client_intake", {"budget_text": "x" * 101}, "invalid_arguments:TOO_LONG"),
+        ("draft_client_intake", {"deadline_text": "Dua\nbaris"}, "invalid_arguments:INVISIBLE_CHARACTER"),
+        ("draft_client_intake", {"duration_s": 4}, "invalid_arguments:greater_than_equal"),
+        ("draft_client_intake", {"duration_s": 601}, "invalid_arguments:less_than_equal"),
+        ("draft_client_intake", {"duration_s": 30.0}, "invalid_arguments:int_type"),
+        ("draft_client_intake", {"duration_s": True}, "invalid_arguments:int_type"),
+        ("draft_client_intake", {"formats": ["4k"]}, "invalid_arguments:literal_error"),
+        ("draft_client_intake", {"open_questions": ["Kapan?"] * 11}, "invalid_arguments:TOO_MANY"),
+        ("draft_client_intake", {"open_questions": ["x" * 301]}, "invalid_arguments:TOO_LONG"),
+        ("draft_client_intake", {"open_questions": ["Sisa 1.500.000?"]}, "invalid_arguments:MONEY_IN_TEXT"),
+        (
+            "draft_client_intake",
+            {"suggested_packages": [{"code": f"P{i}X", "video_count": 1} for i in range(6)]},
+            "invalid_arguments:TOO_MANY",
+        ),
+        (
+            "draft_client_intake",
+            {"suggested_packages": [{"code": "VIDEO_30S", "video_count": 0}]},
+            "invalid_arguments:greater_than_equal",
+        ),
+        (
+            "draft_client_intake",
+            {"suggested_packages": [{"code": "VIDEO_30S", "video_count": 21}]},
+            "invalid_arguments:less_than_equal",
+        ),
+        (
+            "draft_client_intake",
+            {"suggested_packages": [{"code": "video 30s", "video_count": 1}]},
+            "invalid_arguments:INVALID_PACKAGE_CODE",
+        ),
+        (
+            "draft_client_intake",
+            {"suggested_packages": [{"code": "VIDEO_30S", "video_count": 1}] * 2},
+            "invalid_arguments:DUPLICATE_PACKAGE",
+        ),
+        (
+            "draft_client_intake",
+            {"suggested_packages": [{"code": "VIDEO_30S", "video_count": 1, "unit_price": "1"}]},
+            "invalid_arguments:extra_forbidden",
+        ),
+        ("draft_client_message", {"client_id": CLIP}, "invalid_arguments:extra_forbidden"),
+        ("draft_client_message", {"invoice_id": CLIP}, "invalid_arguments:extra_forbidden"),
+        ("draft_client_message", {"kind": "THANK_YOU"}, "invalid_arguments:literal_error"),
+        ("draft_client_message", {"text": " \n "}, "invalid_arguments:EMPTY"),
+        ("draft_client_message", {"text": "x" * 2001}, "invalid_arguments:TOO_LONG"),
+        ("draft_client_message", {"text": "Total Rp 5.000.000"}, "invalid_arguments:MONEY_IN_TEXT"),
+        ("draft_client_message", {"text": "Sandi: {{password}}"}, "invalid_arguments:UNKNOWN_PLACEHOLDER"),
+        ("draft_client_message", {"text": "Halo\u2066 klien"}, "invalid_arguments:INVISIBLE_CHARACTER"),
+        ("request_hpp_preview", {"product_code": "kopi susu"}, "invalid_arguments:INVALID_CODE"),
+        ("request_hpp_preview", {"product_code": "K" * 28}, "invalid_arguments:INVALID_CODE"),
+        ("request_hpp_preview", {"option_codes": ["BESAR", "BESAR"]}, "invalid_arguments:DUPLICATE_OPTION"),
+        (
+            "request_hpp_preview",
+            {"option_codes": [f"OPSI_{i}" for i in range(11)]},
+            "invalid_arguments:TOO_MANY",
+        ),
+        ("request_hpp_preview", {"option_codes": ["es"]}, "invalid_arguments:INVALID_CODE"),
+        (
+            "request_hpp_preview",
+            {"cost_changes": [{"item_code": f"BAHAN_{i}", "percent": 5} for i in range(6)]},
+            "invalid_arguments:TOO_MANY",
+        ),
+        (
+            "request_hpp_preview",
+            {
+                "cost_changes": [
+                    {"item_code": "SUSU_OAT", "percent": 5},
+                    {"item_code": "SUSU_OAT", "percent": 9},
+                ]
+            },
+            "invalid_arguments:DUPLICATE_ITEM",
+        ),
+        (
+            "request_hpp_preview",
+            {"cost_changes": [{"item_code": "SUSU_OAT", "percent": 0}]},
+            "invalid_arguments:ZERO_PERCENT",
+        ),
+        (
+            "request_hpp_preview",
+            {"cost_changes": [{"item_code": "SUSU_OAT", "percent": -51}]},
+            "invalid_arguments:greater_than_equal",
+        ),
+        (
+            "request_hpp_preview",
+            {"cost_changes": [{"item_code": "SUSU_OAT", "percent": 201}]},
+            "invalid_arguments:less_than_equal",
+        ),
+        (
+            "request_hpp_preview",
+            {"cost_changes": [{"item_code": "SUSU_OAT", "percent": 10, "avg_cost": "40"}]},
+            "invalid_arguments:extra_forbidden",
+        ),
+        ("request_hpp_preview", {"new_price": 10_000_001}, "invalid_arguments:less_than_equal"),
+        ("request_hpp_preview", {"new_price": 0}, "invalid_arguments:greater_than_equal"),
+        ("request_hpp_preview", {"new_price": "30000"}, "invalid_arguments:int_type"),
+        ("request_hpp_preview", {"price_id": CLIP}, "invalid_arguments:extra_forbidden"),
+        ("draft_kopi_daily_summary", {"text": " \n "}, "invalid_arguments:EMPTY"),
+        ("draft_kopi_daily_summary", {"text": "x" * 1501}, "invalid_arguments:TOO_LONG"),
+        ("draft_kopi_daily_summary", {"text": "Omzet Rp 1.500.000"}, "invalid_arguments:MONEY_IN_TEXT"),
+        ("draft_kopi_daily_summary", {"text": "Naik 20%"}, "invalid_arguments:MONEY_IN_TEXT"),
+        ("draft_kopi_daily_summary", {"text": "Kirim {{password}}"}, "invalid_arguments:UNKNOWN_PLACEHOLDER"),
+        ("draft_kopi_daily_summary", {"text": "Halo\u202e dunia"}, "invalid_arguments:INVISIBLE_CHARACTER"),
+        (
+            "draft_kopi_daily_summary",
+            {"business_date": "kemarin"},
+            "invalid_arguments:date_parsing",
+        ),
+        ("draft_kopi_daily_summary", {"order_id": CLIP}, "invalid_arguments:extra_forbidden"),
     ],
 )
 def test_invalid_arguments_are_rejected(name: str, change: dict[str, Any], reason: str) -> None:
@@ -524,3 +871,12 @@ def test_publish_without_schedule_means_now() -> None:
         VALID["publish_social_post"] | {"scheduled_for": None}, NOW
     )
     assert TOOLS["publish_social_post"].summarize(args).startswith("Publikasikan post INSTAGRAM: ")
+
+
+def test_intake_formats_are_the_render_profiles_in_order() -> None:
+    from typing import get_args
+
+    from app.domains.agents.tools import IntakeFormat
+    from app.domains.creative.profiles import RenderProfile
+
+    assert list(get_args(IntakeFormat)) == [profile.value for profile in RenderProfile]

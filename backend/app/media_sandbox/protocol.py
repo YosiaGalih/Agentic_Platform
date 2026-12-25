@@ -15,6 +15,9 @@ Both sides validate what they read with these models: extra fields, another vers
 demuxers and limits above the ceilings of section 6 are refused. The sandbox builds each argv from the
 validated values; a job file never contains a command, a path or an option.
 
+A client preview (``PreviewStep``, Phase 4) is a job of its own too: a probe of the version, then the preview,
+which re-encodes it at 720p with two watermark texts the sandbox writes itself and probes what it made.
+
 A render (``RenderStep``) is a job of its own: its inputs are described from what the dispatcher stored when
 each file was accepted, and its timeline is in whole milliseconds and percentages, so that the dispatcher's
 ``Decimal`` storyboard and the builder agree on every number. The QA of a render output (``QaStep``) runs in a
@@ -305,6 +308,31 @@ class RenderStep(_Message):
         return self
 
 
+# ------------------------------------------------------- client preview (docs/phase-4/DESIGN.md section 5.11)
+# The preview of each render profile: the short side at 720 px, the shape of the render kept.
+PREVIEW_SIZES: Mapping[str, tuple[int, int]] = MappingProxyType(
+    {"landscape_1080p": (1280, 720), "vertical_1080p": (720, 1280), "square_1080": (720, 720)}
+)
+# Not "preview.mp4": that is the 480p derivative of an upload, whose output cap the worker applies by name.
+PREVIEW_OUTPUT = "client-preview.mp4"
+# The client video's code (``PNW-2026-0001-V01``): drawn from a text file only, never put in an argv or graph.
+PreviewLabel = Annotated[str, StringConstraints(pattern=r"^[A-Z0-9-]{1,40}$")]
+
+
+class PreviewStep(_Message):
+    """Re-encode a rendered version into ``out/client-preview.mp4``: scaled to
+    ``PREVIEW_SIZES[profile]``, with "PREVIEW" large in the centre and "PREVIEW · <label>" small at the
+    bottom, then probe the result. The version must be of its profile's size (the probe before it says so);
+    the preview must be of its own size and last as long as the version (within 100 ms)."""
+
+    op: Literal["preview"]
+    input: SafeName
+    demuxer: Literal["mov"]
+    profile: RenderProfileName
+    label: PreviewLabel
+    timeout_s: int = Field(ge=60, le=7200)
+
+
 class QaThresholds(_Message):
     """Section 8: a render fails QA outside these bounds; loudness outside its range is only a warning."""
 
@@ -341,7 +369,9 @@ class QaStep(_Message):
         return self
 
 
-Step = Annotated[ProbeStep | DecodeStep | DerivativesStep | RenderStep | QaStep, Field(discriminator="op")]
+Step = Annotated[
+    ProbeStep | DecodeStep | DerivativesStep | RenderStep | QaStep | PreviewStep, Field(discriminator="op")
+]
 
 
 class JobEnvelope(_Message):
@@ -354,10 +384,17 @@ class JobEnvelope(_Message):
     def _steps_are_consistent(self) -> JobEnvelope:
         if len(self.steps) > 1 and any(isinstance(step, RenderStep) for step in self.steps):
             raise ValueError("a render is a job of its own")
+        if any(isinstance(step, PreviewStep) for step in self.steps):
+            match self.steps:
+                case (ProbeStep() as probe, PreviewStep() as preview) if (
+                    probe.input == preview.input and probe.demuxer == "mov" and probe.expected_kind == "VIDEO"
+                ):
+                    return self
+            raise ValueError("a preview is a job of its own: a probe of its version, then the preview")
         probed: dict[str, ProbeStep] = {}
         decoded: set[str] = set()
         for step in self.steps:
-            if isinstance(step, RenderStep):
+            if isinstance(step, RenderStep | PreviewStep):  # a preview's job was checked above
                 continue
             earlier = probed.get(step.input)
             if earlier is not None and earlier.demuxer != step.demuxer:
@@ -385,7 +422,7 @@ class OutputFile(_Message):
 
 
 class StepResult(_Message):
-    op: Literal["probe", "decode", "derivatives", "render", "qa"]
+    op: Literal["probe", "decode", "derivatives", "render", "qa", "preview"]
     ok: bool
     code: Code  # "OK" or the reason the step failed (or "SKIPPED" after an earlier failure)
     report: dict[str, JsonValue] = Field(default_factory=dict)

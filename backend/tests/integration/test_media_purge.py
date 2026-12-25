@@ -22,7 +22,7 @@ from app.domains.media.jobs import MediaJobKind
 from app.domains.media.purge import PurgeService
 from app.domains.media.spool import HEARTBEAT_FILE
 from app.infrastructure.storage import BUCKETS
-from app.media_worker import PURGE_ONLY, SANDBOX_READY, MediaWorker
+from app.media_worker import SANDBOX_READY, SCAN_ONLY, MediaWorker
 
 from tests.conftest import Harness, SeedUser
 from tests.support.agents import signed_in
@@ -439,14 +439,14 @@ async def test_a_weak_spool_refuses_uploads_in_staging_and_purges_go_on(
     make_context: Factory, admin_db: asyncpg.Connection, spool: Path
 ) -> None:
     """A spool volume from before the sticky layout (mode 2770): staging and production claim no upload until
-    it is fixed; local and test only log it."""
+    it is fixed (proofs are still scanned: they never touch the spool); local and test only log it."""
     (spool / HEARTBEAT_FILE).touch()  # the sandbox is up
     for directory in (spool, spool / "jobs"):
         os.chmod(directory, OLD_SPOOL_MODE)
 
     staging = MediaWorker(make_context(app_env="staging", media_spool_dir=str(spool)))
     await staging.start()
-    assert await staging.ready_kinds() == PURGE_ONLY
+    assert await staging.ready_kinds() == SCAN_ONLY
     assert await staging.run_once()  # the purge queued at start still runs
 
     local = MediaWorker(make_context(media_spool_dir=str(spool)))

@@ -17,6 +17,7 @@ from app.core.errors import install_error_handlers
 from app.core.logging import configure_logging, get_logger
 from app.core.middleware import BodySizeLimitMiddleware, RequestContextMiddleware
 from app.core.ratelimit import IpRateLimitMiddleware
+from app.domains.clients.proofs import PROOF_MAX_BYTES
 from app.domains.identity.sessions import SESSION_COOKIE
 
 DOCS_URL = "/api/docs"
@@ -59,7 +60,12 @@ def create_app(settings: Settings | None = None, *, services: Services | None = 
         limiter=services.limiter,
         limit_per_minute=settings.rate_limit_api_per_minute_per_ip,
     )
-    app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_body_bytes)
+    # A proof of payment is the one body above the general limit (docs/phase-4/DESIGN.md section 5.8).
+    app.add_middleware(
+        BodySizeLimitMiddleware,
+        max_bytes=settings.max_request_body_bytes,
+        overrides={("POST", "/api/v1/client-document-files"): PROOF_MAX_BYTES},
+    )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
     app.add_middleware(
         RequestContextMiddleware,

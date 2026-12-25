@@ -178,7 +178,7 @@ async def test_seed_dev_only_in_local_or_test(
 ) -> None:
     seeded = await run_cli("seed-dev", env=cli_env(test_database))
     assert seeded.code == 0, seeded.output
-    assert len(seeded.report["created"]) == 7
+    assert len(seeded.report["created"]) == 9
     again = await run_cli("seed-dev", env=cli_env(test_database))
     assert again.report["created"] == []  # idempotent
     statuses = await admin_db.fetch("SELECT DISTINCT status FROM app.users WHERE email LIKE '%@kbt.test'")

@@ -1,5 +1,7 @@
-"""Office overview: task counts per business unit, computed by the database (never estimated), and the
-AI agent roster whose states are derived from real runs and the worker heartbeat (never simulated)."""
+"""Office overview: task counts per business unit, computed by the database (never estimated), the AI agent
+roster whose states are derived from real runs and the worker heartbeat (never simulated), the Client
+Services cards (counts only, each for holders of the permission that acts on it; clients/reports.py) and the
+Kopi cards (kopi/cards.py)."""
 
 from __future__ import annotations
 
@@ -13,9 +15,14 @@ from app.core.clock import Clock
 from app.domains.agents.activity import AgentsOverview, agents_overview
 from app.domains.audit.unit_of_work import UnitOfWork
 from app.domains.business_units.service import BusinessUnitView, units_by_id
+from app.domains.clients.numbering import jakarta_today
+from app.domains.clients.reports import ClientCards, client_cards
+from app.domains.clients.units import CLIENT_UNIT_CODE
 from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
+from app.domains.kopi.cards import KopiCards, kopi_cards
+from app.domains.kopi.units import KOPI_UNIT_CODE
 from app.domains.tasks.service import CLOSED_STATUSES, TASK_STATUSES
 from app.infrastructure.models import Task
 
@@ -25,6 +32,8 @@ class UnitOverview:
     unit: BusinessUnitView
     task_counts: dict[str, int]
     open_task_count: int
+    client_cards: ClientCards | None = None
+    kopi_cards: KopiCards | None = None
 
 
 @dataclass(frozen=True)
@@ -68,8 +77,23 @@ class OfficeOverviewService:
             per_unit[unit_id][status] = int(count)
             totals[status] += int(count)
         units = await units_by_id(uow, unit_ids)
+        today = jakarta_today(self._clock)
         overviews = [
-            UnitOverview(unit=unit, task_counts=per_unit[unit.id], open_task_count=_open(per_unit[unit.id]))
+            UnitOverview(
+                unit=unit,
+                task_counts=per_unit[unit.id],
+                open_task_count=_open(per_unit[unit.id]),
+                client_cards=(
+                    await client_cards(uow.session, principal, unit.id, today)
+                    if unit.code == CLIENT_UNIT_CODE
+                    else None
+                ),
+                kopi_cards=(
+                    await kopi_cards(uow.session, principal, unit.id, self._clock)
+                    if unit.code == KOPI_UNIT_CODE
+                    else None
+                ),
+            )
             for unit in sorted(units.values(), key=lambda u: u.code)
         ]
         now = self._clock.now()

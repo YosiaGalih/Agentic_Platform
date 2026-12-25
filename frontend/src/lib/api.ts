@@ -13,14 +13,24 @@ export class ApiError extends Error {
   readonly code: string;
   readonly requestId: string | null;
   readonly fieldErrors: FieldError[];
+  /** Server facts about the refusal (e.g. `invoice_numbers`): string lists only, still untrusted text. */
+  readonly details: Readonly<Record<string, readonly string[]>>;
 
-  constructor(status: number, code: string, message: string, requestId: string | null, fieldErrors: FieldError[]) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    requestId: string | null,
+    fieldErrors: FieldError[],
+    details: Record<string, string[]> = {},
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     this.requestId = requestId;
     this.fieldErrors = fieldErrors;
+    this.details = details;
   }
 }
 
@@ -117,6 +127,23 @@ function sanitizeFieldErrors(value: unknown): FieldError[] {
     .map((item) => ({ field: item.field, code: item.code }));
 }
 
+const DETAIL_KEY = /^[a-z_]{1,40}$/;
+const MAX_DETAIL_ITEMS = 50;
+
+/** Keeps `details` entries that are lists of strings (non-strings dropped); anything else is ignored. */
+function sanitizeDetails(value: unknown): Record<string, string[]> {
+  const details: Record<string, string[]> = {};
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return details;
+  }
+  for (const [key, items] of Object.entries(value as Record<string, unknown>)) {
+    if (DETAIL_KEY.test(key) && Array.isArray(items)) {
+      details[key] = items.filter((item): item is string => typeof item === 'string').slice(0, MAX_DETAIL_ITEMS);
+    }
+  }
+  return details;
+}
+
 async function toApiError(response: Response): Promise<ApiError> {
   let payload: unknown = null;
   try {
@@ -131,6 +158,7 @@ async function toApiError(response: Response): Promise<ApiError> {
       payload.message,
       typeof payload.request_id === 'string' ? payload.request_id : null,
       sanitizeFieldErrors(payload.field_errors),
+      sanitizeDetails(payload.details),
     );
   }
   const requestId = response.headers.get('x-request-id');

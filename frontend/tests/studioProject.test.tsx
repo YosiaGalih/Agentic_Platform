@@ -28,6 +28,7 @@ import {
   approvedBrief,
   BRIEF_ID,
   briefFixture,
+  CLIENT_LINK_PATH,
   CLIP,
   CLIP_B,
   OTHER_PROJECT_ID,
@@ -35,6 +36,7 @@ import {
   PROJECT_PATH,
   selected,
   SONG,
+  UNLINKED,
 } from './studioFixtures';
 
 const search = vi.hoisted(() => ({ current: '' }));
@@ -69,6 +71,7 @@ function renderProject(me: Me, project: CreativeProject | (() => CreativeProject
     'GET /api/v1/me': () => jsonResponse(me),
     'GET /api/v1/notifications/summary': () => jsonResponse(NO_NOTIFICATIONS),
     [`GET ${PROJECT_PATH}`]: () => jsonResponse(typeof project === 'function' ? project() : project),
+    [`GET ${CLIENT_LINK_PATH}`]: () => jsonResponse(UNLINKED),
     ...routes,
   });
   render(

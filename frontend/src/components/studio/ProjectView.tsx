@@ -2,17 +2,18 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useCallback, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 
 import { describeApiError } from '@/lib/api';
 import { label, tone } from '@/lib/assetFormat';
+import { revisionsText } from '@/lib/clientFormat';
 import { formatDateTime } from '@/lib/format';
 import { useApiResource } from '@/lib/hooks';
 import { businessUnitName, PERMISSIONS } from '@/lib/permissions';
 import { isUuid, visibleText } from '@/lib/safeText';
 import { useMe, useSession } from '@/lib/session';
 import { FINALIZED_STATUSES, PROJECT_STATUS_LABELS, PROJECT_STATUS_TONES } from '@/lib/studioFormat';
-import type { CreativeProject, ReopenResult } from '@/lib/types';
+import type { CreativeProject, ReopenResult, StudioClientLink } from '@/lib/types';
 
 import { buttonClass, Chip, cx, ErrorBanner, LoadingState, PageHeader, SuccessBanner, UntrustedText } from '../ui';
 import { AssetsTab } from './AssetsTab';
@@ -43,6 +44,8 @@ export interface ProjectTabProps {
   onProjectChanged: (project: CreativeProject) => void;
   /** Fetch the project again (e.g. when a render finished in the worker). */
   reloadProject: () => void;
+  /** The project's link to a client video (Phase 4); null while unknown. */
+  clientLink?: StudioClientLink | null;
 }
 
 const TABS = [
@@ -163,6 +166,31 @@ function ProjectTabs({ project, ...rest }: Omit<ProjectTabProps, 'can'> & { can:
   );
 }
 
+/**
+ * The client video a studio project is produced for (Phase 4 DESIGN §8): its code and how many of its client
+ * revision rounds are used. A reader without the client summary learns only that there is one.
+ */
+function ClientLinkBanner({ link }: { link: StudioClientLink }) {
+  const detailed = link.code !== null && link.client_project_id !== null && isUuid(link.client_project_id);
+  return (
+    <div className="rounded-lg border border-sky-400/30 bg-sky-500/10 px-4 py-3 text-sm text-sky-100" data-testid="client-link-banner">
+      {detailed ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p>
+            <span className="font-medium">{`Video klien ${visibleText(link.code ?? '')}`}</span>
+            {link.revisions ? ` · ${revisionsText(link.revisions)}` : null}
+          </p>
+          <Link href={`/clients/projects/${link.client_project_id}`} className="text-violet-300 hover:underline">
+            Buka proyek klien
+          </Link>
+        </div>
+      ) : (
+        <p>Proyek ini dikerjakan untuk video klien.</p>
+      )}
+    </div>
+  );
+}
+
 export function ProjectView({ projectId }: { projectId: string }) {
   const me = useMe();
   const { hasInBu } = useSession();
@@ -176,6 +204,21 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const project = newer(resource.data?.id === projectId ? resource.data : undefined, override);
   const { reload } = resource;
   const reloadProject = useCallback(() => reload(), [reload]);
+  // Read once the project is known; a review decision or a reopening changes the revision count.
+  const clientLink = useApiResource<StudioClientLink>(project ? `/api/v1/creative-projects/${project.id}/client-link` : null);
+  const reloadLink = clientLink.reload;
+  const round = project?.revision_round;
+  const seenRound = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (round === undefined) {
+      return;
+    }
+    if (seenRound.current !== undefined && seenRound.current !== round) {
+      reloadLink();
+    }
+    seenRound.current = round;
+  }, [round, reloadLink]);
+  const link = clientLink.data?.linked ? clientLink.data : null;
 
   function onReopened(result: ReopenResult) {
     setOverride(result.project);
@@ -237,6 +280,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
         }
       />
       {project.description ? <UntrustedText text={project.description} testId="project-description" /> : null}
+      {link ? <ClientLinkBanner link={link} /> : null}
       {notice && notice.at === project.updated_at ? <SuccessBanner message={notice.text} /> : null}
       {can.finalized ? (
         <div className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-4 py-3" data-testid="finalized-banner">
@@ -245,12 +289,19 @@ export function ProjectView({ projectId }: { projectId: string }) {
           </p>
           {can.approve ? (
             <div className="mt-3">
-              <ReopenForm key={project.updated_at} project={project} onReopened={onReopened} />
+              <ReopenForm key={project.updated_at} project={project} clientLink={clientLink.data ?? null} onReopened={onReopened} />
             </div>
           ) : null}
         </div>
       ) : null}
-      <ProjectTabs key={project.id} project={project} can={can} onProjectChanged={setOverride} reloadProject={reloadProject} />
+      <ProjectTabs
+        key={project.id}
+        project={project}
+        can={can}
+        clientLink={clientLink.data ?? null}
+        onProjectChanged={setOverride}
+        reloadProject={reloadProject}
+      />
     </div>
   );
 }

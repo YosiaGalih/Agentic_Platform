@@ -22,6 +22,10 @@ class UnitOfWork:
     def record(self, event: AuditEvent) -> None:
         self._pending.append(event)
 
+    async def record_independent(self, event: AuditEvent) -> None:
+        """Append ``event`` now, in its own transaction: a refusal whose request transaction rolls back."""
+        await self._writer.record_independent(event)
+
     async def commit(self) -> list[uuid.UUID]:
         ids = [await self._writer.record_in(self.session, event) for event in self._pending]
         self._pending.clear()

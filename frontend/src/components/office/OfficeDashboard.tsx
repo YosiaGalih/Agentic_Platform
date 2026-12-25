@@ -10,7 +10,14 @@ import { useApiResource, usePolledResource } from '@/lib/hooks';
 import { businessUnitName, PERMISSIONS } from '@/lib/permissions';
 import { visibleText } from '@/lib/safeText';
 import { useMe, useSession } from '@/lib/session';
-import { TASK_STATUSES, type OfficeOverview, type OfficeOverviewUnit, type Page, type Task } from '@/lib/types';
+import {
+  TASK_STATUSES,
+  type ClientCards,
+  type OfficeOverview,
+  type OfficeOverviewUnit,
+  type Page,
+  type Task,
+} from '@/lib/types';
 
 import {
   buttonClass,
@@ -23,6 +30,7 @@ import {
   PhaseBadge,
   UpdatedStamp,
 } from '../ui';
+import { KopiCardList } from '../kopi/KopiCards';
 import { ActivityFeed } from './ActivityFeed';
 import { OfficeFloor } from './OfficeFloor';
 
@@ -37,6 +45,39 @@ const QUICK_ACTIONS: ReadonlyArray<{ label: string; phase: number }> = [
   { label: 'Lihat Pesanan', phase: 5 },
   { label: 'Lihat Keuangan', phase: 5 },
 ];
+
+// Each count is null when the viewer may not see it (the API decides); a null count is not shown.
+const CLIENT_CARDS: ReadonlyArray<{ key: keyof ClientCards; label: string; href: string }> = [
+  { key: 'quotes_pending_approval', label: 'Penawaran menunggu persetujuan', href: '/clients/quotes' },
+  { key: 'payments_pending_verification', label: 'Pembayaran menunggu verifikasi', href: '/clients/payments' },
+  { key: 'refunds_pending_approval', label: 'Refund menunggu persetujuan', href: '/clients/refunds' },
+  { key: 'withholding_refs_missing', label: 'Bukti potong PPh 23 belum dicatat', href: '/clients/payments' },
+  { key: 'receivables_overdue', label: 'Invoice lewat jatuh tempo', href: '/clients/reports' },
+  { key: 'milestones_overdue', label: 'Milestone lewat tenggat', href: '/clients/projects' },
+];
+
+function ClientCardList({ unit }: { unit: OfficeOverviewUnit }) {
+  const cards = unit.client_cards;
+  if (!cards) return null;
+  const shown = CLIENT_CARDS.filter((card) => cards[card.key] !== null && cards[card.key] !== undefined);
+  if (shown.length === 0) return null;
+  return (
+    <ul className="mt-4 grid gap-2 sm:grid-cols-2" aria-label={`Layanan klien ${unit.name}`}>
+      {shown.map((card) => (
+        <li key={card.key}>
+          <Link
+            href={card.href}
+            data-testid="client-card"
+            className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-200 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+          >
+            <span>{card.label}</span>
+            <span className="text-lg font-semibold text-white">{cards[card.key]}</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function unitHasTasks(unit: OfficeOverviewUnit): boolean {
   return TASK_STATUSES.some((status) => (unit.task_counts[status] ?? 0) > 0);
@@ -67,6 +108,8 @@ function UnitCard({ unit }: { unit: OfficeOverviewUnit }) {
       ) : (
         <EmptyState>Belum ada task di unit ini.</EmptyState>
       )}
+      <ClientCardList unit={unit} />
+      <KopiCardList name={unit.name} cards={unit.kopi_cards} />
     </Panel>
   );
 }
