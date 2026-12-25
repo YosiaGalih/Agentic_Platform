@@ -7,7 +7,7 @@ di rencana; spesifikasi (`DESIGN.md`) tetap otoritasnya, dan perubahan perilaku 
 `DESIGN.md` §21, ADR-023, ADR-024, ADR-025 dan addendum ADR-011. Ruling yang kemudian direvisi tetap tercantum;
 revisinya muncul belakangan di bagian yang sama atau di bagian review.
 
-Jumlah: 108 ruling, 19 minor yang ditunda.
+Jumlah: 125 ruling, 23 minor yang ditunda.
 
 ## Ruling
 
@@ -148,6 +148,20 @@ Jumlah: 108 ruling, 19 minor yang ditunda.
 - the page of automations stands still (no polling) while its dialog is open and sends the version the dialog opened on — consent must be to what was read — if wrong: an Owner sees a stage change only after confirming, as AUTOMATION_STAGE_CHANGED.
 - the cost page shows the spending of evaluations as one separate line for readers of evaluations, read from /agent-evals/suites — no new API field — if wrong: one more request on /agents.
 
+### Task 16
+
+- extra files report.py, database.py, history.py, other_units.py beside seed.py, scenario.py, run.py — one responsibility each, and the verdict can be unit-tested — cost if wrong: none.
+- a refused request (4xx) fails the run as a failed one does — a cashier who is refused has not been served — cost if wrong: a stricter gate than the design.
+- cashiers think a few seconds between steps, which gives far more than ten times the peak of about one order a minute — cost if wrong: none, harder than asked.
+- the seeded year has no cancellations, refunds, production or counts, every ingredient is bought, and the audit log starts empty — the queries measured do not depend on them — cost if wrong: the audit chain's cost at a year's length is not measured.
+- each virtual person has an IP address of their own — the limit of 600 requests a minute per address would measure the limiter — cost if wrong: a shop behind one address shares that limit (documented in the README of the load test).
+- `make loadtest-down` and LOADTEST_KEEP_DATA added — remeasuring after an index change must not need a new year of data — cost if wrong: none.
+
+### Task 17
+
+- the whole-branch review started on 56bb7f4 while the backend suite of 3654ed5 ran and before the full load run — both only read; later index or query changes get their own failing test — cost if wrong: such a change is reviewed by its test only.
+- the limit of the CI backend job goes from 60 to 90 minutes — the job took 53 — splitting it into parallel jobs stays the user's decision — cost if wrong: a hung job is stopped half an hour later.
+
 ### M1 review
 
 - the newest FINISHED evaluation of a fingerprint decides; cancelled, failed and stopped ones say nothing — a model does not answer the same twice, fail closed — cost if wrong: one more evaluation run
@@ -175,6 +189,18 @@ Jumlah: 108 ruling, 19 minor yang ditunda.
 - an ACTIVE automation whose model changes goes on without a new trial once the new model has passed the evaluation -- that is gate 5 of DESIGN 5.4 as approved; without a pass at the next schedule it is suspended and starts with a trial -- cost if wrong: Stock staff get ideas of a model that had no trial (limits, evaluation and the 30 % rule still hold). Runbook: switch it off before moving from the simulator to the real model
 - a task whose automated run failed while a person's run was going on stays open for that person -- cost if wrong: one task to close by hand
 - reviewer's "declined to judge" list stands as built: drafts saved before a run stops half-way stay (one transaction per step, existing executor), quiet mornings count as successes ("3 kali berhasil"), a weekly run lost to budget or kill switch in the worker is not repeated that week, the oldest of more than three forgotten Kopi days are told first, an ideas notice may arrive after a stop, morning recommendations need the Kopi unit active (plan decision 10) -- cost if wrong: at most a week without ideas or a late notice; no money, message or permission involved
+
+### Final
+
+- the scheduler keeps reading its budget from its own configuration instead of a value the API publishes — one more place to go wrong, and the shared `.env` value is tested — cost if wrong: a deployment that sets the value for one process only gets a wrong warning or a held automation, never overspending (the worker enforces).
+- no RESTRICTIVE policy on the kinds of notice the scheduler writes — the title and text would stay free, so it would stop nothing that matters — cost if wrong: none beyond T-SCH-07.
+- an evaluation left open because no worker ever returns — can be cancelled and blocks only the next evaluation — cost if wrong: one click (deferred minor M1 covers the missing reason).
+- the task of an automation stays open when its run failed while a person's run was active on it — whoever took the task over decides — cost if wrong: one task closed by hand.
+- a database error that never ends (OperationalError) is retried every round and never counts against the automation — it says nothing about the automation; the round is logged as automation_round_failed — cost if wrong: the automation stands still and nobody is told in the app (alerts are not built).
+- the other Owners learn at the next schedule that the Owner who switched an automation on lost the role — nothing runs in between — cost if wrong: a notice up to a week late.
+- an active automation goes on after a model change once the new model passes its evaluation — that is what the evaluation is for; the runbook says to switch off first when leaving the simulator — cost if wrong: drafts of a model that had no trial, at most US$1 a day.
+- rows the API role may update on agent_runs do not include automation_firing_id — checked by test_scheduler_db_security.py and the 0003 grants — cost if wrong: none found.
+- files the reviewer did not read line by line (history of the load test, several evaluation screens, routers, ADR-023 text) stand on their own tests, the milestone reviews of M1-M3 and the end-to-end tests — cost if wrong: a cosmetic or documentation error.
 
 ## Minor yang ditunda
 
@@ -205,3 +231,10 @@ Jumlah: 108 ruling, 19 minor yang ditunda.
 - other Owners hear that the activator left only at the next schedule, up to a week later (#8)
 - after a crash between firing and closing windows, older missed periods are not written to the history (#9)
 - Principal.actor() duplicates as_actor(); a comment in narrowing.py is out of date (#10)
+
+### Final
+
+- #4 trial ideas count only when the model id the provider answers with equals the configured one; to be checked at the first real run (runbook AUTOMATION_OPERATIONS §1 step 7)
+- #5 the load test's verdict does not check the rate of orders it reached; ADR-025 prints it beside the result
+- #6 a dropped dialog of the automations page stays in the address until the next choice
+- #8 "Dipakai" refused by the API is shown as a general message
