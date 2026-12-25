@@ -380,7 +380,8 @@ describe('Kasir: paying', () => {
     await userEvent.click(within(bar).getByRole('button', { name: 'Tunai' }));
     await userEvent.click(within(bar).getByRole('button', { name: 'Catat pembayaran' }));
     await waitFor(() => expect(callsTo(api, 'POST', `${ORDER}/payments`)).toHaveLength(1));
-    await userEvent.click(within(bar).getByRole('button', { name: 'Catat pembayaran' }));
+    // The button names itself again once the lost request has failed.
+    await userEvent.click(await within(bar).findByRole('button', { name: 'Catat pembayaran' }));
     await waitFor(() => expect(callsTo(api, 'POST', `${ORDER}/payments`)).toHaveLength(2));
     const [first, second] = keysOf(api, 'POST', `${ORDER}/payments`);
     expect(first).toMatch(/^[0-9a-f-]{36}$/);
@@ -442,6 +443,6 @@ describe('Kasir: paying', () => {
     await userEvent.click(within(bar).getByRole('button', { name: 'Catat pembayaran' }));
     await waitFor(() => expect(callsTo(api, 'POST', `${ORDER}/payments`)).toHaveLength(1));
     expect(bodiesOf(api, 'POST', `${ORDER}/payments`)[0]).toEqual({ method: 'TUNAI', amount: '100000', reference: null });
-    expect(await within(bar).findByTestId('kopi-remaining')).toHaveTextContent('Sisa Rp 51.000');
+    await waitFor(() => expect(within(bar).getByTestId('kopi-remaining')).toHaveTextContent('Sisa Rp 51.000'));
   });
 });

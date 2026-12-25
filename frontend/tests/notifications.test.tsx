@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -89,7 +89,7 @@ describe('Notifications', () => {
     const row = await screen.findByTestId('notification-row');
     expect(row).toHaveAttribute('data-read', 'false');
     await userEvent.click(within(row).getByRole('button', { name: 'Tandai dibaca' }));
-    expect(await screen.findByTestId('notification-row')).toHaveAttribute('data-read', 'true');
+    await waitFor(() => expect(screen.getByTestId('notification-row')).toHaveAttribute('data-read', 'true'));
 
     await userEvent.click(screen.getByRole('button', { name: 'Tandai semua sudah dibaca' }));
     expect(await screen.findByText('2 notifikasi ditandai sudah dibaca.')).toBeInTheDocument();

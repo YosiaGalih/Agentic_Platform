@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -153,7 +153,7 @@ describe('Starting a run', () => {
     const headers = post?.init?.headers as Record<string, string>;
     expect(headers['Idempotency-Key']).toMatch(/^[0-9a-f-]{36}$/);
     expect(headers['X-CSRF-Token']).toBe('csrf-test-token');
-    expect(push).toHaveBeenCalledWith(`/agents/runs/${RUN_ID}`);
+    await waitFor(() => expect(push).toHaveBeenCalledWith(`/agents/runs/${RUN_ID}`));
   });
 
   it('retries with the same key after a lost response, and uses a new key for a new request', async () => {
@@ -172,7 +172,10 @@ describe('Starting a run', () => {
     await userEvent.click(submit);
     expect(await screen.findByText('Tidak dapat terhubung ke server.')).toBeInTheDocument();
     await userEvent.click(submit);
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(submit).toBeEnabled());
     await userEvent.click(submit);
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(2));
 
     const keys = calls
       .filter((call) => call.method === 'POST')

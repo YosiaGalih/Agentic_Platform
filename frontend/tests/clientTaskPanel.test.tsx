@@ -137,11 +137,14 @@ describe('Client panel on a task', () => {
 
     const panel = await screen.findByRole('region', { name: 'Klien' });
     expect(await within(panel).findByText('Task ini belum ditautkan ke klien.')).toBeInTheDocument();
-    await userEvent.selectOptions(await within(panel).findByLabelText('Klien'), CLIENT_ID);
+    // The choices arrive after the select itself.
+    await within(panel).findByRole('option', { name: 'PT Contoh Jaya' });
+    await userEvent.selectOptions(within(panel).getByLabelText('Klien'), CLIENT_ID);
     await userEvent.click(within(panel).getByRole('button', { name: 'Tautkan klien' }));
 
-    expect(await within(panel).findByText('PT Kopi Nusantara')).toBeInTheDocument();
-    await userEvent.selectOptions(await within(panel).findByLabelText('Proyek'), CLIENT_PROJECT_ID);
+    await within(panel).findByRole('option', { name: /PNW-2026-0001/ });
+    expect(within(panel).getByText('PT Kopi Nusantara')).toBeInTheDocument();
+    await userEvent.selectOptions(within(panel).getByLabelText('Proyek'), CLIENT_PROJECT_ID);
     await userEvent.click(within(panel).getByRole('button', { name: 'Tautkan proyek' }));
 
     expect(await within(panel).findByText(/PNW-2026-0001/)).toBeInTheDocument();

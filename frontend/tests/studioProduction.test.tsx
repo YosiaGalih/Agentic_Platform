@@ -393,7 +393,7 @@ describe('Storyboard tab', () => {
     await userEvent.click(await screen.findByRole('tab', { name: 'Storyboard' }));
 
     expect(await screen.findByText('Storyboard dapat disusun setelah brief disetujui.')).toBeInTheDocument();
-    expect(screen.getByText('Belum ada storyboard.')).toBeInTheDocument();
+    expect(await screen.findByText('Belum ada storyboard.')).toBeInTheDocument();
     expect(screen.queryByTestId('storyboard-editor')).not.toBeInTheDocument();
   });
 

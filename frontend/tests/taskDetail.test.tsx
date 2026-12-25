@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -124,7 +124,7 @@ describe('Task detail', () => {
 
     await userEvent.click(within(actions).getByRole('button', { name: 'Ubah ke Antre' }));
 
-    expect(await screen.findByTestId('task-status')).toHaveTextContent('Antre');
+    await waitFor(() => expect(screen.getByTestId('task-status')).toHaveTextContent('Antre'));
     expect(patchBodies(calls)).toEqual([{ expected_version: 4, status: 'QUEUED' }]);
     expect(
       within(await screen.findByTestId('status-actions'))

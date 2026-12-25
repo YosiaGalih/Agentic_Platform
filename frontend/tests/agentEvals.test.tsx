@@ -60,7 +60,10 @@ afterEach(() => {
 });
 
 async function openDialog() {
-  await userEvent.click(await screen.findByRole('button', { name: 'Mulai evaluasi…' }));
+  const start = await screen.findByRole('button', { name: 'Mulai evaluasi…' });
+  // Disabled until the engine is known: a click before that does nothing.
+  await waitFor(() => expect(start).toBeEnabled());
+  await userEvent.click(start);
   return screen.findByRole('dialog');
 }
 

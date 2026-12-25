@@ -1040,7 +1040,7 @@ describe('Client-linked studio projects', () => {
     const banner = await screen.findByTestId('finalized-banner');
     await user.click(within(banner).getByRole('button', { name: 'Buka kembali untuk revisi…' }));
     const form = within(banner).getByTestId('reopen-form');
-    expect(within(form).getByRole('group', { name: QUESTION })).toHaveTextContent('1 dari 2 revisi klien terpakai');
+    expect(await within(form).findByRole('group', { name: QUESTION })).toHaveTextContent('1 dari 2 revisi klien terpakai');
     await user.type(within(form).getByLabelText('Alasan dibuka kembali'), 'Ganti musik');
     await user.click(within(form).getByRole('button', { name: 'Buka kembali' }));
     expect(within(form).getByText('Pilih apakah perubahan ini diminta klien.')).toBeInTheDocument();
