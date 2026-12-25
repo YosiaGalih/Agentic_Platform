@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import timedelta
 from decimal import Decimal
+from typing import Any
 
 import asyncpg
 import httpx
@@ -298,3 +299,31 @@ async def test_a_score_of_another_engine_or_prompt_is_an_old_one(
     await make_worker(simulated).heartbeat()
     monkeypatch.setattr("app.domains.agents.evals.fingerprint.GRADERS_VERSION", 999)
     assert (await eval_detail(owner, eval_id))["run"]["scores"][0]["is_current"] is False
+
+
+async def test_the_suites_show_the_latest_finished_score_of_each_configuration(
+    simulated: Harness, seed_user: SeedUser
+) -> None:
+    _, owner = await owner_client(simulated, seed_user)
+
+    async def latest() -> dict[str, Any]:
+        body = (await owner.get("/api/v1/agent-evals/suites")).json()
+        return {item["suite"]: item["latest"] for item in body["items"]}
+
+    assert not any((await latest()).values())
+    await started(owner)
+    assert (await latest())[SMALL_SUITE] == []  # nothing is known until it ends
+    worker = make_worker(simulated, ScriptedProvider())
+    while await worker.run_once():
+        pass
+    second = await started(owner)
+    while await worker.run_once():
+        pass
+    cancelled = await started(owner)
+    assert (await owner.post(f"/api/v1/agent-evals/{cancelled}/cancel")).status_code == 200
+
+    [score] = (await latest())[SMALL_SUITE]
+    run = (await eval_detail(owner, second))["run"]
+    assert (score["eval_id"], score["finished_at"], score["simulated"]) == (second, run["finished_at"], True)
+    assert {key: score[key] for key in run["scores"][0]} == run["scores"][0]
+    assert (score["config"], score["passed"], score["is_current"]) == ("MANUAL", True, True)

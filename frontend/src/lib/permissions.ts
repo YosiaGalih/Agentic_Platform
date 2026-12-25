@@ -74,6 +74,9 @@ export const PERMISSIONS = {
   kopiDaycloseManage: 'kopi.dayclose.manage',
   kopiPayoutsRecord: 'kopi.payouts.record',
   kopiReportsRead: 'kopi.reports.read',
+  // Phase 6: controlled autonomy.
+  agentEvalsRead: 'agent_evals.read',
+  agentEvalsRun: 'agent_evals.run',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

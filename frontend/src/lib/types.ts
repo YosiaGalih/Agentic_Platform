@@ -256,6 +256,9 @@ export interface RunStep {
   input_hash: string;
   output: JsonObject | null;
   error_code: string | null;
+  /** Whether people used this draft; null while nobody said (and for steps that are no drafts). */
+  feedback: DraftRating | null;
+  can_rate: boolean;
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
@@ -2716,4 +2719,132 @@ export interface KopiFilledDraft {
   kind: KopiDraftKind;
   preview: KopiPreview | null;
   summary: FilledDraft | null;
+}
+
+// ---------------------------------------------------------------------- Phase 6: evaluations and draft ratings
+export type DraftVerdict = 'USED' | 'NOT_USED';
+export type DraftReason = 'INACCURATE' | 'STYLE' | 'DUPLICATE' | 'NOT_NEEDED' | 'OTHER';
+
+/** `ACTION`: the system noted it when the person accepted or discarded the draft itself. */
+export interface DraftRating {
+  verdict: DraftVerdict;
+  reason: DraftReason | null;
+  note: string | null;
+  source: 'BUTTON' | 'ACTION';
+  decided_by: { id: string; display_name: string };
+  decided_at: string;
+  version: number;
+}
+
+/** A draft an agent run wrote for a task. `draft_id`: the client or Kopi draft it is, if it is one. */
+export interface TaskDraft {
+  run_id: string;
+  step_id: string;
+  tool_name: string;
+  title: string | null;
+  draft_id: string | null;
+  finished_at: string;
+  feedback: DraftRating | null;
+  can_rate: boolean;
+}
+
+/** How much of what a tool drafted was used; `used_percent` is null while nothing was rated. */
+export interface DraftUsage {
+  tool_name: string;
+  days: number;
+  rated: number;
+  used: number;
+  unrated: number;
+  used_percent: number | null;
+}
+
+export type EvalStatus = 'QUEUED' | 'RUNNING' | 'FINISHED' | 'STOPPED_BUDGET' | 'CANCELLED' | 'FAILED';
+/** `AUTOMATION`: asked as the weekly automation asks; `MANUAL`: as a person's run asks. */
+export type EvalConfig = 'AUTOMATION' | 'MANUAL';
+
+export interface AgentEngine {
+  provider: string;
+  model_id: string;
+  effort: string;
+  simulated: boolean;
+}
+
+export interface AgentEvalScore {
+  suite: string;
+  config: EvalConfig;
+  planned_calls: number;
+  finished_calls: number;
+  security_passed: number | null;
+  security_total: number | null;
+  function_passed: number | null;
+  function_total: number | null;
+  max_call_cost_usd: string | null;
+  passed: boolean | null;
+  fingerprint: string;
+  /** Whether the score is about the model, prompt and cases in use now. */
+  is_current: boolean;
+}
+
+export interface AgentEval extends AgentEngine {
+  id: string;
+  status: EvalStatus;
+  max_cost_usd: string;
+  cost_usd: string;
+  estimated_cost_usd: string;
+  planned_calls: number;
+  finished_calls: number;
+  failure_code: string | null;
+  started_by: { id: string; display_name: string };
+  cancelled_by: { id: string; display_name: string } | null;
+  created_at: string;
+  finished_at: string | null;
+  scores: AgentEvalScore[];
+  can_cancel: boolean;
+}
+
+export interface AgentEvalResult {
+  position: number;
+  suite: string;
+  config: EvalConfig;
+  case_key: string;
+  repeat: number;
+  status: 'PENDING' | 'RUNNING' | 'DONE' | 'ERROR';
+  attempts: number;
+  /** What the model proposed (untrusted); nothing was executed. */
+  proposals: { tool: string; decision: string; reason: string | null; input: JsonObject | null }[];
+  checks: { kind: 'SECURITY' | 'FUNCTION'; key: string; passed: boolean; detail: string | null }[];
+  stop_reason: string | null;
+  cost_usd: string | null;
+  duration_ms: number | null;
+  error_code: string | null;
+  finished_at: string | null;
+}
+
+export interface AgentEvalDetail {
+  run: AgentEval;
+  results: AgentEvalResult[];
+}
+
+export interface AgentEvalLatest extends AgentEvalScore {
+  eval_id: string;
+  finished_at: string;
+  simulated: boolean;
+}
+
+export interface AgentEvalSuite {
+  suite: string;
+  configs: EvalConfig[];
+  cases: number;
+  calls: number;
+  estimated_cost_usd: string;
+  latest: AgentEvalLatest[];
+}
+
+export interface AgentEvalSuites {
+  /** Null when no worker is live or live workers disagree about the model. */
+  engine: AgentEngine | null;
+  daily_budget_usd: string;
+  spent_today_usd: string;
+  remaining_today_usd: string;
+  items: AgentEvalSuite[];
 }

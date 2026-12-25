@@ -30,6 +30,7 @@ import { isUuid, visibleText } from '@/lib/safeText';
 import type { AgentRun, AgentRunDetail, RunEvent, RunStep } from '@/lib/types';
 
 import { ApprovalCard } from '../approvals/ApprovalCard';
+import { DraftFeedback } from './DraftFeedback';
 import {
   buttonClass,
   Chip,
@@ -127,7 +128,7 @@ function RunFacts({ run }: { run: AgentRun }) {
 }
 
 // step_index comes from the API numbered from 1 (database CHECK 1..50): shown as is.
-function StepRow({ step }: { step: RunStep }) {
+function StepRow({ runId, step }: { runId: string; step: RunStep }) {
   return (
     <li className="space-y-2 py-3" data-testid="run-step" data-status={step.status}>
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -164,6 +165,7 @@ function StepRow({ step }: { step: RunStep }) {
           </div>
         </details>
       ) : null}
+      <DraftFeedback runId={runId} stepId={step.id} feedback={step.feedback} canRate={step.can_rate} />
     </li>
   );
 }
@@ -269,7 +271,7 @@ export function RunDetailView({ runId }: { runId: string }) {
         ) : (
           <ol className="divide-y divide-white/5" data-testid="run-steps">
             {steps.map((step) => (
-              <StepRow key={step.id} step={step} />
+              <StepRow key={step.id} runId={runId} step={step} />
             ))}
           </ol>
         )}

@@ -7,7 +7,13 @@ import uuid
 from fastapi import APIRouter
 
 from app.api.deps import PrincipalDep, ServicesDep, UowDep
-from app.api.v1.autonomy_schemas import DraftRatingIn, DraftUsageOut, DraftUsageRow
+from app.api.v1.autonomy_schemas import (
+    DraftRatingIn,
+    DraftUsageOut,
+    DraftUsageRow,
+    TaskDraftListOut,
+    TaskDraftOut,
+)
 from app.api.v1.schemas import DraftRatingOut, UserRef
 from app.domains.agents.feedback import RatingView
 
@@ -47,6 +53,29 @@ async def rate_draft(
     )
     await uow.commit()
     return rating_out(rating)
+
+
+@router.get("/agent-draft-ratings", response_model=TaskDraftListOut)
+async def task_drafts(
+    task_id: uuid.UUID, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+) -> TaskDraftListOut:
+    """What the agent drafted for a task and whether it was used, newest first (at most 50)."""
+    drafts = await services.agent_feedback.for_task(uow, principal, task_id)
+    return TaskDraftListOut(
+        items=[
+            TaskDraftOut(
+                run_id=draft.run_id,
+                step_id=draft.step_id,
+                tool_name=draft.tool_name,
+                title=draft.title,
+                draft_id=draft.draft_id,
+                finished_at=draft.finished_at,
+                feedback=rating_out(draft.feedback) if draft.feedback else None,
+                can_rate=draft.can_rate,
+            )
+            for draft in drafts
+        ]
+    )
 
 
 @router.get("/agent-draft-usage", response_model=DraftUsageOut)

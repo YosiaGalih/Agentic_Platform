@@ -27,6 +27,7 @@ from tests.support.agents import (
     signed_in,
     start_run,
 )
+from tests.support.clients import create_client
 from tests.support.creative import (
     AGENT_BRIEF,
     PROJECTS,
@@ -41,6 +42,7 @@ from tests.support.creative import (
 from tests.support.stock import AGENT_IDEA, AGENT_METADATA, IDEAS, ITEMS, create_idea, linked_item
 
 USED = {"verdict": "USED", "expected_version": 0}
+QUESTION = {"kind": "CLARIFICATION", "text": "Halo, format video apa yang Anda butuhkan?"}
 NOT_USED = {"verdict": "NOT_USED", "reason": "INACCURATE", "expected_version": 0}
 
 
@@ -474,3 +476,70 @@ async def test_the_latest_ratings_of_one_automation(
         assert await rated_since(session, "stock_weekly_ideas", since, 2) == [used, used]
         assert await rated_since(session, "stock_weekly_ideas", since + timedelta(days=1), 10) == []
         assert await rated_since(session, "kopi_daily_digest", since, 10) == []
+
+
+# ---------------------------------------------------------------------- the drafts of a task
+async def _drafts(client: httpx.AsyncClient, task_id: str) -> httpx.Response:
+    return await client.get("/api/v1/agent-draft-ratings", params={"task_id": task_id})
+
+
+async def test_the_drafts_of_a_task_come_with_their_ratings(
+    harness: Harness, operator: Member, seed_user: SeedUser
+) -> None:
+    task = await create_task(operator.client, operator.unit, "Ide klip musim hujan")
+    assert (await _drafts(operator.client, task["id"])).json() == {"items": []}
+    first, denied = await _run(
+        harness, operator, task["id"], ("create_stock_idea_draft", AGENT_IDEA), ("drop_table", {})
+    )
+    [second] = await _run(harness, operator, task["id"], ("create_stock_idea_draft", AGENT_IDEA))
+    await _ideas(harness, operator)  # of another task
+    assert denied.step["status"] == "DENIED"
+    assert first.step["status"] == "SKIPPED"
+    [third] = await _run(
+        harness, operator, task["id"], ("create_stock_idea_draft", AGENT_IDEA | {"title": "Payung"})
+    )
+    rating = (await operator.client.put(second.path, json=NOT_USED)).json()
+
+    listed = (await _drafts(operator.client, task["id"])).json()["items"]
+    assert [(item["run_id"], item["step_id"]) for item in listed] == [
+        (third.run_id, third.step["id"]),
+        (second.run_id, second.step["id"]),
+    ]
+    assert listed[0]["title"] == "Payung"
+    assert (listed[0]["tool_name"], listed[0]["draft_id"]) == ("create_stock_idea_draft", None)
+    assert [item["feedback"] for item in listed] == [None, rating]
+    assert [item["can_rate"] for item in listed] == [True, True]
+
+    _, auditor = await signed_in(harness, seed_user, "auditor", ("viewer_auditor", None))
+    seen = (await _drafts(auditor, task["id"])).json()["items"]
+    assert [item["can_rate"] for item in seen] == [False, False]
+
+
+async def test_the_drafts_of_a_task_elsewhere_are_not_found(
+    harness: Harness, operator: Member, seed_user: SeedUser, business_units: dict[str, uuid.UUID]
+) -> None:
+    task = await create_task(operator.client, operator.unit, "Ide klip")
+    outsider = await member(
+        harness, seed_user, business_units, "kreatif", "creative_operator", "CLIENT_SERVICES"
+    )
+    assert _error(await _drafts(outsider.client, task["id"])) == (404, "NOT_FOUND")
+    assert _error(await _drafts(outsider.client, str(uuid.uuid4()))) == (404, "NOT_FOUND")
+
+
+async def test_a_draft_for_a_client_is_named_by_its_id(
+    harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]
+) -> None:
+    sales = await member(harness, seed_user, business_units, "sales", "sales_cs", "CLIENT_SERVICES")
+    client = await create_client(sales.client, sales.unit)
+    task = await create_task(sales.client, sales.unit, "Balas pertanyaan klien")
+    linked = await sales.client.put(
+        f"/api/v1/client-task-links/{task['id']}", json={"client_id": client["id"], "client_project_id": None}
+    )
+    assert linked.status_code == 200, linked.text
+    await _run(harness, sales, task["id"], ("draft_client_message", QUESTION))
+    [draft] = (await sales.client.get("/api/v1/client-drafts", params={"task_id": task["id"]})).json()[
+        "items"
+    ]
+    [listed] = (await _drafts(sales.client, task["id"])).json()["items"]
+    assert (listed["tool_name"], listed["draft_id"]) == ("draft_client_message", draft["id"])
+    assert listed["title"] is None

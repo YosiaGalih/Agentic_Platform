@@ -43,6 +43,7 @@ function renderTask(permissions: string[], routes: Parameters<typeof stubApi>[0]
     'GET /api/v1/me': () => jsonResponse(makeMe({ business_units: [unit(BU.kopi, permissions)] })),
     'GET /api/v1/notifications/summary': () => jsonResponse(NO_NOTIFICATIONS),
     'GET /api/v1/agent-runs': () => jsonResponse({ items: [], next_cursor: null }),
+    'GET /api/v1/agent-draft-ratings': () => jsonResponse({ items: [] }),
     ...routes,
   });
   render(

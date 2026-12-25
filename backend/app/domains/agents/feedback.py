@@ -23,9 +23,10 @@ from app.domains.audit.unit_of_work import UnitOfWork
 from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
-from app.infrastructure.models import AgentDraftFeedback, ToolExecution
+from app.infrastructure.models import AgentDraftFeedback, AgentRun, Task, ToolExecution
 
 PERIODS = (30, 90)  # days
+TASK_DRAFTS_LIMIT = 50
 DRAFT_TOOLS = tuple(name for name in ORCHESTRATOR.allowed_tools if TOOLS[name].risk is RiskLevel.LOW)
 
 
@@ -39,6 +40,18 @@ class RatingView:
     decided_by_name: str
     decided_at: datetime
     version: int
+
+
+@dataclass(frozen=True)
+class TaskDraft:
+    run_id: uuid.UUID
+    step_id: uuid.UUID
+    tool_name: str
+    title: str | None  # as the model named it: untrusted text
+    draft_id: uuid.UUID | None  # the client or Kopi draft it is, if it is one
+    finished_at: datetime
+    feedback: RatingView | None
+    can_rate: bool
 
 
 @dataclass(frozen=True)
@@ -159,6 +172,43 @@ class FeedbackService:
             expected_version=expected_version,
         )
         return (await ratings_of(session, [step.id]))[step.id]
+
+    async def for_task(self, uow: UnitOfWork, principal: Principal, task_id: uuid.UUID) -> list[TaskDraft]:
+        """The drafts agent runs wrote for a task, newest first (at most ``TASK_DRAFTS_LIMIT``)."""
+        session = uow.session
+        readable = principal.business_units_with(Permission.AGENT_RUNS_READ)
+        task = await session.execute(
+            select(Task.id).where(Task.id == task_id, Task.business_unit_id.in_(readable))
+        )
+        if task.first() is None:
+            raise NotFound()
+        rows = await session.execute(
+            select(ToolExecution)
+            .join(AgentRun, AgentRun.id == ToolExecution.run_id)
+            .where(
+                AgentRun.task_id == task_id,
+                ToolExecution.tool_name.in_(DRAFT_TOOLS),
+                ToolExecution.status == StepStatus.SUCCEEDED.value,
+                ToolExecution.risk_level == RiskLevel.LOW.value,
+            )
+            .order_by(ToolExecution.finished_at.desc(), ToolExecution.step_index.desc())
+            .limit(TASK_DRAFTS_LIMIT)
+        )
+        steps = [*rows.scalars()]
+        ratings = await ratings_of(session, [step.id for step in steps])
+        return [
+            TaskDraft(
+                run_id=step.run_id,
+                step_id=step.id,
+                tool_name=step.tool_name,
+                title=title if isinstance(title := step.input.get("title"), str) else None,
+                draft_id=uuid.UUID(draft) if (draft := (step.output or {}).get("draft_id")) else None,
+                finished_at=step.finished_at or step.created_at,
+                feedback=ratings.get(step.id),
+                can_rate=can_rate(principal, step),
+            )
+            for step in steps
+        ]
 
     async def usage(self, uow: UnitOfWork, principal: Principal) -> list[DraftUsage]:
         """Every kind of draft over the last 30 and 90 days, in the order the agent lists its tools."""

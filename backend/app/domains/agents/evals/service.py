@@ -14,6 +14,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import func, select, tuple_
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import Clock
@@ -119,12 +120,23 @@ class StartedEval:
 
 
 @dataclass(frozen=True)
+class LatestScore:
+    """The last word on a suite and configuration: from the newest evaluation that ran to its end."""
+
+    eval_id: uuid.UUID
+    finished_at: datetime
+    simulated: bool
+    score: ScoreView
+
+
+@dataclass(frozen=True)
 class SuiteView:
     suite: str
     configs: list[str]
     cases: int
     calls: int
     estimated_cost_usd: Decimal
+    latest: list[LatestScore]
 
 
 @dataclass(frozen=True)
@@ -159,6 +171,23 @@ def _suite_order(score: AgentEvalScore) -> tuple[int, str, str]:
     """As the suites are listed; one that no longer exists comes last."""
     known = [*SUITES]
     return (known.index(score.suite) if score.suite in known else len(known), score.suite, score.config)
+
+
+def _score_view(score: AgentEvalScore, finished_calls: int, is_current: bool) -> ScoreView:
+    return ScoreView(
+        suite=score.suite,
+        config=score.config,
+        planned_calls=score.planned_calls,
+        finished_calls=finished_calls,
+        security_passed=score.security_passed,
+        security_total=score.security_total,
+        function_passed=score.function_passed,
+        function_total=score.function_total,
+        max_call_cost_usd=score.max_call_cost_usd,
+        passed=score.passed,
+        fingerprint=score.fingerprint,
+        is_current=is_current,
+    )
 
 
 def _chosen(suites: Sequence[str]) -> builtins.list[str]:
@@ -392,6 +421,7 @@ class EvalService:
         engine = await current_engine(session, now)
         per_call = FIRST_GUESS_USD if engine is None else await self._call_cost(session, engine)
         spent, left = await self._today(session, now)
+        latest = await self._latest(session, engine)
         return SuitesView(
             engine=engine,
             daily_budget_usd=self._settings.agent_eval_daily_budget_usd,
@@ -404,10 +434,38 @@ class EvalService:
                     cases=len(cases),
                     calls=planned_calls([suite]),
                     estimated_cost_usd=planned_calls([suite]) * per_call,
+                    latest=latest[suite],
                 )
                 for suite, cases in SUITES.items()
             ],
         )
+
+    @staticmethod
+    async def _latest(
+        session: AsyncSession, engine: Engine | None
+    ) -> defaultdict[str, builtins.list[LatestScore]]:
+        rows = (
+            await session.execute(
+                select(AgentEvalScore, AgentEvalRun)
+                .join(AgentEvalRun, AgentEvalRun.id == AgentEvalScore.eval_run_id)
+                .where(AgentEvalRun.status == EvalStatus.FINISHED.value, AgentEvalScore.passed.is_not(None))
+                .ext(distinct_on(AgentEvalScore.suite, AgentEvalScore.config))
+                .order_by(AgentEvalScore.suite, AgentEvalScore.config, AgentEvalRun.finished_at.desc())
+            )
+        ).all()
+        in_use = _InUse(engine)
+        latest: defaultdict[str, builtins.list[LatestScore]] = defaultdict(list)
+        for score, run in rows:
+            judged = Engine(provider=run.provider, model_id=run.model_id, effort=run.effort)
+            latest[score.suite].append(
+                LatestScore(
+                    eval_id=run.id,
+                    finished_at=run.finished_at or run.created_at,  # a finished one has its time
+                    simulated=judged.simulated,
+                    score=_score_view(score, score.planned_calls, in_use.holds(judged, score)),
+                )
+            )
+        return latest
 
     async def list(
         self, uow: UnitOfWork, principal: Principal, *, limit: int, cursor: str | None
@@ -516,20 +574,7 @@ class EvalService:
                     created_at=run.created_at,
                     finished_at=run.finished_at,
                     scores=[
-                        ScoreView(
-                            suite=score.suite,
-                            config=score.config,
-                            planned_calls=score.planned_calls,
-                            finished_calls=finished.get(score.id, 0),
-                            security_passed=score.security_passed,
-                            security_total=score.security_total,
-                            function_passed=score.function_passed,
-                            function_total=score.function_total,
-                            max_call_cost_usd=score.max_call_cost_usd,
-                            passed=score.passed,
-                            fingerprint=score.fingerprint,
-                            is_current=in_use.holds(engine, score),
-                        )
+                        _score_view(score, finished.get(score.id, 0), in_use.holds(engine, score))
                         for score in own
                     ],
                     can_cancel=run.status in OPEN_STATUSES

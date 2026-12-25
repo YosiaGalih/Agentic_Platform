@@ -24,6 +24,7 @@ import type {
   TaskClientLink,
 } from '@/lib/types';
 
+import { DraftRatingFor, type TaskDraftsResource } from '../agents/TaskDrafts';
 import { buttonClass, Chip, EmptyState, ErrorBanner, inputClass, labelClass, LoadingState, Panel, SuccessBanner } from '../ui';
 import { LoadMore } from './LoadMore';
 
@@ -32,7 +33,7 @@ import { LoadMore } from './LoadMore';
  * to, and the drafts agent runs wrote for that client. Nothing here sends anything to a client: a person fills the
  * placeholders from data the backend may show them, copies the text and sends it themselves.
  */
-export function ClientTaskPanels({ taskId, unitId }: { taskId: string; unitId: string }) {
+export function ClientTaskPanels({ taskId, unitId, ratings }: { taskId: string; unitId: string; ratings: TaskDraftsResource }) {
   const { hasInBu } = useSession();
   const link = useApiResource<TaskClientLink>(`/api/v1/client-task-links/${taskId}`);
   // The backend asks both: the client side (clients.edit) and the task side (tasks.update).
@@ -50,7 +51,7 @@ export function ClientTaskPanels({ taskId, unitId }: { taskId: string; unitId: s
         )}
       </Panel>
       <Panel title="Draf untuk klien" titleId="task-client-drafts-heading">
-        <DraftList taskId={taskId} unitId={unitId} link={link.data ?? null} />
+        <DraftList taskId={taskId} unitId={unitId} link={link.data ?? null} ratings={ratings} />
       </Panel>
     </div>
   );
@@ -228,7 +229,17 @@ function ProjectPicker({
   );
 }
 
-function DraftList({ taskId, unitId, link }: { taskId: string; unitId: string; link: TaskClientLink | null }) {
+function DraftList({
+  taskId,
+  unitId,
+  link,
+  ratings,
+}: {
+  taskId: string;
+  unitId: string;
+  link: TaskClientLink | null;
+  ratings: TaskDraftsResource;
+}) {
   const drafts = useApiResource<{ items: ClientDraft[] }>('/api/v1/client-drafts', { task_id: taskId });
 
   return (
@@ -252,12 +263,20 @@ function DraftList({ taskId, unitId, link }: { taskId: string; unitId: string; l
               ) : (
                 <MessageDraft draft={draft} unitId={unitId} link={link} />
               )}
+              <DraftRatingFor drafts={ratings} draftId={draft.id} />
             </li>
           ))}
         </ul>
       )}
       {drafts.error ? null : (
-        <button type="button" className={buttonClass.ghost} onClick={drafts.reload}>
+        <button
+          type="button"
+          className={buttonClass.ghost}
+          onClick={() => {
+            drafts.reload();
+            ratings.reload();
+          }}
+        >
           Muat ulang draf
         </button>
       )}

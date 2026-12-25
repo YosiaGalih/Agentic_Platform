@@ -10,7 +10,7 @@ from typing import Annotated, Any, Literal
 from pydantic import AfterValidator, BaseModel, Field
 from pydantic_core import PydanticCustomError
 
-from app.api.v1.schemas import RequestModel, Usd, UserRef
+from app.api.v1.schemas import DraftRatingOut, RequestModel, Usd, UserRef
 from app.core.text import TextRejected, clean_visible_text
 from app.domains.agents.ratings import Reason, Verdict
 
@@ -121,12 +121,21 @@ class EvalDetailOut(BaseModel):
     results: list[EvalResultOut]
 
 
+class EvalLatestOut(EvalScoreOut):
+    """The score of the newest evaluation that ran to its end."""
+
+    eval_id: uuid.UUID
+    finished_at: datetime
+    simulated: bool
+
+
 class EvalSuiteOut(BaseModel):
     suite: str
     configs: list[EvalConfigName]
     cases: int
     calls: int
     estimated_cost_usd: Usd
+    latest: list[EvalLatestOut] = Field(description="At most one per configuration; empty until one ends.")
 
 
 class EvalSuitesOut(BaseModel):
@@ -148,6 +157,21 @@ class DraftRatingIn(RequestModel):
     expected_version: Annotated[int, Field(ge=0)] = Field(
         description="The version of the rating the person saw; 0 when there was none."
     )
+
+
+class TaskDraftOut(BaseModel):
+    run_id: uuid.UUID
+    step_id: uuid.UUID
+    tool_name: str
+    title: str | None = Field(description="As the model named it; untrusted, render as text.")
+    draft_id: uuid.UUID | None = Field(description="The client or Kopi draft it is, if it is one.")
+    finished_at: datetime
+    feedback: DraftRatingOut | None
+    can_rate: bool
+
+
+class TaskDraftListOut(BaseModel):
+    items: list[TaskDraftOut]
 
 
 class DraftUsageRow(BaseModel):

@@ -117,6 +117,7 @@ function renderTask(me: Me, routes: Parameters<typeof stubApi>[0], current: Task
     'GET /api/v1/me': () => jsonResponse(me),
     'GET /api/v1/notifications/summary': () => jsonResponse(NO_NOTIFICATIONS),
     'GET /api/v1/agent-runs': () => jsonResponse({ items: [], next_cursor: null }),
+    'GET /api/v1/agent-draft-ratings': () => jsonResponse({ items: [] }),
     [`GET ${TASK_PATH}`]: () => jsonResponse(current),
     ...routes,
   });
@@ -246,6 +247,20 @@ describe('Kopi drafts on a task', () => {
     expect(within(panel).queryByRole('button', { name: 'Isi angka' })).not.toBeInTheDocument();
     expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
     expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it('shows whether a draft was used next to the draft itself', async () => {
+    const feedback = { verdict: 'NOT_USED', reason: 'INACCURATE', note: null, source: 'BUTTON', decided_by: { id: 'e', display_name: 'Owner Demo' }, decided_at: '2026-12-10T05:00:00Z', version: 1 };
+    renderTask(kopiOwner, {
+      [`GET ${DRAFTS}`]: () => jsonResponse({ items: [previewDraft()] }),
+      'GET /api/v1/agent-draft-ratings': () =>
+        jsonResponse({
+          items: [{ run_id: RUN_ID, step_id: '88888888-8888-4888-8888-888888888888', tool_name: 'request_hpp_preview', title: null, draft_id: PREVIEW_ID, finished_at: '2026-12-10T03:00:00Z', feedback, can_rate: true }],
+        }),
+    });
+    const panel = await screen.findByRole('region', { name: 'Draf agent Kopi' });
+    expect(await within(panel).findByTestId('draft-verdict')).toHaveTextContent('Tidak dipakai');
+    expect(within(panel).getByText(/Tidak akurat/)).toBeInTheDocument();
   });
 
   it('is not shown to a cashier, who reads neither costs nor reports', async () => {

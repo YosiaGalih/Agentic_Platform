@@ -9,6 +9,7 @@ import { describeKopiError, formatPercent, formatValue } from '@/lib/kopiFormat'
 import { hasHiddenCharacters, visibleText } from '@/lib/safeText';
 import type { FilledDraft, KopiDraft, KopiFilledDraft, KopiPreview } from '@/lib/types';
 
+import { DraftRatingFor, type TaskDraftsResource } from '../agents/TaskDrafts';
 import { buttonClass, Chip, EmptyState, ErrorBanner, labelClass, LoadingState, Panel, SuccessBanner } from '../ui';
 
 /**
@@ -17,7 +18,17 @@ import { buttonClass, Chip, EmptyState, ErrorBanner, labelClass, LoadingState, P
  * come from the backend for the reader: "Hitung" computes the preview from today's costs, prices and fees, "Isi angka"
  * fills the summary from that day's report. Nothing here prices, costs, orders or sends anything.
  */
-export function KopiTaskPanel({ taskId, canCompute, canFill }: { taskId: string; canCompute: boolean; canFill: boolean }) {
+export function KopiTaskPanel({
+  taskId,
+  canCompute,
+  canFill,
+  ratings,
+}: {
+  taskId: string;
+  canCompute: boolean;
+  canFill: boolean;
+  ratings: TaskDraftsResource;
+}) {
   const drafts = useApiResource<{ items: KopiDraft[] }>('/api/v1/kopi-drafts', { task_id: taskId });
 
   return (
@@ -42,12 +53,20 @@ export function KopiTaskPanel({ taskId, canCompute, canFill }: { taskId: string;
                 ) : (
                   <SummaryDraft draft={draft} canFill={canFill} />
                 )}
+                <DraftRatingFor drafts={ratings} draftId={draft.id} />
               </li>
             ))}
           </ul>
         )}
         {drafts.error ? null : (
-          <button type="button" className={buttonClass.ghost} onClick={drafts.reload}>
+          <button
+            type="button"
+            className={buttonClass.ghost}
+            onClick={() => {
+              drafts.reload();
+              ratings.reload();
+            }}
+          >
             Muat ulang draf
           </button>
         )}

@@ -63,6 +63,7 @@ export const NAV_MODULES: readonly NavModule[] = [
     href: '/agents',
     phase: 1,
     requires: { anyBusinessUnit: PERMISSIONS.agentsRead },
+    children: [{ key: 'agent-evals', label: 'Evaluasi AI', href: '/agents/evals', requires: { global: PERMISSIONS.agentEvalsRead } }],
   },
   {
     key: 'creative',

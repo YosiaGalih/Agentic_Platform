@@ -70,6 +70,8 @@ function detail(overrides: Partial<AgentRunDetail> = {}): AgentRunDetail {
         input_hash: 'b'.repeat(64),
         output: null,
         error_code: null,
+        feedback: null,
+        can_rate: false,
         created_at: '2026-01-01T00:00:01Z',
         started_at: null,
         finished_at: null,
@@ -211,6 +213,22 @@ describe('Run detail', () => {
     // Ledger amounts are decimal strings shown exactly (no float rounding).
     expect(screen.getByText('US$0.000123')).toBeInTheDocument();
     expect(screen.getByText('US$0.25')).toBeInTheDocument();
+  });
+
+  it('lets the reader say whether a finished draft was used', async () => {
+    const [step] = detail().steps;
+    renderInShell(<RunDetailView runId={RUN_ID} />, {
+      [`GET /api/v1/agent-runs/${RUN_ID}`]: () =>
+        jsonResponse(
+          detail({
+            run: run({ status: 'COMPLETED', can_cancel: false }),
+            steps: step ? [{ ...step, status: 'SUCCEEDED', can_rate: true }, { ...step, id: 'other', step_index: 2 }] : [],
+          }),
+        ),
+    });
+    const [draft, other] = await screen.findAllByTestId('run-step');
+    expect(within(draft as HTMLElement).getByRole('button', { name: 'Dipakai' })).toBeInTheDocument();
+    expect(within(other as HTMLElement).queryByRole('button', { name: 'Dipakai' })).not.toBeInTheDocument();
   });
 
   it('cancels an active run and reloads it', async () => {

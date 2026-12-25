@@ -12,6 +12,7 @@ from app.api.deps import ServicesDep, UowDep, require_global, require_privileged
 from app.api.v1.autonomy_schemas import (
     EngineOut,
     EvalDetailOut,
+    EvalLatestOut,
     EvalPageOut,
     EvalResultOut,
     EvalRunOut,
@@ -74,7 +75,25 @@ async def eval_suites(principal: ReaderDep, services: ServicesDep, uow: UowDep) 
         daily_budget_usd=view.daily_budget_usd,
         spent_today_usd=view.spent_today_usd,
         remaining_today_usd=view.remaining_today_usd,
-        items=[EvalSuiteOut(**vars(item)) for item in view.items],
+        items=[
+            EvalSuiteOut(
+                suite=item.suite,
+                configs=item.configs,
+                cases=item.cases,
+                calls=item.calls,
+                estimated_cost_usd=item.estimated_cost_usd,
+                latest=[
+                    EvalLatestOut(
+                        **vars(latest.score),
+                        eval_id=latest.eval_id,
+                        finished_at=latest.finished_at,
+                        simulated=latest.simulated,
+                    )
+                    for latest in item.latest
+                ],
+            )
+            for item in view.items
+        ],
     )
 
 

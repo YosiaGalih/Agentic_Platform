@@ -4322,6 +4322,141 @@
         "title": "EvalDetailOut",
         "type": "object"
       },
+      "EvalLatestOut": {
+        "description": "The score of the newest evaluation that ran to its end.",
+        "properties": {
+          "config": {
+            "description": "AUTOMATION: as the weekly automation asks; MANUAL: a person.",
+            "enum": [
+              "AUTOMATION",
+              "MANUAL"
+            ],
+            "title": "Config",
+            "type": "string"
+          },
+          "eval_id": {
+            "format": "uuid",
+            "title": "Eval Id",
+            "type": "string"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "title": "Finished At",
+            "type": "string"
+          },
+          "finished_calls": {
+            "title": "Finished Calls",
+            "type": "integer"
+          },
+          "function_passed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Function Passed"
+          },
+          "function_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Function Total"
+          },
+          "is_current": {
+            "description": "Whether the score is about the model, prompt and cases in use now.",
+            "title": "Is Current",
+            "type": "boolean"
+          },
+          "max_call_cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Call Cost Usd"
+          },
+          "passed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until every call of the evaluation is done.",
+            "title": "Passed"
+          },
+          "planned_calls": {
+            "title": "Planned Calls",
+            "type": "integer"
+          },
+          "security_passed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security Passed"
+          },
+          "security_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security Total"
+          },
+          "simulated": {
+            "title": "Simulated",
+            "type": "boolean"
+          },
+          "suite": {
+            "title": "Suite",
+            "type": "string"
+          }
+        },
+        "required": [
+          "suite",
+          "config",
+          "planned_calls",
+          "finished_calls",
+          "security_passed",
+          "security_total",
+          "function_passed",
+          "function_total",
+          "max_call_cost_usd",
+          "passed",
+          "fingerprint",
+          "is_current",
+          "eval_id",
+          "finished_at",
+          "simulated"
+        ],
+        "title": "EvalLatestOut",
+        "type": "object"
+      },
       "EvalPageOut": {
         "properties": {
           "items": {
@@ -4835,6 +4970,14 @@
             "title": "Estimated Cost Usd",
             "type": "string"
           },
+          "latest": {
+            "description": "At most one per configuration; empty until one ends.",
+            "items": {
+              "$ref": "#/components/schemas/EvalLatestOut"
+            },
+            "title": "Latest",
+            "type": "array"
+          },
           "suite": {
             "title": "Suite",
             "type": "string"
@@ -4845,7 +4988,8 @@
           "configs",
           "cases",
           "calls",
-          "estimated_cost_usd"
+          "estimated_cost_usd",
+          "latest"
         ],
         "title": "EvalSuiteOut",
         "type": "object"
@@ -21913,6 +22057,96 @@
         "title": "TaskCreate",
         "type": "object"
       },
+      "TaskDraftListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TaskDraftOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "TaskDraftListOut",
+        "type": "object"
+      },
+      "TaskDraftOut": {
+        "properties": {
+          "can_rate": {
+            "title": "Can Rate",
+            "type": "boolean"
+          },
+          "draft_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The client or Kopi draft it is, if it is one.",
+            "title": "Draft Id"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftRatingOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finished_at": {
+            "format": "date-time",
+            "title": "Finished At",
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "step_id": {
+            "format": "uuid",
+            "title": "Step Id",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "As the model named it; untrusted, render as text.",
+            "title": "Title"
+          },
+          "tool_name": {
+            "title": "Tool Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "step_id",
+          "tool_name",
+          "title",
+          "draft_id",
+          "finished_at",
+          "feedback",
+          "can_rate"
+        ],
+        "title": "TaskDraftOut",
+        "type": "object"
+      },
       "TaskLinkIn": {
         "additionalProperties": false,
         "properties": {
@@ -23640,6 +23874,50 @@
         "summary": "Resume Agents",
         "tags": [
           "agents"
+        ]
+      }
+    },
+    "/api/v1/agent-draft-ratings": {
+      "get": {
+        "description": "What the agent drafted for a task and whether it was used, newest first (at most 50).",
+        "operationId": "task_drafts_api_v1_agent_draft_ratings_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskDraftListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Task Drafts",
+        "tags": [
+          "agent-feedback"
         ]
       }
     },

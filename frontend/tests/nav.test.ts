@@ -161,6 +161,13 @@ describe('navigationFor', () => {
     expect(hrefs(globalOnly)).toEqual({ agents: 'locked', approvals: 'locked' });
   });
 
+  it('shows Evaluasi AI under agents to those who may read evaluations everywhere', () => {
+    const agents = (me: Me) => (navigationFor(me).find((module) => module.key === 'agents')?.children ?? []).map((child) => child.href);
+    const reader = ['agents.read'];
+    expect(agents(makeMe({ global_permissions: ['agent_evals.read'], business_units: [unit(BU.stock, reader)] }))).toEqual(['/agents/evals']);
+    expect(agents(makeMe({ global_permissions: [], business_units: [unit(BU.stock, [...reader, 'agent_evals.read'])] }))).toEqual([]);
+  });
+
   it('links the Stock module only for holders of stock.read or stock.royalties.read in a STOCK_VIDEO unit', () => {
     const stock = (me: Me | null) => {
       const entry = navigationFor(me).find((module) => module.key === 'stock');
