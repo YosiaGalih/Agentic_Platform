@@ -1,7 +1,8 @@
 """Phase 6 controlled autonomy: evaluations of the agent (runs, scores per suite and configuration, one result per
 case and repeat), model calls booked on an evaluation instead of a run, the engine a worker reports in its
-heartbeat, and people's ratings of drafts (+RLS); with the least-privilege grants of the API role and of the agent
-worker (docs/phase-6/DESIGN.md section 8, docs/phase-6/IMPLEMENTATION_PLAN.md).
+heartbeat, people's ratings of drafts (+RLS), and the Owner's recommendations: the settings of their rules and what
+was snoozed or dismissed (+RLS); with the least-privilege grants of the API role and of the agent worker
+(docs/phase-6/DESIGN.md section 8, docs/phase-6/IMPLEMENTATION_PLAN.md).
 
 Revision ID: 0008_controlled_autonomy
 Revises: 0007_kopi_retail
@@ -14,9 +15,12 @@ decided score, a result) never changes and is never removed, by any role, superu
 ``app.model_usage_total`` (the workspace's daily budget) leaves evaluations out; they have a budget of their own
 (``app.eval_usage_total``), so the worst case of a day stays the sum of the two.
 
+The recommendation rules live in code; ``insight_rule_settings`` holds only what the Owner changed. A snooze or a
+dismissal is never changed or removed and ends within ``DISMISSED_AT_MOST``, so no problem is hidden for good.
+
 Rollback plan: ``downgrade`` removes every object created here and gives ``model_usage_ledger`` its Phase 1 shape
-back, which deletes the ledger rows of evaluations. Local/test only: evaluations, ratings and spend are records, so
-in staging/production do not downgrade; roll forward, or restore from backup (docs/runbooks/BACKUP_RESTORE.md).
+back, which deletes the ledger rows of evaluations. Local/test only: evaluations, ratings, dismissals and spend are
+records, so in staging/production do not downgrade; roll forward, or restore from backup (docs/runbooks/BACKUP_RESTORE.md).
 """
 
 from collections.abc import Sequence
@@ -41,8 +45,11 @@ EVAL_CONFIGS = "'AUTOMATION','MANUAL'"
 RESULT_DONE = "'DONE','ERROR'"
 VERDICTS = "'USED','NOT_USED'"
 REASONS = "'INACCURATE','STYLE','DUPLICATE','NOT_NEEDED','OTHER'"
+RULE = "varchar(40) CHECK (rule ~ '^[A-Z][A-Z0-9_]{2,39}$')"
+DISMISSED_AT_MOST = "interval '2160 hours'"  # 90 days
 
-UNIT_TABLES = ("agent_draft_feedback",)
+UNIT_TABLES = ("agent_draft_feedback", "insight_dismissals")
+WORKSPACE_TABLES = ("insight_rule_settings",)
 EVAL_TABLES = ("agent_eval_runs", "agent_eval_scores", "agent_eval_results")
 GUARD_FUNCTIONS = (
     "guard_agent_eval_run()",
@@ -69,6 +76,7 @@ def upgrade() -> None:
     _create_evaluation_tables()
     _extend_the_usage_ledger()
     _create_feedback_table()
+    _create_insight_tables()
     op.execute(
         "ALTER TABLE app.worker_heartbeats ADD COLUMN model_id varchar(100), "
         f"ADD COLUMN effort varchar(10) CHECK (effort IN ({EFFORTS}))"
@@ -225,6 +233,42 @@ def _create_feedback_table() -> None:
             CONSTRAINT ck_agent_draft_feedback_reason CHECK ((verdict = 'NOT_USED') = (reason IS NOT NULL))
         )
         """
+    )
+
+
+def _create_insight_tables() -> None:
+    op.execute(
+        f"""
+        CREATE TABLE app.insight_rule_settings (
+            rule {RULE} PRIMARY KEY,
+            enabled boolean NOT NULL,
+            threshold smallint CHECK (threshold BETWEEN 0 AND 365),
+            updated_by {USER},
+            updated_at timestamptz NOT NULL,
+            version integer NOT NULL DEFAULT 1 CHECK (version >= 1)
+        )
+        """
+    )
+    op.execute(
+        f"""
+        CREATE TABLE app.insight_dismissals (
+            id uuid PRIMARY KEY,
+            {UNIT},
+            rule {RULE} NOT NULL,
+            subject_id varchar(100) NOT NULL CHECK (length(subject_id) > 0),
+            kind varchar(10) NOT NULL CHECK (kind IN ('SNOOZE', 'DISMISS')),
+            until_at timestamptz NOT NULL,
+            reason varchar(300) CHECK (length(btrim(reason)) > 0),
+            dismissed_by {USER},
+            created_at timestamptz NOT NULL,
+            CONSTRAINT ck_insight_dismissals_reason CHECK ((kind = 'DISMISS') = (reason IS NOT NULL)),
+            CONSTRAINT ck_insight_dismissals_ends
+                CHECK (until_at > created_at AND until_at <= created_at + {DISMISSED_AT_MOST})
+        )
+        """
+    )
+    op.execute(
+        "CREATE INDEX ix_insight_dismissals_active ON app.insight_dismissals (business_unit_id, until_at)"
     )
 
 
@@ -391,7 +435,8 @@ def _create_guards() -> None:
 
 
 def _runtime_grants(role: str) -> list[str]:
-    """The API starts, cancels and shows evaluations, and records people's ratings. It decides no score."""
+    """The API starts, cancels and shows evaluations, records people's ratings and dismissals, and keeps the
+    settings of the recommendation rules. It decides no score."""
     r = f'"{role}"'
     return [
         *(f"GRANT SELECT, INSERT ON app.{table} TO {r}" for table in EVAL_TABLES),
@@ -400,6 +445,9 @@ def _runtime_grants(role: str) -> list[str]:
         "GRANT UPDATE (verdict, reason, note, source, decided_by, decided_at, version) "
         f"ON app.agent_draft_feedback TO {r}",
         f"GRANT UPDATE (model_id, effort) ON app.worker_heartbeats TO {r}",
+        f"GRANT SELECT, INSERT ON app.insight_dismissals, app.insight_rule_settings TO {r}",
+        "GRANT UPDATE (enabled, threshold, updated_by, updated_at, version) "
+        f"ON app.insight_rule_settings TO {r}",
         *_usage_functions(r),
     ]
 
@@ -443,7 +491,7 @@ def downgrade() -> None:
     op.execute("ALTER TABLE app.worker_heartbeats DROP COLUMN model_id, DROP COLUMN effort")
     op.execute(
         "DROP TABLE IF EXISTS "
-        + ", ".join(f"app.{table}" for table in (*UNIT_TABLES, *reversed(EVAL_TABLES)))
+        + ", ".join(f"app.{table}" for table in (*UNIT_TABLES, *WORKSPACE_TABLES, *reversed(EVAL_TABLES)))
         + " CASCADE"
     )
     for function in GUARD_FUNCTIONS:

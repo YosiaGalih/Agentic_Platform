@@ -378,6 +378,8 @@ async def test_0008_adds_autonomy_objects_and_rolls_back(scratch_database: TestD
         "guard_agent_eval_score",
         "guard_agent_eval_result",
         "guard_agent_draft_feedback",
+        "insight_rule_settings",
+        "insight_dismissals",
     }
 
     await asyncio.to_thread(run_migrations, url, "0007_kopi_retail", downgrade=True)

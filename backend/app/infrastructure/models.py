@@ -2225,3 +2225,32 @@ class AgentDraftFeedback(Base):
     decided_by: Mapped[uuid.UUID] = _uuid("app.users.id")
     decided_at: Mapped[datetime] = _ts()
     version: Mapped[int] = mapped_column(Integer)
+
+
+class InsightRuleSetting(Base):
+    """What the Owner changed about a recommendation rule; a rule nobody changed has no row."""
+
+    __tablename__ = "insight_rule_settings"
+
+    rule: Mapped[str] = mapped_column(String(40), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean)
+    threshold: Mapped[int | None] = mapped_column(SmallInteger)
+    updated_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class InsightDismissal(Base):
+    """One recommendation hidden from every Owner until ``until_at``."""
+
+    __tablename__ = "insight_dismissals"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    rule: Mapped[str] = mapped_column(String(40))
+    subject_id: Mapped[str] = mapped_column(String(100))
+    kind: Mapped[str] = mapped_column(String(10))
+    until_at: Mapped[datetime] = _ts()
+    reason: Mapped[str | None] = mapped_column(String(300))
+    dismissed_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()

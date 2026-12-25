@@ -6,6 +6,8 @@
   start an evaluation; what is finished never changes and is never removed, by any role.
 * Ratings of drafts are isolated by business unit, name a succeeded step of their unit once, and are never
   removed.
+* A snooze or a dismissal of a recommendation is isolated by business unit, always ends, says why when it is a
+  dismissal, and is a record: the API only adds one. A rule's setting is the workspace's and is never removed.
 """
 
 from __future__ import annotations
@@ -453,3 +455,110 @@ async def test_the_agent_worker_reads_and_writes_no_rating(agent_db: asyncpg.Con
         await agent_db.execute("SELECT 1 FROM app.agent_draft_feedback")
     with pytest.raises(Denied):
         await agent_db.execute("INSERT INTO app.agent_draft_feedback (id) VALUES (gen_random_uuid())")
+
+
+# ---------------------------------------------------------------------- recommendations
+async def _hide(
+    conn: asyncpg.Connection,
+    unit: uuid.UUID,
+    owner: uuid.UUID,
+    *,
+    kind: str = "SNOOZE",
+    reason: str | None = None,
+    days: int = 7,
+) -> uuid.UUID:
+    dismissal_id = uuid.uuid4()
+    await conn.execute(
+        "INSERT INTO app.insight_dismissals (id, business_unit_id, rule, subject_id, kind, until_at, reason, "
+        "dismissed_by, created_at) VALUES ($1, $2, 'KOPI_STOCK_LOW', 'barang-1', $3, $4, $5, $6, $7)",
+        dismissal_id,
+        unit,
+        kind,
+        DAY + timedelta(days=days),
+        reason,
+        owner,
+        DAY,
+    )
+    return dismissal_id
+
+
+async def test_hidden_recommendations_are_isolated_by_business_unit(
+    admin_db: asyncpg.Connection,
+    app_db: asyncpg.Connection,
+    business_units: dict[str, uuid.UUID],
+    owner: uuid.UUID,
+) -> None:
+    kopi, stock = business_units["KOPI_RETAIL"], business_units["STOCK_VIDEO"]
+    await _hide(admin_db, stock, owner)
+    assert await app_db.fetchval("SELECT count(*) FROM app.insight_dismissals") == 0  # no context, no rows
+    await _in_units(app_db, kopi)
+    await _hide(app_db, kopi, owner)
+    assert await app_db.fetchval("SELECT count(*) FROM app.insight_dismissals") == 1
+    with pytest.raises(Denied):
+        await _hide(app_db, stock, owner)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE app.insight_dismissals SET until_at = now() + interval '9 years'",
+        "DELETE FROM app.insight_dismissals",
+        "DELETE FROM app.insight_rule_settings",
+    ],
+)
+async def test_the_api_only_adds_dismissals_and_never_removes_a_setting(
+    app_db: asyncpg.Connection, statement: str
+) -> None:
+    with pytest.raises(Denied):
+        await app_db.execute(statement)
+
+
+@pytest.mark.parametrize(
+    ("kind", "reason", "days"),
+    [
+        ("DISMISS", None, 90),
+        ("DISMISS", "   ", 90),
+        ("SNOOZE", "alasan", 7),
+        ("DISMISS", "x" * 301, 90),
+        ("FOREVER", None, 7),
+        ("SNOOZE", None, 0),
+        ("SNOOZE", None, -1),
+        ("DISMISS", "alasan", 91),
+    ],
+)
+async def test_a_dismissal_says_why_and_always_ends(
+    admin_db: asyncpg.Connection,
+    business_units: dict[str, uuid.UUID],
+    owner: uuid.UUID,
+    kind: str,
+    reason: str | None,
+    days: int,
+) -> None:
+    with pytest.raises((CheckFailed, asyncpg.exceptions.StringDataRightTruncationError)):
+        await _hide(admin_db, business_units["KOPI_RETAIL"], owner, kind=kind, reason=reason, days=days)
+
+
+async def test_a_rule_has_one_setting_the_api_may_change(
+    app_db: asyncpg.Connection, owner: uuid.UUID
+) -> None:
+    add = (
+        "INSERT INTO app.insight_rule_settings (rule, enabled, threshold, updated_by, updated_at) "
+        "VALUES ('KOPI_STOCK_LOW', true, 7, $1, now())"
+    )
+    await app_db.execute(add, owner)
+    with pytest.raises(Duplicate):
+        await app_db.execute(add, owner)
+    assert await app_db.execute(
+        "UPDATE app.insight_rule_settings SET enabled = false, threshold = 10, version = 2"
+    ) == ("UPDATE 1")
+    with pytest.raises(Denied):
+        await app_db.execute("UPDATE app.insight_rule_settings SET rule = 'KOPI_PAYOUT_LATE'")
+
+
+@pytest.mark.parametrize("table", ["insight_dismissals", "insight_rule_settings"])
+async def test_no_worker_reads_recommendation_settings(
+    agent_db: asyncpg.Connection, media_db: asyncpg.Connection, table: str
+) -> None:
+    for conn in (agent_db, media_db):
+        with pytest.raises(Denied):
+            await conn.execute(f"SELECT 1 FROM app.{table}")
