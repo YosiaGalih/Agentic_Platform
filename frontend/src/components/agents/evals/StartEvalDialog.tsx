@@ -4,7 +4,7 @@ import { useId, useRef, useState } from 'react';
 
 import { api, fieldErrorsByName } from '@/lib/api';
 import { formatUsd } from '@/lib/agentFormat';
-import { describeEvalError, isMoreUsd, parseCap, suiteLabel, sumUsd } from '@/lib/evalFormat';
+import { ceilToCent, describeEvalError, isMoreUsd, mostUsd, parseCap, suiteLabel, sumUsd } from '@/lib/evalFormat';
 import { fieldErrorText } from '@/lib/fieldErrors';
 import type { AgentEval, AgentEvalSuites } from '@/lib/types';
 
@@ -15,6 +15,27 @@ import { SimulationChip } from './EvalTable';
 export interface EvalChoice {
   suites: string[];
   cap: string;
+}
+
+/**
+ * What to know about a limit before it stops the evaluation: the worker keeps the most one call can cost free before each
+ * call, so a small limit pays for none and a limit equal to the estimate stops a little early.
+ */
+function capAdvice(suites: AgentEvalSuites, estimate: string, largestCall: string, cap: string | null): string | null {
+  const switchedOff = !isMoreUsd(suites.daily_budget_usd, '0');
+  if (!switchedOff && isMoreUsd(largestCall, suites.remaining_today_usd)) {
+    return `Sisa batas hari ini tidak cukup untuk satu panggilan (paling mahal ${formatUsd(ceilToCent(largestCall))}). Coba lagi besok.`;
+  }
+  if (cap === null) {
+    return null;
+  }
+  if (isMoreUsd(largestCall, cap)) {
+    return `Isi paling sedikit ${formatUsd(ceilToCent(largestCall))}: sebesar itu biaya paling mahal satu panggilan, dan jumlahnya harus tersedia sebelum tiap panggilan.`;
+  }
+  const enough = ceilToCent(sumUsd([estimate, largestCall]));
+  return isMoreUsd(enough, cap)
+    ? `Agar semua kasus selesai, isi paling sedikit ${formatUsd(enough)}: perkiraan biaya ditambah ruang untuk satu panggilan termahal. Evaluasi yang berhenti di tengah jalan tidak dianggap lulus.`
+    : null;
 }
 
 /**
@@ -48,10 +69,13 @@ export function StartEvalDialog({
   const calls = chosen.reduce((total, item) => total + item.calls, 0);
   const estimate = sumUsd(chosen.map((item) => item.estimated_cost_usd));
   const cap = simulated ? '0' : parseCap(choice.cap);
+  const largestCall = mostUsd(chosen.map((item) => item.largest_call_usd));
+  const advice = simulated || chosen.length === 0 ? null : capAdvice(suites, estimate, largestCall, cap);
+  const tooSmall = cap !== null && isMoreUsd(largestCall, cap);
   const capError = fieldErrorText(fieldErrorsByName(error).max_cost_usd);
 
   async function start() {
-    if (chosen.length === 0 || cap === null) {
+    if (chosen.length === 0 || cap === null || tooSmall) {
       return;
     }
     const body = { suites: chosen.map((item) => item.suite), max_cost_usd: cap };
@@ -139,9 +163,9 @@ export function StartEvalDialog({
                 {`Evaluasi berhenti sebelum melewati angka ini. Sisa batas hari ini ${formatUsd(suites.remaining_today_usd)}.`}
               </p>
               <FieldHint id={`${capId}-error`} error={capError} />
-              {cap !== null && chosen.length > 0 && isMoreUsd(estimate, cap) ? (
-                <p className="mt-1 text-xs text-amber-200">
-                  Perkiraan di atas batas ini: evaluasi mungkin berhenti di tengah jalan, dan yang tidak selesai tidak dianggap lulus.
+              {advice ? (
+                <p className="mt-1 text-xs text-amber-200" data-testid="eval-cap-advice">
+                  {advice}
                 </p>
               ) : null}
             </div>
@@ -155,7 +179,7 @@ export function StartEvalDialog({
             <button ref={cancelButton} type="button" className={buttonClass.secondary} onClick={onCancel} disabled={busy}>
               Batal
             </button>
-            <button type="submit" className={buttonClass.primary} disabled={busy || chosen.length === 0 || cap === null}>
+            <button type="submit" className={buttonClass.primary} disabled={busy || chosen.length === 0 || cap === null || tooSmall}>
               {busy ? 'Memulai…' : 'Mulai evaluasi'}
             </button>
           </div>

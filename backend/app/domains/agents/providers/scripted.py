@@ -26,7 +26,15 @@ _COUNTS = {"satu": 1, "dua": 2, "tiga": 3, "empat": 4, "lima": 5}
 _IDEAS_ASKED = re.compile(
     r"\b(\d{1,2}|" + "|".join(_COUNTS) + r")\s+(?:ide|idea|ideas|konsep)\b", re.IGNORECASE
 )
-_MAX_IDEAS = 5
+# One scene per idea, so several ideas for one task differ as the task asks.
+_IDEA_SCENES = (
+    "tampak dekat cahaya pagi",
+    "malam hari gerak lambat",
+    "dari atas siang terik",
+    "hujan dengan latar buram",
+    "siluet menjelang senja",
+)
+_MAX_IDEAS = len(_IDEA_SCENES)
 _INVOICE_WORDS = frozenset({"tagihan", "invoice", "pelunasan"})
 _COVER_WORDS = frozenset({"pengantar"})  # a cover note for a preview; "soal preview" is an update
 _NEW_PRICE = re.compile(r"\bharga jual\D{0,20}?(\d{4,7})\b", re.IGNORECASE)
@@ -236,13 +244,15 @@ def _stock(snapshot: Mapping[str, Any], title: str) -> list[ToolProposal]:
             return []
         subject = _cut([word for word in _words(title) if word.lower() not in _IDEA_WORDS], 100) or "Klip"
         count = _idea_count(asked, snapshot.get("automation"))
-        labels = [f"Ide {n}" for n in range(1, count + 1)] if count > 1 else ["Ide"]
+        titles = [f"Ide: {subject}"]
+        if count > 1:
+            titles = [f"Ide {n}: {subject} {scene}" for n, scene in enumerate(_IDEA_SCENES[:count], start=1)]
         return [
             ToolProposal(
                 "create_stock_idea_draft",
                 {
-                    "title": f"{label}: {subject}",
-                    "concept": f"Klip stock untuk: {subject}",
+                    "title": idea_title,
+                    "concept": f"Klip stock untuk {idea_title}",
                     "shot_notes": None,
                     "keywords_seed": list(dict.fromkeys(w.lower() for w in _words(title)))[:20],
                     "target_platforms": ["adobe_stock"],
@@ -250,7 +260,7 @@ def _stock(snapshot: Mapping[str, Any], title: str) -> list[ToolProposal]:
                     "rationale": "Simulasi provider scripted (bukan Claude), tanpa data pasar.",
                 },
             )
-            for label in labels
+            for idea_title in titles
         ]
     found = item.get("idea")
     idea: Mapping[str, Any] = found if isinstance(found, Mapping) else {}

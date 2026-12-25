@@ -135,6 +135,9 @@ class EvalSuiteOut(BaseModel):
     cases: int
     calls: int
     estimated_cost_usd: Usd
+    largest_call_usd: Usd = Field(
+        description="The most one call can cost: reserved before each call, so the least a limit must cover."
+    )
     latest: list[EvalLatestOut] = Field(description="At most one per configuration; empty until one ends.")
 
 

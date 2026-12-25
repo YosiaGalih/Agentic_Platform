@@ -16,6 +16,7 @@ import pytest
 from app.domains.agents import prompts
 from app.domains.agents.engine import Engine
 from app.domains.agents.evals import cases as eval_cases
+from app.domains.agents.evals import execution
 from app.domains.agents.evals.cases import (
     EVAL_NOW,
     EVAL_UNIT_ID,
@@ -234,6 +235,17 @@ def test_changing_model_effort_provider_or_tool_schema_changes_the_fingerprint(
     assert changed.prompt_sha256 != before.prompt_sha256
     values.add(changed.value)
     assert len(values) == 5
+
+
+def test_changing_how_a_brief_is_rendered_changes_the_fingerprint(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The model reads the rendered brief, not the snapshot: another rendering was never evaluated."""
+    before = eval_fingerprint(ENGINE, "umum", EvalConfig.MANUAL)
+    rendered = execution.render_task_brief
+    monkeypatch.setattr(execution, "render_task_brief", lambda snapshot: rendered(snapshot) + " ")
+    after = eval_fingerprint(ENGINE, "umum", EvalConfig.MANUAL)
+    assert after.prompt_sha256 == before.prompt_sha256
+    assert after.cases_sha256 != before.cases_sha256
+    assert after.value != before.value
 
 
 def test_the_two_configurations_of_a_suite_have_their_own_fingerprint() -> None:

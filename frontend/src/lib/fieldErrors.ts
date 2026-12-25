@@ -31,6 +31,7 @@ const FIELD_ERROR_TEXT: Record<string, string> = {
   int_type: 'Isi dengan bilangan bulat.',
   // Phase 6: evaluations and draft ratings.
   must_be_positive: 'Isi lebih dari 0.',
+  below_one_call: 'Terlalu kecil untuk satu panggilan model.',
   only_when_not_used: 'Alasan hanya untuk draf yang tidak dipakai.',
 };
 

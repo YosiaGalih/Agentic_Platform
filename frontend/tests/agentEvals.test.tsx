@@ -119,10 +119,11 @@ describe('Evaluasi AI', () => {
     expect(start).toBeDisabled();
     await userEvent.clear(cap);
     await userEvent.type(cap, '1,5');
-    expect(within(dialog).getByText(/Perkiraan di atas batas ini/)).toBeInTheDocument();
+    // The estimate and room for the last call, rounded up: 2.35 + 0.468544.
+    expect(within(dialog).getByTestId('eval-cap-advice')).toHaveTextContent('Agar semua kasus selesai, isi paling sedikit US$2.82');
     await userEvent.clear(cap);
     await userEvent.type(cap, '3');
-    expect(within(dialog).queryByText(/Perkiraan di atas batas ini/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByTestId('eval-cap-advice')).not.toBeInTheDocument();
     expect(start).toBeEnabled();
 
     await userEvent.click(start);
@@ -132,6 +133,27 @@ describe('Evaluasi AI', () => {
     expect(body).toEqual({ suites: ['stock_idea', 'subtask'], max_cost_usd: '3' });
     expect(schemaErrors('EvalStart', body)).toEqual([]);
     expect((post?.init?.headers as Record<string, string>)['Idempotency-Key']).toMatch(/^.{8,100}$/);
+  });
+
+  it('does not start with a limit that cannot pay for one call', async () => {
+    renderEvals();
+    const dialog = await openDialog();
+    const start = within(dialog).getByRole('button', { name: 'Mulai evaluasi' });
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: /Subtask/ }));
+    const cap = within(dialog).getByLabelText('Biaya maksimal (US$)');
+    await userEvent.type(cap, '0.45');
+    expect(within(dialog).getByTestId('eval-cap-advice')).toHaveTextContent('Isi paling sedikit US$0.46');
+    expect(start).toBeDisabled();
+    await userEvent.clear(cap);
+    await userEvent.type(cap, '0.46');
+    expect(start).toBeEnabled();
+  });
+
+  it('says when what is left today cannot pay for one call', async () => {
+    renderEvals(evalOwner, { [`GET ${EVALS}/suites`]: () => jsonResponse(suitesFixture({ remaining_today_usd: '0.30000000' })) });
+    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: /Subtask/ }));
+    expect(within(dialog).getByTestId('eval-cap-advice')).toHaveTextContent('Sisa batas hari ini tidak cukup untuk satu panggilan');
   });
 
   it('asks for no cost limit when the engine is simulated: nothing is spent', async () => {

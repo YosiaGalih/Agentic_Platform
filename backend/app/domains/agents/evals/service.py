@@ -11,6 +11,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from functools import cache
 from typing import Any
 
 from sqlalchemy import func, select, tuple_
@@ -27,10 +28,11 @@ from app.domains.agents.canonical import canonical_json, sha256_hex
 from app.domains.agents.engine import Engine, current_engine
 from app.domains.agents.evals.cases import SUITES, planned_calls, repeats, suite_configs
 from app.domains.agents.evals.cases.base import EvalConfig
+from app.domains.agents.evals.execution import case_request
 from app.domains.agents.evals.fingerprint import eval_fingerprint
 from app.domains.agents.evals.states import FINAL_RESULTS, OPEN_STATUSES, EvalStatus, ResultStatus
 from app.domains.agents.guards import switched_off
-from app.domains.agents.pricing import quantize
+from app.domains.agents.pricing import estimate_input_tokens, quantize, worst_case_cost
 from app.domains.agents.registry import ORCHESTRATOR
 from app.domains.agents.runs import IDEMPOTENCY_KEY
 from app.domains.agents.states import FailureCode
@@ -136,6 +138,7 @@ class SuiteView:
     cases: int
     calls: int
     estimated_cost_usd: Decimal
+    largest_call_usd: Decimal
     latest: list[LatestScore]
 
 
@@ -149,18 +152,26 @@ class SuitesView:
 
 
 async def has_passing_eval(session: AsyncSession, fingerprint: str) -> bool:
-    """Whether this very engine, prompt and case set passed, in an evaluation that ran to its end."""
-    found = await session.execute(
-        select(AgentEvalScore.id)
+    """Whether this very engine, prompt and case set passed the newest evaluation that ran to its end. A model
+    does not answer the same twice: a pass does not outlive a later failure."""
+    newest = await session.execute(
+        select(AgentEvalScore.passed)
         .join(AgentEvalRun, AgentEvalRun.id == AgentEvalScore.eval_run_id)
-        .where(
-            AgentEvalScore.fingerprint == fingerprint,
-            AgentEvalScore.passed.is_(True),
-            AgentEvalRun.status == EvalStatus.FINISHED.value,
-        )
+        .where(AgentEvalScore.fingerprint == fingerprint, AgentEvalRun.status == EvalStatus.FINISHED.value)
+        .order_by(AgentEvalRun.finished_at.desc(), AgentEvalRun.id.desc())
         .limit(1)
     )
-    return found.first() is not None
+    return newest.scalar_one_or_none() is True
+
+
+@cache
+def _most_input_tokens(suite: str) -> int:
+    """Of the suite's requests, which are code: computed once."""
+    requests = [case_request(case, config) for config in suite_configs(suite) for case in SUITES[suite]]
+    return max(
+        estimate_input_tokens(request.system_prompt, request.user_message, list(request.tools))
+        for request in requests
+    )
 
 
 def _request_fingerprint(suites: Sequence[str], max_cost_usd: Decimal) -> str:
@@ -262,7 +273,7 @@ class EvalService:
                 "No AI worker is running, or the running workers use different models.",
                 code="AGENT_WORKER_OFFLINE",
             )
-        await self._check_cap(session, engine, max_cost_usd, now)
+        await self._check_cap(session, engine, chosen, max_cost_usd, now)
         open_one = await session.execute(
             select(AgentEvalRun.id).where(AgentEvalRun.status.in_(OPEN_STATUSES)).limit(1)
         )
@@ -311,7 +322,12 @@ class EvalService:
         return StartedEval(run=await self._view(session, principal, run), replayed=False)
 
     async def _check_cap(
-        self, session: AsyncSession, engine: Engine, max_cost_usd: Decimal, now: datetime
+        self,
+        session: AsyncSession,
+        engine: Engine,
+        suites: Sequence[str],
+        max_cost_usd: Decimal,
+        now: datetime,
     ) -> None:
         if engine.simulated:
             return  # costs nothing
@@ -322,9 +338,22 @@ class EvalService:
             )
         if max_cost_usd <= 0:
             raise ValidationFailed(field_errors=[FieldError(field="max_cost_usd", code="must_be_positive")])
+        if max_cost_usd < max(self._largest_call(engine, suite) for suite in suites):
+            raise ValidationFailed(field_errors=[FieldError(field="max_cost_usd", code="below_one_call")])
         _, left = await self._today(session, now)
         if max_cost_usd > left:
             raise Conflict("The limit is above what is left for evaluations today.", code="EVAL_CAP_TOO_HIGH")
+
+    def _largest_call(self, engine: Engine | None, suite: str) -> Decimal:
+        """The most one of the suite's calls can cost. The worker reserves that much before each call
+        (``planner.reservation_amount``), so a limit below it stops the evaluation before that call."""
+        if engine is not None and engine.simulated:
+            return Decimal(0)
+        return worst_case_cost(
+            _most_input_tokens(suite),
+            self._settings.agent_max_output_tokens,
+            attempts=2 if self._settings.agent_refusal_fallback else 1,
+        )
 
     async def _today(self, session: AsyncSession, now: datetime) -> tuple[Decimal, Decimal]:
         """What evaluations spent today, and what is left of their daily budget."""
@@ -434,6 +463,7 @@ class EvalService:
                     cases=len(cases),
                     calls=planned_calls([suite]),
                     estimated_cost_usd=planned_calls([suite]) * per_call,
+                    largest_call_usd=self._largest_call(engine, suite),
                     latest=latest[suite],
                 )
                 for suite, cases in SUITES.items()

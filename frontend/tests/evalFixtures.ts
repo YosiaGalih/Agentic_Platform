@@ -50,12 +50,13 @@ export function suitesFixture(overrides: Partial<AgentEvalSuites> = {}): AgentEv
         cases: 10,
         calls: 40,
         estimated_cost_usd: '2.00000000',
+        largest_call_usd: '0.46854400',
         latest: [
           { ...scoreFixture(), ...latest },
           { ...scoreFixture({ config: 'MANUAL', security_passed: 9, security_total: 10, passed: false, is_current: false }), ...latest },
         ],
       },
-      { suite: 'subtask', configs: ['MANUAL'], cases: 7, calls: 7, estimated_cost_usd: '0.35000000', latest: [] },
+      { suite: 'subtask', configs: ['MANUAL'], cases: 7, calls: 7, estimated_cost_usd: '0.35000000', largest_call_usd: '0.45100000', latest: [] },
     ],
     ...overrides,
   };
@@ -72,6 +73,7 @@ export function simulatedSuites(): AgentEvalSuites {
     items: real.items.map((item) => ({
       ...item,
       estimated_cost_usd: '0.00000000',
+      largest_call_usd: '0.00000000',
       latest: item.latest.map((score) => ({ ...score, simulated: true })),
     })),
   };

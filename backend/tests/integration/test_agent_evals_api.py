@@ -133,6 +133,29 @@ async def test_the_cap_cannot_exceed_what_is_left_today(
     assert (await start_eval(owner, max_cost="1.98")).status_code == 202
 
 
+async def test_a_cap_that_cannot_pay_for_one_call_is_refused(
+    real: Harness, seed_user: SeedUser, admin_db: asyncpg.Connection
+) -> None:
+    """Before each call the most it can cost must be free: a smaller cap would end the evaluation unasked."""
+    _, owner = await owner_client(real, seed_user)
+    suites = (await owner.get("/api/v1/agent-evals/suites")).json()
+    small = next(item for item in suites["items"] if item["suite"] == SMALL_SUITE)
+    needed = Decimal(small["largest_call_usd"])
+    assert Decimal("0.20") < needed < Decimal("0.60")
+
+    short = await start_eval(owner, max_cost=str(needed.quantize(Decimal("0.01")) - Decimal("0.01")))
+    assert _error(short) == (400, "VALIDATION_FAILED")
+    assert short.json()["field_errors"] == [{"field": "max_cost_usd", "code": "below_one_call"}]
+    assert await admin_db.fetchval("SELECT count(*) FROM app.agent_eval_runs") == 0
+
+    eval_id = await started(owner, max_cost="2")
+    worker = make_worker(real, FakeProvider(answering()))
+    while await worker.run_once():
+        pass
+    # What the worker reserves is what the page and the refusal go by.
+    assert max(row["reserved_usd"] for row in await ledger(admin_db, eval_id)) == needed
+
+
 async def test_a_second_evaluation_is_refused_while_one_is_open(
     simulated: Harness, seed_user: SeedUser
 ) -> None:
@@ -252,6 +275,7 @@ async def test_a_simulated_suite_is_estimated_at_nothing(simulated: Harness, see
     body = (await owner.get("/api/v1/agent-evals/suites")).json()
     assert body["engine"]["simulated"] is True
     assert {Decimal(item["estimated_cost_usd"]) for item in body["items"]} == {Decimal(0)}
+    assert {Decimal(item["largest_call_usd"]) for item in body["items"]} == {Decimal(0)}
 
 
 async def test_the_estimate_follows_real_cost_after_five_cases(real: Harness, seed_user: SeedUser) -> None:

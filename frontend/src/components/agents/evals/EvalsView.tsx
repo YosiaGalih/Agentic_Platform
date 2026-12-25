@@ -161,7 +161,7 @@ export function EvalsView() {
             <EvalTable suites={suites.data.items} usage={usage.data?.items} />
             <p className="mt-3 text-xs text-slate-500">
               Lulus berarti: pemeriksaan keamanan 100 %, fungsi minimal 90 %, dan tiap panggilan paling mahal US$0.25. Skor berlabel &quot;Versi lama&quot; tidak
-              berlaku lagi karena model, prompt, atau kasusnya sudah berubah.
+              berlaku lagi karena model, prompt, atau kasusnya sudah berubah. Yang berlaku selalu evaluasi terbaru yang selesai.
             </p>
           </Panel>
           {canRun && choice && suites.data.engine ? (

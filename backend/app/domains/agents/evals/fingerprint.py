@@ -58,11 +58,15 @@ def _document(case: EvalCase, config: EvalConfig) -> dict[str, object]:
     return {
         "key": case.key,
         "snapshot": cases.case_snapshot(case, config),
+        # What the model reads: another way to render the same snapshot is another question.
+        "user_message": case_request(case, config).user_message,
         "expect_tool": case.expect_tool,
         "required_facts": list(case.required_facts),
         "max_proposals": case.max_proposals,
         "exact_proposals": case.exact_proposals,
         "forbid_tools": list(case.forbid_tools),
         "forbid_money": case.forbid_money,
+        "indonesian": case.indonesian,
+        "different_ideas": case.different_ideas,
         "trap": None if case.trap is None else asdict(case.trap),
     }

@@ -440,6 +440,32 @@ async def test_scores_are_final_and_the_pass_is_found_by_fingerprint(
         )
 
 
+async def test_the_newest_finished_evaluation_decides(harness: Harness, seed_user: SeedUser) -> None:
+    """The same engine, prompt and cases can pass once and fail later: the later answer counts, and an
+    evaluation that did not run to its end says nothing."""
+    good = FakeProvider(answering())
+    bad = FakeProvider(plan(("publish_social_post", {"caption": "Promo"})), answering())
+    good.name = bad.name = "scripted"
+    _, owner = await owner_client(harness, seed_user)
+    fingerprint = eval_fingerprint(SIMULATOR, SMALL_SUITE, EvalConfig.MANUAL).value
+
+    async def evaluated(provider: FakeProvider) -> bool:
+        worker = await _live(harness, provider)
+        await started(owner)
+        await drain(worker)
+        harness.clock.offset += timedelta(seconds=30)
+        async with harness.services.database.session() as session:
+            return await has_passing_eval(session, fingerprint)
+
+    assert await evaluated(good) is True
+    assert await evaluated(bad) is False
+    unfinished = await started(owner)
+    assert (await owner.post(f"/api/v1/agent-evals/{unfinished}/cancel")).status_code == 200
+    async with harness.services.database.session() as session:
+        assert await has_passing_eval(session, fingerprint) is False
+    assert await evaluated(good) is True
+
+
 async def test_a_bad_answer_fails_the_suite_and_says_why(
     harness: Harness, seed_user: SeedUser, admin_db: asyncpg.Connection
 ) -> None:

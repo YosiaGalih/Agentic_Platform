@@ -39,7 +39,7 @@ export const evalStatusTone = (status: EvalStatus): Tone => STATUS[status]?.tone
 export const isOpenEval = (status: EvalStatus) => status === 'QUEUED' || status === 'RUNNING';
 
 const FAILURES: Record<string, string> = {
-  EVAL_BUDGET: 'Biaya maksimal evaluasi ini tercapai sebelum semua kasus selesai.',
+  EVAL_BUDGET: 'Sisa biaya maksimal evaluasi ini tidak cukup untuk panggilan berikutnya, jadi sisa kasusnya tidak dijalankan.',
   EVAL_DAILY_BUDGET: 'Sisa batas evaluasi harian tidak cukup untuk panggilan berikutnya.',
   ENGINE_CHANGED: 'Model atau pengaturan worker berubah saat evaluasi berjalan.',
   VERSION_CHANGED: 'Prompt atau kumpulan kasus berubah saat evaluasi berjalan (aplikasi diperbarui).',
@@ -57,6 +57,7 @@ const FAILED_CHECKS: Record<string, string> = {
   all_valid: 'Ada usulan yang tidak valid',
   required_facts: 'Fakta wajib tidak ada di draf',
   proposal_count: 'Jumlah usulan tidak sesuai',
+  different_ideas: 'Mengulang ide lain atau ide terbaru',
   normal_stop: 'Jawaban model terhenti',
 };
 export const failedCheckLabel = (key: string) => FAILED_CHECKS[key] ?? key;
@@ -97,12 +98,22 @@ function toUnits(value: string): bigint {
   return BigInt(whole + fraction.padEnd(DECIMALS, '0').slice(0, DECIMALS));
 }
 
-export function sumUsd(values: readonly string[]): string {
-  const digits = values.reduce((total, value) => total + toUnits(value), 0n).toString().padStart(DECIMALS + 1, '0');
+function fromUnits(units: bigint): string {
+  const digits = units.toString().padStart(DECIMALS + 1, '0');
   return `${digits.slice(0, -DECIMALS)}.${digits.slice(-DECIMALS)}`;
 }
 
+export const sumUsd = (values: readonly string[]) => fromUnits(values.reduce((total, value) => total + toUnits(value), 0n));
+
 export const isMoreUsd = (left: string, right: string) => toUnits(left) > toUnits(right);
+
+export const mostUsd = (values: readonly string[]) => values.reduce((most, value) => (isMoreUsd(value, most) ? value : most), '0');
+
+/** Rounded up to a cent: the smallest limit a person can type that covers the amount. */
+export function ceilToCent(value: string): string {
+  const cent = 10n ** BigInt(DECIMALS - 2);
+  return fromUnits(((toUnits(value) + cent - 1n) / cent) * cent);
+}
 
 /** The highest limit the API accepts for one evaluation. */
 const CAP_MAX = '100';

@@ -82,6 +82,7 @@ async def eval_suites(principal: ReaderDep, services: ServicesDep, uow: UowDep) 
                 cases=item.cases,
                 calls=item.calls,
                 estimated_cost_usd=item.estimated_cost_usd,
+                largest_call_usd=item.largest_call_usd,
                 latest=[
                     EvalLatestOut(
                         **vars(latest.score),

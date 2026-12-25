@@ -2837,6 +2837,8 @@ export interface AgentEvalSuite {
   cases: number;
   calls: number;
   estimated_cost_usd: string;
+  /** The most one call can cost: kept free before each call, so the least a limit must cover. */
+  largest_call_usd: string;
   latest: AgentEvalLatest[];
 }
 
