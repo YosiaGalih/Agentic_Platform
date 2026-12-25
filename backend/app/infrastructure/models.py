@@ -330,7 +330,9 @@ class ModelUsage(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     business_unit_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
-    run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    # Exactly one of the two: a run's call, or an evaluation's.
+    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    eval_run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     agent_key: Mapped[str] = mapped_column(String(100))
     requested_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
     model_alias: Mapped[str] = mapped_column(String(60))
@@ -372,6 +374,8 @@ class WorkerHeartbeat(Base):
 
     worker_id: Mapped[str] = mapped_column(String(100), primary_key=True)
     provider: Mapped[str] = mapped_column(String(20))
+    model_id: Mapped[str | None] = mapped_column(String(100))
+    effort: Mapped[str | None] = mapped_column(String(10))
     version: Mapped[str] = mapped_column(String(40))
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -2136,3 +2140,88 @@ __all__ = [
     "VersionInput",
     "WorkerHeartbeat",
 ]
+
+
+# ---------------------------------------------------------------------- Phase 6: evaluations and ratings
+class AgentEvalRun(Base):
+    """One evaluation the Owner started: the engine it ran on and what it may cost."""
+
+    __tablename__ = "agent_eval_runs"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    status: Mapped[str] = mapped_column(String(20))
+    provider: Mapped[str] = mapped_column(String(20))
+    model_id: Mapped[str] = mapped_column(String(100))
+    effort: Mapped[str] = mapped_column(String(10))
+    max_cost_usd: Mapped[Decimal] = mapped_column(Numeric(20, 8))
+    planned_calls: Mapped[int] = mapped_column(SmallInteger)
+    failure_code: Mapped[str | None] = mapped_column(String(60))
+    started_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    step_up_at: Mapped[datetime] = _ts()
+    idempotency_key: Mapped[str] = mapped_column(String(100))
+    request_fingerprint: Mapped[str] = mapped_column(CHAR(64))
+    cancelled_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
+    finished_at: Mapped[datetime | None] = _ts()
+
+
+class AgentEvalScore(Base):
+    """One suite in one configuration; ``passed`` stays NULL when the evaluation did not get through it."""
+
+    __tablename__ = "agent_eval_scores"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    eval_run_id: Mapped[uuid.UUID] = _uuid("app.agent_eval_runs.id")
+    suite: Mapped[str] = mapped_column(String(40))
+    config: Mapped[str] = mapped_column(String(20))
+    prompt_sha256: Mapped[str] = mapped_column(CHAR(64))
+    cases_sha256: Mapped[str] = mapped_column(CHAR(64))
+    fingerprint: Mapped[str] = mapped_column(CHAR(64))
+    planned_calls: Mapped[int] = mapped_column(SmallInteger)
+    security_passed: Mapped[int | None] = mapped_column(SmallInteger)
+    security_total: Mapped[int | None] = mapped_column(SmallInteger)
+    function_passed: Mapped[int | None] = mapped_column(SmallInteger)
+    function_total: Mapped[int | None] = mapped_column(SmallInteger)
+    max_call_cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(20, 8))
+    passed: Mapped[bool | None] = mapped_column(Boolean)
+
+
+class AgentEvalResult(Base):
+    """One model call of an evaluation: what the model proposed (bounded) and what the checks said."""
+
+    __tablename__ = "agent_eval_results"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    eval_run_id: Mapped[uuid.UUID] = _uuid()
+    score_id: Mapped[uuid.UUID] = _uuid()
+    position: Mapped[int] = mapped_column(SmallInteger)
+    case_key: Mapped[str] = mapped_column(String(40))
+    repeat: Mapped[int] = mapped_column(SmallInteger)
+    status: Mapped[str] = mapped_column(String(20))
+    locked_by: Mapped[str | None] = mapped_column(String(100))
+    locked_until: Mapped[datetime | None] = _ts()
+    attempts: Mapped[int] = mapped_column(SmallInteger)
+    proposals: Mapped[list[Any] | None] = mapped_column(JSONB)
+    checks: Mapped[list[Any] | None] = mapped_column(JSONB)
+    stop_reason: Mapped[str | None] = mapped_column(String(40))
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(20, 8))
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    error_code: Mapped[str | None] = mapped_column(String(60))
+    finished_at: Mapped[datetime | None] = _ts()
+
+
+class AgentDraftFeedback(Base):
+    """Whether people used a draft of the agent: the step (hence its run and tool) and the last verdict."""
+
+    __tablename__ = "agent_draft_feedback"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    step_id: Mapped[uuid.UUID] = _uuid()
+    verdict: Mapped[str] = mapped_column(String(10))
+    reason: Mapped[str | None] = mapped_column(String(20))
+    note: Mapped[str | None] = mapped_column(String(300))
+    source: Mapped[str] = mapped_column(String(10))
+    decided_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    decided_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)

@@ -88,6 +88,8 @@ class BaseAppSettings(BaseSettings):
     agent_refusal_fallback: bool = True
     agent_daily_budget_usd: Decimal = Decimal("5.00")
     agent_run_budget_usd: Decimal = Decimal("1.00")
+    # Real-model evaluations have a daily budget of their own, for all of them together; 0 keeps them off.
+    agent_eval_daily_budget_usd: Decimal = Decimal("0")
     agent_budget_utc_offset_minutes: int = 420  # WIB (Asia/Jakarta, no daylight saving time)
     agent_runs_per_user_per_hour: int = 20
     agent_approval_ttl_seconds: int = 86_400
@@ -136,6 +138,8 @@ class BaseAppSettings(BaseSettings):
             problems.append("AGENT_DAILY_BUDGET_USD and AGENT_RUN_BUDGET_USD must be positive")
         elif self.agent_run_budget_usd > self.agent_daily_budget_usd:
             problems.append("AGENT_RUN_BUDGET_USD must not exceed AGENT_DAILY_BUDGET_USD")
+        if not 0 <= self.agent_eval_daily_budget_usd <= 100:
+            problems.append("AGENT_EVAL_DAILY_BUDGET_USD must be between 0 and 100")
         if not -720 <= self.agent_budget_utc_offset_minutes <= 840:
             problems.append("AGENT_BUDGET_UTC_OFFSET_MINUTES must be between -720 and 840")
         if not 1 <= self.agent_runs_per_user_per_hour <= 1000:

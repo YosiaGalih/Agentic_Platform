@@ -125,12 +125,23 @@ KOPI_FINANCE = {
     P.KOPI_PAYOUTS_RECORD,
     P.KOPI_REPORTS_READ,
 }
+# Phase 6 (docs/phase-6/DESIGN.md section 9): what only the Owner does, and what others may watch or stop.
+AUTONOMY_OWNER_ONLY = {
+    P.INSIGHTS_READ,
+    P.INSIGHTS_MANAGE,
+    P.AGENT_EVALS_RUN,
+    P.AUTOMATIONS_ACTIVATE,
+}
+AUTONOMY_OBSERVER = {P.AGENT_EVALS_READ, P.AUTOMATIONS_READ}
+AUTONOMY_ALL = AUTONOMY_OWNER_ONLY | AUTONOMY_OBSERVER | {P.AUTOMATIONS_STOP}
 EXPECTED = {
     RoleCode.OWNER: set(Permission),
     # Phase 4: Administrator no longer gets every permission; client data and money stay with Sales/CS,
     # Finance and the Owner (docs/phase-4/DESIGN.md section 9).
     # Phase 5: the same pattern for kopi.* (docs/phase-5/DESIGN.md section 9).
-    RoleCode.ADMINISTRATOR: (set(Permission) - {P.ROLES_ASSIGN_PRIVILEGED} - CLIENTS_ALL - KOPI_ALL)
+    RoleCode.ADMINISTRATOR: (
+        set(Permission) - {P.ROLES_ASSIGN_PRIVILEGED} - CLIENTS_ALL - KOPI_ALL - AUTONOMY_OWNER_ONLY
+    )
     | {P.CLIENTS_SUMMARY_READ, P.KOPI_CATALOG_READ},
     RoleCode.CREATIVE_OPERATOR: OPERATOR
     | MEDIA_PRODUCER
@@ -147,7 +158,8 @@ EXPECTED = {
     | OBSERVER
     | MEDIA_VIEWER
     | STOCK_VIEWER
-    | {P.CLIENTS_SUMMARY_READ, P.KOPI_CATALOG_READ},
+    | {P.CLIENTS_SUMMARY_READ, P.KOPI_CATALOG_READ}
+    | AUTONOMY_OBSERVER,
 }
 UNIT_A, UNIT_B, UNIT_C = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
 NOW = datetime(2026, 12, 11, tzinfo=UTC)
@@ -407,3 +419,41 @@ def test_cashier_sees_no_costs_or_reports_and_finance_approves_no_discounts_or_r
     finance = ROLES[RoleCode.FINANCE].permissions
     assert P.KOPI_DISCOUNTS_APPROVE not in finance
     assert P.KOPI_REFUNDS_APPROVE not in finance
+
+
+# Phase 6: every cell of the autonomy matrix (docs/phase-6/DESIGN.md section 9), allowed and denied.
+AUTONOMY_MATRIX = {
+    P.INSIGHTS_READ: {_O},
+    P.INSIGHTS_MANAGE: {_O},
+    P.AGENT_EVALS_READ: {_O, _A, _V},
+    P.AGENT_EVALS_RUN: {_O},
+    P.AUTOMATIONS_READ: {_O, _A, _V},
+    P.AUTOMATIONS_ACTIVATE: {_O},
+    P.AUTOMATIONS_STOP: {_O, _A},
+}
+
+
+def test_autonomy_matrix_covers_every_autonomy_permission() -> None:
+    assert set(AUTONOMY_MATRIX) == AUTONOMY_ALL
+    prefixes = ("insights.", "agent_evals.", "automations.")
+    assert {p for p in Permission if p.value.startswith(prefixes)} == AUTONOMY_ALL
+
+
+@pytest.mark.parametrize("permission", sorted(AUTONOMY_MATRIX))
+@pytest.mark.parametrize("role", sorted(RoleCode))
+def test_autonomy_permission_cell(permission: Permission, role: RoleCode) -> None:
+    allowed = role in AUTONOMY_MATRIX[permission]
+    assert (permission in ROLES[role].permissions) is allowed, (role, permission)
+
+
+def test_autonomy_permissions_are_global() -> None:
+    from app.domains.identity.policy import PermissionScope, permission_scope
+
+    for permission in AUTONOMY_ALL:
+        assert permission_scope(permission) is PermissionScope.GLOBAL, permission
+
+
+def test_an_administrator_of_one_unit_neither_reads_nor_stops_automations() -> None:
+    scoped = _principal(_grant(RoleCode.ADMINISTRATOR, UNIT_A))
+    assert not scoped.has_global(P.AUTOMATIONS_READ)
+    assert not scoped.has_global(P.AUTOMATIONS_STOP)

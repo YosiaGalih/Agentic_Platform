@@ -23,6 +23,7 @@ from app.core.clock import Clock, SystemClock
 from app.core.config import ConfigurationError, WorkerSettings, load_worker_settings
 from app.core.logging import configure_logging, get_logger
 from app.domains.agents import jobs
+from app.domains.agents.engine import engine_of
 from app.domains.agents.executor import Executor
 from app.domains.agents.planner import Planner
 from app.domains.agents.providers.base import ModelProvider
@@ -36,7 +37,7 @@ from app.infrastructure.db import Database
 
 log = get_logger("kbt.worker")
 
-WORKER_VERSION = "0.2.0"
+WORKER_VERSION = "0.3.0"
 HEARTBEAT_INTERVAL_SECONDS = 5.0
 SWEEP_INTERVAL_SECONDS = 10.0
 
@@ -52,6 +53,7 @@ def build_provider(settings: WorkerSettings) -> ModelProvider:
 class Worker:
     def __init__(self, ctx: WorkerContext) -> None:
         self.ctx = ctx
+        self.engine = engine_of(ctx.provider.name, ctx.settings)
         self.planner = Planner(ctx)
         self.executor = Executor(ctx)
         self.sweeper = Sweeper(ctx)
@@ -64,15 +66,17 @@ class Worker:
         async with self.ctx.database.session() as session:
             await session.execute(
                 text(
-                    "INSERT INTO app.worker_heartbeats (worker_id, provider, version, started_at, "
-                    "last_seen_at) VALUES (:id, :provider, :version, :started, :now) "
-                    "ON CONFLICT (worker_id) DO UPDATE SET provider = EXCLUDED.provider, "
-                    "version = EXCLUDED.version, started_at = EXCLUDED.started_at, "
-                    "last_seen_at = EXCLUDED.last_seen_at"
+                    "INSERT INTO app.worker_heartbeats (worker_id, provider, model_id, effort, version, "
+                    "started_at, last_seen_at) VALUES (:id, :provider, :model_id, :effort, :version, "
+                    ":started, :now) ON CONFLICT (worker_id) DO UPDATE SET provider = EXCLUDED.provider, "
+                    "model_id = EXCLUDED.model_id, effort = EXCLUDED.effort, version = EXCLUDED.version, "
+                    "started_at = EXCLUDED.started_at, last_seen_at = EXCLUDED.last_seen_at"
                 ),
                 {
                     "id": self.ctx.worker_id,
-                    "provider": self.ctx.provider.name,
+                    "provider": self.engine.provider,
+                    "model_id": self.engine.model_id,
+                    "effort": self.engine.effort,
                     "version": WORKER_VERSION,
                     "started": self._started_at,
                     "now": now,

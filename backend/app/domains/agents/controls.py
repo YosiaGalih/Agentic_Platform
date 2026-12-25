@@ -283,6 +283,7 @@ class AgentControlService:
                 .join(
                     ModelUsage,
                     (ModelUsage.business_unit_id == BusinessUnit.id)
+                    & ModelUsage.run_id.is_not(None)  # evaluations have a budget of their own
                     & (ModelUsage.created_at >= start)
                     & (ModelUsage.created_at < end),
                     isouter=True,

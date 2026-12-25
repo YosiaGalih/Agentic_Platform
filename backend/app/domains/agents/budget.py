@@ -58,6 +58,15 @@ async def day_spend(session: AsyncSession, *, now: datetime, offset_minutes: int
     return Decimal(value)
 
 
+async def eval_day_spend(session: AsyncSession, *, now: datetime, offset_minutes: int) -> Decimal:
+    """What every evaluation together spent in the current budget day (``day_spend`` leaves it out)."""
+    start, end = budget_day(now, offset_minutes)
+    value = (
+        await session.execute(text("SELECT app.eval_usage_total(:start, :end)"), {"start": start, "end": end})
+    ).scalar_one()
+    return Decimal(value)
+
+
 async def run_spend(session: AsyncSession, run_id: uuid.UUID) -> Decimal:
     value = (
         await session.execute(
@@ -212,7 +221,7 @@ async def runs_with_abandoned_reservations(session: AsyncSession, *, older_than:
         await session.execute(
             text(
                 "SELECT DISTINCT run_id FROM app.model_usage_ledger "
-                "WHERE status = 'RESERVED' AND created_at < :older_than LIMIT 100"
+                "WHERE status = 'RESERVED' AND run_id IS NOT NULL AND created_at < :older_than LIMIT 100"
             ),
             {"older_than": older_than},
         )
