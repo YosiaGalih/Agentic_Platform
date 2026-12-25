@@ -1,6 +1,6 @@
 # Phase 6 — Optimization & Controlled Autonomy: Design
 
-- **Status:** Draf untuk diperiksa pemilik produk; sudah dibaca reviewer independen (§18 #13–#15). Belum ada kode.
+- **Status:** Disetujui pemilik produk 2026-12-25 ("Setuju"). Rencana kerja: `docs/phase-6/IMPLEMENTATION_PLAN.md`.
 - **Tanggal:** 2026-12-25
 - **Dasar:**
   - `docs/END_TO_END_DESIGN.md`: §13 Phase 6, §6.7 (budget, kill switch), §9.2 (rogue agent, model drift), §9.7
@@ -488,7 +488,9 @@ Evaluasi model asli bisa dijalankan kapan saja setelah M1, bila izin biaya diber
 14. Pembanding bulan berbeda per unit; hanya Kopi yang mendapat persen naik/turun (§5.3).
 15. Brief dan storyboard agent dihitung "dipakai" saat disetujui atau dirender apa adanya; selain itu lewat tombol (§5.2).
 
-## 19. Menunggu jawaban pemilik
+## 19. Jawaban pemilik
+
+**Terjawab 2026-12-25:** "Setuju" atas dokumen ini, yang menulis pilihan (a): ringkasan Kopi disusun kode.
 
 1. **Ringkasan Kopi setelah tutup hari: disusun kode atau AI?** Draf AI yang ada sekarang tidak melihat keadaan hari itu
    (sengaja, supaya model tidak menyentuh angka), jadi teksnya hampir sama setiap malam.
