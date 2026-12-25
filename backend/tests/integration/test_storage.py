@@ -131,16 +131,18 @@ async def test_an_upload_that_starts_in_time_may_finish_after_the_url_expires(
     signature when the request starts, so the upload still succeeds."""
     key = _key()
     size = 3 * MIB
-    url = api.presign_put(BUCKETS.incoming, key, size=size, content_type="video/mp4", expires_in=1)
+    # The signing time is cut to whole seconds, so a URL lives up to a second less than asked: with one
+    # second, a URL signed late in a second had expired before the request started. Five leave at least four.
+    expires_in = 5
+    url = api.presign_put(BUCKETS.incoming, key, size=size, content_type="video/mp4", expires_in=expires_in)
+    headers = {"Content-Type": "video/mp4", "Content-Length": str(size)}
 
     async def slow_body() -> AsyncIterator[bytes]:
         yield b"a" * MIB
-        await asyncio.sleep(2.5)  # the URL expires while the body is still being sent
+        await asyncio.sleep(expires_in + 0.5)  # the URL expires while the body is still being sent
         yield b"b" * (2 * MIB)
 
-    response = await http.put(
-        url, content=slow_body(), headers={"Content-Type": "video/mp4", "Content-Length": str(size)}
-    )
+    response = await http.put(url, content=slow_body(), headers=headers)
 
     assert response.status_code == 200
     assert await media.head(BUCKETS.incoming, key) == ObjectHead(size=size, content_type="video/mp4")
