@@ -59,7 +59,7 @@ from app.domains.kopi.menu import active_sale_recipes, order_channel
 from app.domains.kopi.money import MoneyView, PaymentView, money_of, money_view, order_money, order_payments
 from app.domains.kopi.numbering import next_order_number
 from app.domains.kopi.order_status import DRAFT_STATUSES, OrderStatus
-from app.domains.kopi.prices import ResolvedPrice, current_price
+from app.domains.kopi.prices import ResolvedPrice, prices_on_channel
 from app.domains.kopi.quantities import value_text
 from app.domains.kopi.recipes import GroupRule, GroupView, OptionView, RecipeView
 from app.domains.kopi.records import check_idempotency_key, event, key_reused
@@ -300,10 +300,11 @@ async def _products(
     if unknown:
         raise ValidationFailed(field_errors=unknown)
     recipes = await active_sale_recipes(session, [i for i in ids if rows[i].kind == ProductKind.RACIK])
+    prices = await prices_on_channel(session, ids, channel_id)
     return {
         product_id: _Product(
             row=rows[product_id],
-            price=await current_price(session, product_id, channel_id),
+            price=prices.get(product_id),
             recipe=recipes.get(product_id),
         )
         for product_id in ids

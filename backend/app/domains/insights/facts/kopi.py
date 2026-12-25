@@ -29,14 +29,18 @@ from app.domains.kopi.margins import default_margins
 _MADE_HERE = frozenset({ItemKind.BAHAN_OLAHAN.value, ItemKind.PRODUK_JADI.value})
 
 # Used: what orders and production took, less what cancelled orders gave back; waste and counts are not use.
-# Today is left out, since it is not over. A newer item is averaged over the days it was here.
+# Today is left out, since it is not over. A newer item is averaged over the days it was here; an older one is
+# told apart by its first movement alone (the index walks them in order), never by reading its whole history.
 _STOCK_LEVELS = text(
     """
     SELECT i.id, i.name, i.kind, i.base_unit, i.min_stock, i.purchase_unit_name, i.purchase_factor, b.on_hand,
            coalesce(m.used, 0) AS used,
-           (
-               SELECT :today - min(f.business_date) FROM app.kopi_stock_movements f WHERE f.item_id = i.id
-           ) AS days_seen
+           CASE WHEN EXISTS (
+               SELECT 1 FROM app.kopi_stock_movements f WHERE f.item_id = i.id AND f.business_date < :since
+           ) THEN NULL ELSE (
+               SELECT :today - min(f.business_date) FROM app.kopi_stock_movements f
+               WHERE f.item_id = i.id AND f.business_date >= :since
+           ) END AS days_seen
     FROM app.kopi_items i
     JOIN app.kopi_stock_balances b ON b.item_id = i.id
     LEFT JOIN (
@@ -128,7 +132,7 @@ async def stock_levels(session: AsyncSession, unit: uuid.UUID, today: date) -> l
             used_14_days=max(Decimal(row.used), Decimal(0)),
             purchase_unit=row.purchase_unit_name,
             purchase_factor=row.purchase_factor,
-            days_seen=USAGE_DAYS if row.days_seen is None else min(row.days_seen, USAGE_DAYS),
+            days_seen=USAGE_DAYS if row.days_seen is None else row.days_seen,
             produced=row.kind in _MADE_HERE,
         )
         for row in rows

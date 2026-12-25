@@ -148,11 +148,16 @@ async def test_low_stock_suggests_a_purchase_from_what_orders_used(
 
     [opened] = await look.after(1, "KOPI_STOCK_LOW")  # one day of use: 4950 ml a day
     assert opened.detail.endswith("Beli ± 35 liter (dihitung dari 1 hari pemakaian).")
+    [almost] = await look.after(13, "KOPI_STOCK_LOW")
+    assert almost.detail.endswith("(dihitung dari 13 hari pemakaian).")
     [found] = await look.after(14, "KOPI_STOCK_LOW")
 
     assert (found.business_unit_id, found.subject_id) == (menu.unit, menu.items["SUSU_SAPI"])
     # 4950 ml in 14 days is 2475 for 7 days; 50 on hand leaves 2425: three cartons of a litre.
     assert found.detail.endswith("Stok 50 ml, minimum 100 ml. Beli ± 3 liter.")
+    # Two weeks later its use is out of the window, but the item is still an old one: nothing was used.
+    [idle] = await look.after(40, "KOPI_STOCK_LOW")
+    assert idle.detail.endswith("Beli ± 1 liter.")
     # Today is not over, so today's use does not count yet: only the minimum has to be refilled.
     [today] = await look.after(0, "KOPI_STOCK_LOW")
     assert today.detail.endswith("Beli ± 1 liter.")

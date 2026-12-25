@@ -26,7 +26,7 @@ from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
 from app.domains.kopi.catalog import ProductKind, RecordStatus
-from app.domains.kopi.prices import current_price
+from app.domains.kopi.prices import prices_on_channel
 from app.domains.kopi.recipes import RecipeStatus, RecipeView, _views
 from app.domains.kopi.units import require_kopi_unit
 from app.infrastructure.models import KopiChannel, KopiProduct, KopiRecipe, KopiStockBalance
@@ -150,9 +150,10 @@ class MenuService:
             if stock_ids
             else {}
         )
+        prices = await prices_on_channel(session, [p.id for p in products], channel_id)
         listed: list[MenuProduct] = []
         for product in products:
-            price = await current_price(session, product.id, channel_id)
+            price = prices.get(product.id)
             recipe = recipes.get(product.id)
             add_ons = price.add_ons if price is not None else {}
             groups = (

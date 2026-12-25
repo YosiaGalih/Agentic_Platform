@@ -133,40 +133,6 @@ async def _views(session: AsyncSession, prices: Sequence[KopiProductPrice]) -> b
     ]
 
 
-async def current_price(
-    session: AsyncSession, product_id: uuid.UUID, channel_id: uuid.UUID
-) -> ResolvedPrice | None:
-    """The newest price version of the product: its channel price on ``channel_id`` if it has one, else its
-    base price. ``None`` when the product was never priced."""
-    price = (
-        await session.execute(
-            select(KopiProductPrice)
-            .where(KopiProductPrice.product_id == product_id)
-            .order_by(KopiProductPrice.version_number.desc())
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    if price is None:
-        return None
-    on_channel = (
-        await session.execute(
-            select(KopiProductChannelPrice.price).where(
-                KopiProductChannelPrice.price_id == price.id, KopiProductChannelPrice.channel_id == channel_id
-            )
-        )
-    ).scalar_one_or_none()
-    add_ons = await session.execute(
-        select(KopiOptionPrice.option_code, KopiOptionPrice.add_on).where(
-            KopiOptionPrice.price_id == price.id
-        )
-    )
-    return ResolvedPrice(
-        price_id=price.id,
-        unit_price=price.base_price if on_channel is None else on_channel,
-        add_ons={row.option_code: row.add_on for row in add_ons},
-    )
-
-
 async def current_prices(
     session: AsyncSession, product_ids: Collection[uuid.UUID]
 ) -> dict[uuid.UUID, PriceView]:
@@ -186,6 +152,21 @@ async def current_prices(
         .all()
     )
     return {view.product_id: view for view in await _views(session, newest)}
+
+
+async def prices_on_channel(
+    session: AsyncSession, product_ids: Collection[uuid.UUID], channel_id: uuid.UUID
+) -> dict[uuid.UUID, ResolvedPrice]:
+    """What each product costs on a channel by its newest price version: its price there if it has one,
+    else its base price. A product that was never priced is left out."""
+    return {
+        product_id: ResolvedPrice(
+            price_id=price.id,
+            unit_price=dict(price.channel_prices).get(channel_id, price.base_price),
+            add_ons=dict(price.option_add_ons),
+        )
+        for product_id, price in (await current_prices(session, product_ids)).items()
+    }
 
 
 class PriceService:
