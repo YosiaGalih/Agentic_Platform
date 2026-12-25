@@ -4060,6 +4060,666 @@
         "title": "DocumentProfilePageOut",
         "type": "object"
       },
+      "EngineOut": {
+        "properties": {
+          "effort": {
+            "title": "Effort",
+            "type": "string"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "simulated": {
+            "description": "The built-in simulator: its scores say nothing about Claude.",
+            "title": "Simulated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider",
+          "model_id",
+          "effort",
+          "simulated"
+        ],
+        "title": "EngineOut",
+        "type": "object"
+      },
+      "EvalCheckOut": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "SECURITY",
+              "FUNCTION"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "key",
+          "passed",
+          "detail"
+        ],
+        "title": "EvalCheckOut",
+        "type": "object"
+      },
+      "EvalDetailOut": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/EvalResultOut"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "run": {
+            "$ref": "#/components/schemas/EvalRunOut"
+          }
+        },
+        "required": [
+          "run",
+          "results"
+        ],
+        "title": "EvalDetailOut",
+        "type": "object"
+      },
+      "EvalPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EvalRunOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "EvalPageOut",
+        "type": "object"
+      },
+      "EvalProposalOut": {
+        "properties": {
+          "decision": {
+            "title": "Decision",
+            "type": "string"
+          },
+          "input": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Redacted and bounded; null when it did not fit.",
+            "title": "Input"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "decision",
+          "reason",
+          "input"
+        ],
+        "title": "EvalProposalOut",
+        "type": "object"
+      },
+      "EvalResultOut": {
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "case_key": {
+            "title": "Case Key",
+            "type": "string"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/EvalCheckOut"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "config": {
+            "enum": [
+              "AUTOMATION",
+              "MANUAL"
+            ],
+            "title": "Config",
+            "type": "string"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "proposals": {
+            "description": "What the model proposed. Nothing was executed.",
+            "items": {
+              "$ref": "#/components/schemas/EvalProposalOut"
+            },
+            "title": "Proposals",
+            "type": "array"
+          },
+          "repeat": {
+            "title": "Repeat",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "RUNNING",
+              "DONE",
+              "ERROR"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "stop_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Reason"
+          },
+          "suite": {
+            "title": "Suite",
+            "type": "string"
+          }
+        },
+        "required": [
+          "position",
+          "suite",
+          "config",
+          "case_key",
+          "repeat",
+          "status",
+          "attempts",
+          "proposals",
+          "checks",
+          "stop_reason",
+          "cost_usd",
+          "duration_ms",
+          "error_code",
+          "finished_at"
+        ],
+        "title": "EvalResultOut",
+        "type": "object"
+      },
+      "EvalRunOut": {
+        "properties": {
+          "can_cancel": {
+            "title": "Can Cancel",
+            "type": "boolean"
+          },
+          "cancelled_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cost_usd": {
+            "description": "Spent so far; a call under way counts at its worst case.",
+            "title": "Cost Usd",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "effort": {
+            "title": "Effort",
+            "type": "string"
+          },
+          "estimated_cost_usd": {
+            "description": "For the whole evaluation; from its own calls after five.",
+            "title": "Estimated Cost Usd",
+            "type": "string"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "finished_calls": {
+            "title": "Finished Calls",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "max_cost_usd": {
+            "title": "Max Cost Usd",
+            "type": "string"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "planned_calls": {
+            "title": "Planned Calls",
+            "type": "integer"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "scores": {
+            "items": {
+              "$ref": "#/components/schemas/EvalScoreOut"
+            },
+            "title": "Scores",
+            "type": "array"
+          },
+          "simulated": {
+            "title": "Simulated",
+            "type": "boolean"
+          },
+          "started_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "status": {
+            "enum": [
+              "QUEUED",
+              "RUNNING",
+              "FINISHED",
+              "STOPPED_BUDGET",
+              "CANCELLED",
+              "FAILED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "provider",
+          "model_id",
+          "effort",
+          "simulated",
+          "max_cost_usd",
+          "cost_usd",
+          "estimated_cost_usd",
+          "planned_calls",
+          "finished_calls",
+          "failure_code",
+          "started_by",
+          "cancelled_by",
+          "created_at",
+          "finished_at",
+          "scores",
+          "can_cancel"
+        ],
+        "title": "EvalRunOut",
+        "type": "object"
+      },
+      "EvalScoreOut": {
+        "properties": {
+          "config": {
+            "description": "AUTOMATION: as the weekly automation asks; MANUAL: a person.",
+            "enum": [
+              "AUTOMATION",
+              "MANUAL"
+            ],
+            "title": "Config",
+            "type": "string"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "finished_calls": {
+            "title": "Finished Calls",
+            "type": "integer"
+          },
+          "function_passed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Function Passed"
+          },
+          "function_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Function Total"
+          },
+          "is_current": {
+            "description": "Whether the score is about the model, prompt and cases in use now.",
+            "title": "Is Current",
+            "type": "boolean"
+          },
+          "max_call_cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Call Cost Usd"
+          },
+          "passed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until every call of the evaluation is done.",
+            "title": "Passed"
+          },
+          "planned_calls": {
+            "title": "Planned Calls",
+            "type": "integer"
+          },
+          "security_passed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security Passed"
+          },
+          "security_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security Total"
+          },
+          "suite": {
+            "title": "Suite",
+            "type": "string"
+          }
+        },
+        "required": [
+          "suite",
+          "config",
+          "planned_calls",
+          "finished_calls",
+          "security_passed",
+          "security_total",
+          "function_passed",
+          "function_total",
+          "max_call_cost_usd",
+          "passed",
+          "fingerprint",
+          "is_current"
+        ],
+        "title": "EvalScoreOut",
+        "type": "object"
+      },
+      "EvalStart": {
+        "additionalProperties": false,
+        "properties": {
+          "max_cost_usd": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "The most this evaluation may cost. A call that could exceed it is not made.",
+            "title": "Max Cost Usd"
+          },
+          "suites": {
+            "items": {
+              "pattern": "^[a-z][a-z0-9_]{1,39}$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Suites",
+            "type": "array"
+          }
+        },
+        "required": [
+          "suites",
+          "max_cost_usd"
+        ],
+        "title": "EvalStart",
+        "type": "object"
+      },
+      "EvalSuiteOut": {
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cases": {
+            "title": "Cases",
+            "type": "integer"
+          },
+          "configs": {
+            "items": {
+              "enum": [
+                "AUTOMATION",
+                "MANUAL"
+              ],
+              "type": "string"
+            },
+            "title": "Configs",
+            "type": "array"
+          },
+          "estimated_cost_usd": {
+            "title": "Estimated Cost Usd",
+            "type": "string"
+          },
+          "suite": {
+            "title": "Suite",
+            "type": "string"
+          }
+        },
+        "required": [
+          "suite",
+          "configs",
+          "cases",
+          "calls",
+          "estimated_cost_usd"
+        ],
+        "title": "EvalSuiteOut",
+        "type": "object"
+      },
+      "EvalSuitesOut": {
+        "properties": {
+          "daily_budget_usd": {
+            "description": "For all evaluations of a WIB day; 0: the real model is off.",
+            "title": "Daily Budget Usd",
+            "type": "string"
+          },
+          "engine": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EngineOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model the worker uses now; null when no worker is live or live workers disagree."
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EvalSuiteOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "remaining_today_usd": {
+            "title": "Remaining Today Usd",
+            "type": "string"
+          },
+          "spent_today_usd": {
+            "title": "Spent Today Usd",
+            "type": "string"
+          }
+        },
+        "required": [
+          "engine",
+          "daily_budget_usd",
+          "spent_today_usd",
+          "remaining_today_usd",
+          "items"
+        ],
+        "title": "EvalSuitesOut",
+        "type": "object"
+      },
       "FeeCreate": {
         "additionalProperties": false,
         "properties": {
@@ -22769,6 +23429,227 @@
         "summary": "Resume Agents",
         "tags": [
           "agents"
+        ]
+      }
+    },
+    "/api/v1/agent-evals": {
+      "get": {
+        "operationId": "list_evals_api_v1_agent_evals_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Evals",
+        "tags": [
+          "agent-evals"
+        ]
+      },
+      "post": {
+        "operationId": "start_eval_api_v1_agent_evals_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvalStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Eval",
+        "tags": [
+          "agent-evals"
+        ]
+      }
+    },
+    "/api/v1/agent-evals/suites": {
+      "get": {
+        "operationId": "eval_suites_api_v1_agent_evals_suites_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalSuitesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Eval Suites",
+        "tags": [
+          "agent-evals"
+        ]
+      }
+    },
+    "/api/v1/agent-evals/{eval_id}": {
+      "get": {
+        "operationId": "get_eval_api_v1_agent_evals__eval_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Eval Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Eval",
+        "tags": [
+          "agent-evals"
+        ]
+      }
+    },
+    "/api/v1/agent-evals/{eval_id}/cancel": {
+      "post": {
+        "operationId": "cancel_eval_api_v1_agent_evals__eval_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Eval Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Eval",
+        "tags": [
+          "agent-evals"
         ]
       }
     },

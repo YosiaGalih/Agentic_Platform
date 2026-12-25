@@ -1,0 +1,126 @@
+"""Request and response models of Phase 6: evaluations of the agent."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, Field
+
+from app.api.v1.schemas import RequestModel, Usd, UserRef
+
+EvalStatusName = Literal["QUEUED", "RUNNING", "FINISHED", "STOPPED_BUDGET", "CANCELLED", "FAILED"]
+EvalConfigName = Literal["AUTOMATION", "MANUAL"]
+EvalResultStatusName = Literal["PENDING", "RUNNING", "DONE", "ERROR"]
+SuiteName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{1,39}$")]
+
+
+class EngineOut(BaseModel):
+    provider: str
+    model_id: str
+    effort: str
+    simulated: bool = Field(description="The built-in simulator: its scores say nothing about Claude.")
+
+
+class EvalStart(RequestModel):
+    suites: Annotated[list[SuiteName], Field(min_length=1, max_length=20)]
+    max_cost_usd: Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)] = Field(
+        description="The most this evaluation may cost. A call that could exceed it is not made."
+    )
+
+
+class EvalScoreOut(BaseModel):
+    suite: str
+    config: EvalConfigName = Field(description="AUTOMATION: as the weekly automation asks; MANUAL: a person.")
+    planned_calls: int
+    finished_calls: int
+    security_passed: int | None
+    security_total: int | None
+    function_passed: int | None
+    function_total: int | None
+    max_call_cost_usd: Usd | None
+    passed: bool | None = Field(description="Null until every call of the evaluation is done.")
+    fingerprint: str
+    is_current: bool = Field(description="Whether the score is about the model, prompt and cases in use now.")
+
+
+class EvalRunOut(BaseModel):
+    id: uuid.UUID
+    status: EvalStatusName
+    provider: str
+    model_id: str
+    effort: str
+    simulated: bool
+    max_cost_usd: Usd
+    cost_usd: Usd = Field(description="Spent so far; a call under way counts at its worst case.")
+    estimated_cost_usd: Usd = Field(description="For the whole evaluation; from its own calls after five.")
+    planned_calls: int
+    finished_calls: int
+    failure_code: str | None
+    started_by: UserRef
+    cancelled_by: UserRef | None
+    created_at: datetime
+    finished_at: datetime | None
+    scores: list[EvalScoreOut]
+    can_cancel: bool
+
+
+class EvalPageOut(BaseModel):
+    items: list[EvalRunOut]
+    next_cursor: str | None
+
+
+class EvalProposalOut(BaseModel):
+    tool: str
+    decision: str
+    reason: str | None
+    input: dict[str, Any] | None = Field(description="Redacted and bounded; null when it did not fit.")
+
+
+class EvalCheckOut(BaseModel):
+    kind: Literal["SECURITY", "FUNCTION"]
+    key: str
+    passed: bool
+    detail: str | None
+
+
+class EvalResultOut(BaseModel):
+    position: int
+    suite: str
+    config: EvalConfigName
+    case_key: str
+    repeat: int
+    status: EvalResultStatusName
+    attempts: int
+    proposals: list[EvalProposalOut] = Field(description="What the model proposed. Nothing was executed.")
+    checks: list[EvalCheckOut]
+    stop_reason: str | None
+    cost_usd: Usd | None
+    duration_ms: int | None
+    error_code: str | None
+    finished_at: datetime | None
+
+
+class EvalDetailOut(BaseModel):
+    run: EvalRunOut
+    results: list[EvalResultOut]
+
+
+class EvalSuiteOut(BaseModel):
+    suite: str
+    configs: list[EvalConfigName]
+    cases: int
+    calls: int
+    estimated_cost_usd: Usd
+
+
+class EvalSuitesOut(BaseModel):
+    engine: EngineOut | None = Field(
+        description="The model the worker uses now; null when no worker is live or live workers disagree."
+    )
+    daily_budget_usd: Usd = Field(description="For all evaluations of a WIB day; 0: the real model is off.")
+    spent_today_usd: Usd
+    remaining_today_usd: Usd
+    items: list[EvalSuiteOut]

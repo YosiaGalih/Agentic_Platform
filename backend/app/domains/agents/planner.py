@@ -64,8 +64,8 @@ class Evaluation:
     summary: str | None
 
 
-def _untrusted_input(raw: Any) -> dict[str, Any]:
-    """A bounded, redacted copy of rejected model input, kept for review (never executed)."""
+def untrusted_input(raw: Any) -> dict[str, Any]:
+    """A bounded, redacted copy of model input that is kept for review only (never executed)."""
     value = sanitize_metadata(dict(raw) if isinstance(raw, Mapping) else {"value": raw})
     return value if isinstance(value, dict) else {"value": str(value)}
 
@@ -86,7 +86,7 @@ def evaluate(
             # Shown to reviewers: no control or bidi characters that could disguise what was proposed.
             " ".join(strip_unsafe(name, max_length=100).split()) or "?",
             None,
-            _untrusted_input(proposal.input),
+            untrusted_input(proposal.input),
             PolicyDecision.DENY,
             "tool_not_allowed",
             None,
@@ -94,7 +94,7 @@ def evaluate(
     try:
         args = tool.validate_args(proposal.input, now)
     except ToolArgsInvalid as exc:
-        return Evaluation(name, tool, _untrusted_input(proposal.input), PolicyDecision.DENY, exc.reason, None)
+        return Evaluation(name, tool, untrusted_input(proposal.input), PolicyDecision.DENY, exc.reason, None)
     normalized = args.model_dump(mode="json")
     if actor is None or not all(actor.can_in_business_unit(p, business_unit_id) for p in tool.permissions):
         return Evaluation(name, tool, normalized, PolicyDecision.DENY, "requester_lacks_permission", None)
@@ -136,6 +136,40 @@ def evaluate_plan(
     return evaluations
 
 
+def model_request(
+    ctx: WorkerContext,
+    spec: AgentSpec,
+    *,
+    system_prompt: str,
+    tools: tuple[dict[str, Any], ...],
+    user_message: str,
+    snapshot: Mapping[str, Any],
+) -> PlanRequest:
+    """The request this worker's provider and settings make of a prompt. An evaluation asks the model with
+    this same function, so it measures what a run would get."""
+    settings = ctx.settings
+    scripted = ctx.provider.name == "scripted"
+    return PlanRequest(
+        model=SCRIPTED_MODEL_ID if scripted else resolve_model(spec.model_alias, settings),
+        system_prompt=system_prompt,
+        user_message=user_message,
+        tools=tools,
+        max_tokens=settings.agent_max_output_tokens,
+        effort=settings.agent_effort,
+        timeout_seconds=settings.agent_request_timeout_seconds,
+        refusal_fallback=settings.agent_refusal_fallback and not scripted,
+        snapshot=snapshot,
+    )
+
+
+def reservation_amount(ctx: WorkerContext, request: PlanRequest) -> Decimal:
+    """The most the call can cost; what is reserved before it is made."""
+    if ctx.provider.name == "scripted":
+        return Decimal(0)
+    tokens = estimate_input_tokens(request.system_prompt, request.user_message, list(request.tools))
+    return worst_case_cost(tokens, request.max_tokens, attempts=2 if request.refusal_fallback else 1)
+
+
 class Planner:
     def __init__(self, ctx: WorkerContext) -> None:
         self._ctx = ctx
@@ -157,31 +191,18 @@ class Planner:
         await self._record(job, prepared, response)
 
     # ------------------------------------------------------------------ transaction 1
-    def _build_request(self, run: AgentRun, spec: AgentSpec, requester: Actor) -> tuple[PlanRequest, str]:
-        settings = self._ctx.settings
-        scripted = self._ctx.provider.name == "scripted"
-        model_id = SCRIPTED_MODEL_ID if scripted else resolve_model(spec.model_alias, settings)
+    def _build_request(self, run: AgentRun, spec: AgentSpec, requester: Actor) -> PlanRequest:
         system, tools = run_prompt(
             spec, run.input_snapshot, requester=requester, business_unit_id=run.business_unit_id
         )
-        request = PlanRequest(
-            model=model_id,
+        return model_request(
+            self._ctx,
+            spec,
             system_prompt=system,
-            user_message=render_task_brief(run.input_snapshot),
             tools=tools,
-            max_tokens=settings.agent_max_output_tokens,
-            effort=settings.agent_effort,
-            timeout_seconds=settings.agent_request_timeout_seconds,
-            refusal_fallback=settings.agent_refusal_fallback and not scripted,
+            user_message=render_task_brief(run.input_snapshot),
             snapshot=run.input_snapshot,
         )
-        return request, model_id
-
-    def _reservation_amount(self, request: PlanRequest) -> Decimal:
-        if self._ctx.provider.name == "scripted":
-            return Decimal(0)
-        tokens = estimate_input_tokens(request.system_prompt, request.user_message, list(request.tools))
-        return worst_case_cost(tokens, request.max_tokens, attempts=2 if request.refusal_fallback else 1)
 
     async def _prepare(self, job: jobs.ClaimedJob) -> Prepared | None:
         ctx = self._ctx
@@ -206,7 +227,7 @@ class Planner:
                 await fail_run(uow, run, code=failure or FailureCode.AGENT_DISABLED, now=now)
                 await uow.commit()
                 return None
-            request, model_id = self._build_request(run, spec, requester)
+            request = self._build_request(run, spec, requester)
             try:
                 reservation = await budget.reserve(
                     session,
@@ -215,8 +236,8 @@ class Planner:
                     agent_key=run.agent_key,
                     requested_by=run.requested_by,
                     model_alias=run.model_alias,
-                    model_id=model_id,
-                    amount=self._reservation_amount(request),
+                    model_id=request.model,
+                    amount=reservation_amount(ctx, request),
                     now=now,
                     daily_budget=ctx.settings.agent_daily_budget_usd,
                     run_budget=ctx.settings.agent_run_budget_usd,
@@ -253,7 +274,11 @@ class Planner:
                 actor=events.EventActor.AGENT,
                 actor_user_id=run.requested_by,
                 now=now,
-                payload={"model": model_id, "reserved_usd": str(reservation.amount), "call": run.model_calls},
+                payload={
+                    "model": request.model,
+                    "reserved_usd": str(reservation.amount),
+                    "call": run.model_calls,
+                },
             )
             await uow.commit()
             return Prepared(run_id=run.id, spec=spec, request=request, reservation=reservation)

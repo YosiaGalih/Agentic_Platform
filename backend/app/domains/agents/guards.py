@@ -32,18 +32,28 @@ async def requester_actor(session: AsyncSession, run: AgentRun) -> Actor | None:
     return Actor(run.requested_by, grants, await active_business_unit_ids(session))
 
 
+async def switched_off(session: AsyncSession, agent_key: str) -> FailureCode | None:
+    """Why this agent may not call the model now: the kill switch, its own switch, or a registry that is not
+    the one this code was synchronised with."""
+    controls = (await session.execute(select(AgentControl).where(AgentControl.id == 1))).scalar_one()
+    if controls.all_runs_paused:
+        return FailureCode.AGENTS_PAUSED
+    spec = AGENTS.get(agent_key)
+    definition = (
+        await session.execute(select(AgentDefinition).where(AgentDefinition.key == agent_key))
+    ).scalar_one_or_none()
+    if spec is None or definition is None or not definition.is_enabled or definition.version != spec.version:
+        return FailureCode.AGENT_DISABLED
+    return None
+
+
 async def preflight(
     session: AsyncSession, run: AgentRun, now: datetime
 ) -> tuple[FailureCode | None, AgentSpec | None, Actor | None]:
-    controls = (await session.execute(select(AgentControl).where(AgentControl.id == 1))).scalar_one()
-    if controls.all_runs_paused:
-        return FailureCode.AGENTS_PAUSED, None, None
-    spec = AGENTS.get(run.agent_key)
-    definition = (
-        await session.execute(select(AgentDefinition).where(AgentDefinition.key == run.agent_key))
-    ).scalar_one_or_none()
-    if spec is None or definition is None or not definition.is_enabled or definition.version != spec.version:
-        return FailureCode.AGENT_DISABLED, None, None
+    off = await switched_off(session, run.agent_key)
+    if off is not None:
+        return off, None, None
+    spec = AGENTS[run.agent_key]
     spec = effective_spec(spec, run.input_snapshot)  # an automated run does less than its agent
     if run.deadline_at is not None and now >= run.deadline_at:
         return FailureCode.DEADLINE_EXCEEDED, spec, None

@@ -1,7 +1,8 @@
 """Agent worker: ``python -m app.worker`` (same image as the API, separate process and secrets).
 
-It claims jobs from ``agent_jobs``, plans (one model call) and executes approved steps, and sweeps
-expired approvals, deadlines, dead leases and abandoned reservations. Only this process ever receives
+It claims jobs from ``agent_jobs``, plans (one model call) and executes approved steps, works through an
+evaluation while no job is ready, and sweeps expired approvals, deadlines, dead leases and abandoned
+reservations. Only this process ever receives
 the Anthropic API key. SIGTERM stops it after the current job.
 """
 
@@ -24,6 +25,7 @@ from app.core.config import ConfigurationError, WorkerSettings, load_worker_sett
 from app.core.logging import configure_logging, get_logger
 from app.domains.agents import jobs
 from app.domains.agents.engine import engine_of
+from app.domains.agents.evals.runner import EvalRunner
 from app.domains.agents.executor import Executor
 from app.domains.agents.planner import Planner
 from app.domains.agents.providers.base import ModelProvider
@@ -57,6 +59,7 @@ class Worker:
         self.planner = Planner(ctx)
         self.executor = Executor(ctx)
         self.sweeper = Sweeper(ctx)
+        self.evals = EvalRunner(ctx)
         self.breaker = CircuitBreaker()
         self._monotonic = time.monotonic
         self._started_at = ctx.clock.now()
@@ -99,13 +102,23 @@ class Worker:
             return job
 
     async def run_once(self) -> bool:
-        """Claim and process at most one job. Returns True when a job was processed."""
+        """Claim and process at most one job, or one case of an evaluation when no job is ready. Returns True
+        when there was something to do."""
         if not self.breaker.allow(self._monotonic()):
             return False
         job = await self.claim()
         if job is None:
-            return False
+            return await self._evaluate()
         await self.process(job)
+        return True
+
+    async def _evaluate(self) -> bool:
+        try:
+            if not await self.evals.run_once():
+                return False
+            self.breaker.success()
+        except TransientJobError:  # recorded by the runner; an outage counts for the breaker whoever meets it
+            self.breaker.failure(self._monotonic())
         return True
 
     async def process(self, job: jobs.ClaimedJob) -> None:

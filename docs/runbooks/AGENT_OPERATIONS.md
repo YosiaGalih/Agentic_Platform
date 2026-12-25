@@ -79,6 +79,10 @@ investigasi (fail closed).
 - Harga per model ada di `backend/app/domains/agents/pricing.py`. Model yang tidak ada di tabel dihargai
   plafon (fail closed). Perubahan harga provider = perubahan kode yang direview.
 - Rate limit: 20 run per user per jam (`AGENT_RUNS_PER_USER_PER_HOUR`).
+- **Evaluasi** (`/api/v1/agent-evals`) punya batas sendiri: `AGENT_EVAL_DAILY_BUDGET_USD` untuk semua evaluasi
+  satu hari WIB (default 0 = model asli dimatikan; simulator tidak butuh budget), ditambah batas per evaluasi yang
+  diisi Owner saat memulai. Nilainya harus sama di api dan worker (`.env` untuk compose). Biayanya tidak mengurangi
+  budget run biasa. Worker mengerjakan evaluasi hanya saat tidak ada job yang siap; kill switch menundanya.
 - **Run pada task berproyek video (Phase 2)** membawa proyek, brief, katalog aset, dan skema tool kreatif, jadi
   reservasinya lebih besar (§10). Dengan budget run bawaan $1, run kreatif hanya mendapat **satu** panggilan
   model. Satu timeout (ditagih pada nilai reservasi) membuat retry-nya ditolak `BUDGET_EXCEEDED`. Teks

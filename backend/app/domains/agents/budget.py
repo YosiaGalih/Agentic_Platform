@@ -29,7 +29,7 @@ class LedgerStatus:
 
 class BudgetExceeded(Exception):
     def __init__(self, scope: str) -> None:
-        self.scope = scope  # "daily" or "run"
+        self.scope = scope  # "daily" or "run"; for an evaluation "eval" or "eval_daily"
         super().__init__(scope)
 
 
@@ -105,23 +105,101 @@ async def reserve(
     run_budget: Decimal,
     offset_minutes: int,
 ) -> Reservation:
-    await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": BUDGET_LOCK_KEY})
+    await lock(session)
     if await day_spend(session, now=now, offset_minutes=offset_minutes) + amount > daily_budget:
         raise BudgetExceeded("daily")
     if await run_spend(session, run_id) + amount > run_budget:
         raise BudgetExceeded("run")
+    return await _book(
+        session,
+        run_id=run_id,
+        eval_run_id=None,
+        business_unit_id=business_unit_id,
+        agent_key=agent_key,
+        requested_by=requested_by,
+        model_alias=model_alias,
+        model_id=model_id,
+        amount=amount,
+        now=now,
+    )
+
+
+async def lock(session: AsyncSession) -> None:
+    """Until the transaction ends nobody else reserves, or starts an evaluation."""
+    await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": BUDGET_LOCK_KEY})
+
+
+async def eval_spend(session: AsyncSession, eval_run_id: uuid.UUID) -> Decimal:
+    value = (
+        await session.execute(text("SELECT app.eval_run_usage(:eval_run_id)"), {"eval_run_id": eval_run_id})
+    ).scalar_one()
+    return Decimal(value)
+
+
+async def reserve_eval(
+    session: AsyncSession,
+    *,
+    eval_run_id: uuid.UUID,
+    business_unit_id: uuid.UUID,
+    agent_key: str,
+    requested_by: uuid.UUID,
+    model_alias: str,
+    model_id: str,
+    amount: Decimal,
+    now: datetime,
+    cap: Decimal,
+    daily_cap: Decimal,
+    offset_minutes: int,
+) -> Reservation:
+    """Reserve one call of an evaluation: within its own limit and within the day's limit of all evaluations.
+    ``business_unit_id`` is the unit the case plays in; the ledger needs one. A call that costs nothing (the
+    simulator) exceeds no limit, whatever real evaluations spent before."""
+    await lock(session)
+    if amount > 0:
+        if await eval_spend(session, eval_run_id) + amount > cap:
+            raise BudgetExceeded("eval")
+        if await eval_day_spend(session, now=now, offset_minutes=offset_minutes) + amount > daily_cap:
+            raise BudgetExceeded("eval_daily")
+    return await _book(
+        session,
+        run_id=None,
+        eval_run_id=eval_run_id,
+        business_unit_id=business_unit_id,
+        agent_key=agent_key,
+        requested_by=requested_by,
+        model_alias=model_alias,
+        model_id=model_id,
+        amount=amount,
+        now=now,
+    )
+
+
+async def _book(
+    session: AsyncSession,
+    *,
+    run_id: uuid.UUID | None,
+    eval_run_id: uuid.UUID | None,
+    business_unit_id: uuid.UUID,
+    agent_key: str,
+    requested_by: uuid.UUID,
+    model_alias: str,
+    model_id: str,
+    amount: Decimal,
+    now: datetime,
+) -> Reservation:
     ledger_id = uuid.uuid4()
     await session.execute(
         text(
-            "INSERT INTO app.model_usage_ledger (id, business_unit_id, run_id, agent_key, requested_by, "
-            "model_alias, model_id, status, reserved_usd, created_at) "
-            "VALUES (:id, :unit, :run_id, :agent_key, :requested_by, :alias, :model_id, 'RESERVED', "
-            ":amount, :now)"
+            "INSERT INTO app.model_usage_ledger (id, business_unit_id, run_id, eval_run_id, agent_key, "
+            "requested_by, model_alias, model_id, status, reserved_usd, created_at) "
+            "VALUES (:id, :unit, :run_id, :eval_run_id, :agent_key, :requested_by, :alias, :model_id, "
+            "'RESERVED', :amount, :now)"
         ),
         {
             "id": ledger_id,
             "unit": business_unit_id,
             "run_id": run_id,
+            "eval_run_id": eval_run_id,
             "agent_key": agent_key,
             "requested_by": requested_by,
             "alias": model_alias,
@@ -246,3 +324,22 @@ async def settle_abandoned(
         )
     ).all()
     return len(rows), sum((Decimal(row.reserved_usd) for row in rows), Decimal(0))
+
+
+async def settle_abandoned_evals(
+    session: AsyncSession, *, older_than: datetime, now: datetime, eval_run_id: uuid.UUID | None = None
+) -> int:
+    """The same for evaluations (of one, or of all): how many reservations were settled. An evaluation has no
+    total of its own to correct; its cost is read from the ledger."""
+    rows = (
+        await session.execute(
+            text(
+                "UPDATE app.model_usage_ledger SET status = 'SETTLED', cost_usd = reserved_usd, "
+                "outcome = 'abandoned', settled_at = :now "
+                "WHERE eval_run_id IS NOT NULL AND status = 'RESERVED' AND created_at < :older_than "
+                "AND (CAST(:eval_run_id AS uuid) IS NULL OR eval_run_id = :eval_run_id) RETURNING id"
+            ),
+            {"now": now, "older_than": older_than, "eval_run_id": eval_run_id},
+        )
+    ).all()
+    return len(rows)
