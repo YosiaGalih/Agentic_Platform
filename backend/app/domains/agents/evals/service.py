@@ -151,17 +151,22 @@ class SuitesView:
     items: list[SuiteView]
 
 
-async def has_passing_eval(session: AsyncSession, fingerprint: str) -> bool:
-    """Whether this very engine, prompt and case set passed the newest evaluation that ran to its end. A model
-    does not answer the same twice: a pass does not outlive a later failure."""
+async def passing_score(session: AsyncSession, fingerprint: str) -> uuid.UUID | None:
+    """The score with which this very engine, prompt and case set passed the newest evaluation that ran to its
+    end. A model does not answer the same twice: a pass does not outlive a later failure."""
     newest = await session.execute(
-        select(AgentEvalScore.passed)
+        select(AgentEvalScore.id, AgentEvalScore.passed)
         .join(AgentEvalRun, AgentEvalRun.id == AgentEvalScore.eval_run_id)
         .where(AgentEvalScore.fingerprint == fingerprint, AgentEvalRun.status == EvalStatus.FINISHED.value)
         .order_by(AgentEvalRun.finished_at.desc(), AgentEvalRun.id.desc())
         .limit(1)
     )
-    return newest.scalar_one_or_none() is True
+    row = newest.one_or_none()
+    return row.id if row is not None and row.passed else None
+
+
+async def has_passing_eval(session: AsyncSession, fingerprint: str) -> bool:
+    return await passing_score(session, fingerprint) is not None
 
 
 @cache

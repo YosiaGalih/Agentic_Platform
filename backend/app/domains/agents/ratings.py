@@ -17,12 +17,11 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import Conflict
-from app.domains.agents.narrowing import AUTOMATION_KEY
 from app.domains.agents.states import StepStatus
 from app.domains.audit.service import ActorType, AuditEvent, Outcome
 from app.domains.audit.unit_of_work import UnitOfWork
 from app.domains.identity.principal import Principal
-from app.infrastructure.models import AgentDraftFeedback, AgentRun, ToolExecution
+from app.infrastructure.models import AgentDraftFeedback, AgentRun, AutomationFiring, ToolExecution
 
 
 class Verdict(StrEnum):
@@ -182,7 +181,7 @@ async def record_action(
 
 
 async def rated_since(
-    session: AsyncSession, automation_key: str, since: datetime, limit: int
+    session: AsyncSession, automation_key: str, since: datetime, limit: int | None = None
 ) -> list[Verdict]:
     """What people said about the newest drafts of an automation, newest draft first; only drafts of runs
     created since ``since``, and only the rated ones."""
@@ -190,10 +189,8 @@ async def rated_since(
         select(AgentDraftFeedback.verdict)
         .join(ToolExecution, ToolExecution.id == AgentDraftFeedback.step_id)
         .join(AgentRun, AgentRun.id == ToolExecution.run_id)
-        .where(
-            AgentRun.input_snapshot[AUTOMATION_KEY]["key"].astext == automation_key,
-            AgentRun.created_at >= since,
-        )
+        .join(AutomationFiring, AutomationFiring.id == AgentRun.automation_firing_id)
+        .where(AutomationFiring.automation_key == automation_key, AgentRun.created_at >= since)
         .order_by(ToolExecution.finished_at.desc(), ToolExecution.step_index.desc())
         .limit(limit)
     )

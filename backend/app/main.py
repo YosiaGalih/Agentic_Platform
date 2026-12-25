@@ -17,6 +17,7 @@ from app.core.errors import install_error_handlers
 from app.core.logging import configure_logging, get_logger
 from app.core.middleware import BodySizeLimitMiddleware, RequestContextMiddleware
 from app.core.ratelimit import IpRateLimitMiddleware
+from app.domains.automations.registry import check_automations
 from app.domains.clients.proofs import PROOF_MAX_BYTES
 from app.domains.identity.sessions import SESSION_COOKIE
 
@@ -28,6 +29,8 @@ def create_app(settings: Settings | None = None, *, services: Services | None = 
     settings = (settings or load_settings()).ensure_valid()  # fail closed on bad configuration
     if storage_problems := settings.storage_problems():  # the API cannot serve media without storage
         raise ConfigurationError(storage_problems)
+    if policy_problems := check_automations():  # an automation outside its risk policy never starts
+        raise ConfigurationError(policy_problems)
     configure_logging(settings.log_level, json=settings.log_json)
     services = services or Services.build(settings)
     docs = settings.docs_enabled

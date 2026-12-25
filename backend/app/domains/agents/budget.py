@@ -67,6 +67,27 @@ async def eval_day_spend(session: AsyncSession, *, now: datetime, offset_minutes
     return Decimal(value)
 
 
+async def automation_day_spend(
+    session: AsyncSession, automation_key: str, *, now: datetime, offset_minutes: int
+) -> Decimal:
+    """What the runs of one automation spent in the current budget day, reservations at their full amount."""
+    start, end = budget_day(now, offset_minutes)
+    value = (
+        await session.execute(
+            text(
+                "SELECT COALESCE(SUM(CASE WHEN usage.status = 'RESERVED' THEN usage.reserved_usd "
+                "ELSE usage.cost_usd END), 0) FROM app.model_usage_ledger usage "
+                "JOIN app.agent_runs run ON run.id = usage.run_id "
+                "JOIN app.automation_firings firing ON firing.id = run.automation_firing_id "
+                "WHERE firing.automation_key = :key "
+                "AND usage.created_at >= :start AND usage.created_at < :end"
+            ),
+            {"key": automation_key, "start": start, "end": end},
+        )
+    ).scalar_one()
+    return Decimal(value)
+
+
 async def month_spend(session: AsyncSession, month: date, *, offset_minutes: int) -> tuple[Decimal, Decimal]:
     """What runs and what evaluations spent in a calendar month of the budget's fixed offset."""
     following = date(month.year + month.month // 12, month.month % 12 + 1, 1)

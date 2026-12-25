@@ -1,4 +1,4 @@
-"""Request and response models of Phase 6: evaluations of the agent and ratings of its drafts."""
+"""Request and response models of Phase 6: evaluations of the agent, ratings of its drafts and automations."""
 
 from __future__ import annotations
 
@@ -17,6 +17,8 @@ from app.domains.agents.ratings import Reason, Verdict
 EvalStatusName = Literal["QUEUED", "RUNNING", "FINISHED", "STOPPED_BUDGET", "CANCELLED", "FAILED"]
 EvalConfigName = Literal["AUTOMATION", "MANUAL"]
 EvalResultStatusName = Literal["PENDING", "RUNNING", "DONE", "ERROR"]
+AutomationStageName = Literal["OFF", "TRIAL", "ACTIVE", "SUSPENDED"]
+FiringStatusName = Literal["WAITING", "RUNNING", "SUCCEEDED", "FAILED", "SKIPPED", "MISSED"]
 SuiteName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{1,39}$")]
 
 
@@ -188,3 +190,74 @@ class DraftUsageRow(BaseModel):
 
 class DraftUsageOut(BaseModel):
     items: list[DraftUsageRow]
+
+
+class VersionIn(RequestModel):
+    version: Annotated[int, Field(ge=0)] = Field(
+        description="The version of the automation the person saw; 0 while it was never switched on."
+    )
+
+
+class EvidenceOut(BaseModel):
+    """What the trial has shown, against what activation needs."""
+
+    needed: int
+    done: int = Field(description="Periods that went well; with AI, the ideas people rated.")
+    used: int | None = Field(description="Of the rated ideas; null without AI.")
+    needed_percent: int | None
+    enough: bool
+    missing: list[str] = Field(description="What activation still lacks, in Indonesian.")
+
+
+class FiringOut(BaseModel):
+    id: uuid.UUID
+    period_key: str = Field(description="An ISO week (2026-W53) or a date.")
+    stage: AutomationStageName
+    status: FiringStatusName
+    reason_code: str | None
+    task_id: uuid.UUID | None
+    run_id: uuid.UUID | None
+    recommendation_count: int | None
+    cost_usd: Usd | None = Field(description="Of its run; null without one.")
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class FiringPageOut(BaseModel):
+    items: list[FiringOut]
+    next_cursor: str | None
+
+
+class AutomationOut(BaseModel):
+    key: str
+    name: str
+    unit_code: str
+    uses_ai: bool
+    daily_cost_usd: Usd | None
+    stage: AutomationStageName
+    stage_before_suspension: AutomationStageName | None
+    suspension_reason: str | None
+    version: int = Field(description="0 while it was never switched on.")
+    activated_by: UserRef | None
+    enabled_since: datetime | None
+    valid_until: datetime | None = Field(description="From then on it is suspended until an Owner renews it.")
+    next_at: datetime | None = Field(
+        description="Null while it is off, or waits for a business day to close."
+    )
+    evidence: EvidenceOut | None = Field(description="Only in the trial.")
+    evaluation_passed: bool | None = Field(description="By the model in use now; null without AI.")
+    spent_today_usd: Usd | None
+    latest: list[FiringOut]
+
+
+class SchedulerOut(BaseModel):
+    alive: bool
+    last_seen_at: datetime | None
+
+
+class AutomationListOut(BaseModel):
+    items: list[AutomationOut]
+    engine: EngineOut | None = Field(
+        description="The model the worker uses now; null when no worker is live or live workers disagree."
+    )
+    scheduler: SchedulerOut

@@ -1,0 +1,268 @@
+"""Helpers for the automations' tests: a passed evaluation of an engine, firings, and drafts people rated.
+
+Written as the superuser, for the state a test starts from; what the application itself writes is tested
+through the API and the scheduler.
+"""
+
+from __future__ import annotations
+
+import itertools
+import uuid
+from datetime import datetime, timedelta
+from typing import Any
+
+import asyncpg
+import httpx
+from app.domains.agents.engine import Engine
+from app.domains.agents.evals.cases import EvalConfig
+from app.domains.agents.evals.fingerprint import eval_fingerprint
+
+HASH = "e" * 64
+IDEAS = "stock_weekly_ideas"
+SUMMARY = "kopi_daily_summary"
+MORNING = "morning_recommendations"
+_periods = itertools.count(1)
+
+
+async def insert(admin_db: asyncpg.Connection, table: str, **values: Any) -> None:
+    columns = ", ".join(values)
+    places = ", ".join(f"${n}" for n in range(1, len(values) + 1))
+    await admin_db.execute(f"INSERT INTO app.{table} ({columns}) VALUES ({places})", *values.values())
+
+
+async def finished_eval(
+    admin_db: asyncpg.Connection,
+    engine: Engine,
+    *,
+    by: uuid.UUID,
+    at: datetime,
+    suite: str = "stock_idea",
+    config: EvalConfig = EvalConfig.AUTOMATION,
+    passed: bool = True,
+) -> uuid.UUID:
+    """The score of an evaluation of ``engine`` that ran to its end at ``at``."""
+    fingerprint = eval_fingerprint(engine, suite, config)
+    run_id, score_id = uuid.uuid4(), uuid.uuid4()
+    await insert(
+        admin_db,
+        "agent_eval_runs",
+        id=run_id,
+        status="FINISHED",
+        provider=engine.provider,
+        model_id=engine.model_id,
+        effort=engine.effort,
+        max_cost_usd=0,
+        planned_calls=1,
+        started_by=by,
+        step_up_at=at,
+        idempotency_key=f"seed-{run_id}",
+        request_fingerprint=HASH,
+        created_at=at,
+        finished_at=at,
+    )
+    await insert(
+        admin_db,
+        "agent_eval_scores",
+        id=score_id,
+        eval_run_id=run_id,
+        suite=suite,
+        config=config.value,
+        prompt_sha256=fingerprint.prompt_sha256,
+        cases_sha256=fingerprint.cases_sha256,
+        fingerprint=fingerprint.value,
+        planned_calls=1,
+        security_passed=1,
+        security_total=1,
+        function_passed=1 if passed else 0,
+        function_total=1,
+        passed=passed,
+    )
+    return score_id
+
+
+async def live_automation(
+    admin_db: asyncpg.Connection, key: str, *, by: uuid.UUID, at: datetime, stage: str = "TRIAL"
+) -> None:
+    """An automation someone switched on at ``at``."""
+    await insert(
+        admin_db,
+        "automations",
+        key=key,
+        stage=stage,
+        activated_by=by,
+        step_up_at=at,
+        enabled_since=at,
+        evidence_since=at,
+        valid_until=at + timedelta(days=90),
+        updated_at=at,
+        version=1,
+    )
+
+
+async def seed_firing(
+    admin_db: asyncpg.Connection,
+    unit: uuid.UUID,
+    *,
+    key: str,
+    at: datetime,
+    status: str = "SUCCEEDED",
+    **values: Any,
+) -> uuid.UUID:
+    """A firing of a period of its own."""
+    firing_id = uuid.uuid4()
+    day = datetime(2031, 1, 1) + timedelta(days=next(_periods))  # noqa: DTZ001 - only its date is used
+    row = {
+        "id": firing_id,
+        "automation_key": key,
+        "business_unit_id": unit,
+        "period_key": day.date().isoformat(),
+        "stage": "TRIAL",
+        "status": status,
+        "created_at": at,
+        "finished_at": None if status in ("WAITING", "RUNNING") else at,
+        "reason_code": "MODEL_ERROR" if status in ("WAITING", "FAILED", "SKIPPED") else None,
+    } | values
+    await insert(admin_db, "automation_firings", **row)
+    return firing_id
+
+
+async def seed_run(
+    admin_db: asyncpg.Connection,
+    unit: uuid.UUID,
+    *,
+    by: uuid.UUID,
+    at: datetime,
+    key: str = IDEAS,
+    status: str = "SUCCEEDED",
+    failure_code: str | None = None,
+) -> tuple[uuid.UUID, uuid.UUID]:
+    """An automatic run with its firing and task, as the scheduler and the worker leave them."""
+    task_id, run_id = uuid.uuid4(), uuid.uuid4()
+    await insert(
+        admin_db,
+        "tasks",
+        id=task_id,
+        business_unit_id=unit,
+        title="Ide klip stock untuk minggu ini",
+        task_type="GENERAL",
+        status="COMPLETED" if status == "SUCCEEDED" else "FAILED",
+        priority=3,
+        requested_by=by,
+    )
+    firing_id = await seed_firing(admin_db, unit, key=key, at=at, status=status, task_id=task_id)
+    await insert(
+        admin_db,
+        "agent_runs",
+        id=run_id,
+        business_unit_id=unit,
+        task_id=task_id,
+        agent_key="orchestrator",
+        agent_version=6,
+        mode="PLAN_AND_EXECUTE",
+        status="COMPLETED" if status == "SUCCEEDED" else "FAILED",
+        failure_code=failure_code or (None if status == "SUCCEEDED" else "PLAN_REJECTED_BY_POLICY"),
+        requested_by=by,
+        requester_mfa=True,
+        automation_firing_id=firing_id,
+        idempotency_key=f"run-{run_id}",
+        request_fingerprint=HASH,
+        model_alias="planner",
+        prompt_version="orchestrator.v6",
+        prompt_sha256=HASH,
+        input_snapshot={},
+        created_at=at,
+        updated_at=at,
+        finished_at=at,
+    )
+    return run_id, firing_id
+
+
+async def seed_step(
+    admin_db: asyncpg.Connection,
+    unit: uuid.UUID,
+    run_id: uuid.UUID,
+    index: int,
+    *,
+    at: datetime,
+    tool: str = "create_stock_idea_draft",
+    reason: str | None = None,
+) -> uuid.UUID:
+    """A proposal of the run: written, or refused for ``reason``."""
+    step_id = uuid.uuid4()
+    await insert(
+        admin_db,
+        "tool_executions",
+        id=step_id,
+        business_unit_id=unit,
+        run_id=run_id,
+        step_index=index,
+        tool_name=tool,
+        tool_version=1,
+        risk_level="LOW",
+        requires_approval=False,
+        input={},
+        input_hash=HASH,
+        policy_decision="DENY" if reason else "ALLOW",
+        policy_reason=reason,
+        status="DENIED" if reason else "SUCCEEDED",
+        idempotency_key=f"step-{step_id}",
+        output=None if reason else {},
+        created_at=at,
+        started_at=None if reason else at,
+        finished_at=at,
+    )
+    return step_id
+
+
+async def rated_ideas(
+    admin_db: asyncpg.Connection, unit: uuid.UUID, *, by: uuid.UUID, at: datetime, used: int, unused: int
+) -> None:
+    """Ideas of automatic runs of three each, in the order used, then not used."""
+    verdicts = ["USED"] * used + ["NOT_USED"] * unused
+    for start in range(0, len(verdicts), 3):
+        run_id, _ = await seed_run(admin_db, unit, by=by, at=at)
+        for index, verdict in enumerate(verdicts[start : start + 3], start=1):
+            step_id = await seed_step(admin_db, unit, run_id, index, at=at)
+            await insert(
+                admin_db,
+                "agent_draft_feedback",
+                id=uuid.uuid4(),
+                business_unit_id=unit,
+                step_id=step_id,
+                verdict=verdict,
+                reason=None if verdict == "USED" else "NOT_NEEDED",
+                source="BUTTON",
+                decided_by=by,
+                decided_at=at,
+                version=1,
+            )
+
+
+async def suspended(
+    admin_db: asyncpg.Connection, key: str, reason: str, *, updated_at: datetime | None = None
+) -> None:
+    """What the scheduler does to an automation; the superuser may."""
+    await admin_db.execute(
+        "UPDATE app.automations SET stage_before_suspension = stage, stage = 'SUSPENDED', "
+        "suspension_reason = $2, version = version + 1, updated_at = COALESCE($3, updated_at) WHERE key = $1",
+        key,
+        reason,
+        updated_at,
+    )
+
+
+async def automation(client: httpx.AsyncClient, key: str) -> dict[str, Any]:
+    response = await client.get("/api/v1/automations")
+    assert response.status_code == 200, response.text
+    return dict(next(item for item in response.json()["items"] if item["key"] == key))
+
+
+async def command(
+    client: httpx.AsyncClient, key: str, name: str, version: int | None = None
+) -> httpx.Response:
+    """``name`` as the page sends it: with the version it shows, unless the test names another."""
+    if name == "stop":
+        return await client.post(f"/api/v1/automations/{key}/stop")
+    if version is None:
+        version = (await automation(client, key))["version"]
+    return await client.post(f"/api/v1/automations/{key}/{name}", json={"version": version})

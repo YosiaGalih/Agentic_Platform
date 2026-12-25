@@ -21,6 +21,7 @@ from app.domains.assets.library import AssetLibrary
 from app.domains.assets.media_urls import MediaUrlService
 from app.domains.assets.uploads import UploadService
 from app.domains.audit.service import AuditWriter
+from app.domains.automations.service import AutomationService
 from app.domains.clients.cancellation import CancellationService
 from app.domains.clients.clients import ClientService
 from app.domains.clients.drafts import ClientDraftService
@@ -109,6 +110,7 @@ class Services:
     approvals: ApprovalService
     agent_runs: RunService
     agent_evals: EvalService
+    automations: AutomationService
     agent_feedback: FeedbackService
     insights: InsightService
     insights_overview: OverviewService
@@ -257,6 +259,9 @@ class Services:
                 authorizer=authorizer, clock=clock, settings=settings, limiter=limiter, approvals=approvals
             ),
             agent_evals=EvalService(
+                authorizer=authorizer, clock=clock, settings=settings, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            automations=AutomationService(
                 authorizer=authorizer, clock=clock, settings=settings, has_fresh_mfa=sessions.has_fresh_mfa
             ),
             agent_feedback=agent_feedback,

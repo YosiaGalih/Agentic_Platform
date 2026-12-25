@@ -1485,6 +1485,222 @@
         "title": "AuditPage",
         "type": "object"
       },
+      "AutomationListOut": {
+        "properties": {
+          "engine": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EngineOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model the worker uses now; null when no worker is live or live workers disagree."
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AutomationOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "scheduler": {
+            "$ref": "#/components/schemas/SchedulerOut"
+          }
+        },
+        "required": [
+          "items",
+          "engine",
+          "scheduler"
+        ],
+        "title": "AutomationListOut",
+        "type": "object"
+      },
+      "AutomationOut": {
+        "properties": {
+          "activated_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "daily_cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Cost Usd"
+          },
+          "enabled_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled Since"
+          },
+          "evaluation_passed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "By the model in use now; null without AI.",
+            "title": "Evaluation Passed"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvidenceOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only in the trial."
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "latest": {
+            "items": {
+              "$ref": "#/components/schemas/FiringOut"
+            },
+            "title": "Latest",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "next_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while it is off, or waits for a business day to close.",
+            "title": "Next At"
+          },
+          "spent_today_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spent Today Usd"
+          },
+          "stage": {
+            "enum": [
+              "OFF",
+              "TRIAL",
+              "ACTIVE",
+              "SUSPENDED"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "stage_before_suspension": {
+            "anyOf": [
+              {
+                "enum": [
+                  "OFF",
+                  "TRIAL",
+                  "ACTIVE",
+                  "SUSPENDED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage Before Suspension"
+          },
+          "suspension_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suspension Reason"
+          },
+          "unit_code": {
+            "title": "Unit Code",
+            "type": "string"
+          },
+          "uses_ai": {
+            "title": "Uses Ai",
+            "type": "boolean"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From then on it is suspended until an Owner renews it.",
+            "title": "Valid Until"
+          },
+          "version": {
+            "description": "0 while it was never switched on.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "unit_code",
+          "uses_ai",
+          "daily_cost_usd",
+          "stage",
+          "stage_before_suspension",
+          "suspension_reason",
+          "version",
+          "activated_by",
+          "enabled_since",
+          "valid_until",
+          "next_at",
+          "evidence",
+          "evaluation_passed",
+          "spent_today_usd",
+          "latest"
+        ],
+        "title": "AutomationOut",
+        "type": "object"
+      },
       "BankOut": {
         "properties": {
           "bank_account_holder": {
@@ -5193,6 +5409,65 @@
         "title": "EvalSuitesOut",
         "type": "object"
       },
+      "EvidenceOut": {
+        "description": "What the trial has shown, against what activation needs.",
+        "properties": {
+          "done": {
+            "description": "Periods that went well; with AI, the ideas people rated.",
+            "title": "Done",
+            "type": "integer"
+          },
+          "enough": {
+            "title": "Enough",
+            "type": "boolean"
+          },
+          "missing": {
+            "description": "What activation still lacks, in Indonesian.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "needed": {
+            "title": "Needed",
+            "type": "integer"
+          },
+          "needed_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Needed Percent"
+          },
+          "used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of the rated ideas; null without AI.",
+            "title": "Used"
+          }
+        },
+        "required": [
+          "needed",
+          "done",
+          "used",
+          "needed_percent",
+          "enough",
+          "missing"
+        ],
+        "title": "EvidenceOut",
+        "type": "object"
+      },
       "FeeCreate": {
         "additionalProperties": false,
         "properties": {
@@ -5318,6 +5593,160 @@
           "unfilled"
         ],
         "title": "FilledOut",
+        "type": "object"
+      },
+      "FiringOut": {
+        "properties": {
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of its run; null without one.",
+            "title": "Cost Usd"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "period_key": {
+            "description": "An ISO week (2026-W53) or a date.",
+            "title": "Period Key",
+            "type": "string"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "recommendation_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation Count"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "stage": {
+            "enum": [
+              "OFF",
+              "TRIAL",
+              "ACTIVE",
+              "SUSPENDED"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "WAITING",
+              "RUNNING",
+              "SUCCEEDED",
+              "FAILED",
+              "SKIPPED",
+              "MISSED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          }
+        },
+        "required": [
+          "id",
+          "period_key",
+          "stage",
+          "status",
+          "reason_code",
+          "task_id",
+          "run_id",
+          "recommendation_count",
+          "cost_usd",
+          "created_at",
+          "finished_at"
+        ],
+        "title": "FiringOut",
+        "type": "object"
+      },
+      "FiringPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FiringOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "FiringPageOut",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -19200,6 +19629,32 @@
         "title": "Scene",
         "type": "object"
       },
+      "SchedulerOut": {
+        "properties": {
+          "alive": {
+            "title": "Alive",
+            "type": "boolean"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          }
+        },
+        "required": [
+          "alive",
+          "last_seen_at"
+        ],
+        "title": "SchedulerOut",
+        "type": "object"
+      },
       "ScopeType": {
         "enum": [
           "GLOBAL",
@@ -23911,6 +24366,22 @@
         "title": "VersionDetailOut",
         "type": "object"
       },
+      "VersionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "description": "The version of the automation the person saw; 0 while it was never switched on.",
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "VersionIn",
+        "type": "object"
+      },
       "VersionInputOut": {
         "description": "An asset version the render used. ``rights_status`` is the asset's now: delivery needs CONFIRMED for\nevery input. ``source`` and ``license_note`` are as they were when the version was rendered.",
         "properties": {
@@ -26489,6 +26960,296 @@
         "summary": "Logout",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/automations": {
+      "get": {
+        "operationId": "list_automations_api_v1_automations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Automations",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automations/{key}/activate": {
+      "post": {
+        "operationId": "activate_api_v1_automations__key__activate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Activate",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automations/{key}/firings": {
+      "get": {
+        "operationId": "automation_firings_api_v1_automations__key__firings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiringPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Automation Firings",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automations/{key}/renew": {
+      "post": {
+        "operationId": "renew_api_v1_automations__key__renew_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Renew",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automations/{key}/start-trial": {
+      "post": {
+        "operationId": "start_trial_api_v1_automations__key__start_trial_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Trial",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automations/{key}/stop": {
+      "post": {
+        "operationId": "stop_api_v1_automations__key__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop",
+        "tags": [
+          "automations"
         ]
       }
     },

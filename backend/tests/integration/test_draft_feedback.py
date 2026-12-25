@@ -27,6 +27,8 @@ from tests.support.agents import (
     signed_in,
     start_run,
 )
+from tests.support.automations import IDEAS as WEEKLY_IDEAS
+from tests.support.automations import live_automation, seed_firing
 from tests.support.clients import create_client
 from tests.support.creative import (
     AGENT_BRIEF,
@@ -458,12 +460,13 @@ async def test_the_latest_ratings_of_one_automation(
     by_hand = await _ideas(harness, operator, 1)
     since: datetime = harness.clock.now() - timedelta(hours=1)
     run = uuid.UUID(drafts[0].run_id)
+    now = harness.clock.now()
+    await live_automation(admin_db, WEEKLY_IDEAS, by=operator.user.id, at=now)
+    firing = await seed_firing(admin_db, operator.unit, key=WEEKLY_IDEAS, at=now)
     await admin_db.execute("ALTER TABLE app.agent_runs DISABLE TRIGGER USER")
     try:
         await admin_db.execute(
-            "UPDATE app.agent_runs SET input_snapshot = input_snapshot || $2::jsonb WHERE id = $1",
-            run,
-            {"automation": {"key": "stock_weekly_ideas"}},
+            "UPDATE app.agent_runs SET automation_firing_id = $2 WHERE id = $1", run, firing
         )
     finally:
         await admin_db.execute("ALTER TABLE app.agent_runs ENABLE TRIGGER USER")
@@ -472,10 +475,10 @@ async def test_the_latest_ratings_of_one_automation(
     context = RlsContext(user_id=None, business_unit_ids=frozenset({operator.unit}))
     async with harness.services.database.session(context) as session:
         used, not_used = Verdict.USED, Verdict.NOT_USED
-        assert await rated_since(session, "stock_weekly_ideas", since, 10) == [used, used, not_used]
-        assert await rated_since(session, "stock_weekly_ideas", since, 2) == [used, used]
-        assert await rated_since(session, "stock_weekly_ideas", since + timedelta(days=1), 10) == []
-        assert await rated_since(session, "kopi_daily_digest", since, 10) == []
+        assert await rated_since(session, WEEKLY_IDEAS, since, 10) == [used, used, not_used]
+        assert await rated_since(session, WEEKLY_IDEAS, since, 2) == [used, used]
+        assert await rated_since(session, WEEKLY_IDEAS, since + timedelta(days=1), 10) == []
+        assert await rated_since(session, "kopi_daily_summary", since, 10) == []
 
 
 # ---------------------------------------------------------------------- the drafts of a task
