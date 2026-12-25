@@ -241,6 +241,7 @@ class AgentRun(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     version: Mapped[int] = mapped_column(Integer)
+    automation_firing_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
 
 
 class ToolExecution(Base):
@@ -2253,4 +2254,62 @@ class InsightDismissal(Base):
     until_at: Mapped[datetime] = _ts()
     reason: Mapped[str | None] = mapped_column(String(300))
     dismissed_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
+
+
+class Automation(Base):
+    """The stage of an automation of the code's list and the consent it runs on; without a row it is OFF."""
+
+    __tablename__ = "automations"
+
+    key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    stage: Mapped[str] = mapped_column(String(10))
+    stage_before_suspension: Mapped[str | None] = mapped_column(String(10))
+    suspension_reason: Mapped[str | None] = mapped_column(String(60))
+    activated_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    step_up_at: Mapped[datetime | None] = _ts()
+    enabled_since: Mapped[datetime | None] = _ts()  # no schedule before this moment fires
+    evidence_since: Mapped[datetime | None] = _ts()  # what counts for activation and quality
+    valid_until: Mapped[datetime | None] = _ts()
+    renewal_reminded_at: Mapped[datetime | None] = _ts()
+    eval_score_id: Mapped[uuid.UUID | None] = _uuid("app.agent_eval_scores.id")
+    consecutive_failures: Mapped[int] = mapped_column(SmallInteger)
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class AutomationFiring(Base):
+    """One period of one automation: what came of it. Its run is the one that names it."""
+
+    __tablename__ = "automation_firings"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    automation_key: Mapped[str] = mapped_column(String(40), ForeignKey("app.automations.key"))
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    period_key: Mapped[str] = mapped_column(String(10))
+    stage: Mapped[str] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(10))
+    reason_code: Mapped[str | None] = mapped_column(String(60))
+    task_id: Mapped[uuid.UUID | None] = _uuid()
+    recommendation_count: Mapped[int | None] = mapped_column(SmallInteger)
+    created_at: Mapped[datetime] = _ts()
+    finished_at: Mapped[datetime | None] = _ts()
+
+
+class SchedulerHeartbeat(Base):
+    __tablename__ = "scheduler_heartbeats"
+
+    scheduler_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    version: Mapped[str] = mapped_column(String(40))
+    started_at: Mapped[datetime] = _ts()
+    last_seen_at: Mapped[datetime] = _ts()
+
+
+class SystemNotice(Base):
+    """A notice that is sent once a day, whoever sends it."""
+
+    __tablename__ = "system_notices"
+
+    kind: Mapped[str] = mapped_column(String(60), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
     created_at: Mapped[datetime] = _ts()

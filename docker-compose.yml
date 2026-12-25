@@ -57,7 +57,13 @@ services:
       POSTGRES_DB: kbt
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       POSTGRES_INITDB_ARGS: "--auth-local=scram-sha-256 --auth-host=scram-sha-256"
-    secrets: [postgres_password, db_migrator_password, db_app_password, db_media_password, db_agent_worker_password]
+    secrets:
+      - postgres_password
+      - db_migrator_password
+      - db_app_password
+      - db_media_password
+      - db_agent_worker_password
+      - db_scheduler_password
     volumes:
       - pgdata:/var/lib/postgresql
       - ./infra/postgres/initdb:/docker-entrypoint-initdb.d:ro
@@ -123,7 +129,7 @@ services:
     image: postgres:18.7-alpine
     user: "70:70"
     # Applies infra/postgres/roles.sh on every start, as the bootstrap superuser: an existing volume gets the roles
-    # added by later phases (kbt_media, kbt_agent_worker) and any rotated role password, without a reset.
+    # added by later phases (kbt_media, kbt_agent_worker, kbt_scheduler) and any rotated role password, without a reset.
     entrypoint: ["/bin/sh", "/opt/kbt/roles.sh"]
     command: []
     environment:
@@ -133,7 +139,13 @@ services:
       PGDATABASE: kbt
       PGCONNECT_TIMEOUT: "10"
       KBT_SUPERUSER_PASSWORD_FILE: /run/secrets/postgres_password
-    secrets: [postgres_password, db_migrator_password, db_app_password, db_media_password, db_agent_worker_password]
+    secrets:
+      - postgres_password
+      - db_migrator_password
+      - db_app_password
+      - db_media_password
+      - db_agent_worker_password
+      - db_scheduler_password
     volumes:
       - ./infra/postgres/roles.sh:/opt/kbt/roles.sh:ro
     tmpfs:
@@ -164,6 +176,7 @@ services:
       # Roles the migrations grant privileges to (backend/migrations/env.py); roles.sh creates them.
       DB_MEDIA_ROLE: kbt_media
       DB_AGENT_WORKER_ROLE: kbt_agent_worker
+      DB_SCHEDULER_ROLE: kbt_scheduler
     secrets: [migration_database_url, database_url, redis_url, oidc_client_secret, audit_hmac_keys]
     tmpfs:
       - /tmp:size=16m,mode=1777
@@ -500,6 +513,8 @@ secrets:
     file: ./.secrets/db_media_password
   db_agent_worker_password:
     file: ./.secrets/db_agent_worker_password
+  db_scheduler_password:
+    file: ./.secrets/db_scheduler_password
   redis_password:
     file: ./.secrets/redis_password
   oidc_client_secret:
@@ -512,6 +527,8 @@ secrets:
     file: ./.secrets/migration_database_url
   agent_worker_database_url:
     file: ./.secrets/agent_worker_database_url
+  scheduler_database_url:
+    file: ./.secrets/scheduler_database_url
   media_database_url:
     file: ./.secrets/media_database_url
   redis_url:

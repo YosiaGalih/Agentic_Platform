@@ -81,10 +81,11 @@ async def stock_context(
     stock_unit = code == STOCK_UNIT_CODE and can_edit
     if code != STOCK_UNIT_CODE or not can_read:
         return {"stock_unit": stock_unit, "stock_item": None, "stock_idea_context": None}
-    linked = list(
+    # Ids first: the scheduler asks for a new task and may not read a clip's release names.
+    linked = (
         (
             await session.execute(
-                select(StockItem)
+                select(StockItem.id)
                 .where(
                     StockItem.business_unit_id == business_unit_id,
                     StockItem.task_id == task_id,
@@ -92,11 +93,14 @@ async def stock_context(
                 )
                 .limit(2)
             )
-        ).scalars()
+        )
+        .scalars()
+        .all()
     )
-    if len(linked) == 1:
-        item = await _item_context(session, linked[0])
-        return {"stock_unit": stock_unit, "stock_item": item, "stock_idea_context": None}
+    item = await session.get(StockItem, linked[0]) if len(linked) == 1 else None
+    if item is not None:
+        context = await _item_context(session, item)
+        return {"stock_unit": stock_unit, "stock_item": context, "stock_idea_context": None}
     idea_context = (
         await _idea_context(session, business_unit_id, with_sellers=can_read_royalties, today=today)
         if can_edit

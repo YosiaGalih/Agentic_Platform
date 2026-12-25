@@ -12,9 +12,11 @@ from typing import Any
 
 import asyncpg
 import pytest
+from app.core.config import to_asyncpg_url
 from app.domains.clients.numbering import jakarta_today
 from app.domains.insights.rules import Recommendation
 from app.domains.insights.service import recommendations
+from app.infrastructure.db import Database, RlsContext
 
 from tests.conftest import Harness, SeedUser
 from tests.support.clients import (
@@ -67,15 +69,23 @@ def of_unit(owner: Member, business_units: dict[str, uuid.UUID], code: str) -> M
 
 
 class Look:
-    """What the Owner would be shown ``days`` from now, by rule."""
+    """What the Owner would be shown ``days`` from now, by rule. The scheduler counts the same rows every
+    morning with a role of its own, so each look is also taken with that role and must see the same."""
 
     def __init__(self, harness: Harness, owner: Member, units: dict[str, uuid.UUID]) -> None:
         self._harness, self._owner, self._units = harness, owner, units
+        self._scheduler = Database(
+            to_asyncpg_url(harness.database.scheduler_url), pool_size=1, max_overflow=0
+        )
+        harness.on_close(self._scheduler.dispose)
 
     async def all(self, *, days: int = 0) -> list[Recommendation]:
+        now = self._harness.clock.now() + timedelta(days=days)
         async with unit_session(self._harness, self._owner) as session:
-            now = self._harness.clock.now() + timedelta(days=days)
-            return list((await recommendations(session, units=self._units, now=now)).items)
+            found = await recommendations(session, units=self._units, now=now)
+        async with self._scheduler.session(RlsContext(None, frozenset(self._units.values()))) as session:
+            assert await recommendations(session, units=self._units, now=now) == found
+        return list(found.items)
 
     async def after(self, days: int, rule: str) -> list[Recommendation]:
         return [found for found in await self.all(days=days) if found.rule == rule]

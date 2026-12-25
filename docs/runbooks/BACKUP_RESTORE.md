@@ -12,7 +12,7 @@
 |---|---|---|
 | Database `kbt` (schema `app`, data, privilege objek, RLS, trigger) | ya, `pg_dump` format custom | berisi data pribadi dan audit log |
 | Entri `DATABASE kbt` + ACL-nya (`REVOKE … FROM PUBLIC`, `GRANT CONNECT`) | ya, di arsip | **hanya diterapkan oleh `pg_restore --create`** |
-| Role cluster (`kbt_migrator`, `kbt_app`, `kbt_agent_worker`, `kbt_media`, password) | tidak | dibuat dari secret oleh `infra/postgres/roles.sh` (service `db-roles`); harus ada sebelum restore |
+| Role cluster (`kbt_migrator`, `kbt_app`, `kbt_agent_worker`, `kbt_media`, `kbt_scheduler`, password) | tidak | dibuat dari secret oleh `infra/postgres/roles.sh` (service `db-roles`); harus ada sebelum restore |
 | Object storage: isi bucket `kbt-incoming`, `kbt-media`, `kbt-quarantine` beserta atribut `user.*` (ETag, checksum, content type, policy bucket) | ya, `make backup-storage` (§7) | berisi media klien dan data pribadi; arsip tidak dienkripsi |
 | Akun storage (`iam/` di volume storage) | tidak, disengaja | dibuat ulang oleh `storage-init` dari `.secrets/storage_*_credentials` setiap start |
 | File lock gateway (`.vgwlocks`) dan upload yang belum selesai (`.sgwtmp`) | tidak, disengaja | sementara; klien mengulang upload |

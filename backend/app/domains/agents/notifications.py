@@ -39,6 +39,11 @@ class NotificationKind(StrEnum):
     # The media worker tells whoever requested a render how it ended (docs/phase-2/DESIGN.md s5.2).
     RENDER_SUCCEEDED = "RENDER_SUCCEEDED"
     RENDER_FAILED = "RENDER_FAILED"
+    # The scheduler tells people what an automation did or why it stopped (docs/phase-6/DESIGN.md s5.4).
+    AUTOMATION_RESULT = "AUTOMATION_RESULT"
+    AUTOMATION_SUSPENDED = "AUTOMATION_SUSPENDED"
+    INSIGHTS_DAILY = "INSIGHTS_DAILY"
+    BUDGET_WARNING = "BUDGET_WARNING"
 
 
 def run_link(run_id: uuid.UUID) -> str:

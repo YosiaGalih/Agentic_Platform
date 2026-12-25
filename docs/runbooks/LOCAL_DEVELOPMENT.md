@@ -32,7 +32,8 @@ dev-idp, web, storage) → `docker compose up -d --wait`. Urutan start yang dija
 
 1. `postgres`, lalu `db-roles` (sekali jalan) — `infra/postgres/roles.sh` membuat role yang belum ada dan
    menerapkan ulang atribut serta password-nya: `kbt_migrator` (pemilik schema `app`), `kbt_app` (runtime API,
-   limit 50 koneksi), `kbt_agent_worker` (worker agent) dan `kbt_media` (media worker, Phase 2); ketiga role
+   limit 50 koneksi), `kbt_agent_worker` (worker agent), `kbt_media` (media worker, Phase 2) dan `kbt_scheduler`
+   (penjadwal otomatisasi, Phase 6, limit 5 koneksi); keempat role
    runtime `NOBYPASSRLS` dan tidak memiliki objek apa pun. Saat volume masih kosong, initdb menjalankan skrip
    yang sama; volume lama mendapat role baru tanpa `make reset`.
 2. `redis` — `infra/redis/start.sh` menulis konfigurasi ACL (user `default` mati; `kbt_api` hanya boleh
