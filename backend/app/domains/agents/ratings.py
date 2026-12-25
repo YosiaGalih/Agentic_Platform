@@ -180,12 +180,25 @@ async def record_action(
     await store(uow, principal, step, Rating(verdict, reason), source=Source.ACTION, now=now)
 
 
+@dataclass(frozen=True)
+class Author:
+    """Who wrote a draft: the model that answered, and the prompt with its tools it answered."""
+
+    model_id: str
+    prompt_sha256: str
+
+
 async def rated_since(
-    session: AsyncSession, automation_key: str, since: datetime, limit: int | None = None
+    session: AsyncSession,
+    automation_key: str,
+    since: datetime,
+    limit: int | None = None,
+    *,
+    author: Author | None = None,
 ) -> list[Verdict]:
     """What people said about the newest drafts of an automation, newest draft first; only drafts of runs
-    created since ``since``, and only the rated ones."""
-    rows = await session.execute(
+    created since ``since`` (and by ``author``), and only the rated ones."""
+    query = (
         select(AgentDraftFeedback.verdict)
         .join(ToolExecution, ToolExecution.id == AgentDraftFeedback.step_id)
         .join(AgentRun, AgentRun.id == ToolExecution.run_id)
@@ -194,4 +207,8 @@ async def rated_since(
         .order_by(ToolExecution.finished_at.desc(), ToolExecution.step_index.desc())
         .limit(limit)
     )
-    return [Verdict(verdict) for verdict in rows.scalars()]
+    if author is not None:
+        query = query.where(
+            AgentRun.model_id == author.model_id, AgentRun.prompt_sha256 == author.prompt_sha256
+        )
+    return [Verdict(verdict) for verdict in (await session.execute(query)).scalars()]

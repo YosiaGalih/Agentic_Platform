@@ -18,6 +18,7 @@ from app.core.config import SchedulerSettings, to_asyncpg_url
 from app.domains.agents.engine import Engine
 from app.domains.agents.evals.cases import EvalConfig
 from app.domains.agents.evals.fingerprint import eval_fingerprint
+from app.domains.agents.providers.scripted import SCRIPTED_MODEL_ID
 from app.domains.agents.registry import ORCHESTRATOR
 from app.domains.agents.run_creation import Requester, create_run
 from app.domains.agents.states import RunMode
@@ -148,6 +149,11 @@ async def seed_firing(
     return firing_id
 
 
+def _ideas_prompt() -> str:
+    engine = Engine(provider="scripted", model_id=SCRIPTED_MODEL_ID, effort="high")
+    return eval_fingerprint(engine, "stock_idea", EvalConfig.AUTOMATION).prompt_sha256
+
+
 async def seed_run(
     admin_db: asyncpg.Connection,
     unit: uuid.UUID,
@@ -157,8 +163,11 @@ async def seed_run(
     key: str = IDEAS,
     status: str = "SUCCEEDED",
     failure_code: str | None = None,
+    model_id: str = SCRIPTED_MODEL_ID,
+    prompt_sha256: str | None = None,
 ) -> tuple[uuid.UUID, uuid.UUID]:
-    """An automatic run with its firing and task, as the scheduler and the worker leave them."""
+    """An automatic run with its firing and task, as the scheduler and the worker leave them; answered by the
+    simulated model from today's prompt."""
     task_id, run_id = uuid.uuid4(), uuid.uuid4()
     await insert(
         admin_db,
@@ -190,7 +199,8 @@ async def seed_run(
         request_fingerprint=HASH,
         model_alias="planner",
         prompt_version="orchestrator.v6",
-        prompt_sha256=HASH,
+        model_id=model_id,
+        prompt_sha256=prompt_sha256 or _ideas_prompt(),
         input_snapshot={},
         created_at=at,
         updated_at=at,
@@ -323,12 +333,19 @@ async def automated_run(
 
 
 async def rated_ideas(
-    admin_db: asyncpg.Connection, unit: uuid.UUID, *, by: uuid.UUID, at: datetime, used: int, unused: int
+    admin_db: asyncpg.Connection,
+    unit: uuid.UUID,
+    *,
+    by: uuid.UUID,
+    at: datetime,
+    used: int,
+    unused: int,
+    **run: Any,
 ) -> None:
-    """Ideas of automatic runs of three each, in the order used, then not used."""
+    """Ideas of automatic runs of three each, in the order used, then not used; ``run`` as ``seed_run``."""
     verdicts = ["USED"] * used + ["NOT_USED"] * unused
     for start in range(0, len(verdicts), 3):
-        run_id, _ = await seed_run(admin_db, unit, by=by, at=at)
+        run_id, _ = await seed_run(admin_db, unit, by=by, at=at, **run)
         for index, verdict in enumerate(verdicts[start : start + 3], start=1):
             step_id = await seed_step(admin_db, unit, run_id, index, at=at)
             await insert(

@@ -105,13 +105,20 @@ export function isBlocked(automation: Automation, command: AutomationCommand): b
   return automation.evaluation_passed === false || (command === 'activate' && automation.evidence?.enough !== true);
 }
 
-/** What the evaluation says about switching on an automation that uses AI; null when there is nothing to do. */
+/** What a missing evaluation means for an automation that uses AI: it cannot be switched on, waits, or will be suspended.
+ *  Null when there is nothing to do. */
 export function evaluationNote(automation: Automation, engine: AgentEngine | null): string | null {
   if (automation.evaluation_passed !== false) {
     return null;
   }
-  return engine === null
-    ? 'Tidak ada worker AI yang aktif, atau worker yang aktif memakai model berbeda. Otomatisasi ini belum bisa dinyalakan.'
+  const live = isLiveStage(automation.stage);
+  if (engine === null) {
+    return `Tidak ada worker AI yang aktif, atau worker yang aktif memakai model berbeda. Otomatisasi ini ${
+      live ? 'menunggu sampai ada worker yang menjawab.' : 'belum bisa dinyalakan.'
+    }`;
+  }
+  return live
+    ? 'Model yang dipakai sekarang belum lulus evaluasi terbaru untuk otomatisasi ini. Bila tetap begitu, otomatisasi ini ditangguhkan pada jadwal berikutnya dan harus diuji coba lagi.'
     : 'Model yang dipakai sekarang belum lulus evaluasi terbaru untuk otomatisasi ini, jadi belum bisa dinyalakan.';
 }
 

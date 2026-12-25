@@ -301,6 +301,40 @@ async def test_activation_needs_the_trial_evidence_even_for_the_owner(
         assert response.json()["details"] == {"evidence": missing}
 
 
+@pytest.mark.parametrize("answered_by", [{"model_id": "another-model"}, {"prompt_sha256": "e" * 64}])
+async def test_ideas_of_another_model_or_prompt_are_no_evidence(
+    live: Harness,
+    owner: tuple[SeededUser, httpx.AsyncClient],
+    admin_db: asyncpg.Connection,
+    business_units: dict[str, uuid.UUID],
+    answered_by: dict[str, str],
+) -> None:
+    """A trial of the simulator says nothing about the real model: its ideas are not counted, and said so."""
+    since = await _trial_of_ideas(live, owner, admin_db)
+    user, client = owner
+    stock = business_units["STOCK_VIDEO"]
+    await rated_ideas(admin_db, stock, by=user.id, at=since, used=6, unused=0, **answered_by)
+    await rated_ideas(admin_db, stock, by=user.id, at=since, used=3, unused=0)
+    missing = ["3 dari 6 ide dinilai (6 dari model atau instruksi lain tidak dihitung)"]
+    response = await command(client, IDEAS, "activate")
+    assert _error(response) == (409, "TRIAL_EVIDENCE_MISSING")
+    assert response.json()["details"] == {"evidence": missing}
+    shown = (await automation(client, IDEAS))["evidence"]
+    assert (shown["done"], shown["enough"], shown["missing"]) == (3, False, missing)
+
+    await rated_ideas(admin_db, stock, by=user.id, at=since, used=3, unused=0)
+    assert (await command(client, IDEAS, "activate")).json()["stage"] == "ACTIVE"
+
+
+async def test_the_evidence_is_not_shown_while_nobody_knows_which_model_answers(
+    live: Harness, owner: tuple[SeededUser, httpx.AsyncClient], admin_db: asyncpg.Connection
+) -> None:
+    await _trial_of_ideas(live, owner, admin_db)
+    await admin_db.execute("DELETE FROM app.worker_heartbeats")
+    shown = await automation(owner[1], IDEAS)
+    assert (shown["stage"], shown["evidence"], shown["evaluation_passed"]) == ("TRIAL", None, False)
+
+
 @pytest.mark.parametrize(
     ("tool", "reason"),
     [

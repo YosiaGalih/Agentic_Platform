@@ -1573,7 +1573,7 @@
                 "type": "null"
               }
             ],
-            "description": "Only in the trial."
+            "description": "Only in the trial, and for one with AI only while the model in use is known."
           },
           "key": {
             "title": "Key",

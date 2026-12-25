@@ -244,7 +244,9 @@ class AutomationOut(BaseModel):
     next_at: datetime | None = Field(
         description="Null while it is off, or waits for a business day to close."
     )
-    evidence: EvidenceOut | None = Field(description="Only in the trial.")
+    evidence: EvidenceOut | None = Field(
+        description="Only in the trial, and for one with AI only while the model in use is known."
+    )
     evaluation_passed: bool | None = Field(description="By the model in use now; null without AI.")
     spent_today_usd: Usd | None
     latest: list[FiringOut]

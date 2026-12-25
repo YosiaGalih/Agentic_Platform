@@ -6,7 +6,7 @@
 * A step outside what it may do, a missing permission and a model without a passed evaluation suspend it at
   once, and so does poor use of its drafts or the end of its consent.
 * A task it made is closed when every draft is rated, or after ``UNRATED_FOR``. A task someone took over is
-  theirs.
+  theirs, and one with a run of a person going on waits for it.
 """
 
 from __future__ import annotations
@@ -25,7 +25,6 @@ from app.domains.automations.evidence import violated
 from app.domains.automations.stages import Stage
 from app.domains.automations.states import FiringStatus, Reason
 from app.domains.automations.turn import Turn, suspend
-from app.domains.tasks.service import CLOSED_STATUSES
 from app.infrastructure.models import (
     AgentDraftFeedback,
     AgentRun,
@@ -231,13 +230,20 @@ async def close_tasks(turn: Turn) -> None:
 
 
 async def _close(turn: Turn, task_id: uuid.UUID, status: str, reason: str) -> None:
-    """Only while it is open: a person may have been first."""
-    closed = await turn.session.execute(
+    """Only while it is as the automation left it: a person may have taken it over, or have a run on it."""
+    session = turn.session
+    # Locked first, as whoever starts a run locks it: what the next statement sees then holds.
+    waiting = await session.execute(
+        select(Task.id).where(Task.id == task_id, Task.status == "ASSIGNED").with_for_update(key_share=True)
+    )
+    if waiting.first() is None:
+        return
+    if (await session.execute(select(func.app.task_has_active_run(task_id)))).scalar_one():
+        return
+    await session.execute(
         update(Task)
-        .where(Task.id == task_id, Task.status.not_in(CLOSED_STATUSES))
+        .where(Task.id == task_id)
         .values(status=status, updated_at=turn.now, version=Task.version + 1)
-        .returning(Task.id)
         .execution_options(synchronize_session=False)
     )
-    if closed.first() is not None:
-        turn.audit("task.update", reason=reason, resource=("task", task_id), status=status)
+    turn.audit("task.update", reason=reason, resource=("task", task_id), status=status)

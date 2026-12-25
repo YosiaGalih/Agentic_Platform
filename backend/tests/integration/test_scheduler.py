@@ -24,6 +24,7 @@ from app.domains.automations.registry import IDEAS_TASK_TEXT, IDEAS_TASK_TITLE
 from app.domains.clients.numbering import JAKARTA
 from app.scheduler import run_forever
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from tests.conftest import Harness, SeededUser, SeedUser
 from tests.integration.test_agent_idea_context import post_sales
@@ -462,8 +463,17 @@ async def test_a_switch_thrown_after_the_checks_leaves_no_task_behind(
     assert await office.admin_db.fetchval(made, office.owner.id) == 0
 
 
+@pytest.mark.parametrize(
+    "trouble",
+    [
+        OperationalError("SELECT 1", {}, ConnectionError("gone")),
+        ConnectionRefusedError("nobody listens"),  # what a new connection meets, as asyncpg raises it
+        PoolTimeout("no connection came free"),
+    ],
+    ids=lambda trouble: type(trouble).__name__,
+)
 async def test_a_database_that_is_away_costs_no_period(
-    office: Office, monkeypatch: pytest.MonkeyPatch
+    office: Office, monkeypatch: pytest.MonkeyPatch, trouble: Exception
 ) -> None:
     """Trouble with the database is not the automation's failure: the period is tried again."""
     await office.switch_on(SUMMARY)
@@ -472,7 +482,7 @@ async def test_a_database_that_is_away_costs_no_period(
     tell = firing_module.CONTENT[SUMMARY]
 
     async def away(*_: Any, **__: Any) -> None:
-        raise OperationalError("SELECT 1", {}, ConnectionError("gone"))
+        raise trouble
 
     monkeypatch.setitem(firing_module.CONTENT, SUMMARY, away)
     report = await scheduler.tick()
@@ -791,6 +801,95 @@ async def test_an_automatic_task_someone_took_over_is_theirs_to_close(office: Of
     )
     await make_scheduler(office.harness).tick()
     assert await office.admin_db.fetchval("SELECT status FROM app.tasks") == "IN_PROGRESS"
+
+
+async def _own_run(office: Office, task_id: uuid.UUID, status: str = "WAITING_APPROVAL") -> uuid.UUID:
+    """A run a person started on the task."""
+    run_id = uuid.uuid4()
+    await insert(
+        office.admin_db,
+        "agent_runs",
+        id=run_id,
+        business_unit_id=office.stock,
+        task_id=task_id,
+        agent_key="orchestrator",
+        agent_version=6,
+        mode="PLAN_AND_EXECUTE",
+        status=status,
+        requested_by=office.owner.id,
+        requester_mfa=True,
+        idempotency_key=f"own-{run_id}",
+        request_fingerprint="a" * 64,
+        model_alias="planner",
+        prompt_version="orchestrator.v6",
+        prompt_sha256="a" * 64,
+        input_snapshot={},
+        created_at=office.now,
+        updated_at=office.now,
+    )
+    return run_id
+
+
+async def test_a_task_waits_for_the_run_a_person_started_on_it(office: Office) -> None:
+    """Rated, or failed: closing it under a run that is still going would say something untrue."""
+    admin_db = office.admin_db
+    await office.switch_on(IDEAS)
+    await rated_ideas(admin_db, office.stock, by=office.owner.id, at=office.now, used=3, unused=0)
+    rated = await admin_db.fetchval("SELECT id FROM app.tasks")
+    await _failed_run(office, "MODEL_ERROR")
+    failed = await admin_db.fetchval("SELECT id FROM app.tasks WHERE id <> $1", rated)
+    await admin_db.execute("UPDATE app.tasks SET status = 'ASSIGNED'")
+    run_id = await _own_run(office, rated)
+    await _own_run(office, failed)
+    scheduler = make_scheduler(office.harness)
+
+    async def statuses() -> list[str]:
+        rows = await admin_db.fetch("SELECT status FROM app.tasks ORDER BY id <> $1", rated)
+        return [row["status"] for row in rows]
+
+    await scheduler.tick()
+    assert await statuses() == ["ASSIGNED", "ASSIGNED"]
+    failures = "SELECT count(*) FROM app.automation_firings WHERE status = 'FAILED'"
+    assert await admin_db.fetchval(failures) == 1  # the period is settled all the same
+    await admin_db.execute("UPDATE app.agent_runs SET status = 'COMPLETED' WHERE id = $1", run_id)
+    await scheduler.tick()
+    assert await statuses() == ["COMPLETED", "ASSIGNED"]
+
+
+async def test_a_failed_run_leaves_a_task_someone_took_over_alone(office: Office) -> None:
+    await office.switch_on(IDEAS)
+    await _failed_run(office, "MODEL_ERROR")
+    await office.admin_db.execute("UPDATE app.tasks SET status = 'IN_PROGRESS'")
+    await make_scheduler(office.harness).tick()
+    assert await office.admin_db.fetchval("SELECT status FROM app.tasks") == "IN_PROGRESS"
+
+
+async def test_the_ideas_a_worker_wrote_count_as_evidence_once_rated(
+    office: Office, seed_user: SeedUser
+) -> None:
+    """The model and the prompt the worker records are those the evidence is counted by."""
+    worker = await office.monday()
+    scheduler = make_scheduler(office.harness)
+    await scheduler.tick()
+    await drain(worker)
+    await scheduler.tick()
+    steps = await office.admin_db.fetch("SELECT id FROM app.tool_executions WHERE status = 'SUCCEEDED'")
+    assert steps
+    for step in steps:
+        await insert(
+            office.admin_db,
+            "agent_draft_feedback",
+            id=uuid.uuid4(),
+            business_unit_id=office.stock,
+            step_id=step["id"],
+            verdict="USED",
+            source="BUTTON",
+            decided_by=office.owner.id,
+            decided_at=office.now,
+            version=1,
+        )
+    _, client = await owner_client(office.harness, seed_user)
+    assert (await automation(client, IDEAS))["evidence"]["done"] == len(steps)
 
 
 async def test_the_budget_warning_is_sent_once_a_day_at_eighty_percent(office: Office) -> None:

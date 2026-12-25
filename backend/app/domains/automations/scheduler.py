@@ -17,6 +17,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from app.core.clock import Clock
 from app.core.config import SchedulerSettings
@@ -36,6 +37,8 @@ log = get_logger("kbt.scheduler")
 
 SCHEDULER_VERSION = "0.1.0"
 BUDGET_WARNING_PERCENT = 80
+# A lost connection, one that cannot be opened (asyncpg raises the plain OSError), and none free in the pool.
+DATABASE_AWAY = (OperationalError, InterfaceError, PoolTimeout, OSError)
 
 
 @dataclass(frozen=True)
@@ -99,7 +102,7 @@ class Scheduler:
             async with self._turn(spec, units) as turn:
                 fired = turn is not None and await firing.fire(turn, period)
             report.fired += fired
-        except (OperationalError, InterfaceError):  # the database, not this period: it is tried again
+        except DATABASE_AWAY:  # not this period's failure: it is tried again
             raise
         except Exception as exc:
             log.exception(

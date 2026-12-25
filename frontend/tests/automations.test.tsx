@@ -244,6 +244,22 @@ describe('Otomatisasi', () => {
     expect(within(await card('stock_weekly_ideas')).getByTestId('automation-evaluation')).toHaveTextContent('Tidak ada worker AI yang aktif');
   });
 
+  it.each(['TRIAL', 'ACTIVE'] as const)('tells what a missing evaluation means for one that is on (%s)', async (stage) => {
+    show([weeklyIdeas({ ...LIVE, stage, evaluation_passed: false })]);
+    const note = within(await card('stock_weekly_ideas')).getByTestId('automation-evaluation');
+    expect(note).toHaveTextContent('belum lulus evaluasi');
+    expect(note).toHaveTextContent('ditangguhkan pada jadwal berikutnya');
+    expect(note).not.toHaveTextContent('belum bisa dinyalakan');
+  });
+
+  it('says that one that is on waits while no worker answers', async () => {
+    show([weeklyIdeas({ ...LIVE, evaluation_passed: false })], { page: { engine: null } });
+    const note = within(await card('stock_weekly_ideas')).getByTestId('automation-evaluation');
+    expect(note).toHaveTextContent('Tidak ada worker AI yang aktif');
+    expect(note).toHaveTextContent('menunggu');
+    expect(note).not.toHaveTextContent('belum bisa dinyalakan');
+  });
+
   it('labels an automation of the simulator as a simulation', async () => {
     show([weeklyIdeas(LIVE), morning()], { page: { engine: SIMULATED_ENGINE } });
     expect(await card('stock_weekly_ideas')).toHaveTextContent('Simulasi');

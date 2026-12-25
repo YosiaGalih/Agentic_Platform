@@ -408,6 +408,7 @@ async def test_0008_adds_autonomy_objects_and_rolls_back(scratch_database: TestD
         "guard_automation",
         "guard_automation_firing",
         "task_exists",
+        "task_has_active_run",
     }
 
     await asyncio.to_thread(run_migrations, url, "0007_kopi_retail", downgrade=True)

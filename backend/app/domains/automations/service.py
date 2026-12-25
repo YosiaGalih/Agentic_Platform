@@ -247,7 +247,7 @@ class AutomationService:
         engine = await current_engine(session, now)
         score_id = await self._passed_evaluation(session, spec, engine)
         if command is Command.ACTIVATE and row is not None and row.evidence_since is not None:
-            await self._require_evidence(session, spec, row.evidence_since)
+            await self._require_evidence(session, spec, row.evidence_since, engine)
         values: dict[str, Any] = {
             "activated_by": principal.user_id,
             "step_up_at": principal.session.auth_time,
@@ -286,13 +286,15 @@ class AutomationService:
         return score_id
 
     @staticmethod
-    async def _require_evidence(session: AsyncSession, spec: AutomationSpec, since: datetime) -> None:
-        evidence = await trial_evidence(session, spec, since)
-        if not evidence.enough:
+    async def _require_evidence(
+        session: AsyncSession, spec: AutomationSpec, since: datetime, engine: Engine | None
+    ) -> None:
+        evidence = await trial_evidence(session, spec, since, engine)
+        if evidence is None or not evidence.enough:
             raise Conflict(
                 "The trial has not shown enough yet.",
                 code="TRIAL_EVIDENCE_MISSING",
-                details={"evidence": evidence.missing},
+                details={"evidence": evidence.missing if evidence is not None else []},
             )
 
     # ------------------------------------------------------------------ rows
@@ -363,7 +365,7 @@ class AutomationService:
         stage = Stage.OFF if row is None else Stage(row.stage)
         evidence = None
         if row is not None and stage is Stage.TRIAL and row.evidence_since is not None:
-            evidence = await trial_evidence(session, spec, row.evidence_since)
+            evidence = await trial_evidence(session, spec, row.evidence_since, engine)
         passed = None
         if spec.suite is not None:
             passed = engine is not None and await passed_evaluation(session, spec, engine) is not None

@@ -71,13 +71,15 @@ def next_stage(
 @dataclass(frozen=True)
 class Evidence:
     """What a trial has shown so far, against what activation needs: periods that went well, or for an
-    automation that uses AI its rated ideas and how many of them were used."""
+    automation that uses AI its rated ideas and how many of them were used. ``other`` counts the rated ideas
+    of another model or prompt, which say nothing about this one."""
 
     needed: int
     done: int
     used: int | None = None
     needed_percent: int | None = None
     violated: bool = False
+    other: int = 0
 
     @property
     def missing(self) -> list[str]:
@@ -85,7 +87,8 @@ class Evidence:
         found = []
         if self.done < self.needed:
             what = "kali berhasil" if self.needed_percent is None else "ide dinilai"
-            found.append(f"{self.done} dari {self.needed} {what}")
+            aside = f" ({self.other} dari model atau instruksi lain tidak dihitung)" if self.other else ""
+            found.append(f"{self.done} dari {self.needed} {what}{aside}")
         if self.needed_percent is not None and self.done:
             used = (self.used or 0) * 100
             if used < self.needed_percent * self.done:

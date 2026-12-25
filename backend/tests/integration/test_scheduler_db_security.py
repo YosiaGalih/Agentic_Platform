@@ -735,8 +735,15 @@ async def test_a_firing_cannot_name_a_task_that_never_comes(
 async def test_the_scheduler_sees_only_automatic_runs(
     admin_db: asyncpg.Connection, scheduler_db: asyncpg.Connection, owner: uuid.UUID, stock: uuid.UUID
 ) -> None:
-    await _run(admin_db, stock, await _task(admin_db, stock, owner, uuid.uuid4()), owner)
+    task_id = await _task(admin_db, stock, owner, uuid.uuid4())
+    run_id = await _run(admin_db, stock, task_id, owner)
     assert await scheduler_db.fetch("SELECT id FROM app.agent_runs") == []
+    # Of people's runs it learns only whether one is going on, so that it closes no task under it.
+    going_on = "SELECT app.task_has_active_run($1)"
+    assert await scheduler_db.fetchval(going_on, task_id) is True
+    assert await scheduler_db.fetchval(going_on, uuid.uuid4()) is False
+    await _set(admin_db, "agent_runs", "id", run_id, status="COMPLETED")
+    assert await scheduler_db.fetchval(going_on, task_id) is False
 
 
 # ---------------------------------------------------------------------- notices and heartbeats

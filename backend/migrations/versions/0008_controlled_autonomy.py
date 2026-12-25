@@ -58,6 +58,9 @@ RULE = "varchar(40) CHECK (rule ~ '^[A-Z][A-Z0-9_]{2,39}$')"
 DISMISSED_AT_MOST = "interval '2160 hours'"  # 90 days
 CONSENT_AT_MOST = "interval '2160 hours'"  # 90 days
 LIVE_STAGES = "'TRIAL','ACTIVE'"
+ACTIVE_RUN_STATUSES = (
+    "'RECEIVED','PLANNING','POLICY_CHECK','WAITING_APPROVAL','RUNNING','WAITING_EXTERNAL','VERIFYING'"
+)
 STAGES = f"'OFF',{LIVE_STAGES},'SUSPENDED'"
 FIRING_OPEN = "'WAITING','RUNNING'"
 FIRING_STATUSES = f"{FIRING_OPEN},'SUCCEEDED','FAILED','SKIPPED','MISSED'"
@@ -82,6 +85,7 @@ GUARD_FUNCTIONS = (
     "guard_automation()",
     "guard_automation_firing()",
 )
+TASK_FUNCTIONS = ("task_exists(uuid)", "task_has_active_run(uuid)")
 EXTENDED_POLICIES = (
     ("agent_runs", "agent_runs_api_starts_no_automatic_run"),
     ("agent_runs", "agent_runs_scheduler_sees_automatic_runs"),
@@ -749,6 +753,19 @@ def _create_automation_guards() -> None:
         $$
         """
     )
+    # Yes or no as well: the scheduler does not see people's runs, and closes no task under one.
+    op.execute(
+        f"""
+        CREATE FUNCTION app.task_has_active_run(p_task uuid) RETURNS boolean
+            LANGUAGE sql STABLE SECURITY DEFINER
+            SET search_path = pg_catalog, pg_temp
+        AS $$
+            SELECT EXISTS (
+                SELECT 1 FROM app.agent_runs WHERE task_id = p_task AND status IN ({ACTIVE_RUN_STATUSES})
+            )
+        $$
+        """
+    )
     scheduler = context.config.attributes["scheduler_role"]
     for table, argument in (("automation", f"'{scheduler}'"), ("automation_firing", "")):
         op.execute(
@@ -859,8 +876,14 @@ def _scheduler_grants(role: str) -> list[str]:
         f"GRANT USAGE ON SCHEMA app TO {r}",
         f"GRANT EXECUTE ON FUNCTION app.current_user_id() TO {r}",
         f"GRANT EXECUTE ON FUNCTION app.model_usage_total(timestamptz, timestamptz) TO {r}",
-        "REVOKE ALL ON FUNCTION app.task_exists(uuid) FROM PUBLIC",
-        f"GRANT EXECUTE ON FUNCTION app.task_exists(uuid) TO {r}",
+        *(
+            statement
+            for function in TASK_FUNCTIONS
+            for statement in (
+                f"REVOKE ALL ON FUNCTION app.{function} FROM PUBLIC",
+                f"GRANT EXECUTE ON FUNCTION app.{function} TO {r}",
+            )
+        ),
         *reads,
         f"GRANT SELECT (seq, entry_hash), INSERT ON app.audit_logs TO {r}",
         "GRANT INSERT ON app.tasks, app.agent_runs, app.agent_jobs, app.agent_events, app.notifications, "
@@ -906,7 +929,7 @@ def downgrade() -> None:
         + ", ".join(f"app.{table}" for table in (*UNIT_TABLES, *WORKSPACE_TABLES, *reversed(EVAL_TABLES)))
         + " CASCADE"
     )
-    for function in (*GUARD_FUNCTIONS, "task_exists(uuid)"):
+    for function in (*GUARD_FUNCTIONS, *TASK_FUNCTIONS):
         op.execute(f"DROP FUNCTION IF EXISTS app.{function}")
     # The role outlives the schema objects (created by infra/postgres/roles.sh): leave it inert.
     scheduler = f'"{context.config.attributes["scheduler_role"]}"'
