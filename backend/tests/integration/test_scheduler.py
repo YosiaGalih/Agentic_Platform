@@ -342,10 +342,10 @@ async def low_stock(office: Office, count: int) -> None:
 
 
 async def morning(office: Office) -> None:
-    """Tomorrow 07:01, with the morning recommendations on since today."""
-    await office.switch_on(MORNING, at=office.now)
+    """Tomorrow 07:01, with the morning recommendations on for an hour."""
     tomorrow = office.now.astimezone(JAKARTA) + timedelta(days=1)
     set_clock(office.harness, tomorrow.replace(hour=7, minute=1))
+    await office.switch_on(MORNING, at=office.now - timedelta(hours=1))
 
 
 async def test_the_morning_notice_counts_per_unit(
