@@ -60,6 +60,6 @@ kasar. Untuk satu orang tanpa beban lain, rekomendasi turun dari 617 ms ke 285 m
 - **Yang tidak dibuktikan:** kapasitas hosting; jalur lewat proksi dan TLS; login; upload dan render video; riwayat dengan
   pembatalan, refund, produksi, dan opname; serta rantai audit yang sudah setahun panjangnya (uji mulai dengan log kosong).
 - Semua orang di skenario memakai alamat IP sendiri. Sebuah kedai di balik satu alamat berbagi batas 600 permintaan per
-  menit; sepuluh kasir memakai jauh di bawahnya.
+  menit. Sepuluh kasir pada laju uji ini (68 pesanan per menit) memakai sekitar 340; pada puncak nyata jauh lebih sedikit.
 - Dua query rekomendasi (hari yang belum ditutup, pencairan yang belum dicatat) masih membaca seluruh pesanan: sekitar 90
   ms dan 55 ms pada setahun data, dan tumbuh lurus dengan umur kedai. Perlu diperiksa lagi setelah beberapa tahun data.

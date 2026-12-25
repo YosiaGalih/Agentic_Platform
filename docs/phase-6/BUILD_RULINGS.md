@@ -7,7 +7,7 @@ di rencana; spesifikasi (`DESIGN.md`) tetap otoritasnya, dan perubahan perilaku 
 `DESIGN.md` §21, ADR-023, ADR-024, ADR-025 dan addendum ADR-011. Ruling yang kemudian direvisi tetap tercantum;
 revisinya muncul belakangan di bagian yang sama atau di bagian review.
 
-Jumlah: 125 ruling, 23 minor yang ditunda.
+Jumlah: 126 ruling, 23 minor yang ditunda.
 
 ## Ruling
 
@@ -161,6 +161,7 @@ Jumlah: 125 ruling, 23 minor yang ditunda.
 
 - the whole-branch review started on 56bb7f4 while the backend suite of 3654ed5 ran and before the full load run — both only read; later index or query changes get their own failing test — cost if wrong: such a change is reviewed by its test only.
 - the limit of the CI backend job goes from 60 to 90 minutes — the job took 53 — splitting it into parallel jobs stays the user's decision — cost if wrong: a hung job is stopped half an hour later.
+- the local stack allows 6,000 API requests a minute per address instead of 600 — the end-to-end suite comes from one address, passed 600 on the CI machine (reproduced: 592 of 620 requests served, then the page shows 'Terlalu banyak permintaan') and failed there — the server default stays 600 and a test pins both — cost if wrong: the end-to-end tests no longer notice a page that asks far too often.
 
 ### M1 review
 

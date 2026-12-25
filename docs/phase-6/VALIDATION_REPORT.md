@@ -1,7 +1,7 @@
 # Laporan Validasi — Phase 6 (Optimization & Controlled Autonomy)
 
 - **Tanggal:** 2026-12-25.
-- **Kode yang divalidasi:** branch `claude/vibrant-wozniak-5rf6hg` di atas `main` `b0801bb`; kepala kode `13254ce` (sesudahnya hanya dokumen dan batas waktu job CI).
+- **Kode yang divalidasi:** branch `claude/vibrant-wozniak-5rf6hg` di atas `main` `b0801bb`; kepala kode `13254ce` (sesudahnya hanya dokumen, pengaturan CI, dan batas permintaan stack lokal).
 - **Aturan laporan:** hanya hasil yang benar-benar dijalankan yang ditulis sebagai hasil. Yang belum dijalankan ada di §7.
   Label keyakinan: **[Pasti]** berarti ada output perintah, **[Kemungkinan Besar]** berarti inferensi kuat, **[Menebak]**
   berarti asumsi.
@@ -146,7 +146,10 @@ Semua keputusan pembangun dan minor yang ditunda: `docs/phase-6/BUILD_RULINGS.md
 
 - Draft PR [YosiaGalih/Agentic_Platform#28](https://github.com/YosiaGalih/Agentic_Platform/pull/28), belum di-merge; merge
   menunggu kata pemilik.
-- CI pada `56bb7f4`: backend, frontend, dev-idp, dan pemindai rahasia lulus **[Pasti]**. Hasil untuk kepala branch ada di PR.
+- CI pada `56bb7f4`: backend, frontend, dev-idp, dan pemindai rahasia lulus; **E2E gagal** (83 lulus) **[Pasti]**. Seluruh E2E
+  datang dari satu alamat, dan mesin CI cukup cepat untuk melewati batas 600 permintaan per menit; halaman lalu menampilkan
+  "Terlalu banyak permintaan". Direproduksi di stack lokal. Batas stack lokal dinaikkan ke 6.000; server tetap 600, dan
+  keduanya dijaga tes. Hasil untuk kepala branch ada di PR.
 - Job backend CI butuh 53 menit dari batas 60. Batasnya dinaikkan ke 90; membagi tes ke beberapa job paralel akan memotongnya
   menjadi sekitar sepertiga [Kemungkinan Besar], dan menunggu keputusan pemilik.
 

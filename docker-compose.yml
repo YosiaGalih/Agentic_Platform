@@ -200,6 +200,9 @@ services:
       # which may only PutObject into kbt-incoming and GetObject from kbt-media. It is not on the storage
       # network and never connects to storage; the endpoint is the media worker's.
       STORAGE_ENDPOINT_URL: http://storage:7070
+      # Every browser of this local stack, and the whole end-to-end suite, comes from one address. The suite
+      # makes more than 600 requests a minute on a fast machine; a server keeps that limit (app/core/config.py).
+      RATE_LIMIT_API_PER_MINUTE_PER_IP: ${RATE_LIMIT_API_PER_MINUTE_PER_IP:-6000}
       # AI spending limits. Every process that reads one gets the same value: the API shows it, the worker enforces
       # it and the scheduler counts against it (backend/tests/unit/test_compose_settings.py). The last one is the
       # daily limit of all evaluations with the real model; 0 keeps them off.

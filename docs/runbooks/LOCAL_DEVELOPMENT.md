@@ -137,7 +137,7 @@ Hal yang sama berlaku untuk migrasi terbaru sampai PR-nya di-merge; pada Phase 6
 | `make test-backend` | menyalakan container tes sekali pakai (`make test-services`): PostgreSQL `127.0.0.1:55432`, Redis `127.0.0.1:56379`, VersityGW `127.0.0.1:57070` (S3) dan `127.0.0.1:57071` (admin), clamd `127.0.0.1:53310`. Lalu pytest unit + integrasi dengan coverage cabang. Start pertama clamd bisa memakan waktu sampai 3 menit (memuat signature) |
 | `make test-idp` | tes dev IdP |
 | `make test-frontend` | Vitest |
-| `make e2e` | Playwright terhadap stack yang sedang jalan (`make up` dulu); `E2E_BASE_URL` default `http://localhost:3000`. Bila browser Playwright tidak bisa diunduh tetapi Chromium sudah terpasang: `PW_CHROMIUM_PATH=/path/chromium make e2e` |
+| `make e2e` | Playwright terhadap stack yang sedang jalan (`make up` dulu); `E2E_BASE_URL` default `http://localhost:3000`. Bila browser Playwright tidak bisa diunduh tetapi Chromium sudah terpasang: `PW_CHROMIUM_PATH=/path/chromium make e2e`. Seluruh tes datang dari satu alamat, jadi stack lokal memakai batas 6.000 permintaan per menit; server tetap 600 |
 | `make lint` / `make typecheck` | ruff + eslint / mypy strict + tsc |
 | `make scan` | bandit, pip-audit `--strict`, `npm audit --omit=dev` |
 | `make bundle-check` | build frontend dengan nilai *canary* di posisi secret server, lalu buktikan tidak ada canary di output build |
