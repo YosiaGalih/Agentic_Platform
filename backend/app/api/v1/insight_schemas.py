@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from pydantic_core import PydanticCustomError
 
+from app.api.v1.kopi_schemas import ReportSummaryOut
 from app.api.v1.schemas import RequestModel
 from app.core.text import TextRejected, clean_visible_text
 from app.domains.insights.catalog import Level
@@ -77,3 +79,86 @@ class RuleIn(RequestModel):
     enabled: bool
     threshold: Annotated[int | None, Field(ge=0, le=365)]
     version: Annotated[int, Field(ge=0)]
+
+
+# ---------------------------------------------------------------------- the month over the units
+class KopiBeforeOut(BaseModel):
+    model_config = ConfigDict(serialize_by_alias=True, validate_by_name=True)
+
+    start: date = Field(alias="from")
+    end: date = Field(alias="to")
+    net: str
+
+
+class KopiMonthOut(BaseModel):
+    """Sales of the month up to its last whole business day, against the same dates of the month before."""
+
+    model_config = ConfigDict(serialize_by_alias=True, validate_by_name=True)
+
+    business_unit_id: uuid.UUID
+    start: date = Field(alias="from")
+    end: date = Field(alias="to")
+    summary: ReportSummaryOut
+    open_days: int = Field(description="Days with sales that nobody closed yet: their figures can change.")
+    running: bool = Field(description="The first day of a month, still taking sales: compared with nothing.")
+    previous: KopiBeforeOut | None
+    change_percent: int | None = Field(description="Net sales; null without sales to compare with.")
+    caveat: str
+
+
+class MoneyMonthOut(BaseModel):
+    month: str
+    cash_in: str
+    withholding: str
+    refunds: str
+    net: str
+
+
+class ClientMonthOut(BaseModel):
+    """Money received in the month, beside the whole month before; no percentage."""
+
+    model_config = ConfigDict(serialize_by_alias=True, validate_by_name=True)
+
+    business_unit_id: uuid.UUID
+    end: date = Field(alias="to")
+    current: MoneyMonthOut
+    previous: MoneyMonthOut
+    receivables: str = Field(description="Unpaid on receivables_as_of, whatever the month.")
+    receivables_as_of: date
+
+
+class RoyaltyMonthOut(BaseModel):
+    currency: str
+    gross: str | None
+    withholding: str | None
+    net: str | None
+    units: int
+
+
+class StockMonthOut(BaseModel):
+    """Posted royalties of the month per currency, beside the whole month before; no percentage."""
+
+    business_unit_id: uuid.UUID
+    current: list[RoyaltyMonthOut]
+    previous: list[RoyaltyMonthOut]
+    previous_month: str
+    last_posted_at: datetime | None = Field(description="Royalties later than this are not in yet.")
+
+
+class AiMonthOut(BaseModel):
+    runs_usd: Decimal
+    evals_usd: Decimal
+    drafts_days: int = Field(description="The drafts are those of this many days until now.")
+    drafts_rated: int
+    drafts_used: int
+    drafts_used_percent: int | None = Field(description="Of the rated ones; null while none is.")
+
+
+class OverviewOut(BaseModel):
+    """Three units side by side. They count different things, so there is no total."""
+
+    month: str
+    kopi: KopiMonthOut | None = Field(description="Null when the unit is off or its month has not begun.")
+    clients: ClientMonthOut | None
+    stock: StockMonthOut | None
+    ai: AiMonthOut

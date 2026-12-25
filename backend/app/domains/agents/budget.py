@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 
 from sqlalchemy import text
@@ -65,6 +65,22 @@ async def eval_day_spend(session: AsyncSession, *, now: datetime, offset_minutes
         await session.execute(text("SELECT app.eval_usage_total(:start, :end)"), {"start": start, "end": end})
     ).scalar_one()
     return Decimal(value)
+
+
+async def month_spend(session: AsyncSession, month: date, *, offset_minutes: int) -> tuple[Decimal, Decimal]:
+    """What runs and what evaluations spent in a calendar month of the budget's fixed offset."""
+    following = date(month.year + month.month // 12, month.month % 12 + 1, 1)
+    zone = timezone(timedelta(minutes=offset_minutes))
+    span = {
+        "start": datetime.combine(month.replace(day=1), time(), zone),
+        "end": datetime.combine(following, time(), zone),
+    }
+    row = (
+        await session.execute(
+            text("SELECT app.model_usage_total(:start, :end), app.eval_usage_total(:start, :end)"), span
+        )
+    ).one()
+    return Decimal(row[0]), Decimal(row[1])
 
 
 async def run_spend(session: AsyncSession, run_id: uuid.UUID) -> Decimal:

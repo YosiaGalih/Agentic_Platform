@@ -1,23 +1,125 @@
-"""The Owner's recommendations over the three units: list, snooze or dismiss, and the rule settings."""
+"""The Owner's month over the three units, and the recommendations: list, snooze or dismiss, rule settings."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from datetime import date
+from typing import Annotated
+
+from fastapi import APIRouter, Query
 
 from app.api.deps import PrincipalDep, ServicesDep, UowDep
 from app.api.v1.insight_schemas import (
+    AiMonthOut,
+    ClientMonthOut,
     DismissedOut,
     DismissIn,
+    KopiBeforeOut,
+    KopiMonthOut,
+    MoneyMonthOut,
+    OverviewOut,
     RecommendationListOut,
     RecommendationOut,
+    RoyaltyMonthOut,
     RuleIn,
     RuleListOut,
     RuleOut,
+    StockMonthOut,
 )
+from app.api.v1.kopi_reports import report_summary
+from app.domains.clients.pricing import rupiah_text
+from app.domains.clients.reports import CashFlowRow
 from app.domains.insights.catalog import RULES
+from app.domains.insights.overview import AiMonth, ClientMonth, KopiMonth, StockMonth
 from app.domains.insights.service import RuleView
+from app.domains.stock.reports import ReportRow
 
 router = APIRouter(prefix="/insights", tags=["insights"])
+
+_MONTH = r"^20[0-9]{2}-(0[1-9]|1[0-2])$"  # a month of the years 2000-2099, as YYYY-MM
+
+
+def _kopi(column: KopiMonth) -> KopiMonthOut:
+    before = column.previous
+    return KopiMonthOut(
+        business_unit_id=column.business_unit_id,
+        start=column.start,
+        end=column.end,
+        summary=report_summary(column.summary),
+        open_days=column.open_days,
+        running=column.running,
+        previous=None
+        if before is None
+        else KopiBeforeOut(start=before.start, end=before.end, net=rupiah_text(before.net)),
+        change_percent=column.change_percent,
+        caveat=column.caveat,
+    )
+
+
+def _money(row: CashFlowRow) -> MoneyMonthOut:
+    return MoneyMonthOut(
+        month=row.month, cash_in=row.cash_in, withholding=row.withholding, refunds=row.refunds, net=row.net
+    )
+
+
+def _clients(column: ClientMonth) -> ClientMonthOut:
+    return ClientMonthOut(
+        business_unit_id=column.business_unit_id,
+        end=column.end,
+        current=_money(column.current),
+        previous=_money(column.previous),
+        receivables=column.receivables,
+        receivables_as_of=column.receivables_as_of,
+    )
+
+
+def _royalties(rows: list[ReportRow]) -> list[RoyaltyMonthOut]:
+    return [
+        RoyaltyMonthOut(
+            currency=row.currency, gross=row.gross, withholding=row.withholding, net=row.net, units=row.units
+        )
+        for row in rows
+    ]
+
+
+def _stock(column: StockMonth) -> StockMonthOut:
+    return StockMonthOut(
+        business_unit_id=column.business_unit_id,
+        current=_royalties(column.current),
+        previous=_royalties(column.previous),
+        previous_month=f"{column.previous_month:%Y-%m}",
+        last_posted_at=column.last_posted_at,
+    )
+
+
+def _ai(column: AiMonth) -> AiMonthOut:
+    return AiMonthOut(
+        runs_usd=column.runs_usd,
+        evals_usd=column.evals_usd,
+        drafts_days=column.drafts.days,
+        drafts_rated=column.drafts.rated,
+        drafts_used=column.drafts.used,
+        drafts_used_percent=column.drafts.used_percent,
+    )
+
+
+@router.get("/overview", response_model=OverviewOut)
+async def overview(
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+    month: Annotated[str | None, Query(pattern=_MONTH, min_length=7, max_length=7)] = None,
+) -> OverviewOut:
+    """One month (YYYY-MM, the running one by default) of the three units side by side, every figure from the
+    unit's own report. 400 ``month`` ``in_future`` for a month that has not begun."""
+    first = None if month is None else date(int(month[:4]), int(month[5:]), 1)
+    found = await services.insights_overview.month(uow, principal, first)
+    return OverviewOut(
+        month=f"{found.month:%Y-%m}",
+        kopi=None if found.kopi is None else _kopi(found.kopi),
+        clients=None if found.clients is None else _clients(found.clients),
+        stock=None if found.stock is None else _stock(found.stock),
+        ai=_ai(found.ai),
+    )
 
 
 @router.get("/recommendations", response_model=RecommendationListOut)

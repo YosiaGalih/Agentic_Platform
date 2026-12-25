@@ -21,7 +21,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -50,6 +50,8 @@ ROWS_LIMIT = 200
 FINAL = "final"
 PROVISIONAL = "provisional"
 METHODS = ("TUNAI", "QRIS", "TRANSFER", "MARKETPLACE")
+AVERAGE_DAYS = 7
+AVERAGE_NEEDS = 3  # days with orders; fewer say too little about a usual day
 
 
 # ---------------------------------------------------------------------- views
@@ -181,8 +183,23 @@ class DailyReport:
     waste: tuple[StockUse, ...]
     adjustments: tuple[StockUse, ...]
     current_stock: CurrentStock
+    average_net: Decimal | None = None  # a day's net sales over the days with orders of the week before
+    is_today: bool = True  # the unit's current business date
     truncated: tuple[str, ...] = ()  # the lists above cut at ROWS_LIMIT rows, by field name
     caveat: str = CAVEAT
+
+
+@dataclass(frozen=True, slots=True)
+class SalesDay:
+    """The unit's current business date, and whether it was closed already."""
+
+    today: date
+    closed: bool
+
+    @property
+    def last_whole(self) -> date:
+        """The last business date that takes no more sales."""
+        return self.today if self.closed else self.today - timedelta(days=1)
 
 
 @dataclass(frozen=True, slots=True)
@@ -214,6 +231,19 @@ _SUMMARY = text(
     FROM app.kopi_orders o
     WHERE o.business_unit_id = :unit AND o.business_date BETWEEN :start AND :end
       AND o.status IN ('DIKONFIRMASI', 'SELESAI')
+    """
+)
+
+_AVERAGE_NET = text(
+    """
+    SELECT avg(net) FROM (
+        SELECT sum(o.total) AS net
+        FROM app.kopi_orders o
+        WHERE o.business_unit_id = :unit AND o.business_date BETWEEN :start AND :end
+          AND o.status IN ('DIKONFIRMASI', 'SELESAI')
+        GROUP BY o.business_date
+    ) sales_days
+    HAVING count(*) >= :needed
     """
 )
 
@@ -407,6 +437,22 @@ async def _summary(session: AsyncSession, unit: uuid.UUID, start: date, end: dat
     return Summary(order_count=int(row.order_count), figures=_figures(row))
 
 
+async def _average_net(session: AsyncSession, unit: uuid.UUID, day: date) -> Decimal | None:
+    span = _span(unit, day - timedelta(days=AVERAGE_DAYS), day - timedelta(days=1))
+    average = (await session.execute(_AVERAGE_NET, span | {"needed": AVERAGE_NEEDS})).scalar_one_or_none()
+    return None if average is None else Decimal(average)
+
+
+async def _close_of(session: AsyncSession, unit: uuid.UUID, day: date) -> KopiDayClose | None:
+    return (
+        await session.execute(
+            select(KopiDayClose).where(
+                KopiDayClose.business_unit_id == unit, KopiDayClose.business_date == day
+            )
+        )
+    ).scalar_one_or_none()
+
+
 async def _by_product(
     session: AsyncSession, unit: uuid.UUID, start: date, end: date
 ) -> tuple[ProductSales, ...]:
@@ -536,6 +582,13 @@ class ReportService:
         await require_kopi_unit(uow.session, unit)
         return await current_business_date(uow.session, unit, self._clock)
 
+    async def sales_day(
+        self, uow: UnitOfWork, principal: Principal, *, business_unit_id: uuid.UUID
+    ) -> SalesDay:
+        today = await self._readable(uow, principal, business_unit_id, "kopi.report.period")
+        close = await _close_of(uow.session, business_unit_id, today)
+        return SalesDay(today, closed=close is not None)
+
     async def daily(
         self, uow: UnitOfWork, principal: Principal, *, business_unit_id: uuid.UUID, business_date: date
     ) -> DailyReport:
@@ -546,13 +599,7 @@ class ReportService:
         if day > today:
             raise _in_future("business_date")
         session = uow.session
-        close = (
-            await session.execute(
-                select(KopiDayClose).where(
-                    KopiDayClose.business_unit_id == unit, KopiDayClose.business_date == day
-                )
-            )
-        ).scalar_one_or_none()
+        close = await _close_of(session, unit, day)
         cut: list[str] = []
 
         async def rows(name: str, query: Any) -> Sequence[Any]:
@@ -613,6 +660,8 @@ class ReportService:
             waste=tuple(_use(row, row.source) for row in waste),
             adjustments=tuple(_use(row, None) for row in adjustments),
             current_stock=stock,
+            average_net=await _average_net(session, unit, day),
+            is_today=day == today,
             truncated=tuple(cut),
         )
 

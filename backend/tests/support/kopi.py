@@ -537,3 +537,16 @@ async def order_moves(admin_db: asyncpg.Connection, order_id: str, source_type: 
             source_type,
         )
     )
+
+
+async def pay(http: httpx.AsyncClient, order: dict[str, Any], method: str, amount: str, tag: str) -> None:
+    body: dict[str, Any] = {"method": method, "amount": amount}
+    if method in ("QRIS", "TRANSFER"):
+        body["reference"] = f"REF-{tag}"
+    response = await http.post(f"{ORDERS}/{order['id']}/payments", json=body, headers=key(f"bayar-{tag}"))
+    assert response.status_code == 201, response.text
+
+
+async def fulfil(http: httpx.AsyncClient, order: dict[str, Any], **body: Any) -> None:
+    response = await http.post(f"{ORDERS}/{order['id']}/fulfil", json={"pay_later": False} | body)
+    assert response.status_code == 200, response.text

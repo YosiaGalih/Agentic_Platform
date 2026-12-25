@@ -35,6 +35,7 @@ from app.api.v1.kopi_schemas import (
     ReportWasteOut,
 )
 from app.domains.clients.pricing import rupiah_text
+from app.domains.kopi.daily_text import daily_text
 from app.domains.kopi.quantities import quantity_text, value_text
 from app.domains.kopi.reports import Figures, StockLevel, Summary
 
@@ -57,7 +58,7 @@ def _figures(figures: Figures) -> dict[str, str]:
     }
 
 
-def _summary(summary: Summary) -> ReportSummaryOut:
+def report_summary(summary: Summary) -> ReportSummaryOut:
     return ReportSummaryOut(order_count=summary.order_count, **_figures(summary.figures))
 
 
@@ -92,7 +93,8 @@ async def daily_report(
         business_unit_id=report.business_unit_id,
         business_date=report.business_date,
         status=report.status,
-        summary=_summary(report.summary),
+        summary_text=daily_text(report),
+        summary=report_summary(report.summary),
         by_product=[
             ReportProductOut(
                 product_code=row.product_code,
@@ -202,7 +204,7 @@ async def period_report(
         business_unit_id=report.business_unit_id,
         start=report.start,
         end=report.end,
-        summary=_summary(report.summary),
+        summary=report_summary(report.summary),
         by_day=[
             ReportDayOut(
                 business_date=row.business_date,
