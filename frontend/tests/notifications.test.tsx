@@ -83,6 +83,22 @@ describe('Notifications', () => {
     expect(rows[1]).toHaveTextContent('Tautan luar');
   });
 
+  it('names what an automation did in words, not by its code', async () => {
+    renderNotifications(
+      (['AUTOMATION_RESULT', 'AUTOMATION_SUSPENDED', 'INSIGHTS_DAILY', 'BUDGET_WARNING'] as const).map((kind, index) =>
+        notification({ id: `1212121${index}-1212-4212-8212-121212121212`, kind, title: 'Judul', body: 'Isi', link_path: '/agents/automations' }),
+      ),
+    );
+
+    const rows = await screen.findAllByTestId('notification-row');
+    expect(rows[0]).toHaveTextContent('Hasil otomatisasi');
+    // The reminder that a consent runs out comes under the same kind as a suspension.
+    expect(rows[1]).toHaveTextContent('Otomatisasi perlu dilihat');
+    expect(rows[2]).toHaveTextContent('Rekomendasi pagi');
+    expect(rows[3]).toHaveTextContent('Budget AI');
+    expect(rows.map((row) => row.textContent).join()).not.toMatch(/AUTOMATION_|INSIGHTS_|BUDGET_/);
+  });
+
   it('marks one notification and then all of them as read', async () => {
     const { calls } = renderNotifications([notification({})]);
 

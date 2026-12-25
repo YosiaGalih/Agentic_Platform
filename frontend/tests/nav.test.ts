@@ -175,6 +175,13 @@ describe('navigationFor', () => {
     expect(agents(makeMe({ global_permissions: [], business_units: [unit(BU.stock, [...reader, 'agent_evals.read'])] }))).toEqual([]);
   });
 
+  it('shows Otomatisasi under agents to those who may see automations', () => {
+    const agents = (me: Me) => (navigationFor(me).find((module) => module.key === 'agents')?.children ?? []).map((child) => child.href);
+    const units = [unit(BU.stock, ['agents.read'])];
+    expect(agents(makeMe({ global_permissions: ['automations.read'], business_units: units }))).toEqual(['/agents/automations']);
+    expect(agents(makeMe({ global_permissions: ['automations.stop'], business_units: units }))).toEqual([]);
+  });
+
   it('links the Stock module only for holders of stock.read or stock.royalties.read in a STOCK_VIDEO unit', () => {
     const stock = (me: Me | null) => {
       const entry = navigationFor(me).find((module) => module.key === 'stock');

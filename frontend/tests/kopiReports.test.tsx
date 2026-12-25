@@ -71,6 +71,21 @@ afterEach(() => {
 });
 
 describe('KopiReports — daily', () => {
+  it('opens on the day a notice links to, and on today for an address that is no date', async () => {
+    const past = `${KOPI}/reports/daily/2026-12-24`;
+    const linked = renderWith(finance, <KopiReports initialDay="2026-12-24" />, {
+      [`GET ${past}`]: () => jsonResponse(dailyReportFixture({ business_date: '2026-12-24', status: 'final' })),
+    });
+    expect(await screen.findByRole('heading', { name: 'Laporan harian 2026-12-24' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Tanggal')).toHaveValue('2026-12-24');
+    expect(callsOf(linked, 'GET', DAILY)).toHaveLength(0);
+  });
+
+  it.each(['2026-13-40', '../../audit', '2026-02-30'])('ignores the address %s', async (address) => {
+    renderWith(finance, <KopiReports initialDay={address} />, { [`GET ${DAILY}`]: () => jsonResponse(dailyReportFixture()) });
+    expect(await screen.findByRole('heading', { name: `Laporan harian ${TODAY}` })).toBeInTheDocument();
+  });
+
   it('shows the day in sentences and copies them as they are', async () => {
     const user = userEvent.setup();
     const copied = vi.spyOn(navigator.clipboard, 'writeText');

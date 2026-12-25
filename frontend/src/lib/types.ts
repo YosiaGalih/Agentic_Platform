@@ -2853,6 +2853,65 @@ export interface AgentEvalSuites {
   items: AgentEvalSuite[];
 }
 
+// ---------------------------------------------------------------------- Phase 6: automations
+export type AutomationStage = 'OFF' | 'TRIAL' | 'ACTIVE' | 'SUSPENDED';
+/** WAITING: could not fire yet; SKIPPED: its window closed while it waited; MISSED: no scheduler was there. */
+export type FiringStatus = 'WAITING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'SKIPPED' | 'MISSED';
+
+export interface AutomationFiring {
+  id: string;
+  /** The date it is about, or an ISO week as `2026-W53`. */
+  period_key: string;
+  stage: AutomationStage;
+  status: FiringStatus;
+  reason_code: string | null;
+  task_id: string | null;
+  run_id: string | null;
+  recommendation_count: number | null;
+  cost_usd: string | null;
+  created_at: string;
+  finished_at: string | null;
+}
+
+/** What a trial has shown against what activation needs; `missing` says the difference in words. */
+export interface AutomationEvidence {
+  needed: number;
+  done: number;
+  used: number | null;
+  needed_percent: number | null;
+  enough: boolean;
+  missing: string[];
+}
+
+export interface Automation {
+  key: string;
+  name: string;
+  unit_code: string;
+  uses_ai: boolean;
+  daily_cost_usd: string | null;
+  stage: AutomationStage;
+  stage_before_suspension: AutomationStage | null;
+  suspension_reason: string | null;
+  /** 0 while nobody ever switched it on; every command names the version it saw. */
+  version: number;
+  activated_by: { id: string; display_name: string } | null;
+  enabled_since: string | null;
+  valid_until: string | null;
+  /** Null while it is not live, and for one that waits for a business day to close. */
+  next_at: string | null;
+  evidence: AutomationEvidence | null;
+  /** By the model that answers now; null without AI. */
+  evaluation_passed: boolean | null;
+  spent_today_usd: string | null;
+  latest: AutomationFiring[];
+}
+
+export interface AutomationList {
+  items: Automation[];
+  engine: AgentEngine | null;
+  scheduler: { alive: boolean; last_seen_at: string | null };
+}
+
 // ---------------------------------------------------------------------- Phase 6: the Owner's overview
 export type RecommendationLevel = 'PENTING' | 'PERIKSA' | 'IDE';
 

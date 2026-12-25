@@ -5,7 +5,7 @@ import { useId, useState } from 'react';
 import { PERMISSIONS } from '@/lib/permissions';
 
 import { cx, Forbidden, labelClass, inputClass, LoadingState, PageHeader } from '../ui';
-import { shiftDate, useCurrentBusinessDate } from './businessDate';
+import { isCalendarDate, shiftDate, useCurrentBusinessDate } from './businessDate';
 import { DailyReport } from './DailyReport';
 import { KopiUnitSelect, useKopiUnit } from './KopiUnit';
 import { PeriodReport } from './PeriodReport';
@@ -23,12 +23,15 @@ function DateInput({ id, label, value, onChange }: { id: string; label: string; 
   );
 }
 
-/** Laporan KOPI BUKA TUTUP: the daily report of a business date and the report of a period, with its CSV. */
-export function KopiReports() {
+/**
+ * Laporan KOPI BUKA TUTUP: the daily report of a business date and the report of a period, with its CSV. `initialDay` is
+ * the date of the address; anything that is no date is ignored.
+ */
+export function KopiReports({ initialDay = '' }: { initialDay?: string }) {
   const { units, unitId, setUnitId } = useKopiUnit(PERMISSIONS.kopiReportsRead);
   const today = useCurrentBusinessDate(unitId);
   const [view, setView] = useState<View>('daily');
-  const [day, setDay] = useState('');
+  const [day, setDay] = useState(() => (isCalendarDate(initialDay) ? initialDay : ''));
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
   const ids = { unit: useId(), day: useId(), start: useId(), end: useId() };

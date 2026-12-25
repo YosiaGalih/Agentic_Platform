@@ -5,13 +5,14 @@ import { useState, type FormEvent } from 'react';
 import { api, describeApiError, fieldErrorsByName } from '@/lib/api';
 import { formatCount, formatUsd, riskLabel, riskTone, toolLabel } from '@/lib/agentFormat';
 import { useBusinessUnit } from '@/lib/businessUnit';
+import { isMoreUsd } from '@/lib/evalFormat';
 import { fieldErrorText } from '@/lib/fieldErrors';
 import { formatDateTime } from '@/lib/format';
 import { useApiResource } from '@/lib/hooks';
 import { PERMISSIONS } from '@/lib/permissions';
 import { visibleText } from '@/lib/safeText';
 import { useSession } from '@/lib/session';
-import type { AgentControls, AgentInfo, AgentUsage } from '@/lib/types';
+import type { AgentControls, AgentEvalSuites, AgentInfo, AgentUsage } from '@/lib/types';
 
 import {
   buttonClass,
@@ -235,7 +236,25 @@ function AgentCard({ agent, canManage, onChanged }: { agent: AgentInfo; canManag
   );
 }
 
-function UsagePanel() {
+/** Evaluations are paid from a limit of their own, so what they spent is never part of the figures of the runs. */
+function EvalSpend() {
+  const suites = useApiResource<AgentEvalSuites>('/api/v1/agent-evals/suites', undefined, { keepPreviousData: true });
+  if (suites.error) {
+    return <ErrorBanner message={describeApiError(suites.error)} />;
+  }
+  if (!suites.data) {
+    return null;
+  }
+  return (
+    <p className="text-xs text-slate-400" data-testid="eval-spend">
+      {isMoreUsd(suites.data.daily_budget_usd, '0') || isMoreUsd(suites.data.spent_today_usd, '0')
+        ? `Evaluasi AI punya batas sendiri dan tidak termasuk angka di atas: hari ini ${formatUsd(suites.data.spent_today_usd)} dari ${formatUsd(suites.data.daily_budget_usd)}.`
+        : 'Evaluasi dengan model asli sedang dimatikan, jadi tidak ada biaya evaluasi.'}
+    </p>
+  );
+}
+
+function UsagePanel({ withEvals }: { withEvals: boolean }) {
   const usage = useApiResource<AgentUsage>('/api/v1/agent-usage', undefined, { keepPreviousData: true });
   return (
     <Panel
@@ -290,6 +309,7 @@ function UsagePanel() {
               ))}
             </ul>
           ) : null}
+          {withEvals ? <EvalSpend /> : null}
         </div>
       )}
     </Panel>
@@ -325,7 +345,7 @@ export function AgentsView() {
       />
       <div className="grid gap-4 xl:grid-cols-2">
         <KillSwitchPanel canManage={canManage} />
-        {canReadUsage ? <UsagePanel /> : null}
+        {canReadUsage ? <UsagePanel withEvals={hasGlobal(PERMISSIONS.agentEvalsRead)} /> : null}
       </div>
       {agents.loading && !agents.data ? (
         <LoadingState label="Memuat agent…" />

@@ -77,6 +77,9 @@ export const PERMISSIONS = {
   // Phase 6: controlled autonomy.
   agentEvalsRead: 'agent_evals.read',
   agentEvalsRun: 'agent_evals.run',
+  automationsRead: 'automations.read',
+  automationsActivate: 'automations.activate',
+  automationsStop: 'automations.stop',
   insightsRead: 'insights.read',
   insightsManage: 'insights.manage',
 } as const;
