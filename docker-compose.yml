@@ -263,6 +263,44 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  scheduler:
+    <<: *hardening
+    image: kbt-api:dev
+    pull_policy: never
+    init: true
+    command: ["python", "-m", "app.scheduler"]
+    environment:
+      APP_ENV: local
+      LOG_LEVEL: INFO
+      LOG_JSON: "true"
+      KBT_SECRETS_DIR: /run/secrets
+      SCHEDULER_HEARTBEAT_FILE: /tmp/scheduler-heartbeat
+    # The database and the audit key only. It connects as kbt_scheduler, which makes tasks, runs and notices of
+    # automations and changes nothing else, and it does not start with a model key or a provider setting.
+    secrets:
+      - source: scheduler_database_url
+        target: database_url
+      - audit_hmac_keys
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    networks: [data]
+    healthcheck:
+      # The file is rewritten after every round (30 seconds apart); a stale file means a stuck loop.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/scheduler-heartbeat') < 120 else 1)"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    stop_grace_period: 30s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
   storage:
     <<: *hardening
     build:

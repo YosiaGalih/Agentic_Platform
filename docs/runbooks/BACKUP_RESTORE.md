@@ -59,7 +59,7 @@ waktu dump.
 
 ```bash
 make backup                                   # jaring pengaman: kondisi sekarang
-docker compose stop edge web api              # hentikan semua penulis
+docker compose stop edge web api worker media-worker scheduler   # hentikan semua penulis
 docker compose exec -T postgres sh -ec 'PGPASSWORD="$(cat /run/secrets/postgres_password)" exec psql --host=127.0.0.1 --username=postgres --dbname=postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE kbt WITH (FORCE)"'
 docker compose exec -T postgres sh -ec 'PGPASSWORD="$(cat /run/secrets/postgres_password)" exec pg_restore --host=127.0.0.1 --username=postgres --dbname=postgres --create --exit-on-error' < backups/kbt-<UTC>.dump
 ```
@@ -71,7 +71,7 @@ sebelum aplikasi dinyalakan:
 docker compose exec -T postgres sh -ec 'PGPASSWORD="$(cat /run/secrets/postgres_password)" exec psql --host=127.0.0.1 --username=postgres --dbname=kbt -v ON_ERROR_STOP=1' <<'SQL'
 UPDATE app.user_sessions SET revoked_at = now(), revoke_reason = 'ADMIN_REVOKED' WHERE revoked_at IS NULL;
 SQL
-docker compose up -d --no-build --force-recreate --wait migrate api web edge   # migrate menjalankan audit-verify
+docker compose up -d --no-build --force-recreate --wait migrate api worker media-worker scheduler web edge   # migrate menjalankan audit-verify
 ```
 
 Pencabutan massal ini dilakukan lewat SQL superuser, jadi **tidak tercatat di audit log**. Catat waktu, pelaku,
@@ -180,12 +180,11 @@ Hasil 2026-12-13:
 ### 7.3 Restore in-place (lokal) — tervalidasi
 
 Dipakai bila isi bucket lokal rusak atau hilang. **Destruktif** bagi objek yang disimpan setelah arsip dibuat.
-Bila database juga di-restore, jalankan §4 dulu, dengan `worker` dan `media-worker` ikut dihentikan, lalu
-langkah ini. Dump dan arsip harus berasal dari pasangan backup yang sama (§7.1).
+Bila database juga di-restore, jalankan §4 dulu, lalu langkah ini. Dump dan arsip harus berasal dari pasangan backup yang sama (§7.1).
 
 ```bash
 make backup-storage   # jaring pengaman: kondisi sekarang (gagal bila buckets/ sudah tidak ada)
-docker compose stop edge web api worker media-worker storage
+docker compose stop edge web api worker media-worker scheduler storage
 docker run --rm --network none --read-only --user 0 --cap-drop ALL \
   --cap-add DAC_OVERRIDE --cap-add CHOWN --cap-add FOWNER --security-opt no-new-privileges \
   --mount type=volume,source=kbt-office_storagedata,target=/data \

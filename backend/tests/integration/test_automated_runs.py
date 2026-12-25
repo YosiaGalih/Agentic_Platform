@@ -19,7 +19,15 @@ from app.domains.agents.providers.base import PlanRequest, PlanResponse
 
 from tests.conftest import Harness, SeededUser, SeedUser
 from tests.support.agents import FakeProvider, create_task, drain, make_worker, plan, record_spend, start_run
-from tests.support.automations import IDEAS, MORNING, automated_run, finished_eval, live_automation, seed_run
+from tests.support.automations import (
+    IDEAS,
+    MORNING,
+    STOP,
+    automated_run,
+    finished_eval,
+    live_automation,
+    seed_run,
+)
 from tests.support.evals import owner_client
 from tests.support.stock import AGENT_IDEA
 
@@ -208,13 +216,6 @@ async def test_revoked_permission_stops_the_automated_run_in_the_worker(
     run = await _run(admin_db, run_id)
     assert (run["status"], run["failure_code"]) == ("FAILED", "REQUESTER_NOT_AUTHORIZED")
     assert provider.requests == []
-
-
-STOP = (
-    "UPDATE app.automations SET stage = 'OFF', activated_by = NULL, step_up_at = NULL, enabled_since = NULL, "
-    "evidence_since = NULL, valid_until = NULL, eval_score_id = NULL, updated_at = now(), "
-    "version = version + 1"
-)
 
 
 async def test_a_stopped_automation_does_not_call_the_model_for_a_run_already_queued(

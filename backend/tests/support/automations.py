@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import itertools
 import uuid
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import asyncpg
 import httpx
-from app.core.config import to_asyncpg_url
+from app.core.config import SchedulerSettings, to_asyncpg_url
 from app.domains.agents.engine import Engine
 from app.domains.agents.evals.cases import EvalConfig
 from app.domains.agents.evals.fingerprint import eval_fingerprint
@@ -23,6 +24,7 @@ from app.domains.agents.states import RunMode
 from app.domains.audit.service import ActorType, AuditWriter
 from app.domains.audit.unit_of_work import UnitOfWork
 from app.domains.automations.registry import AUTOMATIONS, IDEAS_TASK_TEXT, IDEAS_TASK_TITLE, automation_block
+from app.domains.automations.scheduler import Scheduler, SchedulerContext
 from app.domains.identity.sessions import active_actor
 from app.domains.stock.drafts import stock_context
 from app.infrastructure.db import Database, RlsContext
@@ -35,6 +37,13 @@ IDEAS = "stock_weekly_ideas"
 SUMMARY = "kopi_daily_summary"
 MORNING = "morning_recommendations"
 _periods = itertools.count(1)
+
+# What the stop button writes, for a test without a browser.
+STOP = (
+    "UPDATE app.automations SET stage = 'OFF', activated_by = NULL, step_up_at = NULL, enabled_since = NULL, "
+    "evidence_since = NULL, valid_until = NULL, eval_score_id = NULL, updated_at = now(), "
+    "version = version + 1"
+)
 
 
 async def insert(admin_db: asyncpg.Connection, table: str, **values: Any) -> None:
@@ -365,3 +374,87 @@ async def command(
     if version is None:
         version = (await automation(client, key))["version"]
     return await client.post(f"/api/v1/automations/{key}/{name}", json={"version": version})
+
+
+def make_scheduler(
+    harness: Harness, *, scheduler_id: str = "test-scheduler-1", **overrides: Any
+) -> Scheduler:
+    """A scheduler connected as its own database role, on the harness clock."""
+    api = harness.settings
+    values: dict[str, Any] = {
+        "app_env": "test",
+        "database_url": harness.database.scheduler_url,
+        "audit_hmac_keys": api.audit_hmac_keys.get_secret_value(),
+        "scheduler_id": scheduler_id,
+        "agent_daily_budget_usd": api.agent_daily_budget_usd,
+        "agent_job_max_attempts": api.agent_job_max_attempts,
+    }
+    settings = SchedulerSettings(**(values | overrides))
+    database = scheduler_database(harness)
+    return Scheduler(
+        SchedulerContext(
+            database=database,
+            audit=AuditWriter(database, settings.audit_keyring, harness.clock),
+            clock=harness.clock,
+            settings=settings,
+            scheduler_id=scheduler_id,
+        )
+    )
+
+
+def set_clock(harness: Harness, when: datetime) -> None:
+    harness.clock.offset += when - harness.clock.now()
+
+
+async def close_day(
+    admin_db: asyncpg.Connection, unit: uuid.UUID, day: date, *, by: uuid.UUID, at: datetime
+) -> uuid.UUID:
+    """A business date of the coffee shop that was closed at ``at``."""
+    close_id = uuid.uuid4()
+    zero = Decimal(0)
+    await insert(
+        admin_db,
+        "kopi_day_closes",
+        id=close_id,
+        business_unit_id=unit,
+        business_date=day,
+        expected_cash=Decimal(7310042),
+        expected_qris=zero,
+        expected_transfer=zero,
+        counted_cash=Decimal(7310042),
+        counted_qris=zero,
+        counted_transfer=zero,
+        currency_code="IDR",
+        closed_by=by,
+        closed_at=at,
+        step_up_at=at,
+        closed_by_recorder=False,
+        idempotency_key=f"tutup-{day}",
+        request_fingerprint=HASH,
+    )
+    return close_id
+
+
+async def firings_of(admin_db: asyncpg.Connection, key: str) -> list[asyncpg.Record]:
+    return list(
+        await admin_db.fetch(
+            "SELECT * FROM app.automation_firings WHERE automation_key = $1 ORDER BY period_key", key
+        )
+    )
+
+
+async def stage_of(admin_db: asyncpg.Connection, key: str) -> tuple[str, str | None, int]:
+    """Stage, reason of a suspension, failures in a row."""
+    row = await admin_db.fetchrow("SELECT * FROM app.automations WHERE key = $1", key)
+    return (row["stage"], row["suspension_reason"], row["consecutive_failures"])
+
+
+async def notices(admin_db: asyncpg.Connection, kind: str) -> list[asyncpg.Record]:
+    return list(
+        await admin_db.fetch("SELECT * FROM app.notifications WHERE kind = $1 ORDER BY created_at, id", kind)
+    )
+
+
+async def told(admin_db: asyncpg.Connection, kind: str) -> list[uuid.UUID]:
+    """Who got a notice of ``kind``, once per notice, sorted."""
+    return sorted((row["recipient_user_id"] for row in await notices(admin_db, kind)), key=str)

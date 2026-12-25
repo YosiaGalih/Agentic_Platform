@@ -146,7 +146,9 @@ async def finish_run(
     )
     kind, title = _NOTICE[status]
     self_cancel = status is RunStatus.CANCELLED and actor.user_id == run.requested_by
-    if notify_requester and not self_cancel:
+    # What an automation made is told by the scheduler, to everyone it concerns; a failure is told here.
+    told_elsewhere = status is RunStatus.COMPLETED and run.automation_firing_id is not None
+    if notify_requester and not self_cancel and not told_elsewhere:
         body = (
             run.result_summary
             if status is RunStatus.COMPLETED

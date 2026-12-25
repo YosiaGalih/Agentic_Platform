@@ -7,6 +7,8 @@ guarantees that a business change is never committed without its audit entry (fa
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,6 +27,17 @@ class UnitOfWork:
     async def record_independent(self, event: AuditEvent) -> None:
         """Append ``event`` now, in its own transaction: a refusal whose request transaction rolls back."""
         await self._writer.record_independent(event)
+
+    @asynccontextmanager
+    async def savepoint(self) -> AsyncIterator[None]:
+        """Work that may be undone without the rest of the transaction; its audit events go with it."""
+        kept = len(self._pending)
+        try:
+            async with self.session.begin_nested():
+                yield
+        except BaseException:
+            del self._pending[kept:]
+            raise
 
     async def commit(self) -> list[uuid.UUID]:
         ids = [await self._writer.record_in(self.session, event) for event in self._pending]

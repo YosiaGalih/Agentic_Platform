@@ -403,6 +403,28 @@ class WorkerSettings(BaseAppSettings):
         return self
 
 
+class SchedulerSettings(BaseAppSettings):
+    """The scheduler of automations: the database and the audit key. It never talks to a model, so it does not
+    start where someone gave it a key or a provider."""
+
+    scheduler_id: str | None = None
+    scheduler_heartbeat_file: str | None = None
+    agent_provider: str | None = None
+    anthropic_api_key: SecretStr | None = None
+
+    def problems(self) -> list[str]:
+        problems = self._common_problems()
+        if self.anthropic_api_key is not None:
+            problems.append("ANTHROPIC_API_KEY belongs to the agent worker; the scheduler must not have it")
+        if self.agent_provider is not None:
+            problems.append("AGENT_PROVIDER belongs to the agent worker; the scheduler calls no model")
+        return problems
+
+    def ensure_valid(self) -> SchedulerSettings:
+        super().ensure_valid()
+        return self
+
+
 class MediaWorkerSettings(BaseAppSettings):
     """Media worker (dispatcher) settings: storage, clamd and the sandbox spool. No model key, no Redis."""
 
@@ -568,6 +590,12 @@ def load_worker_settings(**overrides: Any) -> WorkerSettings:
     """Load agent-worker settings (environment + ``KBT_SECRETS_DIR``)."""
     secrets_dir = os.environ.get("KBT_SECRETS_DIR") or None
     return WorkerSettings(_secrets_dir=secrets_dir, **overrides)
+
+
+def load_scheduler_settings(**overrides: Any) -> SchedulerSettings:
+    """Load scheduler settings (environment + ``KBT_SECRETS_DIR``)."""
+    secrets_dir = os.environ.get("KBT_SECRETS_DIR") or None
+    return SchedulerSettings(_secrets_dir=secrets_dir, **overrides)
 
 
 def load_media_worker_settings(**overrides: Any) -> MediaWorkerSettings:

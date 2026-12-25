@@ -12,7 +12,7 @@ BUILD_SECRET = $(if $(EXTRA_CA_FILE),--secret id=extra_ca$(comma)src=$(EXTRA_CA_
 TEST_PG_CONTAINER := kbt-test-pg
 TEST_REDIS_CONTAINER := kbt-test-redis
 
-.PHONY: help secrets anthropic-key build up up-anthropic down ps logs worker-logs reset audit-verify \
+.PHONY: help secrets anthropic-key build up up-anthropic down ps logs worker-logs scheduler-logs reset audit-verify \
         backup restore-drill backup-storage storage-restore-drill \
         test-services test-services-down test test-backend test-idp test-frontend e2e \
         lint typecheck scan bundle-check secret-scan unicode-scan edge-check check
@@ -54,6 +54,9 @@ logs: ## follow the logs of all services
 
 worker-logs: ## follow the agent worker's logs
 	$(COMPOSE) logs -f --tail=100 worker
+
+scheduler-logs: ## follow the logs of the scheduler of automations
+	$(COMPOSE) logs -f --tail=100 scheduler
 
 reset: ## DESTRUCTIVE (local only): stop the stack and delete every local volume (database, object storage)
 	$(COMPOSE) down --volumes --remove-orphans

@@ -27,6 +27,8 @@ class Reason(StrEnum):
     COST_LIMIT = "COST_LIMIT"
     BUDGET_EXCEEDED = "BUDGET_EXCEEDED"
     NOT_LIVE = "NOT_LIVE"
+    NO_DRAFTS = "NO_DRAFTS"  # the run went well and made nothing
+    INTERNAL_ERROR = "INTERNAL_ERROR"  # a fault in the scheduler; its log says which
     # These suspend.
     ACTIVATOR_NOT_AUTHORIZED = "ACTIVATOR_NOT_AUTHORIZED"
     APPROVAL_EXPIRED = APPROVAL_EXPIRED

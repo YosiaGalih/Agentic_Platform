@@ -49,9 +49,13 @@ async def switched_off(session: AsyncSession, agent_key: str) -> FailureCode | N
     if controls.all_runs_paused:
         return FailureCode.AGENTS_PAUSED
     spec = AGENTS.get(agent_key)
-    definition = (
-        await session.execute(select(AgentDefinition).where(AgentDefinition.key == agent_key))
-    ).scalar_one_or_none()
+    definition = (  # these two columns: the scheduler may read no more
+        await session.execute(
+            select(AgentDefinition.is_enabled, AgentDefinition.version).where(
+                AgentDefinition.key == agent_key
+            )
+        )
+    ).one_or_none()
     if spec is None or definition is None or not definition.is_enabled or definition.version != spec.version:
         return FailureCode.AGENT_DISABLED
     return None
