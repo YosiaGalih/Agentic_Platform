@@ -7,7 +7,7 @@ import builtins
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -216,7 +216,8 @@ def _may_cancel(principal: Principal, run: AgentRun) -> bool:
 
 def snapshot_of(task: Task, unit: BusinessUnit) -> dict[str, Any]:
     """What the agent may see of the task: the brief, frozen at request time (untrusted user content).
-    ``creative_snapshot`` adds the task's creative project, if any, and ``stock_snapshot`` its stock item."""
+    ``creative_snapshot`` adds the task's creative project, if any, ``stock_snapshot`` its stock item, and so
+    on for each kind of work."""
     return {
         "task": {
             "id": str(task.id),
@@ -245,10 +246,12 @@ async def creative_snapshot(session: AsyncSession, principal: Principal, task: T
     )
 
 
-async def stock_snapshot(session: AsyncSession, principal: Principal, task: Task) -> dict[str, Any]:
-    """Whether the task is stock work the requester may draft for (``stock.edit`` in the stock unit), and
-    its one linked item when they may read it (``stock.read``), frozen at request time (docs/phase-3/DESIGN.md
-    section 10)."""
+async def stock_snapshot(
+    session: AsyncSession, principal: Principal, task: Task, today: date
+) -> dict[str, Any]:
+    """Whether the task is stock work the requester may draft for (``stock.edit`` in the stock unit), its one
+    linked item when they may read it (``stock.read``), and what a new idea may build on, frozen at request
+    time (docs/phase-3/DESIGN.md section 10, docs/phase-6/DESIGN.md section 5.4)."""
     unit = task.business_unit_id
     return await stock_drafts.stock_context(
         session,
@@ -256,6 +259,8 @@ async def stock_snapshot(session: AsyncSession, principal: Principal, task: Task
         business_unit_id=unit,
         can_edit=principal.can_in_business_unit(Permission.STOCK_EDIT, unit),
         can_read=principal.can_in_business_unit(Permission.STOCK_READ, unit),
+        can_read_royalties=principal.can_in_business_unit(Permission.STOCK_ROYALTIES_READ, unit),
+        today=today,
     )
 
 
@@ -411,7 +416,7 @@ class RunService:
         snapshot = (
             snapshot_of(task, unit)
             | await creative_snapshot(session, principal, task)
-            | await stock_snapshot(session, principal, task)
+            | await stock_snapshot(session, principal, task, now.date())
             | await client_snapshot(session, principal, task)
             | await kopi_snapshot(session, principal, task, now)
         )

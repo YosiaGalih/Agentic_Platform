@@ -49,12 +49,10 @@ class ScriptedProvider:
                 {"title": f"Eksekusi & review: {title}", "description": None, "priority": 3},
             ),
         ]
-        # Like a model, it can only call the tools it was offered (``tools.offered_tools``).
-        offered = {tool.get("name") for tool in request.tools}
-        proposals.extend(p for p in _creative(request.snapshot, title) if p.name in offered)
-        proposals.extend(p for p in _stock(request.snapshot, title) if p.name in offered)
-        proposals.extend(p for p in _client(request.snapshot) if p.name in offered)
-        proposals.extend(p for p in _kopi(request.snapshot) if p.name in offered)
+        proposals += _creative(request.snapshot, title)
+        proposals += _stock(request.snapshot, title)
+        proposals += _client(request.snapshot)
+        proposals += _kopi(request.snapshot)
         if any(word in haystack for word in _BRIEF_WORDS):
             proposals.append(
                 ToolProposal(
@@ -68,8 +66,7 @@ class ScriptedProvider:
                     },
                 )
             )
-        # Sending is offered only outside Client Services; there a person sends the drafted text by hand.
-        if "send_client_message" in offered and any(word in haystack for word in _MESSAGE_WORDS):
+        if any(word in haystack for word in _MESSAGE_WORDS):
             proposals.append(
                 ToolProposal(
                     "send_client_message",
@@ -93,14 +90,18 @@ class ScriptedProvider:
                     },
                 )
             )
-        steps = ", ".join(p.name for p in proposals)
+        # Like a model, it can only call the tools it was offered (``tools.offered_tools``): sending, for
+        # example, is offered only outside Client Services, where a person sends the drafted text by hand.
+        offered = {tool.get("name") for tool in request.tools}
+        proposals = [p for p in proposals if p.name in offered]
+        steps = ", ".join(p.name for p in proposals) or "tidak ada"
         text = (
             "Rencana simulasi dari provider scripted (bukan Claude). "
             f"Langkah yang diusulkan: {steps}. Langkah berisiko menunggu persetujuan manusia."
         )
         usage = TokenUsage(input_tokens=len(request.user_message) // 4, output_tokens=200)
         return PlanResponse(
-            stop_reason="tool_use",
+            stop_reason="tool_use" if proposals else "end_turn",
             text=text,
             proposals=tuple(proposals),
             usage=usage,
@@ -219,11 +220,17 @@ def _stock(snapshot: Mapping[str, Any], title: str) -> list[ToolProposal]:
         if not _IDEA_WORDS & {word.lower() for word in asked}:
             return []
         subject = _cut([word for word in _words(title) if word.lower() not in _IDEA_WORDS], 100) or "Klip"
+        # An automated run asks for as many ideas as it allows; a person's task for one.
+        automation = snapshot.get("automation")
+        count = automation.get("max_proposals") if isinstance(automation, Mapping) else 1
+        labels = (
+            [f"Ide {n}" for n in range(1, count + 1)] if isinstance(count, int) and count > 1 else ["Ide"]
+        )
         return [
             ToolProposal(
                 "create_stock_idea_draft",
                 {
-                    "title": f"Ide: {subject}",
+                    "title": f"{label}: {subject}",
                     "concept": f"Klip stock untuk: {subject}",
                     "shot_notes": None,
                     "keywords_seed": list(dict.fromkeys(w.lower() for w in _words(title)))[:20],
@@ -232,6 +239,7 @@ def _stock(snapshot: Mapping[str, Any], title: str) -> list[ToolProposal]:
                     "rationale": "Simulasi provider scripted (bukan Claude), tanpa data pasar.",
                 },
             )
+            for label in labels
         ]
     found = item.get("idea")
     idea: Mapping[str, Any] = found if isinstance(found, Mapping) else {}

@@ -103,7 +103,7 @@ async def test_a_stock_task_without_an_item_is_offered_only_the_idea_tool(
     assert detail["run"]["status"] == "COMPLETED"
     assert offered(provider) & STOCK_TOOLS == {"create_stock_idea_draft"}
     [request] = provider.requests
-    assert "Stock video:" in request.system_prompt
+    assert "Stock ideas:" in request.system_prompt
     assert "<stock_item" not in request.user_message
     snapshot = await snapshot_of(admin_db, run_id)
     assert (snapshot["stock_unit"], snapshot["stock_item"]) == (True, None)
@@ -201,6 +201,7 @@ async def test_a_requester_without_stock_edit_is_offered_no_stock_tool(
     assert not offered(provider) & STOCK_TOOLS
     [request] = provider.requests
     assert "Stock video:" not in request.system_prompt
+    assert "Stock ideas:" not in request.system_prompt
     assert "<stock_item" not in request.user_message  # no stock.read: not shown the item either
     snapshot = await snapshot_of(admin_db, run_id)
     assert (snapshot["stock_unit"], snapshot["stock_item"]) == (False, None)

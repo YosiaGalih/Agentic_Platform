@@ -6,6 +6,9 @@
   the current (person's) metadata and the unit's enabled marketplaces with their limits and category lists.
   With no linked item, or several, there is none: the model never names an item, and the application does not
   guess one. All of it is untrusted user text, invisible characters removed; the prompt labels it as data.
+  ``stock_idea_context`` is what a new idea may build on: the enabled marketplaces, the latest idea titles
+  (so that ideas do not repeat) and the best-selling clips by title and keywords, never with a figure
+  (docs/phase-6/DESIGN.md section 5.4).
 * ``draft_idea`` and ``draft_metadata`` run as the agent worker, in the run's unit, and only insert: a
   ``PROPOSED`` idea of source ``AGENT`` and a metadata draft that names the run. Neither changes the item, so
   a draft never becomes current; a person accepts the idea, or adopts the draft as their own version. The
@@ -17,7 +20,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import ROUND_DOWN, Decimal
 from typing import Any
 
@@ -28,6 +31,7 @@ from app.core.errors import Conflict
 from app.core.text import strip_invisible
 from app.domains.stock import ideas, items
 from app.domains.stock import text as stock_text
+from app.domains.stock.best_sellers import best_sellers
 from app.domains.stock.checklist import clip_facts
 from app.domains.stock.metadata import (
     MetadataIn,
@@ -51,20 +55,32 @@ from app.infrastructure.models import (
 
 HUNDREDTH = Decimal("0.01")
 NO_STOCK_ITEM = "NO_STOCK_ITEM"
+RECENT_TITLES_MAX = 30
+BEST_SELLERS_MAX = 5
+SELLER_KEYWORDS_MAX = 10  # the first ones: a person puts the most telling keywords first
 
 
 # ---------------------------------------------------------------------- what the agent is shown
 async def stock_context(
-    session: AsyncSession, *, task_id: uuid.UUID, business_unit_id: uuid.UUID, can_edit: bool, can_read: bool
+    session: AsyncSession,
+    *,
+    task_id: uuid.UUID,
+    business_unit_id: uuid.UUID,
+    can_edit: bool,
+    can_read: bool,
+    can_read_royalties: bool,
+    today: date,
 ) -> dict[str, Any]:
     """``stock_unit``: the task is in the stock unit and the requester may draft there (``stock.edit``).
-    ``stock_item``: the task's one linked item, when the requester may also read it (``stock.read``)."""
+    ``stock_item``: the task's one linked item, when the requester may also read it (``stock.read``).
+    ``stock_idea_context``: what an idea may build on, for a requester who may do both and a task that is not
+    about one item (that one is about its metadata); the best sellers only with ``stock.royalties.read``."""
     code = (
         await session.execute(select(BusinessUnit.code).where(BusinessUnit.id == business_unit_id))
     ).scalar_one_or_none()
     stock_unit = code == STOCK_UNIT_CODE and can_edit
     if code != STOCK_UNIT_CODE or not can_read:
-        return {"stock_unit": stock_unit, "stock_item": None}
+        return {"stock_unit": stock_unit, "stock_item": None, "stock_idea_context": None}
     linked = list(
         (
             await session.execute(
@@ -78,9 +94,48 @@ async def stock_context(
             )
         ).scalars()
     )
-    if len(linked) != 1:
-        return {"stock_unit": stock_unit, "stock_item": None}
-    return {"stock_unit": stock_unit, "stock_item": await _item_context(session, linked[0])}
+    if len(linked) == 1:
+        item = await _item_context(session, linked[0])
+        return {"stock_unit": stock_unit, "stock_item": item, "stock_idea_context": None}
+    idea_context = (
+        await _idea_context(session, business_unit_id, with_sellers=can_read_royalties, today=today)
+        if can_edit
+        else None
+    )
+    return {"stock_unit": stock_unit, "stock_item": None, "stock_idea_context": idea_context}
+
+
+async def _idea_context(
+    session: AsyncSession, business_unit_id: uuid.UUID, *, with_sellers: bool, today: date
+) -> dict[str, Any]:
+    """Titles and keywords only: no units, no amounts, no ids."""
+    titles = (
+        await session.execute(
+            select(StockIdea.title)
+            .where(StockIdea.business_unit_id == business_unit_id)
+            .order_by(StockIdea.created_at.desc(), StockIdea.id)
+            .limit(RECENT_TITLES_MAX)
+        )
+    ).scalars()
+    sellers = (
+        await best_sellers(session, business_unit_id, today=today, limit=BEST_SELLERS_MAX)
+        if with_sellers
+        else []
+    )
+    enabled = await enabled_platforms(session, business_unit_id)
+    return {
+        "platforms": [key.value for key in PlatformKey if key in enabled],
+        "recent_titles": [_line(title, ideas.TITLE_MAX) for title in titles],
+        "best_sellers": [
+            {
+                "title": _line(row.title, stock_text.TITLE_MAX),
+                "keywords": [
+                    _line(keyword, stock_text.KEYWORD_MAX) for keyword in row.keywords[:SELLER_KEYWORDS_MAX]
+                ],
+            }
+            for row in sellers
+        ],
+    }
 
 
 async def _item_context(session: AsyncSession, item: StockItem) -> dict[str, Any]:

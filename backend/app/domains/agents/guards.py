@@ -8,6 +8,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domains.agents.narrowing import effective_spec
 from app.domains.agents.registry import AGENTS, AgentSpec
 from app.domains.agents.states import FailureCode
 from app.domains.identity.policy import Permission
@@ -43,6 +44,7 @@ async def preflight(
     ).scalar_one_or_none()
     if spec is None or definition is None or not definition.is_enabled or definition.version != spec.version:
         return FailureCode.AGENT_DISABLED, None, None
+    spec = effective_spec(spec, run.input_snapshot)  # an automated run does less than its agent
     if run.deadline_at is not None and now >= run.deadline_at:
         return FailureCode.DEADLINE_EXCEEDED, spec, None
     actor = await requester_actor(session, run)

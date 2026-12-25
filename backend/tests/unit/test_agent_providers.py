@@ -503,6 +503,33 @@ async def test_scripted_provider_proposes_a_stock_idea_only_when_the_task_asks_f
         assert [p.name for p in response.proposals if p.name in STOCK] == ["create_stock_idea_draft"], title
 
 
+async def test_scripted_provider_proposes_only_offered_tools() -> None:
+    """Like a model: a tool left out of the request cannot be called, the ordinary ones included."""
+    provider = ScriptedProvider()
+    everything = "Ide konten kampanye: pesan ke klien dan posting Instagram"
+    snapshot = _stock_snapshot(None, title=everything)
+    for names in (("create_stock_idea_draft",), ("create_subtask_draft",), ("draft_content_brief",), ()):
+        response = await provider.plan(_offering(snapshot, names))
+        assert {p.name for p in response.proposals} == set(names)
+        assert response.stop_reason == ("tool_use" if names else "end_turn")
+
+
+async def test_scripted_provider_fills_an_automated_run_with_different_ideas() -> None:
+    from datetime import UTC, datetime
+
+    snapshot = {
+        **_stock_snapshot(None, title="Ide video stock minggu 53"),
+        "automation": {
+            "key": "stock_weekly_ideas",
+            "tools": ["create_stock_idea_draft"],
+            "max_proposals": 3,
+        },
+    }
+    response = await ScriptedProvider().plan(_offering(snapshot, ("create_stock_idea_draft",)))
+    ideas = [TOOLS[p.name].validate_args(p.input, datetime.now(UTC)) for p in response.proposals]
+    assert len({idea.title for idea in ideas}) == 3
+
+
 CLIENT = ("draft_client_intake", "draft_client_message")
 CLIENT_OFFER = ("create_subtask_draft", "draft_content_brief", *CLIENT)
 
