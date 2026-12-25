@@ -783,6 +783,16 @@ async def test_the_scheduler_leaves_peoples_tasks_alone(office: Office) -> None:
     assert await office.admin_db.fetchval("SELECT status FROM app.tasks WHERE id = $1", task_id) == "ASSIGNED"
 
 
+async def test_an_automatic_task_someone_took_over_is_theirs_to_close(office: Office) -> None:
+    await office.switch_on(IDEAS)
+    await rated_ideas(office.admin_db, office.stock, by=office.owner.id, at=office.now, used=3, unused=0)
+    await office.admin_db.execute(
+        "UPDATE app.tasks SET status = 'IN_PROGRESS', created_at = $1", office.now - timedelta(days=60)
+    )
+    await make_scheduler(office.harness).tick()
+    assert await office.admin_db.fetchval("SELECT status FROM app.tasks") == "IN_PROGRESS"
+
+
 async def test_the_budget_warning_is_sent_once_a_day_at_eighty_percent(office: Office) -> None:
     noon = office.now.astimezone(JAKARTA).replace(hour=12)
     set_clock(office.harness, noon)
