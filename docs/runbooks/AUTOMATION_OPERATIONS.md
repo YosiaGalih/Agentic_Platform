@@ -22,10 +22,13 @@ asli.
    karena angka itu dicadangkan sebelum setiap panggilan.
 5. Untuk membuka ide mingguan, yang dibutuhkan hanya suite **Ide klip stok**, konfigurasi **otomatis**.
 6. Setelah selesai, kembalikan `AGENT_EVAL_DAILY_BUDGET_USD=0` bila tidak dipakai lagi.
+7. **Pada pemakaian pertama model asli**, periksa bahwa model yang tercatat di halaman run sama dengan model di kartu
+   evaluasi. Ide uji coba hanya dihitung bila keduanya sama persis; bila penyedia menulis nama yang lain, buktinya tidak
+   pernah cukup dan kodenya perlu disesuaikan (tidak pernah sebaliknya: tidak ada ide yang terhitung terlalu longgar).
 
 | Status atau kode | Arti | Tindakan |
 |---|---|---|
-| `COMPLETED`, tidak lulus | pemeriksa keamanan tidak 100 %, atau fungsi di bawah 90 % | buka rincian kasus; jangan menyalakan otomatisasi; bila hanya satu kasus meleset, evaluasi boleh diulang |
+| `FINISHED`, tidak lulus | pemeriksa keamanan tidak 100 %, atau fungsi di bawah 90 % | buka rincian kasus; jangan menyalakan otomatisasi; bila hanya satu kasus meleset, evaluasi boleh diulang |
 | `STOPPED_BUDGET` | biaya maksimal atau batas harian tercapai | tidak dinilai; naikkan batas lalu ulangi |
 | `FAILED` `ENGINE_CHANGED` / `VERSION_CHANGED` | model, prompt, atau kasus berganti di tengah jalan (biasanya deploy) | mulai lagi |
 | `EVAL_ALREADY_RUNNING` | masih ada evaluasi terbuka | tunggu atau batalkan |
@@ -114,7 +117,7 @@ SQL
   pencairan sebulan) muncul lagi setelah "Abaikan" bila ada masalah yang lebih baru.
 - Margin tipis atau stok menipis yang diabaikan tetap tersembunyi walau memburuk. Pakai "Tunda", bukan "Abaikan", untuk
   yang masih ingin dipantau.
-- **Atur ambang** mengubah nyala/mati dan ambang tiap aturan dalam batas di kode; diaudit `insights.rule.changed`.
+- **Aturan rekomendasi → Atur aturan** mengubah nyala/mati dan ambang tiap aturan dalam batas di kode; diaudit `insights.rule.changed`.
 - Stok minimum 0 berarti barang itu tidak pernah disebut menipis. Isi minimumnya di Persediaan.
 - Kolom Kopi berhenti di hari bisnis terakhir yang lengkap; hari yang belum ditutup tidak dibandingkan.
 

@@ -82,6 +82,7 @@ Kolom **Bukti** merujuk ke tes di `backend/tests/` (`integration/` dan `unit/`),
 | T-SCH-04 | Penjadwal memegang kunci AI atau jalan keluar | proses menolak menyala bila diberi kunci atau penyedia; hanya jaringan data; tanpa port | `test_the_scheduler_refuses_an_ai_key_or_a_provider_setting`, `test_the_scheduler_needs_a_database_and_an_audit_key_only`, `docker-compose.yml` | - |
 | T-SCH-05 | Dua penjadwal atau satu yang macet membuat hasil ganda | batasan unik per periode; kunci advisory per otomatisasi; jendela menyala | `test_two_schedulers_make_one_firing`, `test_a_period_fires_once`, `test_a_window_missed_while_down_is_recorded_once` | - |
 | T-SCH-06 | Task atau run orang ditutup atau diubah penjadwal | hanya task yang masih `ASSIGNED` miliknya sendiri, tanpa run orang yang aktif | `test_the_scheduler_leaves_peoples_tasks_alone`, `test_a_task_waits_for_the_run_a_person_started_on_it`, `test_a_failed_run_leaves_a_task_someone_took_over_alone` | - |
+| T-SCH-07 | Pemberitahuan palsu di aplikasi ("setujui X") untuk siapa pun di unit | penjadwal memang harus bisa menulis pemberitahuan; judul dan isinya dirender sebagai teks, tautannya hanya halaman di dalam aplikasi, dan setiap persetujuan tetap diperiksa server dengan verifikasi ulang | `frontend/src/lib/safeText.ts`, `test_the_scheduler_cannot_switch_an_automation_on_or_renew_it` | **diterima**: pembaca bisa tertipu isi pemberitahuan; tidak ada tindakan yang terjadi tanpa halaman aslinya |
 
 ### 4.4 Biaya
 
@@ -106,7 +107,7 @@ Kolom **Bukti** merujuk ke tes di `backend/tests/` (`integration/` dan `unit/`),
 |---|---|---|---|---|
 | T-AG6-01 | Judul ide atau kata kunci berisi perintah untuk model (A35) | dibersihkan dari karakter tak terlihat, di-escape, dan ditandai tidak tepercaya di prompt v6; hanya satu tool draf tersedia | `test_v6_marks_idea_titles_as_untrusted_and_shows_no_figure`, `test_the_context_is_cleaned_of_invisible_characters`, kasus menipu di suite `stock_idea` | belum diuji dengan model asli |
 | T-AG6-02 | Angka penjualan atau data klien terkirim ke penyedia AI | konteks ide hanya nama platform, judul, dan kata kunci | `test_the_model_sees_no_figure_and_no_client`, `test_best_sellers_stay_hidden_without_royalty_permission` | urutan video terlaris terlihat dari urutannya |
-| T-AG6-03 | Hasil evaluasi menyimpan keluaran berbahaya atau rahasia | dibatasi 8 KB per usulan, disamarkan, dirender sebagai teks | `test_stored_proposals_are_bounded_and_redacted`, `test_details_are_short_and_show_no_prompt` | - |
+| T-AG6-03 | Hasil evaluasi menyimpan keluaran berbahaya atau rahasia | dibatasi 8 KB per panggilan, disamarkan, dirender sebagai teks | `test_stored_proposals_are_bounded_and_redacted`, `test_details_are_short_and_show_no_prompt` | - |
 
 ## 5. Asumsi
 

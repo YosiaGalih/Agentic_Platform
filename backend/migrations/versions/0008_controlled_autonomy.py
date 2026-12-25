@@ -16,8 +16,9 @@ decided score, a result) never changes and is never removed, by any role, superu
 ``app.model_usage_total`` (the workspace's daily budget) leaves evaluations out; they have a budget of their own
 (``app.eval_usage_total``), so the worst case of a day stays the sum of the two.
 
-The recommendation rules live in code; ``insight_rule_settings`` holds only what the Owner changed. A snooze or a
-dismissal is never changed or removed and ends within ``DISMISSED_AT_MOST``, so no problem is hidden for good.
+The recommendation rules live in code; ``insight_rule_settings`` holds only what the Owner changed. No role is
+granted to change or remove a snooze or a dismissal (unlike the ledgers above, no trigger guards them), and it ends
+within ``DISMISSED_AT_MOST``, so no problem is hidden for good.
 
 An automation without a row is OFF. Its stage moves only along the machine of DESIGN section 5.4 (``guard_automation``);
 the scheduler may only suspend, the API may do everything else. A consent ends within ``CONSENT_AT_MOST``. A period

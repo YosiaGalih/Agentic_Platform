@@ -50,6 +50,10 @@ terus berjalan atas nama orang yang sudah tidak berwenang.
    - satu firing per otomatisasi per periode (batasan unik), jadi dua penjadwal tidak menghasilkan dua;
    - tentang run milik orang ia hanya bisa bertanya "adakah yang aktif di task ini" (`app.task_has_active_run`).
 
+   Yang tidak dibatasi per otomatisasi adalah pemberitahuan di aplikasi: penjadwal yang dikuasai penyerang bisa menulis
+   pemberitahuan palsu. Itu diterima sebagai risiko sisa (T-SCH-07), karena tidak ada tindakan yang terjadi dari
+   pemberitahuan itu sendiri.
+
 8. **Run otomatis lebih sempit dari run biasa.** Snapshot membekukan daftar tool dan jumlah usulan; `effective_spec`
    menerapkannya di worker untuk rencana dan eksekusi. Blok yang tidak terbaca berarti tidak ada tool sama sekali.
 

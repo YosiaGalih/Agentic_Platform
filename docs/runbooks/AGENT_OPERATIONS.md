@@ -75,8 +75,10 @@ investigasi (fail closed). Jeda semua run juga menahan semua otomatisasi, termas
 - Sebelum setiap panggilan model, worker mereservasi biaya **terburuk** di `model_usage_ledger`; sesudahnya
   diselesaikan dengan usage aktual. Panggilan yang crash diselesaikan sweeper pada nilai reservasi.
 - Budget habis: run baru ditolak `BUDGET_EXHAUSTED` (409), run yang akan memanggil model gagal
-  `BUDGET_EXCEEDED` (audit `agent.budget.exceeded`). Tidak ada override di UI: menaikkan batas = mengubah
-  konfigurasi dan me-restart api + worker (keputusan Owner, catat di tiket).
+  `BUDGET_EXCEEDED` (audit `agent.budget.exceeded`). Tidak ada override di UI: mengubah batas = mengubah
+  konfigurasi dan membuat ulang **api, worker, dan scheduler** (keputusan Owner, catat di tiket). Untuk compose, isi
+  kedua nilai di `.env`, lalu `make up`. Nilainya harus sama di ketiganya: penjadwal yang masih memakai batas lama
+  memberi peringatan 80 % yang keliru atau menahan ide mingguan padahal budget masih ada.
 - Harga per model ada di `backend/app/domains/agents/pricing.py`. Model yang tidak ada di tabel dihargai
   plafon (fail closed). Perubahan harga provider = perubahan kode yang direview.
 - Rate limit: 20 run per user per jam (`AGENT_RUNS_PER_USER_PER_HOUR`).

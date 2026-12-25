@@ -557,4 +557,7 @@ di sini dibangun seperti tertulis. ADR-023, ADR-024, ADR-025 dan addendum ADR-01
 - Pemberitahuan Kopi menuju halaman `/kopi/reports/<tanggal>`.
 - Setelah worker diganti, mesin AI baru dikenali paling lama 120 detik kemudian; sampai saat itu tidak ada yang menyala.
 
-**Uji beban:** ADR-025.
+**Uji beban:** lulus di semua sasaran setelah dua query diperbaiki; layanan tidak dipecah (ADR-025).
+
+**Batas biaya AI** (`AGENT_DAILY_BUDGET_USD`, `AGENT_RUN_BUDGET_USD`) dibaca tiga proses: api, worker, dan penjadwal.
+Compose memberi ketiganya nilai yang sama dari `.env`, dan itu diuji.
