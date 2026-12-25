@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     agent_evals,
+    agent_feedback,
     agent_runs,
     agents,
     approvals,
@@ -58,6 +59,7 @@ for module in (
     audit,
     agents,
     agent_runs,
+    agent_feedback,
     agent_evals,
     approvals,
     notifications,

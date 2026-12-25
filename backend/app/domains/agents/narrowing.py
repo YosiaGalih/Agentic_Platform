@@ -10,9 +10,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from app.domains.agents.registry import AgentSpec
+if TYPE_CHECKING:  # the registry knows the tools, whose domains rate drafts (ratings.py) by AUTOMATION_KEY
+    from app.domains.agents.registry import AgentSpec
 
 AUTOMATION_KEY = "automation"
 

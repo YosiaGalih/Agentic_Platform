@@ -1,4 +1,4 @@
-"""Request and response models of Phase 6: evaluations of the agent."""
+"""Request and response models of Phase 6: evaluations of the agent and ratings of its drafts."""
 
 from __future__ import annotations
 
@@ -7,14 +7,27 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
+from pydantic_core import PydanticCustomError
 
 from app.api.v1.schemas import RequestModel, Usd, UserRef
+from app.core.text import TextRejected, clean_visible_text
+from app.domains.agents.ratings import Reason, Verdict
 
 EvalStatusName = Literal["QUEUED", "RUNNING", "FINISHED", "STOPPED_BUDGET", "CANCELLED", "FAILED"]
 EvalConfigName = Literal["AUTOMATION", "MANUAL"]
 EvalResultStatusName = Literal["PENDING", "RUNNING", "DONE", "ERROR"]
 SuiteName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{1,39}$")]
+
+
+def _note(value: str | None) -> str | None:
+    """One line of at most 300 characters with nothing invisible in it; blank is no note."""
+    if value is None or not value.strip():
+        return None
+    try:
+        return clean_visible_text(value, max_length=300, max_lines=1)
+    except TextRejected as exc:
+        raise PydanticCustomError(exc.code, "text rejected") from exc
 
 
 class EngineOut(BaseModel):
@@ -124,3 +137,27 @@ class EvalSuitesOut(BaseModel):
     spent_today_usd: Usd
     remaining_today_usd: Usd
     items: list[EvalSuiteOut]
+
+
+class DraftRatingIn(RequestModel):
+    verdict: Verdict
+    reason: Reason | None = Field(default=None, description="Required when the draft was not used.")
+    note: Annotated[str | None, Field(max_length=1000), AfterValidator(_note)] = Field(
+        default=None, description="Only when it was not used; at most 300 characters."
+    )
+    expected_version: Annotated[int, Field(ge=0)] = Field(
+        description="The version of the rating the person saw; 0 when there was none."
+    )
+
+
+class DraftUsageRow(BaseModel):
+    tool_name: str
+    days: int
+    rated: int
+    used: int
+    unrated: int
+    used_percent: int | None = Field(description="Of the rated drafts; null while none is rated.")
+
+
+class DraftUsageOut(BaseModel):
+    items: list[DraftUsageRow]

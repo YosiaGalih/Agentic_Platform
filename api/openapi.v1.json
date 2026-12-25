@@ -4060,6 +4060,180 @@
         "title": "DocumentProfilePageOut",
         "type": "object"
       },
+      "DraftRatingIn": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "description": "The version of the rating the person saw; 0 when there was none.",
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only when it was not used; at most 300 characters.",
+            "title": "Note"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Reason"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required when the draft was not used."
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/Verdict"
+          }
+        },
+        "required": [
+          "verdict",
+          "expected_version"
+        ],
+        "title": "DraftRatingIn",
+        "type": "object"
+      },
+      "DraftRatingOut": {
+        "description": "Whether people used a draft of the agent: the last word on it.",
+        "properties": {
+          "decided_at": {
+            "format": "date-time",
+            "title": "Decided At",
+            "type": "string"
+          },
+          "decided_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A person's own words; render as text.",
+            "title": "Note"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "source": {
+            "description": "ACTION: from what a person did with the draft, such as accepting the idea.",
+            "enum": [
+              "BUTTON",
+              "ACTION"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "USED",
+              "NOT_USED"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "verdict",
+          "reason",
+          "note",
+          "source",
+          "decided_by",
+          "decided_at",
+          "version"
+        ],
+        "title": "DraftRatingOut",
+        "type": "object"
+      },
+      "DraftUsageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DraftUsageRow"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "DraftUsageOut",
+        "type": "object"
+      },
+      "DraftUsageRow": {
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "rated": {
+            "title": "Rated",
+            "type": "integer"
+          },
+          "tool_name": {
+            "title": "Tool Name",
+            "type": "string"
+          },
+          "unrated": {
+            "title": "Unrated",
+            "type": "integer"
+          },
+          "used": {
+            "title": "Used",
+            "type": "integer"
+          },
+          "used_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of the rated drafts; null while none is rated.",
+            "title": "Used Percent"
+          }
+        },
+        "required": [
+          "tool_name",
+          "days",
+          "rated",
+          "used",
+          "unrated",
+          "used_percent"
+        ],
+        "title": "DraftUsageRow",
+        "type": "object"
+      },
       "EngineOut": {
         "properties": {
           "effort": {
@@ -14492,6 +14666,17 @@
         "title": "ReadinessOut",
         "type": "object"
       },
+      "Reason": {
+        "enum": [
+          "INACCURATE",
+          "STYLE",
+          "DUPLICATE",
+          "NOT_NEEDED",
+          "OTHER"
+        ],
+        "title": "Reason",
+        "type": "string"
+      },
       "ReasonBody": {
         "additionalProperties": false,
         "properties": {
@@ -18429,6 +18614,11 @@
       },
       "StepOut": {
         "properties": {
+          "can_rate": {
+            "description": "A draft the caller may rate (they may request this kind of draft).",
+            "title": "Can Rate",
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -18444,6 +18634,17 @@
               }
             ],
             "title": "Error Code"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftRatingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: not rated yet, or not a draft."
           },
           "finished_at": {
             "anyOf": [
@@ -18551,7 +18752,9 @@
           "error_code",
           "created_at",
           "started_at",
-          "finished_at"
+          "finished_at",
+          "feedback",
+          "can_rate"
         ],
         "title": "StepOut",
         "type": "object"
@@ -22558,6 +22761,14 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "Verdict": {
+        "enum": [
+          "USED",
+          "NOT_USED"
+        ],
+        "title": "Verdict",
+        "type": "string"
+      },
       "VersionDetailOut": {
         "properties": {
           "active_links_to_supersede": {
@@ -23432,6 +23643,27 @@
         ]
       }
     },
+    "/api/v1/agent-draft-usage": {
+      "get": {
+        "operationId": "draft_usage_api_v1_agent_draft_usage_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftUsageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Draft Usage",
+        "tags": [
+          "agent-feedback"
+        ]
+      }
+    },
     "/api/v1/agent-evals": {
       "get": {
         "operationId": "list_evals_api_v1_agent_evals_get",
@@ -23924,6 +24156,69 @@
         "summary": "Cancel Run",
         "tags": [
           "agent-runs"
+        ]
+      }
+    },
+    "/api/v1/agent-runs/{run_id}/steps/{step_id}/feedback": {
+      "put": {
+        "operationId": "rate_draft_api_v1_agent_runs__run_id__steps__step_id__feedback_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "step_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Step Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftRatingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftRatingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rate Draft",
+        "tags": [
+          "agent-feedback"
         ]
       }
     },

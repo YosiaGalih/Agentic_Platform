@@ -14,6 +14,7 @@ from app.domains.agents.activity import ActivityService
 from app.domains.agents.approvals import ApprovalService
 from app.domains.agents.controls import AgentControlService
 from app.domains.agents.evals.service import EvalService
+from app.domains.agents.feedback import FeedbackService
 from app.domains.agents.notifications import NotificationService
 from app.domains.agents.runs import RunService
 from app.domains.assets.library import AssetLibrary
@@ -106,6 +107,7 @@ class Services:
     approvals: ApprovalService
     agent_runs: RunService
     agent_evals: EvalService
+    agent_feedback: FeedbackService
     notifications: NotificationService
     activity: ActivityService
     uploads: UploadService
@@ -248,6 +250,7 @@ class Services:
             agent_evals=EvalService(
                 authorizer=authorizer, clock=clock, settings=settings, has_fresh_mfa=sessions.has_fresh_mfa
             ),
+            agent_feedback=FeedbackService(authorizer=authorizer, clock=clock),
             notifications=NotificationService(clock=clock),
             activity=ActivityService(authorizer=authorizer),
             uploads=UploadService(

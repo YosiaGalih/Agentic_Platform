@@ -32,6 +32,7 @@ from app.core.ratelimit import RateLimiter, RateLimiterUnavailable
 from app.domains.agents import budget, events, jobs
 from app.domains.agents.approvals import ApprovalService, ApprovalView, user_names
 from app.domains.agents.canonical import canonical_json, sha256_hex
+from app.domains.agents.feedback import RatingView, can_rate, ratings_of
 from app.domains.agents.lifecycle import ActorRef, finish_run, is_active, lock_run, task_title
 from app.domains.agents.prompts import prompt_fingerprint, run_prompt
 from app.domains.agents.registry import AGENTS
@@ -128,6 +129,8 @@ class StepView:
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+    feedback: RatingView | None
+    can_rate: bool
 
 
 @dataclass(frozen=True)
@@ -600,6 +603,7 @@ class RunService:
             .all()
         )
         names = await user_names(session, {run.requested_by})
+        ratings = await ratings_of(session, [step.id for step in steps])
         return RunDetail(
             run=_run_view(run, names, principal),
             steps=[
@@ -620,6 +624,8 @@ class RunService:
                     created_at=s.created_at,
                     started_at=s.started_at,
                     finished_at=s.finished_at,
+                    feedback=ratings.get(s.id),
+                    can_rate=can_rate(principal, s),
                 )
                 for s in steps
             ],

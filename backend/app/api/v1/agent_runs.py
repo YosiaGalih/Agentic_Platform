@@ -8,6 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Header, Query, Response
 
 from app.api.deps import PrincipalDep, ServicesDep, UowDep
+from app.api.v1.agent_feedback import rating_out
 from app.api.v1.approvals import approval_out
 from app.api.v1.schemas import (
     AgentRunCancel,
@@ -112,7 +113,10 @@ async def get_run(
     detail = await services.agent_runs.get(uow, principal, run_id)
     return AgentRunDetailOut(
         run=run_out(detail.run),
-        steps=[StepOut(**vars(s)) for s in detail.steps],
+        steps=[
+            StepOut(**(vars(s) | {"feedback": rating_out(s.feedback) if s.feedback else None}))
+            for s in detail.steps
+        ],
         approvals=[approval_out(a) for a in detail.approvals],
         events=[RunEventOut(**vars(e)) for e in detail.events],
         usage=[ModelUsageOut(**vars(u)) for u in detail.usage],

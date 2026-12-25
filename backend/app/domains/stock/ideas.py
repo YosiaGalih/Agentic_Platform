@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.clock import Clock
 from app.core.errors import Conflict, FieldError, ValidationFailed
 from app.core.pagination import decode_cursor, encode_cursor
+from app.domains.agents.ratings import Verdict, record_action
 from app.domains.assets.views import user_names
 from app.domains.audit.service import ActorType, AuditEvent, Outcome
 from app.domains.audit.unit_of_work import UnitOfWork
@@ -83,6 +84,8 @@ MOVE_ACTIONS: Mapping[IdeaStatus, str] = {
     IdeaStatus.DISCARDED: "stock.idea.discard",
     IdeaStatus.DONE: "stock.idea.done",
 }
+# What a move says about an idea the agent proposed (docs/phase-6/DESIGN.md section 5.2).
+_VERDICTS = {IdeaStatus.ACCEPTED: Verdict.USED, IdeaStatus.DISCARDED: Verdict.NOT_USED}
 EDITABLE_FIELDS = frozenset(
     {"title", "concept", "shot_notes", "keywords_seed", "target_platforms", "priority", "task_id"}
 )
@@ -413,6 +416,18 @@ class IdeaService:
                 {"from": current.value, "to": target.value, "version": idea.version},
             )
         )
+        verdict = _VERDICTS.get(target)
+        if verdict is not None:
+            await record_action(
+                uow,
+                principal,
+                run_id=idea.created_by_run_id,
+                tool_name="create_stock_idea_draft",
+                output_key="idea_id",
+                object_id=idea.id,
+                verdict=verdict,
+                now=idea.updated_at,
+            )
         return (await idea_views(uow.session, [idea]))[0]
 
     # ------------------------------------------------------------------ helpers
