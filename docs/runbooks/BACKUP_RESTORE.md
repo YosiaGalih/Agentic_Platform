@@ -106,6 +106,10 @@ bandingkan `max(seq)`/`entry_hash` hasil restore dengan jangkar terakhir yang di
   dari role media. Tidak ada data yang berubah. Hentikan media worker dulu: worker versi baru di atas guard lama
   gagal mencatat render gagal yang diminta saat `REVIEW` (job diulang lalu `RENDER_ERROR`). Proyek yang sudah
   kembali ke `REVIEW` tetap di sana; kode lama juga mengizinkan status itu.
+- `0008_controlled_autonomy.downgrade` menghapus semua tabel dan fungsi Phase 6 beserta isinya: evaluasi, penilaian draf,
+  riwayat otomatisasi, ambang dan daftar yang diabaikan, baris biaya milik evaluasi, dan pemberitahuan jenis baru. Run dan
+  biayanya tetap, termasuk run otomatis.
+  Hentikan `scheduler` dan `worker` dulu. Diuji di `tests/integration/test_migrations.py`.
 - **Staging/produksi: jangan pernah downgrade revisi `0003`.** Rollback = restore dari backup (§4 / §6) ke titik
   sebelum migrasi, lalu deploy ulang versi aplikasi sebelumnya.
 - Migrasi berikutnya wajib punya `downgrade` yang aman atau rencana rollback tertulis di docstring-nya

@@ -65,7 +65,8 @@ dan kunci tidak pernah di-log.**
 
 Semua perubahan teraudit (`agent.kill_switch.set`, `agent.enabled.set`) dengan alasan. Pakai kill switch lebih
 dulu bila ada keraguan (prompt injection yang dicurigai, biaya melonjak, provider berperilaku aneh), baru
-investigasi (fail closed).
+investigasi (fail closed). Jeda semua run juga menahan semua otomatisasi, termasuk yang tidak memakai AI
+(`AUTOMATION_OPERATIONS.md` §4).
 
 ## 5. Budget dan biaya
 
@@ -83,6 +84,9 @@ investigasi (fail closed).
   satu hari WIB (default 0 = model asli dimatikan; simulator tidak butuh budget), ditambah batas per evaluasi yang
   diisi Owner saat memulai. Nilainya harus sama di api dan worker (`.env` untuk compose). Biayanya tidak mengurangi
   budget run biasa. Worker mengerjakan evaluasi hanya saat tidak ada job yang siap; kill switch menundanya.
+  Cara menjalankannya: `AUTOMATION_OPERATIONS.md` §1.
+- **Otomatisasi AI** paling banyak US$1 per hari per otomatisasi, di dalam budget workspace. Owner diberi tahu sekali
+  sehari saat biaya hari itu melewati 80 % budget workspace (dikirim penjadwal).
 - **Run pada task berproyek video (Phase 2)** membawa proyek, brief, katalog aset, dan skema tool kreatif, jadi
   reservasinya lebih besar (§10). Dengan budget run bawaan $1, run kreatif hanya mendapat **satu** panggilan
   model. Satu timeout (ditagih pada nilai reservasi) membuat retry-nya ditolak `BUDGET_EXCEEDED`. Teks
@@ -161,6 +165,8 @@ Hanya dengan persetujuan Owner. Angka di bawah dihitung dengan `pricing.py` untu
   cache write plafon + 8.000 token output plafon, ×2 percobaan karena fallback penolakan aktif; setengahnya
   bila `AGENT_REFUSAL_FALLBACK=false`). Deskripsi terpanjang (10.000 karakter 4-byte) memberi ±US$0,99,
   masih di bawah budget run. Reservasi diganti biaya aktual saat settle;
+- run ide mingguan otomatis (Phase 6): ±US$0,50. Run stock, klien, dan Kopi dengan isian terbesar yang sah: ±US$0,79,
+  ±US$0,81, dan ±US$0,98 (dihitung ulang untuk `orchestrator.v6`, 2026-12-25);
 - run pada task berproyek video (Orchestrator v2, Phase 2): ±US$0,56 dengan brief pendek dan 2 aset,
   ±US$0,64 dengan 50 aset, ±US$0,91 bila semua teks proyek dan task maksimum (ASCII), ±US$1,72 bila
   maksimum dengan karakter 4-byte. Dihitung oleh `tests/unit/test_agent_prompts_pricing.py`; akibatnya di §5;

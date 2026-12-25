@@ -206,3 +206,26 @@ For each task:
   `docs/runbooks/KOPI_OPERATIONS.md`.
 - Read first for Phase 5 decisions: `docs/phase-5/DESIGN.md`, `adr/ADR-021`, `adr/ADR-022`, ADR-008 addendum #4,
   `security/THREAT_MODEL_PHASE5.md`.
+
+## Phase 6 additions to the repository map (the rules above are unchanged)
+- Evaluations: `backend/app/domains/agents/evals/` - `cases/` (11 suites, 80 cases, 110 calls), `graders.py` (pure
+  checks; no model grades a model), `fingerprint.py`, `execution.py`, `runner.py` (one case at a time in the agent
+  worker, never a tool), `scoring.py`, `service.py`. A pass holds for one exact provider, model, effort, prompt, tool
+  schema and case set, and the newest finished evaluation decides. Real models need `AGENT_EVAL_DAILY_BUDGET_USD`
+  (default 0, same value in api and worker) and the product owner's separate word on cost (ADR-023).
+- Ratings of drafts: `agents/ratings.py` + `agents/feedback.py`. An action that already says "used" or "not used"
+  records it in its own transaction through `record_action`.
+- Owner page: `backend/app/domains/insights/` - `catalog.py` + `rules.py` (15 rules in code), `facts/`, `overview.py`
+  (figures only from the units' report functions, never a total over the units), `service.py`; the text of the daily Kopi
+  summary is written by code in `kopi/daily_text.py`.
+- Automations: `backend/app/domains/automations/` - `registry.py` (the only list; LOW tools, drafts and in-app notices),
+  `stages.py`, `gates.py`, `evidence.py`, `firing.py`, `settle.py`, `scheduler.py`; process `python -m app.scheduler` with
+  role `kbt_scheduler` (no AI key, no egress; it may only suspend). A new automation needs an entry in the registry, an
+  ADR, the product owner's approval, an evaluation configuration if it uses AI, and denied tests (ADR-024).
+- A run of an automation is narrowed by `agents/narrowing.py` (its tools, at most three proposals) in planner and
+  executor; `create_run` in `agents/run_creation.py` is the one way to make a run.
+- Commands: `make scheduler-logs`, `make loadtest` / `make loadtest-down` (own throwaway database, never in CI,
+  ADR-025). `orchestrator.v6` is the current prompt.
+- Operations (evaluations, switching on and off, suspensions, thresholds): `docs/runbooks/AUTOMATION_OPERATIONS.md`.
+- Read first for Phase 6 decisions: `docs/phase-6/DESIGN.md` (section 21 as built), `adr/ADR-023`...`ADR-025`,
+  ADR-011 addendum, `security/THREAT_MODEL_PHASE6.md`.

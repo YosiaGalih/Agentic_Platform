@@ -23,7 +23,7 @@
        izin tiap platform).
   - Evaluasi dengan model asli memakai uang sungguhan. Izin dan kunci barunya diminta **terpisah**; persetujuan
     dokumen ini bukan persetujuan belanja.
-- Keputusan yang saya ambil sendiri ada di §18. Satu hal masih menunggu jawaban pemilik: §19.
+- Keputusan yang saya ambil sendiri ada di §18. Jawaban pemilik ada di §19, perbedaan saat dibangun di §21.
 
 ## 1. Tujuan dan alasan
 
@@ -518,4 +518,43 @@ Evaluasi model asli bisa dijalankan kapan saja setelah M1, bila izin biaya diber
 
 ## 21. Perbedaan implementasi dari desain
 
-Diisi saat pembangunan.
+Setiap butir diputuskan saat pembangunan dan dicatat bersama biayanya bila keliru (`BUILD_RULINGS.md`). Yang tidak disebut
+di sini dibangun seperti tertulis. ADR-023, ADR-024, ADR-025 dan addendum ADR-011 menjelaskan alasannya.
+
+**Evaluasi**
+- 80 kasus, 110 panggilan. Skor ditetapkan sekaligus saat panggilan terakhir selesai; evaluasi yang berhenti, dibatalkan,
+  atau gagal tidak memberi skor apa pun.
+- Evaluasi terbaru yang selesai yang berlaku, jadi kegagalan baru membatalkan kelulusan lama (ditemukan review M1).
+- Pemeriksa punya versi yang masuk ke sidik. `agent_max_output_tokens` dan cadangan penolakan tidak masuk sidik.
+- Biaya evaluasi dihitung dari ledger, bukan disimpan di `agent_eval_runs`. Kode kegagalan tambahan: `VERSION_CHANGED`.
+- Suite dengan tujuh panggilan harus benar tujuh dari tujuh untuk mencapai 90 %.
+
+**Penilaian draf**
+- Tabelnya menunjuk langkah run; `run_id` dan nama tool tidak disalin. Persen dipakai hanya untuk pembaca evaluasi.
+- Tindakan nyata mengalahkan tombol. Ide yang disunting sebelum diterima tetap dihitung dipakai.
+
+**Ringkasan & Rekomendasi**
+- Kopi hanya membandingkan hari yang utuh. Periodenya berakhir di hari bisnis terakhir yang sudah ditutup.
+- Barang dengan stok minimum 0 tidak pernah disebut menipis; produk dengan HPP 0 tidak dinilai marginnya.
+- Hanya rekomendasi yang sedang tampil yang bisa ditunda atau diabaikan. "Tunda" menyembunyikan barisnya tujuh hari penuh;
+  hanya "Abaikan" yang meloloskan masalah yang lebih baru.
+- Sepuluh rekomendasi pertama tampil; sisanya di balik "Tampilkan n lainnya".
+
+**Otomatisasi**
+- **Bukti uji coba ide hanya dihitung bila model dan prompt penulisnya sama dengan yang dipakai sekarang.** Kartunya menyebut
+  berapa ide lain yang tidak dihitung (review M3).
+- `automations.evidence_since` ditambahkan: setelah ditangguhkan karena sebab atau dimatikan, bukti dimulai dari nol. Hanya
+  persetujuan yang habis masa berlakunya yang mempertahankan bukti.
+- Mengaktifkan dan memperpanjang juga menuntut evaluasi yang lulus, bukan hanya memulai uji coba.
+- Kill switch global menghentikan otomatisasi tanpa AI juga. "Matikan" tidak memakai versi dan membuang run yang masih antre
+  (`AUTOMATION_STOPPED`).
+- Dua alasan ditambahkan: `NO_DRAFTS` dan `INTERNAL_ERROR`. Gangguan database diulang dan tidak dihitung sebagai kegagalan.
+- Tugas otomatis ditutup penjadwal hanya selama masih `ASSIGNED` dan tanpa run orang yang aktif. Memindahkannya ke
+  "dikerjakan" berarti mengambil alih. Tugas dari run yang gagal ditutup `FAILED`.
+- `automation_firings` tidak menyimpan `run_id`; tautannya `agent_runs.automation_firing_id` yang unik.
+- Role penjadwal hanya bisa menggeser tahap ke `SUSPENDED`. Dua fungsi database menjawab "task ini ada" dan "ada run aktif di
+  task ini" tanpa membuka run milik orang.
+- Pemberitahuan Kopi menuju halaman `/kopi/reports/<tanggal>`.
+- Setelah worker diganti, mesin AI baru dikenali paling lama 120 detik kemudian; sampai saat itu tidak ada yang menyala.
+
+**Uji beban:** ADR-025.
