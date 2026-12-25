@@ -71,6 +71,37 @@ afterEach(() => {
 });
 
 describe('KopiReports — daily', () => {
+  it('shows the day in sentences and copies them as they are', async () => {
+    const user = userEvent.setup();
+    const copied = vi.spyOn(navigator.clipboard, 'writeText');
+    renderWith(finance, <KopiReports />, { [`GET ${DAILY}`]: () => jsonResponse(dailyReportFixture()) });
+    const panel = await screen.findByRole('region', { name: 'Ringkasan kalimat' });
+    const sentence = 'Sementara, hari belum ditutup. Penjualan bersih Rp170.900 dari 2 pesanan. Kopi di bawah minimum.';
+    expect(panel).toHaveTextContent(sentence);
+    await user.click(within(panel).getByRole('button', { name: 'Salin' }));
+    expect(await within(panel).findByText('Teks disalin. Periksa dulu sebelum dibagikan.')).toBeInTheDocument();
+    expect(copied).toHaveBeenCalledWith(sentence);
+  });
+
+  it('shows item names in the sentences as text, and copies nothing that hides characters', async () => {
+    const hidden = `Penjualan bersih Rp1. <b>Susu</b>${String.fromCodePoint(0x202e)} di bawah minimum.`;
+    renderWith(finance, <KopiReports />, { [`GET ${DAILY}`]: () => jsonResponse(dailyReportFixture({ summary_text: hidden })) });
+    const panel = await screen.findByRole('region', { name: 'Ringkasan kalimat' });
+    expect(panel).toHaveTextContent('<b>Susu</b>⟦U+202E⟧ di bawah minimum.');
+    expect(panel.querySelector('b')).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Salin' })).toBeNull();
+    expect(within(panel).getByRole('alert')).toHaveTextContent('karakter tersembunyi');
+  });
+
+  it('says so when the browser refuses to copy', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'));
+    renderWith(finance, <KopiReports />, { [`GET ${DAILY}`]: () => jsonResponse(dailyReportFixture()) });
+    const panel = await screen.findByRole('region', { name: 'Ringkasan kalimat' });
+    await user.click(within(panel).getByRole('button', { name: 'Salin' }));
+    expect(await within(panel).findByRole('alert')).toHaveTextContent('salin secara manual');
+  });
+
   it('shows the report of the current business date as provisional, with the gross-profit note wherever gross profit shows', async () => {
     const api = renderWith(finance, <KopiReports />, { [`GET ${DAILY}`]: () => jsonResponse(dailyReportFixture()) });
     expect(await screen.findByRole('heading', { name: `Laporan harian ${TODAY}` })).toBeInTheDocument();

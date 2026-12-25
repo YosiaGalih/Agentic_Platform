@@ -25,7 +25,8 @@ import type {
 } from '@/lib/types';
 
 import { DraftRatingFor, type TaskDraftsResource } from '../agents/TaskDrafts';
-import { buttonClass, Chip, EmptyState, ErrorBanner, inputClass, labelClass, LoadingState, Panel, SuccessBanner } from '../ui';
+import { CopyText } from '../CopyText';
+import { buttonClass, Chip, EmptyState, ErrorBanner, inputClass, labelClass, LoadingState, Panel } from '../ui';
 import { LoadMore } from './LoadMore';
 
 /**
@@ -407,12 +408,10 @@ function MessageDraft({ draft, unitId, link }: { draft: ClientDraft; unitId: str
   const [filled, setFilled] = useState<FilledDraft | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [copied, setCopied] = useState<'yes' | 'failed' | null>(null);
 
   async function fill() {
     setBusy(true);
     setError(null);
-    setCopied(null);
     try {
       const body = subjectKey && subject ? { [subjectKey]: subject } : {};
       setFilled(await api.post<FilledDraft>(`/api/v1/client-drafts/${draft.id}/fill`, body));
@@ -424,17 +423,7 @@ function MessageDraft({ draft, unitId, link }: { draft: ClientDraft; unitId: str
     }
   }
 
-  async function copy(value: string) {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied('yes');
-    } catch {
-      setCopied('failed');
-    }
-  }
-
   const rawHidden = hasHiddenCharacters(raw);
-  const filledHidden = filled ? hasHiddenCharacters(filled.text) : false;
 
   return (
     <div className="space-y-2 text-sm">
@@ -473,17 +462,7 @@ function MessageDraft({ draft, unitId, link }: { draft: ClientDraft; unitId: str
               {`Belum terisi: ${filled.unfilled.map((name) => `{{${name}}}`).join(', ')}. Data ini belum ada atau tidak boleh Anda lihat; lengkapi sendiri sebelum mengirim.`}
             </p>
           ) : null}
-          {filledHidden ? (
-            <ErrorBanner message={HIDDEN_TEXT} />
-          ) : (
-            <button type="button" className={buttonClass.primary} onClick={() => void copy(filled.text)}>
-              Salin teks
-            </button>
-          )}
-          {copied === 'yes' ? <SuccessBanner message="Teks disalin. Periksa lalu kirim sendiri." /> : null}
-          {copied === 'failed' ? (
-            <ErrorBanner message="Teks tidak dapat disalin otomatis. Pilih teksnya lalu salin secara manual." />
-          ) : null}
+          <CopyText text={filled.text} label="Salin teks" done="Teks disalin. Periksa lalu kirim sendiri." />
         </div>
       ) : null}
     </div>

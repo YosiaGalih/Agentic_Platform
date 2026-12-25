@@ -12,6 +12,7 @@ import { visibleText } from '@/lib/safeText';
 import { platformLabel } from '@/lib/stockFormat';
 import type { RoyaltyImport } from '@/lib/types';
 
+import { ModalOverlay } from '../ModalOverlay';
 import { buttonClass, ErrorBanner, FieldHint, inputClass, labelClass } from '../ui';
 import { TotalsTable } from './ImportPreview';
 
@@ -85,7 +86,7 @@ export function ApprovePostingDialog({
 
   const noteError = fieldErrorText(fieldErrorsByName(error).note);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/70 p-4" onKeyDown={onKeyDown}>
+    <ModalOverlay onKeyDown={onKeyDown}>
       <div
         ref={panel}
         role="dialog"
@@ -170,6 +171,6 @@ export function ApprovePostingDialog({
           )}
         </div>
       </div>
-    </div>
+    </ModalOverlay>
   );
 }

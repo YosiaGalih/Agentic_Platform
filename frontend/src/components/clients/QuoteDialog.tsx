@@ -4,6 +4,8 @@ import { useId, useRef, type KeyboardEvent, type ReactNode, type RefObject } fro
 
 import { useFocusTrap } from '@/lib/focus';
 
+import { ModalOverlay } from '../ModalOverlay';
+
 /**
  * The modal frame the quote dialogs share: focus stays inside, starts on "Batal" (never on the consequential
  * button, since a dialog can open by itself from the address), and Escape cancels unless a request is running.
@@ -35,7 +37,7 @@ export function QuoteDialog({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/70 p-4" onKeyDown={onKeyDown}>
+    <ModalOverlay onKeyDown={onKeyDown}>
       <div
         ref={panel}
         role="dialog"
@@ -50,6 +52,6 @@ export function QuoteDialog({
         </h2>
         {children(titleId)}
       </div>
-    </div>
+    </ModalOverlay>
   );
 }

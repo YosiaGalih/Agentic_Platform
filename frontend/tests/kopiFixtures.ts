@@ -623,6 +623,7 @@ export function dailyReportFixture(overrides: Partial<KopiDailyReport> = {}): Ko
     business_unit_id: BU.kopi.id,
     business_date: TODAY,
     status: 'provisional',
+    summary_text: 'Sementara, hari belum ditutup. Penjualan bersih Rp170.900 dari 2 pesanan. Kopi di bawah minimum.',
     summary: { order_count: 2, ...FIGURES },
     by_product: [
       { product_code: 'KOPI_SUSU', product_name: 'Kopi Susu', quantity: 4, ...FIGURES, gross: '116000', net: '85900', gross_profit: '40900' },

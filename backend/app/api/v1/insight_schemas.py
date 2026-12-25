@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
-from decimal import Decimal
 from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from pydantic_core import PydanticCustomError
 
 from app.api.v1.kopi_schemas import ReportSummaryOut
-from app.api.v1.schemas import RequestModel
+from app.api.v1.schemas import RequestModel, Usd
 from app.core.text import TextRejected, clean_visible_text
 from app.domains.insights.catalog import Level
 from app.domains.insights.service import DismissKind
@@ -146,8 +145,8 @@ class StockMonthOut(BaseModel):
 
 
 class AiMonthOut(BaseModel):
-    runs_usd: Decimal
-    evals_usd: Decimal
+    runs_usd: Usd
+    evals_usd: Usd
     drafts_days: int = Field(description="The drafts are those of this many days until now.")
     drafts_rated: int
     drafts_used: int

@@ -77,6 +77,8 @@ export const PERMISSIONS = {
   // Phase 6: controlled autonomy.
   agentEvalsRead: 'agent_evals.read',
   agentEvalsRun: 'agent_evals.run',
+  insightsRead: 'insights.read',
+  insightsManage: 'insights.manage',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

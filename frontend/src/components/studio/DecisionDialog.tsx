@@ -8,6 +8,7 @@ import { useFocusTrap } from '@/lib/focus';
 import { describeRevisionError } from '@/lib/clientFormat';
 import type { DecisionResult, ReviewDecisionKind, StudioClientLink, Version } from '@/lib/types';
 
+import { ModalOverlay } from '../ModalOverlay';
 import { buttonClass, ErrorBanner, FieldHint, inputClass, labelClass } from '../ui';
 import { CLIENT_REQUESTED_MISSING, ClientRequestedQuestion } from './ClientRequestedQuestion';
 
@@ -106,7 +107,7 @@ export function DecisionDialog({
   const noteError = fieldErrorText(fieldErrors.note);
   const answerError = missingAnswer || fieldErrors.client_requested ? CLIENT_REQUESTED_MISSING : undefined;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onKeyDown={onKeyDown}>
+    <ModalOverlay onKeyDown={onKeyDown}>
       <div
         ref={panel}
         role="dialog"
@@ -182,6 +183,6 @@ export function DecisionDialog({
           </div>
         </form>
       </div>
-    </div>
+    </ModalOverlay>
   );
 }

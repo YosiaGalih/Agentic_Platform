@@ -11,6 +11,7 @@ import { visibleText } from '@/lib/safeText';
 import { platformLabel } from '@/lib/stockFormat';
 import type { RoyaltyDependentDuplicates, RoyaltyImport } from '@/lib/types';
 
+import { ModalOverlay } from '../ModalOverlay';
 import { buttonClass, ErrorBanner, FieldHint, inputClass, labelClass } from '../ui';
 import { TotalsTable } from './ImportPreview';
 
@@ -87,7 +88,7 @@ export function VoidImportDialog({
 
   const reasonError = fieldErrorText(fieldErrorsByName(error).reason);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/70 p-4" onKeyDown={onKeyDown}>
+    <ModalOverlay onKeyDown={onKeyDown}>
       <div
         ref={panel}
         role="dialog"
@@ -132,6 +133,6 @@ export function VoidImportDialog({
           </button>
         </div>
       </div>
-    </div>
+    </ModalOverlay>
   );
 }

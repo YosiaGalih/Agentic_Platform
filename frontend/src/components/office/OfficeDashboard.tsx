@@ -30,18 +30,19 @@ import {
   PhaseBadge,
   UpdatedStamp,
 } from '../ui';
+import { TopRecommendations } from '../insights/TopRecommendations';
 import { KopiCardList } from '../kopi/KopiCards';
 import { ActivityFeed } from './ActivityFeed';
 import { OfficeFloor } from './OfficeFloor';
 
 const OVERVIEW_POLL_MS = 10_000;
 
-const QUICK_ACTIONS: ReadonlyArray<{ label: string; phase: number }> = [
+const QUICK_ACTIONS: ReadonlyArray<{ label: string; phase: number | null }> = [
   { label: 'Buat Motion Graphic', phase: 2 },
   { label: 'Buat Video Promosi Produk', phase: 5 },
   { label: 'Buat Client Project', phase: 4 },
   { label: 'Siapkan Stock Submission', phase: 3 },
-  { label: 'Buat Draft Konten Sosial', phase: 5 },
+  { label: 'Buat Draft Konten Sosial', phase: null },
   { label: 'Lihat Pesanan', phase: 5 },
   { label: 'Lihat Keuangan', phase: 5 },
 ];
@@ -152,7 +153,7 @@ function AgentPanel({
 
 export function OfficeDashboard() {
   const me = useMe();
-  const { hasAnyBu, hasInBu } = useSession();
+  const { hasAnyBu, hasGlobal, hasInBu } = useSession();
   const { selected } = useBusinessUnit();
   const [now] = useState(() => new Date());
 
@@ -184,6 +185,8 @@ export function OfficeDashboard() {
         </h1>
         <p className="mt-1 text-sm text-slate-400">Ringkasan kantor berdasarkan data nyata dari unit bisnis yang dapat Anda akses.</p>
       </header>
+
+      {hasGlobal(PERMISSIONS.insightsRead) ? <TopRecommendations /> : null}
 
       {!canOverview ? (
         <Forbidden message="Anda belum memiliki akses ringkasan kantor untuk unit bisnis ini. Hubungi Owner bila Anda memerlukan akses." />

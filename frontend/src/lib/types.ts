@@ -2639,6 +2639,8 @@ export interface KopiDailyReport {
   business_unit_id: string;
   business_date: string;
   status: KopiReportStatus;
+  /** The day in a few sentences, written by the backend from this report; holds names typed by people. */
+  summary_text: string;
   summary: KopiReportSummary;
   by_product: KopiReportProduct[];
   by_channel: KopiReportChannel[];
@@ -2849,4 +2851,105 @@ export interface AgentEvalSuites {
   spent_today_usd: string;
   remaining_today_usd: string;
   items: AgentEvalSuite[];
+}
+
+// ---------------------------------------------------------------------- Phase 6: the Owner's overview
+export type RecommendationLevel = 'PENTING' | 'PERIKSA' | 'IDE';
+
+/** `rule` and `subject_id` together name one recommendation. */
+export interface Recommendation {
+  rule: string;
+  level: RecommendationLevel;
+  business_unit_id: string;
+  business_unit_code: string;
+  subject_id: string;
+  /** Title and detail may hold names typed by people. */
+  title: string;
+  detail: string;
+  amount: string | null;
+  age_days: number | null;
+  link: string;
+}
+
+export interface RecommendationList {
+  items: Recommendation[];
+  truncated_unit_codes: string[];
+}
+
+export interface InsightRule {
+  rule: string;
+  business_unit_code: string;
+  level: RecommendationLevel;
+  enabled: boolean;
+  /** Null for a rule that takes no threshold, as are its default and bounds. */
+  threshold: number | null;
+  default: number | null;
+  minimum: number | null;
+  maximum: number | null;
+  version: number;
+}
+
+export interface InsightKopiMonth {
+  business_unit_id: string;
+  from: string;
+  to: string;
+  summary: KopiReportSummary;
+  open_days: number;
+  /** The first day of a month, still taking sales: compared with nothing. */
+  running: boolean;
+  previous: { from: string; to: string; net: string } | null;
+  change_percent: number | null;
+  caveat: string;
+}
+
+export interface InsightMoneyMonth {
+  month: string;
+  cash_in: string;
+  withholding: string;
+  refunds: string;
+  net: string;
+}
+
+export interface InsightClientMonth {
+  business_unit_id: string;
+  to: string;
+  current: InsightMoneyMonth;
+  previous: InsightMoneyMonth;
+  receivables: string;
+  receivables_as_of: string;
+}
+
+/** An amount is null when no line of the month carried that column. */
+export interface InsightRoyalty {
+  currency: string;
+  gross: string | null;
+  withholding: string | null;
+  net: string | null;
+  units: number;
+}
+
+export interface InsightStockMonth {
+  business_unit_id: string;
+  current: InsightRoyalty[];
+  previous: InsightRoyalty[];
+  previous_month: string;
+  last_posted_at: string | null;
+}
+
+export interface InsightAiMonth {
+  runs_usd: string;
+  evals_usd: string;
+  drafts_days: number;
+  drafts_rated: number;
+  drafts_used: number;
+  drafts_used_percent: number | null;
+}
+
+/** One month over the units; a unit is null when it is off or its month has not begun. */
+export interface InsightOverview {
+  month: string;
+  kopi: InsightKopiMonth | null;
+  clients: InsightClientMonth | null;
+  stock: InsightStockMonth | null;
+  ai: InsightAiMonth;
 }

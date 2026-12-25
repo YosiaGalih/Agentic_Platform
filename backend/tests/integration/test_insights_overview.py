@@ -359,7 +359,7 @@ async def test_ai_cost_counts_the_month_and_keeps_evaluations_apart(
     await seed_eval_spend(admin_db, owner, Decimal("0.40"))
 
     ai = (await overview(owner))["ai"]
-    assert (Decimal(ai.pop("runs_usd")), Decimal(ai.pop("evals_usd"))) == (Decimal("1.75"), Decimal("0.40"))
+    assert (ai.pop("runs_usd"), ai.pop("evals_usd")) == ("1.75000000", "0.40000000")
     assert ai == {
         "drafts_days": 30,
         "drafts_rated": 0,
@@ -421,7 +421,8 @@ async def test_an_empty_business_shows_zeros_and_no_total_over_the_units(owner: 
         [],
         None,
     )
-    assert Decimal(body["ai"]["runs_usd"]) == 0
+    # Plain digits, never "0E-8": the page shows what it cannot read as money as "no data".
+    assert (body["ai"]["runs_usd"], body["ai"]["evals_usd"]) == ("0.00000000", "0.00000000")
 
 
 async def test_a_unit_that_is_switched_off_has_no_column(owner: Member, admin_db: asyncpg.Connection) -> None:

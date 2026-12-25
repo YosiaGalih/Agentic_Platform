@@ -5,13 +5,17 @@ import { signIn } from './support';
 /**
  * Phase 6 end-to-end scenarios against the real stack, the worker and the scripted model provider
  * (docs/phase-6/DESIGN.md). Milestone 1: the Owner evaluates the simulated model and sees that it is a simulation,
- * people say whether a draft was used, and nobody without the permission opens the evaluations.
+ * people say whether a draft was used, and nobody without the permission opens the evaluations. Milestone 2: the Owner
+ * reads the three units side by side and puts one recommendation off, Finance gets neither the page nor its data, and
+ * the daily coffee report has a summary to copy.
  */
 
 test.describe.configure({ mode: 'serial' });
 
 const STAMP = Date.now();
 const IDEA_TASK_TITLE = `E2E dua ide klip ${STAMP}`;
+/** An ingredient that was never bought, so it is below its minimum from the start. */
+const LOW_ITEM = `Saus karamel ${STAMP}`;
 
 interface Usage {
   tool_name: string;
@@ -117,4 +121,99 @@ test('Sales does not see the evaluations, and the API refuses them', async ({ pa
   for (const path of ['/api/v1/agent-evals/suites', '/api/v1/agent-evals', '/api/v1/agent-draft-usage']) {
     expect(await apiStatus(page, path)).toBe(403);
   }
+});
+
+/** The KOPI_RETAIL unit, and an ACTIVE ingredient in it with a minimum and no stock. */
+async function ingredientBelowMinimum(page: Page): Promise<{ status: number; id: string }> {
+  return page.evaluate(
+    async ({ name, code }) => {
+      const me = (await (await fetch('/api/v1/me')).json()) as {
+        csrf_token: string;
+        business_units: { id: string; code: string }[];
+      };
+      const unit = me.business_units.find((entry) => entry.code === 'KOPI_RETAIL');
+      const response = await fetch('/api/v1/kopi/items', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': me.csrf_token },
+        body: JSON.stringify({
+          business_unit_id: unit?.id,
+          code,
+          name,
+          kind: 'BAHAN',
+          base_unit: 'ML',
+          purchase_unit_name: 'BOTOL',
+          purchase_factor: '750',
+          min_stock: '1500',
+        }),
+      });
+      return { status: response.status, id: ((await response.json()) as { id: string }).id };
+    },
+    { name: LOW_ITEM, code: `SAUS_${STAMP}` },
+  );
+}
+
+test('Owner reads the three units side by side and puts one recommendation off', async ({ page }) => {
+  await signIn(page, 'owner@kbt.test', 'Owner Demo');
+  const item = await ingredientBelowMinimum(page);
+  expect(item.status).toBe(201);
+
+  await page.goto('/');
+  await expect(page.getByRole('region', { name: /^Perlu dikerjakan \(\d+\)$/ })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Navigasi utama' }).getByRole('link', { name: 'Ringkasan & Rekomendasi' }).click();
+  await page.waitForURL((url) => url.pathname === '/insights');
+  for (const [column, basis] of [
+    ['kopi', 'Dasar: penjualan'],
+    ['clients', 'Dasar: uang masuk'],
+    ['stock', 'Dasar: royalti'],
+    ['ai', 'Dasar: biaya model AI'],
+  ] as const) {
+    await expect(page.getByTestId(`column-${column}`)).toContainText(basis);
+  }
+
+  const list = page.getByRole('region', { name: /^Perlu dikerjakan \(\d+\)$/ });
+  await expect(list).toBeVisible();
+  const more = list.getByRole('button', { name: /^Tampilkan \d+ lainnya$/ });
+  if (await more.isVisible()) {
+    await more.click();
+  }
+  const row = list.getByTestId('recommendation').filter({ hasText: `${LOW_ITEM} di bawah minimum` });
+  await expect(row).toContainText('PENTING');
+  await expect(row).toContainText('Stok 0 ml, minimum 1.500 ml. Beli ± 2 BOTOL.');
+  await expect(row.getByRole('link')).toHaveAttribute('href', `/kopi/items/${item.id}`);
+
+  await row.getByRole('button', { name: /^Tunda 7 hari/ }).click();
+  await expect(page.getByText(`“${LOW_ITEM} di bawah minimum” ditunda sampai`)).toBeVisible();
+  await expect(row).toHaveCount(0);
+  // Kept by the server, not by the page.
+  await page.reload();
+  await expect(list).toBeVisible();
+  const kept = await page.evaluate(
+    async () => ((await (await fetch('/api/v1/insights/recommendations')).json()) as { items: { subject_id: string }[] }).items,
+  );
+  expect(kept.map((entry) => entry.subject_id)).not.toContain(item.id);
+});
+
+test('Finance does not see the overview, and the API refuses it', async ({ page }) => {
+  await signIn(page, 'finance@kbt.test', 'Finance Demo');
+  await expect(page.getByRole('link', { name: 'Ringkasan & Rekomendasi' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: /^Perlu dikerjakan/ })).toHaveCount(0);
+  await page.goto('/insights');
+  await expect(page.getByRole('heading', { name: 'Akses ditolak' })).toBeVisible();
+  await expect(page.getByTestId('insight-columns')).toHaveCount(0);
+  for (const path of ['overview', 'recommendations', 'rules']) {
+    expect(await apiStatus(page, `/api/v1/insights/${path}`)).toBe(403);
+  }
+});
+
+test('The daily coffee report has a summary to copy', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await signIn(page, 'finance@kbt.test', 'Finance Demo');
+  const answer = page.waitForResponse((response) => new URL(response.url()).pathname.startsWith('/api/v1/kopi/reports/daily/'));
+  await page.goto('/kopi/reports');
+  const { summary_text: text } = (await (await answer).json()) as { summary_text: string };
+  const panel = page.getByRole('region', { name: 'Ringkasan kalimat' });
+  await expect(panel).toContainText(text);
+  await panel.getByRole('button', { name: 'Salin', exact: true }).click();
+  await expect(panel.getByText('Teks disalin. Periksa dulu sebelum dibagikan.')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
 });

@@ -17,11 +17,11 @@ import type { AgentsOverview, RosterEntry, WorkerStatus } from '@/lib/types';
 import { buttonClass, Chip, cx, PhaseBadge } from '../ui';
 
 /** Department zones of the office. They are labels only: no agent works there before its phase. */
-const ZONES: ReadonlyArray<{ key: string; label: string; phase: number }> = [
+const ZONES: ReadonlyArray<{ key: string; label: string; phase: number | null }> = [
   { key: 'creative', label: 'Creative Studio', phase: 2 },
   { key: 'stock', label: 'Stock Video', phase: 3 },
   { key: 'client', label: 'Client Projects', phase: 4 },
-  { key: 'marketing', label: 'Marketing & Sosial', phase: 5 },
+  { key: 'marketing', label: 'Marketing & Sosial', phase: null },
   { key: 'kopi', label: 'KOPI BUKA TUTUP', phase: 5 },
   { key: 'finance', label: 'Sales & Finance', phase: 5 },
 ];
