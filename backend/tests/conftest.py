@@ -20,6 +20,7 @@ import secrets
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -298,6 +299,18 @@ def test_storage() -> test_s3.TestStorage:
     return storage
 
 
+class _RateLimitClock:
+    """Stands still at the start of the test and moves only when the test advances its clock. The limits count
+    in fixed windows, so with real time a minute or an hour that ends during a test starts a new count."""
+
+    def __init__(self, clock: OffsetClock) -> None:
+        self._clock = clock
+        self._started = clock.now() - clock.offset
+
+    def now(self) -> datetime:
+        return self._started + self._clock.offset
+
+
 @dataclass
 class Harness:
     settings: Settings
@@ -353,6 +366,7 @@ async def make_harness(
         )
         http = httpx.AsyncClient(transport=httpx.MockTransport(idp.handler))
         services = Services.build(settings, clock=clock, http=http)
+        services.limiter._clock = _RateLimitClock(clock)
         harness = Harness(
             settings=settings,
             services=services,

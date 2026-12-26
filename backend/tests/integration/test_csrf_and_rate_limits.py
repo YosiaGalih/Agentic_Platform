@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
+from app.core import clock as app_clock
 
 from tests.conftest import APP_ORIGIN, Harness, HarnessFactory, SeedUser, login, start_login
 
@@ -60,6 +63,26 @@ async def test_api_rate_limit(make_harness: HarnessFactory) -> None:
     limited = await client.get("/api/v1/me")
     assert limited.json()["code"] == "RATE_LIMITED"
     assert int(limited.headers["retry-after"]) > 0
+
+
+async def test_a_window_ends_with_the_clock_of_the_test_and_not_with_real_time(
+    make_harness: HarnessFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A minute that ended while a test ran started a new count, and the limit was not reached."""
+    harness = await make_harness(rate_limit_api_per_minute_per_ip=1)
+    client = harness.client()
+    assert (await client.get("/api/v1/me")).status_code == 401
+
+    class AMinuteLater(datetime):
+        @classmethod
+        def now(cls, tz: object = None) -> datetime:  # type: ignore[override]
+            return datetime.now(UTC) + timedelta(minutes=1)
+
+    monkeypatch.setattr(app_clock, "datetime", AMinuteLater)
+    assert (await client.get("/api/v1/me")).status_code == 429
+
+    harness.clock.advance(timedelta(minutes=1))
+    assert (await client.get("/api/v1/me")).status_code == 401
 
 
 async def test_api_rate_limit_fails_open_without_redis(
