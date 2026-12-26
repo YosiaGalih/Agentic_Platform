@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import json
 import uuid
+from decimal import Decimal
 from typing import Any
 
 import asyncpg
 import httpx
 import pytest
+from app.domains.kopi.margins import default_margins
 
 from tests.conftest import Harness, SeedUser
 from tests.support.agents import (
@@ -26,9 +28,12 @@ from tests.support.agents import (
     start_run,
 )
 from tests.support.assets import error_of, last_denial
+from tests.support.clients import unit_session
 from tests.support.creative import Member, member
+from tests.support.eval_shapes import cases_unlike
 from tests.support.kopi import (
     CUSTOMERS,
+    KOPI_SUSU_ADD_ONS,
     PRODUCTS,
     SaleMenu,
     business_day,
@@ -36,6 +41,7 @@ from tests.support.kopi import (
     create_order,
     kopi_unit,
     order_body,
+    publish_price,
     sale_menu,
     susu,
 )
@@ -179,6 +185,8 @@ async def test_a_kopi_task_offers_the_owner_both_drafts_and_shows_no_cost_price_
     assert "Kopi work:" in request.system_prompt
     assert '<kopi_context source="system">' in request.user_message
     snapshot = await snapshot_of(admin_db, run_id)
+    for suite in ("hpp_preview", "kopi_summary", "content_brief"):
+        assert cases_unlike(snapshot, suite) == []
     assert snapshot["kopi_unit"] is True
     catalog = snapshot["kopi_catalog"]
     assert catalog["business_date"] == day
@@ -381,6 +389,38 @@ async def test_a_recipe_changed_after_the_run_was_requested_leaves_a_draft_that_
 
 
 # ---------------------------------------------------------------------- filling a draft
+async def test_the_thin_margin_rule_reads_the_margin_the_preview_shows(
+    harness: Harness, owner: Member, unit: uuid.UUID, menu: SaleMenu
+) -> None:
+    """One calculation behind the preview and the recommendation (docs/phase-6/DESIGN.md section 5.3), for a
+    drink made to order with its default options and for a bottled product, a price of its own on one channel
+    included."""
+    dearer = {menu.pesan_antar["id"]: "31000"}
+    await publish_price(
+        owner.client, menu.kopi_susu["id"], "25000", channel_prices=dearer, option_add_ons=KOPI_SUSU_ADD_ONS
+    )
+    async with unit_session(harness, owner) as session:
+        margins = await default_margins(session, unit)
+    products = {"KOPI_SUSU": menu.kopi_susu, "KOPI_BOTOL_1L": menu.botol}
+    names = {product["name"]: code for code, product in products.items()}
+
+    def of_rule(code: str) -> list[tuple[str, Decimal | None, Decimal | None]]:
+        rows = [row for row in margins if names[row.product_name] == code]
+        return [(row.channel_name, row.price, row.margin) for row in rows]
+
+    task = await create_task(owner.client, unit, "Berapa marginnya?")
+    for code in products:
+        ask = {"product_code": code, "option_codes": [], "cost_changes": [], "new_price": 99000}
+        _, draft_id = await drafted(harness, owner, task, ("request_hpp_preview", ask))
+        filled = await fill(owner.client, draft_id)
+        assert filled.status_code == 200, filled.text
+        shown = filled.json()["preview"]["channels"]
+        assert of_rule(code) == [
+            (row["name"], Decimal(row["price_now"]), Decimal(row["margin_now"])) for row in shown
+        ]
+        assert len(shown) == 2
+
+
 async def test_fill_previews_hpp_and_margins_at_todays_costs_for_cost_readers_only(
     harness: Harness,
     owner: Member,

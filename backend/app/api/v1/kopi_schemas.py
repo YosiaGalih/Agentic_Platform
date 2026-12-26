@@ -1288,6 +1288,10 @@ class KopiDailyReportOut(BaseModel):
     business_unit_id: uuid.UUID
     business_date: date
     status: Literal["final", "provisional"] = Field(description="final once the business date is closed.")
+    summary_text: str = Field(
+        description="The day in a few sentences, written from this report. Holds names typed by people: "
+        "show it as text."
+    )
     summary: ReportSummaryOut
     by_product: list[ReportProductOut]
     by_channel: list[ReportChannelOut]

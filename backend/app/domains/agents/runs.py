@@ -7,12 +7,11 @@ import builtins
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import Clock
@@ -29,26 +28,24 @@ from app.core.errors import (
 from app.core.logging import get_logger
 from app.core.pagination import decode_cursor, encode_cursor
 from app.core.ratelimit import RateLimiter, RateLimiterUnavailable
-from app.domains.agents import budget, events, jobs
 from app.domains.agents.approvals import ApprovalService, ApprovalView, user_names
 from app.domains.agents.canonical import canonical_json, sha256_hex
+from app.domains.agents.feedback import RatingView, can_rate, ratings_of
 from app.domains.agents.lifecycle import ActorRef, finish_run, is_active, lock_run, task_title
-from app.domains.agents.prompts import prompt_fingerprint, run_prompt
 from app.domains.agents.registry import AGENTS
-from app.domains.agents.states import ACTIVE_RUN_STATUSES, ApprovalStatus, RunMode, RunStatus
-from app.domains.audit.service import ActorType, AuditEvent, Outcome
+from app.domains.agents.run_creation import Requester, create_run
+from app.domains.agents.states import ApprovalStatus, RunMode, RunStatus
+from app.domains.audit.service import ActorType
 from app.domains.audit.unit_of_work import UnitOfWork
 from app.domains.clients import drafts as client_drafts
+from app.domains.clients.numbering import JAKARTA
 from app.domains.creative.drafts import agent_context
 from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
 from app.domains.kopi import drafts as kopi_drafts
 from app.domains.stock import drafts as stock_drafts
-from app.domains.tasks.service import CLOSED_STATUSES
 from app.infrastructure.models import (
-    AgentControl,
-    AgentDefinition,
     AgentEvent,
     AgentRun,
     Approval,
@@ -62,7 +59,6 @@ log = get_logger("kbt.agents.runs")
 
 IDEMPOTENCY_KEY = re.compile(r"\A[A-Za-z0-9._:-]{8,100}\Z")
 MAX_PAGE_SIZE = 100
-ASSIGNABLE_TASK_STATUSES = frozenset({"DRAFT", "QUEUED"})
 
 
 @dataclass(frozen=True)
@@ -128,6 +124,8 @@ class StepView:
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+    feedback: RatingView | None
+    can_rate: bool
 
 
 @dataclass(frozen=True)
@@ -216,7 +214,8 @@ def _may_cancel(principal: Principal, run: AgentRun) -> bool:
 
 def snapshot_of(task: Task, unit: BusinessUnit) -> dict[str, Any]:
     """What the agent may see of the task: the brief, frozen at request time (untrusted user content).
-    ``creative_snapshot`` adds the task's creative project, if any, and ``stock_snapshot`` its stock item."""
+    ``creative_snapshot`` adds the task's creative project, if any, ``stock_snapshot`` its stock item, and so
+    on for each kind of work."""
     return {
         "task": {
             "id": str(task.id),
@@ -245,10 +244,12 @@ async def creative_snapshot(session: AsyncSession, principal: Principal, task: T
     )
 
 
-async def stock_snapshot(session: AsyncSession, principal: Principal, task: Task) -> dict[str, Any]:
-    """Whether the task is stock work the requester may draft for (``stock.edit`` in the stock unit), and
-    its one linked item when they may read it (``stock.read``), frozen at request time (docs/phase-3/DESIGN.md
-    section 10)."""
+async def stock_snapshot(
+    session: AsyncSession, principal: Principal, task: Task, today: date
+) -> dict[str, Any]:
+    """Whether the task is stock work the requester may draft for (``stock.edit`` in the stock unit), its one
+    linked item when they may read it (``stock.read``), and what a new idea may build on, frozen at request
+    time (docs/phase-3/DESIGN.md section 10, docs/phase-6/DESIGN.md section 5.4)."""
     unit = task.business_unit_id
     return await stock_drafts.stock_context(
         session,
@@ -256,6 +257,8 @@ async def stock_snapshot(session: AsyncSession, principal: Principal, task: Task
         business_unit_id=unit,
         can_edit=principal.can_in_business_unit(Permission.STOCK_EDIT, unit),
         can_read=principal.can_in_business_unit(Permission.STOCK_READ, unit),
+        can_read_royalties=principal.can_in_business_unit(Permission.STOCK_ROYALTIES_READ, unit),
+        today=today,
     )
 
 
@@ -379,130 +382,33 @@ class RunService:
         if not decision.allowed:
             raise RateLimited(headers={"Retry-After": str(decision.retry_after_seconds)})
 
-        controls = (await session.execute(select(AgentControl).where(AgentControl.id == 1))).scalar_one()
-        if controls.all_runs_paused:
-            raise Conflict("AI agents are paused by an administrator.", code="AGENTS_PAUSED")
-        definition = (
-            await session.execute(select(AgentDefinition).where(AgentDefinition.key == spec.key))
-        ).scalar_one_or_none()
-        if definition is None or not definition.is_enabled:
-            raise Conflict("This agent is disabled.", code="AGENT_DISABLED")
-        if task.status in CLOSED_STATUSES:
-            raise Conflict("The task is closed.", code="TASK_CLOSED")
-        active = (
-            await session.execute(
-                select(AgentRun.id).where(
-                    AgentRun.task_id == task.id, AgentRun.status.in_([s.value for s in ACTIVE_RUN_STATUSES])
-                )
-            )
-        ).first()
-        if active is not None:
-            raise Conflict("This task already has an active agent run.", code="RUN_ALREADY_ACTIVE")
         now = self._clock.now()
-        spent = await budget.day_spend(
-            session, now=now, offset_minutes=self._settings.agent_budget_utc_offset_minutes
-        )
-        if spent >= self._settings.agent_daily_budget_usd:
-            raise Conflict("Today's AI budget is used up.", code="BUDGET_EXHAUSTED")
-
         unit = (
             await session.execute(select(BusinessUnit).where(BusinessUnit.id == task.business_unit_id))
         ).scalar_one()
         snapshot = (
             snapshot_of(task, unit)
             | await creative_snapshot(session, principal, task)
-            | await stock_snapshot(session, principal, task)
+            | await stock_snapshot(session, principal, task, now.astimezone(JAKARTA).date())
             | await client_snapshot(session, principal, task)
             | await kopi_snapshot(session, principal, task, now)
         )
-        run = AgentRun(
-            id=uuid.uuid4(),
-            business_unit_id=task.business_unit_id,
-            task_id=task.id,
-            agent_key=spec.key,
-            agent_version=spec.version,
-            mode=new.mode.value,
-            status=RunStatus.RECEIVED.value,
-            requested_by=principal.user_id,
-            requester_session_id=principal.session.id,
-            requester_mfa=principal.session.mfa_authenticated,
-            idempotency_key=new.idempotency_key,
-            request_fingerprint=new.fingerprint(),
-            model_alias=spec.model_alias,
-            model_id=None,
-            prompt_version=spec.prompt_version,
-            prompt_sha256=prompt_fingerprint(
-                *run_prompt(spec, snapshot, requester=principal, business_unit_id=task.business_unit_id)
-            ),
-            input_snapshot=snapshot,
-            plan_summary=None,
-            result_summary=None,
-            model_calls=0,
-            tool_call_count=0,
-            input_tokens=0,
-            output_tokens=0,
-            cache_read_tokens=0,
-            cache_write_tokens=0,
-            cost_usd=Decimal(0),
-            failure_code=None,
-            cancelled_by=None,
-            cancel_reason=None,
-            deadline_at=None,
-            created_at=now,
-            started_at=None,
-            finished_at=None,
-            updated_at=now,
-            version=1,
-        )
-        session.add(run)
-        try:
-            await session.flush()
-        except IntegrityError as exc:  # a concurrent request won the race (same key on another task)
-            raise Conflict("A concurrent request created a run first.", code="RUN_ALREADY_ACTIVE") from exc
-        if task.status in ASSIGNABLE_TASK_STATUSES:
-            task.status = "ASSIGNED"
-        task.assigned_agent_key = spec.key
-        task.updated_at = now
-        task.version += 1
-        await jobs.enqueue(
-            session,
-            run_id=run.id,
-            business_unit_id=run.business_unit_id,
-            kind=jobs.JobKind.PLAN,
-            now=now,
-            max_attempts=self._settings.agent_job_max_attempts,
-        )
-        await events.append(
-            session,
-            run_id=run.id,
-            business_unit_id=run.business_unit_id,
-            event_type="run.created",
-            trust=events.Trust.USER,
-            actor=events.EventActor.USER,
-            actor_user_id=principal.user_id,
-            now=now,
-            payload={"mode": run.mode, "agent_key": run.agent_key, "task_id": run.task_id},
-        )
-        uow.record(
-            AuditEvent(
-                action="agent_run.create",
-                resource_type="agent_run",
-                resource_id=str(run.id),
-                outcome=Outcome.SUCCESS,
+        run = await create_run(
+            uow,
+            task=task,
+            requester=Requester(
+                principal.actor(),
+                session_id=principal.session.id,
+                mfa=principal.session.mfa_authenticated,
                 actor_type=ActorType.USER,
-                actor_user_id=principal.user_id,
-                actor_session_id=principal.session.id,
-                business_unit_id=run.business_unit_id,
-                run_id=run.id,
-                metadata={
-                    "task_id": str(task.id),
-                    "mode": run.mode,
-                    "agent_key": run.agent_key,
-                    "agent_version": run.agent_version,
-                    "prompt_version": run.prompt_version,
-                    "prompt_sha256": run.prompt_sha256,
-                },
-            )
+            ),
+            spec=spec,
+            mode=new.mode,
+            idempotency_key=new.idempotency_key,
+            fingerprint=new.fingerprint(),
+            snapshot=snapshot,
+            settings=self._settings,
+            now=now,
         )
         return CreatedRun(
             run=_run_view(run, {principal.user_id: principal.display_name}, principal), replayed=False
@@ -595,6 +501,7 @@ class RunService:
             .all()
         )
         names = await user_names(session, {run.requested_by})
+        ratings = await ratings_of(session, [step.id for step in steps])
         return RunDetail(
             run=_run_view(run, names, principal),
             steps=[
@@ -615,6 +522,8 @@ class RunService:
                     created_at=s.created_at,
                     started_at=s.started_at,
                     finished_at=s.finished_at,
+                    feedback=ratings.get(s.id),
+                    can_rate=can_rate(principal, s),
                 )
                 for s in steps
             ],

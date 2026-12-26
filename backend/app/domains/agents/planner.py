@@ -2,39 +2,46 @@
 
 Transaction 1 re-checks the run and reserves the worst-case cost; the model is called outside any
 transaction; transaction 2 settles the actual cost and records the plan. Model output is untrusted:
-tool names are matched against the agent's allowlist, arguments are validated by strict schemas plus
-business rules, and the *requester's* permissions decide. Any denied proposal rejects the whole plan.
+``plan_policy.py`` checks every proposal, and any denied one rejects the whole plan.
 """
 
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.text import strip_unsafe
 from app.domains.agents import approvals, budget, events, jobs
 from app.domains.agents.canonical import payload_hash
+from app.domains.agents.engine import engine_of
 from app.domains.agents.guards import preflight, requester_actor
 from app.domains.agents.lifecycle import agent_actor, fail_run, finish_run, lock_run, touch
-from app.domains.agents.pricing import SCRIPTED_MODEL_ID, estimate_input_tokens, worst_case_cost
+from app.domains.agents.plan_policy import (
+    STOP_REASONS_OK,
+    Evaluation,
+    evaluate_plan,
+    model_request,
+    reservation_amount,
+)
 from app.domains.agents.prompts import prompt_fingerprint, render_task_brief, run_prompt
-from app.domains.agents.providers.base import PlanRequest, PlanResponse, ProviderError, ToolProposal
-from app.domains.agents.registry import AgentSpec, resolve_model
+from app.domains.agents.providers.base import PlanRequest, PlanResponse, ProviderError
+from app.domains.agents.registry import AgentSpec
 from app.domains.agents.runtime import TransientJobError, WorkerContext
 from app.domains.agents.states import FailureCode, PolicyDecision, RunMode, RunStatus, StepStatus
-from app.domains.agents.tools import PROHIBITED_TOOL_NAMES, TOOLS, RiskLevel, ToolArgsInvalid, ToolDefinition
-from app.domains.audit.service import ActorType, AuditEvent, Outcome, sanitize_metadata
+from app.domains.agents.tools import RiskLevel
+from app.domains.audit.service import ActorType, AuditEvent, Outcome
 from app.domains.audit.unit_of_work import UnitOfWork
+from app.domains.automations.gates import passed_evaluation
+from app.domains.automations.registry import AUTOMATIONS
 from app.domains.identity.principal import Actor
 from app.infrastructure.db import RlsContext
-from app.infrastructure.models import AgentRun, Approval, ToolExecution
-
-MAX_RECORDED_STEPS = 50  # tool_executions.step_index upper bound
-STOP_REASONS_OK = frozenset({"end_turn", "tool_use", "stop_sequence"})
+from app.infrastructure.models import AgentRun, Approval, AutomationFiring, ToolExecution
 
 
 @dataclass(frozen=True)
@@ -54,62 +61,10 @@ class Prepared:
         }
 
 
-@dataclass(frozen=True)
-class Evaluation:
-    tool_name: str
-    tool: ToolDefinition | None
-    input: dict[str, Any]
-    decision: PolicyDecision
-    reason: str | None
-    summary: str | None
-
-
-def _untrusted_input(raw: Any) -> dict[str, Any]:
-    """A bounded, redacted copy of rejected model input, kept for review (never executed)."""
-    value = sanitize_metadata(dict(raw) if isinstance(raw, Mapping) else {"value": raw})
-    return value if isinstance(value, dict) else {"value": str(value)}
-
-
-def evaluate(
-    proposal: ToolProposal,
-    *,
-    spec: AgentSpec,
-    actor: Actor | None,
-    business_unit_id: uuid.UUID,
-    now: datetime,
-    snapshot: Mapping[str, Any],
-) -> Evaluation:
-    name = proposal.name if isinstance(proposal.name, str) else ""
-    tool = TOOLS.get(name) if name in spec.allowed_tools and name not in PROHIBITED_TOOL_NAMES else None
-    if tool is None:
-        return Evaluation(
-            # Shown to reviewers: no control or bidi characters that could disguise what was proposed.
-            " ".join(strip_unsafe(name, max_length=100).split()) or "?",
-            None,
-            _untrusted_input(proposal.input),
-            PolicyDecision.DENY,
-            "tool_not_allowed",
-            None,
-        )
-    try:
-        args = tool.validate_args(proposal.input, now)
-    except ToolArgsInvalid as exc:
-        return Evaluation(name, tool, _untrusted_input(proposal.input), PolicyDecision.DENY, exc.reason, None)
-    normalized = args.model_dump(mode="json")
-    if actor is None or not all(actor.can_in_business_unit(p, business_unit_id) for p in tool.permissions):
-        return Evaluation(name, tool, normalized, PolicyDecision.DENY, "requester_lacks_permission", None)
-    violation = tool.precondition(snapshot) if tool.precondition is not None else None
-    if not violation and tool.snapshot_rule is not None:  # e.g. a package the run was not shown
-        violation = tool.snapshot_rule(args, snapshot)
-    if violation:  # e.g. a drafting tool for a task without a creative project
-        return Evaluation(name, tool, normalized, PolicyDecision.DENY, f"business_rule:{violation}", None)
-    decision = PolicyDecision.REQUIRES_APPROVAL if tool.requires_approval else PolicyDecision.ALLOW
-    return Evaluation(name, tool, normalized, decision, None, tool.summarize(args))
-
-
 class Planner:
     def __init__(self, ctx: WorkerContext) -> None:
         self._ctx = ctx
+        self._engine = engine_of(ctx.provider.name, ctx.settings)
 
     def _rls(self, job: jobs.ClaimedJob) -> RlsContext:
         return RlsContext(user_id=None, business_unit_ids=frozenset({job.business_unit_id}))
@@ -128,31 +83,32 @@ class Planner:
         await self._record(job, prepared, response)
 
     # ------------------------------------------------------------------ transaction 1
-    def _build_request(self, run: AgentRun, spec: AgentSpec, requester: Actor) -> tuple[PlanRequest, str]:
-        settings = self._ctx.settings
-        scripted = self._ctx.provider.name == "scripted"
-        model_id = SCRIPTED_MODEL_ID if scripted else resolve_model(spec.model_alias, settings)
+    def _build_request(self, run: AgentRun, spec: AgentSpec, requester: Actor) -> PlanRequest:
         system, tools = run_prompt(
             spec, run.input_snapshot, requester=requester, business_unit_id=run.business_unit_id
         )
-        request = PlanRequest(
-            model=model_id,
+        return model_request(
+            self._ctx,
+            spec,
             system_prompt=system,
-            user_message=render_task_brief(run.input_snapshot),
             tools=tools,
-            max_tokens=settings.agent_max_output_tokens,
-            effort=settings.agent_effort,
-            timeout_seconds=settings.agent_request_timeout_seconds,
-            refusal_fallback=settings.agent_refusal_fallback and not scripted,
+            user_message=render_task_brief(run.input_snapshot),
             snapshot=run.input_snapshot,
         )
-        return request, model_id
 
-    def _reservation_amount(self, request: PlanRequest) -> Decimal:
-        if self._ctx.provider.name == "scripted":
-            return Decimal(0)
-        tokens = estimate_input_tokens(request.system_prompt, request.user_message, list(request.tools))
-        return worst_case_cost(tokens, request.max_tokens, attempts=2 if request.refusal_fallback else 1)
+    async def _automation(self, session: AsyncSession, run: AgentRun) -> tuple[str, Decimal] | None:
+        """The automation behind the run and what it may spend in a day. None as well when this worker's own
+        engine has not passed the automation's evaluation: such a run calls no model."""
+        if run.automation_firing_id is None:
+            return None
+        key = await session.execute(
+            select(AutomationFiring.automation_key).where(AutomationFiring.id == run.automation_firing_id)
+        )
+        spec = AUTOMATIONS.get(key.scalar_one_or_none() or "")
+        if spec is None or spec.daily_cost_usd is None:
+            return None
+        passed = await passed_evaluation(session, spec, self._engine)
+        return (spec.key, spec.daily_cost_usd) if passed is not None else None
 
     async def _prepare(self, job: jobs.ClaimedJob) -> Prepared | None:
         ctx = self._ctx
@@ -173,11 +129,14 @@ class Planner:
                 and await budget.model_calls(session, run.id) >= spec.max_turns
             ):
                 failure = FailureCode.TURN_LIMIT_REACHED
+            automation = await self._automation(session, run)
+            if failure is None and run.automation_firing_id is not None and automation is None:
+                failure = FailureCode.EVALUATION_REQUIRED
             if failure is not None or spec is None or requester is None:
                 await fail_run(uow, run, code=failure or FailureCode.AGENT_DISABLED, now=now)
                 await uow.commit()
                 return None
-            request, model_id = self._build_request(run, spec, requester)
+            request = self._build_request(run, spec, requester)
             try:
                 reservation = await budget.reserve(
                     session,
@@ -186,12 +145,13 @@ class Planner:
                     agent_key=run.agent_key,
                     requested_by=run.requested_by,
                     model_alias=run.model_alias,
-                    model_id=model_id,
-                    amount=self._reservation_amount(request),
+                    model_id=request.model,
+                    amount=reservation_amount(ctx, request),
                     now=now,
                     daily_budget=ctx.settings.agent_daily_budget_usd,
                     run_budget=ctx.settings.agent_run_budget_usd,
                     offset_minutes=ctx.settings.agent_budget_utc_offset_minutes,
+                    automation=automation,
                 )
             except budget.BudgetExceeded as exc:
                 await fail_run(uow, run, code=FailureCode.BUDGET_EXCEEDED, now=now)
@@ -224,7 +184,11 @@ class Planner:
                 actor=events.EventActor.AGENT,
                 actor_user_id=run.requested_by,
                 now=now,
-                payload={"model": model_id, "reserved_usd": str(reservation.amount), "call": run.model_calls},
+                payload={
+                    "model": request.model,
+                    "reserved_usd": str(reservation.amount),
+                    "call": run.model_calls,
+                },
             )
             await uow.commit()
             return Prepared(run_id=run.id, spec=spec, request=request, reservation=reservation)
@@ -361,26 +325,14 @@ class Planner:
     ) -> None:
         session = uow.session
         actor = await requester_actor(session, run)
-        evaluations = []
-        for index, proposal in enumerate(response.proposals[:MAX_RECORDED_STEPS], start=1):
-            evaluation = evaluate(
-                proposal,
-                spec=spec,
-                actor=actor,
-                business_unit_id=run.business_unit_id,
-                now=now,
-                snapshot=run.input_snapshot,
-            )
-            if index > spec.max_tool_calls:
-                evaluation = Evaluation(
-                    evaluation.tool_name,
-                    evaluation.tool,
-                    evaluation.input,
-                    PolicyDecision.DENY,
-                    "tool_call_limit_exceeded",
-                    None,
-                )
-            evaluations.append(evaluation)
+        evaluations = evaluate_plan(
+            response.proposals,
+            spec=spec,
+            actor=actor,
+            business_unit_id=run.business_unit_id,
+            now=now,
+            snapshot=run.input_snapshot,
+        )
         too_many = len(response.proposals) > spec.max_tool_calls
         rejected = too_many or any(e.decision is PolicyDecision.DENY for e in evaluations)
         plan_only = run.mode == RunMode.PLAN_ONLY.value

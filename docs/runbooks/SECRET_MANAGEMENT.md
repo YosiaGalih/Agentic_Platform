@@ -11,12 +11,13 @@
 |---|---|---|---|
 | `database_url` | `migrate`, `api` | `postgresql://kbt_app:<pw>@host:5432/kbt` | turunan dari `db_app_password` |
 | `agent_worker_database_url` | `worker` (dipasang sebagai `database_url`) | DSN role `kbt_agent_worker` | turunan dari `db_agent_worker_password` (Phase 2) |
+| `scheduler_database_url` | `scheduler` (dipasang sebagai `database_url`) | DSN role `kbt_scheduler` | turunan dari `db_scheduler_password` (Phase 6) |
 | `migration_database_url` | `migrate` | DSN role `kbt_migrator` | turunan dari `db_migrator_password` |
 | `redis_url` | `migrate`, `api` | `redis://kbt_api:<pw>@redis:6379/0` | turunan dari `redis_password` |
 | `oidc_client_secret` | `dev-idp`, `migrate`, `api` | string acak 48 karakter | produksi: diterbitkan IdP |
 | `audit_hmac_keys` | `migrate`, `api`, `worker` | `kid:<base64url ≥ 32 byte>[,kid:…]`; kunci pertama aktif | `kid` = `[A-Za-z0-9_-]{1,40}` |
 | `postgres_password` | `postgres` (initdb), `db-roles`, `make backup`, `make restore-drill` | acak 40 karakter | superuser, hanya lokal |
-| `db_migrator_password`, `db_app_password`, `db_media_password`, `db_agent_worker_password` | `postgres` (initdb), `db-roles` | acak 40 karakter | `db-roles` (`infra/postgres/roles.sh`) membuat role yang belum ada dan menerapkan ulang password setiap `make up` |
+| `db_migrator_password`, `db_app_password`, `db_media_password`, `db_agent_worker_password`, `db_scheduler_password` | `postgres` (initdb), `db-roles` | acak 40 karakter | `db-roles` (`infra/postgres/roles.sh`) membuat role yang belum ada dan menerapkan ulang password setiap `make up` |
 | `redis_password` | `redis` (hash ACL dibuat setiap start) | acak 40 karakter | |
 | `storage_root_credentials` | `storage`, `storage-init` | `kbt-root:<acak 40 karakter>` | akun root VersityGW (admin API dan semua bucket). Tidak dipasang ke service aplikasi mana pun (Phase 2) |
 | `storage_api_credentials` | `storage-init`, `api` (dipasang sebagai `storage_credentials`) | `kbt-api:<acak 40 karakter>` | API hanya menandatangani URL dan tidak pernah terhubung ke storage (tidak ada di jaringan `storage`) |
@@ -86,9 +87,9 @@ ditandatangani dengan `kid` baru, dan `audit-verify` memeriksa 43 entri lintas d
 Uji negatif: verifikasi dengan **hanya** kunci baru menghasilkan `first_bad_seq: 1`,
 `unknown hmac key id 'local-20261211'`, kode keluar 2.
 
-### 3.2 Password role runtime database (`db_app_password`, `db_agent_worker_password`, `db_media_password`)
+### 3.2 Password role runtime database (`db_app_password`, `db_agent_worker_password`, `db_media_password`, `db_scheduler_password`)
 
-Sejak Phase 2 service sekali jalan `db-roles` (`infra/postgres/roles.sh`) menerapkan ulang password keempat role
+Sejak Phase 2 service sekali jalan `db-roles` (`infra/postgres/roles.sh`) menerapkan ulang password semua role
 aplikasi dari file secret setiap `make up`, sebelum `migrate`; volume lama tidak perlu di-reset. Rotasi cukup:
 
 ```bash
@@ -98,7 +99,8 @@ docker compose up -d --no-build --force-recreate --wait db-roles migrate api wor
 ```
 
 Container yang memasang URL turunan dibuat ulang bersama `db-roles`: `api` dan `migrate` untuk
-`db_app_password`, `worker` untuk `db_agent_worker_password` (tabel §1). Password tidak pernah menjadi argumen
+`db_app_password`, `worker` untuk `db_agent_worker_password`, `media-worker` untuk `db_media_password`, dan
+`scheduler` untuk `db_scheduler_password` (tabel §1). Password tidak pernah menjadi argumen
 proses atau variabel lingkungan: psql membaca file secret di dalam container, dan password superuser masuk ke
 file pgpass sementara di tmpfs.
 

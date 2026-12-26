@@ -367,6 +367,20 @@ class ReportService:
         check_range(from_month, to_month)
         return await performance_rows(uow.session, business_unit_id, from_month, to_month, group_by)
 
+    async def last_posted_at(
+        self, uow: UnitOfWork, principal: Principal, *, business_unit_id: uuid.UUID
+    ) -> datetime | None:
+        """When royalties were last posted: the report knows nothing newer. Voided imports do not count."""
+        await self._authorizer.units_for(
+            principal, Permission.STOCK_ROYALTIES_READ, business_unit_id, action="stock.report.performance"
+        )
+        await require_stock_unit(uow.session, business_unit_id)
+        newest = select(func.max(RoyaltyImport.approved_at)).where(
+            RoyaltyImport.business_unit_id == business_unit_id,
+            RoyaltyImport.status == ImportStatus.POSTED.value,
+        )
+        return (await uow.session.execute(newest)).scalar_one()
+
     async def export_csv(
         self,
         uow: UnitOfWork,

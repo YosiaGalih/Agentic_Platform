@@ -24,6 +24,16 @@ Use this checklist in design reviews, pull requests, staging sign-off, and produ
 - [ ] Kill switch tested for individual agent, tool family, integration, and all AI runs.
 - [ ] Sensitive data and secrets are excluded/redacted from prompts and telemetry.
 
+## Automations and evaluations
+- [ ] Automations create drafts and in-app notices only; the list is code-reviewed and limited to low-risk tools.
+- [ ] Only the Owner, with step-up, starts, activates, or renews an automation; consent expires.
+- [ ] An automation runs with the permissions its activator holds now, checked again at execution time.
+- [ ] The evaluation in force covers the exact provider, model, effort, prompt, and tool schema in use.
+- [ ] Real-model evaluations have an approved spending cap; the default is zero.
+- [ ] The scheduler holds no AI key, has no egress, and cannot enable an automation through its database role.
+- [ ] Automations are switched off before the provider or model is changed.
+- [ ] A stopped scheduler raises an alert.
+
 ## Human approval and external actions
 - [ ] Publishing and scheduling require approval by default.
 - [ ] Marketplace submissions require approval by default.

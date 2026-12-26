@@ -2,7 +2,7 @@
 
 The schema ``app`` and the database roles are provisioned beforehand by the platform
 (see ``infra/postgres/roles.sh``); migrations only create objects inside the schema and grant the
-runtime (API), media worker and agent worker roles exactly the privileges each needs.
+runtime (API), media worker, agent worker and scheduler roles exactly the privileges each needs.
 """
 
 from __future__ import annotations
@@ -47,6 +47,7 @@ _ROLES = {
     "runtime_role": ("DB_RUNTIME_ROLE", "kbt_app"),
     "media_role": ("DB_MEDIA_ROLE", "kbt_media"),
     "agent_worker_role": ("DB_AGENT_WORKER_ROLE", "kbt_agent_worker"),
+    "scheduler_role": ("DB_SCHEDULER_ROLE", "kbt_scheduler"),
 }
 
 
@@ -57,7 +58,7 @@ def _resolve_roles() -> None:
             raise RuntimeError(f"{variable} must be a plain lower-case PostgreSQL identifier")
         config.attributes[attribute] = role
     if len({config.attributes[attribute] for attribute in _ROLES}) != len(_ROLES):
-        raise RuntimeError("DB_RUNTIME_ROLE, DB_MEDIA_ROLE and DB_AGENT_WORKER_ROLE must be distinct roles")
+        raise RuntimeError(f"{', '.join(variable for variable, _ in _ROLES.values())} must be distinct roles")
 
 
 def _do_run_migrations(connection: Connection) -> None:

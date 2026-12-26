@@ -29,8 +29,8 @@ describe('NAV_MODULES', () => {
     ]);
   });
 
-  it('marks Office, Settings and the Phase 1 to 5 modules as live and tags the rest with their phase', () => {
-    expect(CURRENT_PHASE).toBe(5);
+  it('marks the modules of Phases 0 to 5 as live and the rest as not scheduled', () => {
+    expect(CURRENT_PHASE).toBe(6);
     const phases = Object.fromEntries(NAV_MODULES.map((module) => [module.key, module.phase]));
     expect(phases).toEqual({
       office: 0,
@@ -39,8 +39,8 @@ describe('NAV_MODULES', () => {
       stock: 3,
       client: 4,
       kopi: 5,
-      // docs/phase-5/IMPLEMENTATION_PLAN.md decision 15: marketing moves to Phase 6.
-      marketing: 6,
+      // docs/phase-6/DESIGN.md section 12: its own stage later, without a date.
+      marketing: null,
       orders: 5,
       finance: 5,
       reports: 5,
@@ -86,6 +86,13 @@ describe('navigationFor', () => {
 
   it('shows every Phase 0 destination to the Owner', () => {
     expect(childHrefs(makeMe())).toEqual(['/tasks', '/settings/sessions', '/settings/users', '/audit']);
+  });
+
+  it('lists the overview and its recommendations only for a holder of insights.read', () => {
+    const office = (me: Me) => navigationFor(me).find((module) => module.key === 'office')!.children!.map((child) => child.label);
+    expect(office(makeMe({ global_permissions: ['insights.read'] }))).toEqual(['Tasks', 'Ringkasan & Rekomendasi']);
+    // The Administrator and the Auditor read evaluations, not the Owner's figures.
+    expect(office(makeMe({ global_permissions: ['agent_evals.read', 'audit.read'] }))).toEqual(['Tasks']);
   });
 
   it('hides Users and Audit from a business-unit operator', () => {
@@ -159,6 +166,20 @@ describe('navigationFor', () => {
     // Only unit entries count: /me lists the unit permissions of a global grant under every unit.
     const globalOnly = makeMe({ global_permissions: ['agents.read', 'approvals.read'], business_units: [] });
     expect(hrefs(globalOnly)).toEqual({ agents: 'locked', approvals: 'locked' });
+  });
+
+  it('shows Evaluasi AI under agents to those who may read evaluations everywhere', () => {
+    const agents = (me: Me) => (navigationFor(me).find((module) => module.key === 'agents')?.children ?? []).map((child) => child.href);
+    const reader = ['agents.read'];
+    expect(agents(makeMe({ global_permissions: ['agent_evals.read'], business_units: [unit(BU.stock, reader)] }))).toEqual(['/agents/evals']);
+    expect(agents(makeMe({ global_permissions: [], business_units: [unit(BU.stock, [...reader, 'agent_evals.read'])] }))).toEqual([]);
+  });
+
+  it('shows Otomatisasi under agents to those who may see automations', () => {
+    const agents = (me: Me) => (navigationFor(me).find((module) => module.key === 'agents')?.children ?? []).map((child) => child.href);
+    const units = [unit(BU.stock, ['agents.read'])];
+    expect(agents(makeMe({ global_permissions: ['automations.read'], business_units: units }))).toEqual(['/agents/automations']);
+    expect(agents(makeMe({ global_permissions: ['automations.stop'], business_units: units }))).toEqual([]);
   });
 
   it('links the Stock module only for holders of stock.read or stock.royalties.read in a STOCK_VIDEO unit', () => {

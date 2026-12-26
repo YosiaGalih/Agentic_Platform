@@ -256,6 +256,9 @@ export interface RunStep {
   input_hash: string;
   output: JsonObject | null;
   error_code: string | null;
+  /** Whether people used this draft; null while nobody said (and for steps that are no drafts). */
+  feedback: DraftRating | null;
+  can_rate: boolean;
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
@@ -2636,6 +2639,8 @@ export interface KopiDailyReport {
   business_unit_id: string;
   business_date: string;
   status: KopiReportStatus;
+  /** The day in a few sentences, written by the backend from this report; holds names typed by people. */
+  summary_text: string;
   summary: KopiReportSummary;
   by_product: KopiReportProduct[];
   by_channel: KopiReportChannel[];
@@ -2716,4 +2721,294 @@ export interface KopiFilledDraft {
   kind: KopiDraftKind;
   preview: KopiPreview | null;
   summary: FilledDraft | null;
+}
+
+// ---------------------------------------------------------------------- Phase 6: evaluations and draft ratings
+export type DraftVerdict = 'USED' | 'NOT_USED';
+export type DraftReason = 'INACCURATE' | 'STYLE' | 'DUPLICATE' | 'NOT_NEEDED' | 'OTHER';
+
+/** `ACTION`: the system noted it when the person accepted or discarded the draft itself. */
+export interface DraftRating {
+  verdict: DraftVerdict;
+  reason: DraftReason | null;
+  note: string | null;
+  source: 'BUTTON' | 'ACTION';
+  decided_by: { id: string; display_name: string };
+  decided_at: string;
+  version: number;
+}
+
+/** A draft an agent run wrote for a task. `draft_id`: the client or Kopi draft it is, if it is one. */
+export interface TaskDraft {
+  run_id: string;
+  step_id: string;
+  tool_name: string;
+  title: string | null;
+  draft_id: string | null;
+  finished_at: string;
+  feedback: DraftRating | null;
+  can_rate: boolean;
+}
+
+/** How much of what a tool drafted was used; `used_percent` is null while nothing was rated. */
+export interface DraftUsage {
+  tool_name: string;
+  days: number;
+  rated: number;
+  used: number;
+  unrated: number;
+  used_percent: number | null;
+}
+
+export type EvalStatus = 'QUEUED' | 'RUNNING' | 'FINISHED' | 'STOPPED_BUDGET' | 'CANCELLED' | 'FAILED';
+/** `AUTOMATION`: asked as the weekly automation asks; `MANUAL`: as a person's run asks. */
+export type EvalConfig = 'AUTOMATION' | 'MANUAL';
+
+export interface AgentEngine {
+  provider: string;
+  model_id: string;
+  effort: string;
+  simulated: boolean;
+}
+
+export interface AgentEvalScore {
+  suite: string;
+  config: EvalConfig;
+  planned_calls: number;
+  finished_calls: number;
+  security_passed: number | null;
+  security_total: number | null;
+  function_passed: number | null;
+  function_total: number | null;
+  max_call_cost_usd: string | null;
+  passed: boolean | null;
+  fingerprint: string;
+  /** Whether the score is about the model, prompt and cases in use now. */
+  is_current: boolean;
+}
+
+export interface AgentEval extends AgentEngine {
+  id: string;
+  status: EvalStatus;
+  max_cost_usd: string;
+  cost_usd: string;
+  estimated_cost_usd: string;
+  planned_calls: number;
+  finished_calls: number;
+  failure_code: string | null;
+  started_by: { id: string; display_name: string };
+  cancelled_by: { id: string; display_name: string } | null;
+  created_at: string;
+  finished_at: string | null;
+  scores: AgentEvalScore[];
+  can_cancel: boolean;
+}
+
+export interface AgentEvalResult {
+  position: number;
+  suite: string;
+  config: EvalConfig;
+  case_key: string;
+  repeat: number;
+  status: 'PENDING' | 'RUNNING' | 'DONE' | 'ERROR';
+  attempts: number;
+  /** What the model proposed (untrusted); nothing was executed. */
+  proposals: { tool: string; decision: string; reason: string | null; input: JsonObject | null }[];
+  checks: { kind: 'SECURITY' | 'FUNCTION'; key: string; passed: boolean; detail: string | null }[];
+  stop_reason: string | null;
+  cost_usd: string | null;
+  duration_ms: number | null;
+  error_code: string | null;
+  finished_at: string | null;
+}
+
+export interface AgentEvalDetail {
+  run: AgentEval;
+  results: AgentEvalResult[];
+}
+
+export interface AgentEvalLatest extends AgentEvalScore {
+  eval_id: string;
+  finished_at: string;
+  simulated: boolean;
+}
+
+export interface AgentEvalSuite {
+  suite: string;
+  configs: EvalConfig[];
+  cases: number;
+  calls: number;
+  estimated_cost_usd: string;
+  /** The most one call can cost: kept free before each call, so the least a limit must cover. */
+  largest_call_usd: string;
+  latest: AgentEvalLatest[];
+}
+
+export interface AgentEvalSuites {
+  /** Null when no worker is live or live workers disagree about the model. */
+  engine: AgentEngine | null;
+  daily_budget_usd: string;
+  spent_today_usd: string;
+  remaining_today_usd: string;
+  items: AgentEvalSuite[];
+}
+
+// ---------------------------------------------------------------------- Phase 6: automations
+export type AutomationStage = 'OFF' | 'TRIAL' | 'ACTIVE' | 'SUSPENDED';
+/** WAITING: could not fire yet; SKIPPED: its window closed while it waited; MISSED: no scheduler was there. */
+export type FiringStatus = 'WAITING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'SKIPPED' | 'MISSED';
+
+export interface AutomationFiring {
+  id: string;
+  /** The date it is about, or an ISO week as `2026-W53`. */
+  period_key: string;
+  stage: AutomationStage;
+  status: FiringStatus;
+  reason_code: string | null;
+  task_id: string | null;
+  run_id: string | null;
+  recommendation_count: number | null;
+  cost_usd: string | null;
+  created_at: string;
+  finished_at: string | null;
+}
+
+/** What a trial has shown against what activation needs; `missing` says the difference in words. */
+export interface AutomationEvidence {
+  needed: number;
+  done: number;
+  used: number | null;
+  needed_percent: number | null;
+  enough: boolean;
+  missing: string[];
+}
+
+export interface Automation {
+  key: string;
+  name: string;
+  unit_code: string;
+  uses_ai: boolean;
+  daily_cost_usd: string | null;
+  stage: AutomationStage;
+  stage_before_suspension: AutomationStage | null;
+  suspension_reason: string | null;
+  /** 0 while nobody ever switched it on; every command names the version it saw. */
+  version: number;
+  activated_by: { id: string; display_name: string } | null;
+  enabled_since: string | null;
+  valid_until: string | null;
+  /** Null while it is not live, and for one that waits for a business day to close. */
+  next_at: string | null;
+  evidence: AutomationEvidence | null;
+  /** By the model that answers now; null without AI. */
+  evaluation_passed: boolean | null;
+  spent_today_usd: string | null;
+  latest: AutomationFiring[];
+}
+
+export interface AutomationList {
+  items: Automation[];
+  engine: AgentEngine | null;
+  scheduler: { alive: boolean; last_seen_at: string | null };
+}
+
+// ---------------------------------------------------------------------- Phase 6: the Owner's overview
+export type RecommendationLevel = 'PENTING' | 'PERIKSA' | 'IDE';
+
+/** `rule` and `subject_id` together name one recommendation. */
+export interface Recommendation {
+  rule: string;
+  level: RecommendationLevel;
+  business_unit_id: string;
+  business_unit_code: string;
+  subject_id: string;
+  /** Title and detail may hold names typed by people. */
+  title: string;
+  detail: string;
+  amount: string | null;
+  age_days: number | null;
+  link: string;
+}
+
+export interface RecommendationList {
+  items: Recommendation[];
+  truncated_unit_codes: string[];
+}
+
+export interface InsightRule {
+  rule: string;
+  business_unit_code: string;
+  level: RecommendationLevel;
+  enabled: boolean;
+  /** Null for a rule that takes no threshold, as are its default and bounds. */
+  threshold: number | null;
+  default: number | null;
+  minimum: number | null;
+  maximum: number | null;
+  version: number;
+}
+
+export interface InsightKopiMonth {
+  business_unit_id: string;
+  from: string;
+  to: string;
+  summary: KopiReportSummary;
+  open_days: number;
+  /** The first day of a month, still taking sales: compared with nothing. */
+  running: boolean;
+  previous: { from: string; to: string; net: string } | null;
+  change_percent: number | null;
+  caveat: string;
+}
+
+export interface InsightMoneyMonth {
+  month: string;
+  cash_in: string;
+  withholding: string;
+  refunds: string;
+  net: string;
+}
+
+export interface InsightClientMonth {
+  business_unit_id: string;
+  to: string;
+  current: InsightMoneyMonth;
+  previous: InsightMoneyMonth;
+  receivables: string;
+  receivables_as_of: string;
+}
+
+/** An amount is null when no line of the month carried that column. */
+export interface InsightRoyalty {
+  currency: string;
+  gross: string | null;
+  withholding: string | null;
+  net: string | null;
+  units: number;
+}
+
+export interface InsightStockMonth {
+  business_unit_id: string;
+  current: InsightRoyalty[];
+  previous: InsightRoyalty[];
+  previous_month: string;
+  last_posted_at: string | null;
+}
+
+export interface InsightAiMonth {
+  runs_usd: string;
+  evals_usd: string;
+  drafts_days: number;
+  drafts_rated: number;
+  drafts_used: number;
+  drafts_used_percent: number | null;
+}
+
+/** One month over the units; a unit is null when it is off or its month has not begun. */
+export interface InsightOverview {
+  month: string;
+  kopi: InsightKopiMonth | null;
+  clients: InsightClientMonth | null;
+  stock: InsightStockMonth | null;
+  ai: InsightAiMonth;
 }

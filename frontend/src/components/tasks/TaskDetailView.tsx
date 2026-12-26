@@ -21,6 +21,7 @@ import { useMe, useSession } from '@/lib/session';
 import type { Task, TaskStatus } from '@/lib/types';
 
 import { RunsList } from '../agents/RunsList';
+import { TaskDrafts, useTaskDrafts } from '../agents/TaskDrafts';
 import { ClientTaskPanels } from '../clients/ClientTaskPanel';
 import { KopiTaskPanel } from '../kopi/KopiTaskPanel';
 import { StartRunForm } from '../agents/StartRunForm';
@@ -202,6 +203,8 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
   const [override, setOverride] = useState<Task | null>(null);
   // The newest of: the loaded task, or the one returned by the last successful edit.
   const task = override && (!resource.data || override.version >= resource.data.version) ? override : resource.data;
+  const canReadRuns = Boolean(task && hasInBu(PERMISSIONS.agentRunsRead, task.business_unit_id));
+  const drafts = useTaskDrafts(task && canReadRuns ? task.id : null);
 
   if (!valid) {
     return (
@@ -226,7 +229,6 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
   const unit = task.business_unit_id;
   const canUpdate = hasInBu(PERMISSIONS.tasksUpdate, unit);
   const canStartRun = hasInBu(PERMISSIONS.agentRunsCreate, unit) && !CLOSED_TASK_STATUSES.has(task.status);
-  const canReadRuns = hasInBu(PERMISSIONS.agentRunsRead, unit);
   // Client Services tasks only, for people who see client names in that unit (docs/phase-4/DESIGN.md section 10).
   const showClient = canReadClientSummary(me, unit);
   // Kopi tasks only, for readers of costs (HPP previews) or reports (daily summaries) there (docs/phase-5 section 10).
@@ -310,10 +312,12 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
         </div>
       ) : null}
 
-      {showClient ? <ClientTaskPanels taskId={task.id} unitId={unit} /> : null}
+      {showClient ? <ClientTaskPanels taskId={task.id} unitId={unit} ratings={drafts} /> : null}
       {canKopiCosts || canKopiReports ? (
-        <KopiTaskPanel taskId={task.id} canCompute={canKopiCosts} canFill={canKopiReports} />
+        <KopiTaskPanel taskId={task.id} canCompute={canKopiCosts} canFill={canKopiReports} ratings={drafts} />
       ) : null}
+
+      <TaskDrafts drafts={drafts} />
 
       {canReadRuns ? (
         <Panel title="Run agent untuk task ini" titleId="task-runs-heading">

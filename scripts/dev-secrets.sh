@@ -72,6 +72,7 @@ ensure_random db_migrator_password 40
 ensure_random db_app_password 40
 ensure_random db_media_password 40
 ensure_random db_agent_worker_password 40
+ensure_random db_scheduler_password 40
 ensure_random redis_password 40
 ensure_random oidc_client_secret 48
 ensure_storage_account storage_root_credentials kbt-root
@@ -90,7 +91,9 @@ write_secret database_url "postgresql://kbt_app:$(read_secret db_app_password)@p
 write_secret migration_database_url "postgresql://kbt_migrator:$(read_secret db_migrator_password)@postgres:5432/kbt"
 write_secret agent_worker_database_url \
     "postgresql://kbt_agent_worker:$(read_secret db_agent_worker_password)@postgres:5432/kbt"
+write_secret scheduler_database_url "postgresql://kbt_scheduler:$(read_secret db_scheduler_password)@postgres:5432/kbt"
 write_secret media_database_url "postgresql://kbt_media:$(read_secret db_media_password)@postgres:5432/kbt"
 write_secret redis_url "redis://kbt_api:$(read_secret redis_password)@redis:6379/0"
-echo "derived   database_url migration_database_url agent_worker_database_url media_database_url redis_url"
+echo "derived   database_url migration_database_url agent_worker_database_url scheduler_database_url"
+echo "derived   media_database_url redis_url"
 echo "secrets directory: ${dir} (never commit it; it is listed in .gitignore)"

@@ -25,7 +25,7 @@
    dengan provider `scripted` dan provider palsu di tes. Mutu ringkasan dari model nyata dan biayanya belum diketahui.
 5. **Kunci Anthropic yang pernah ditempel di percakapan belum terkonfirmasi dicabut.**
 6. **Dengan peran bawaan, hanya Owner yang bisa meminta draf agent Kopi.** Finance memegang `kopi.costs.read` dan
-   `kopi.reports.read`, tetapi tidak `tasks.create`/`agent.runs.create`; kasir tidak memegang keduanya. Finance bisa
+   `kopi.reports.read`, tetapi tidak `tasks.create`/`agent_runs.create`; kasir tidak memegang keduanya. Finance bisa
    membaca dan mengisi draf. Pemilik produk memutuskan pada 2026-12-24 bahwa ini tetap begitu ("Tetap Owner saja",
    ADR-008 addendum #4).
 7. **E2E `phase5.spec.ts` menutup hari bisnis tempat ia berjalan**, jadi hanya bisa dijalankan sekali per hari bisnis

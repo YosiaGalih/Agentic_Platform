@@ -18,6 +18,7 @@ import {
 } from '@/lib/stockFormat';
 import type { StockChecklist, StockItemDetail, StockPlatformKey, StockSubmissionDetail } from '@/lib/types';
 
+import { ModalOverlay } from '../ModalOverlay';
 import { buttonClass, Chip, ErrorBanner, LoadingState } from '../ui';
 
 /**
@@ -86,7 +87,7 @@ export function RequestApprovalDialog({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/70 p-4" onKeyDown={onKeyDown}>
+    <ModalOverlay onKeyDown={onKeyDown}>
       <div
         ref={panel}
         role="dialog"
@@ -161,6 +162,6 @@ export function RequestApprovalDialog({
           </div>
         ) : null}
       </div>
-    </div>
+    </ModalOverlay>
   );
 }

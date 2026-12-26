@@ -8,6 +8,7 @@ import { setCsrfToken } from '@/lib/api';
 import { SessionProvider } from '@/lib/session';
 import type { AgentControls, AgentInfo, AgentUsage, Me } from '@/lib/types';
 
+import { suitesFixture } from './evalFixtures';
 import { BU, jsonResponse, makeMe, NO_NOTIFICATIONS, OWNER_BU_PERMISSIONS, stubApi, unit } from './fixtures';
 
 vi.mock('next/navigation', () => ({
@@ -116,6 +117,29 @@ describe('AI Agents Office page', () => {
 
     expect(await screen.findByTestId('spent-today')).toHaveTextContent('US$0.123456');
     expect(within(screen.getByTestId('kill-switch')).getByRole('button', { name: 'Jeda semua run' })).toBeInTheDocument();
+  });
+
+  it('shows what evaluations spent apart from the budget of the runs', async () => {
+    const reader = OWNER();
+    renderAgents(
+      { ...reader, global_permissions: [...reader.global_permissions, 'agent_evals.read'] },
+      { 'GET /api/v1/agent-evals/suites': () => jsonResponse(suitesFixture()) },
+    );
+    const apart = await screen.findByTestId('eval-spend');
+    expect(apart).toHaveTextContent('Evaluasi AI punya batas sendiri');
+    expect(apart).toHaveTextContent('US$1.50 dari US$10.00');
+    expect(screen.getByTestId('spent-today')).toHaveTextContent('US$0.123456');
+  });
+
+  it('says that evaluations of the real model are off instead of nothing out of nothing', async () => {
+    const reader = OWNER();
+    renderAgents(
+      { ...reader, global_permissions: [...reader.global_permissions, 'agent_evals.read'] },
+      { 'GET /api/v1/agent-evals/suites': () => jsonResponse(suitesFixture({ daily_budget_usd: '0.00000000', spent_today_usd: '0.00000000' })) },
+    );
+    const apart = await screen.findByTestId('eval-spend');
+    expect(apart).toHaveTextContent('Evaluasi dengan model asli sedang dimatikan');
+    expect(apart).not.toHaveTextContent('US$0.00 dari');
   });
 
   it('pauses every run with the reason the Owner typed', async () => {

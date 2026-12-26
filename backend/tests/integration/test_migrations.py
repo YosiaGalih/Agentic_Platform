@@ -20,6 +20,7 @@ from sqlalchemy.pool import NullPool
 
 from tests.conftest import (
     MEDIA_ROLE,
+    SCHEDULER_ROLE,
     RolePasswords,
     TestDatabase,
     _drop,
@@ -41,6 +42,7 @@ async def scratch_database(test_database: TestDatabase) -> AsyncIterator[TestDat
         app=_password(test_database.app_url),
         media=_password(test_database.media_url),
         agent_worker=_password(test_database.agent_worker_url),
+        scheduler=_password(test_database.scheduler_url),
     )
     await _provision(name, passwords)
     try:
@@ -324,3 +326,105 @@ async def test_0007_adds_only_kopi_objects_and_rolls_back(scratch_database: Test
     await asyncio.to_thread(run_migrations, url, "0006_client_services", downgrade=True)
     assert await _app_objects(admin) == before_objects
     assert await _schema_of(admin) == before
+
+
+TABLES_0008_EXTENDS = {"model_usage_ledger", "worker_heartbeats", "agent_runs", "tasks", "notifications"}
+
+
+def _without_the_scheduler(schema: dict[str, Any]) -> dict[str, Any]:
+    """The rights of the role that arrives with 0008 are held by ``test_scheduler_db_security.py``."""
+    return schema | {"privileges": [row for row in schema["privileges"] if row[0] != SCHEDULER_ROLE]}
+
+
+async def test_0008_adds_autonomy_objects_and_rolls_back(scratch_database: TestDatabase) -> None:
+    """Phase 6 leaves every earlier table as it was, except the usage ledger (a call belongs to a run or to
+    an evaluation), the worker heartbeats (the engine), the runs (which firing of an automation a run belongs
+    to), the notifications (four kinds more) and what the scheduler and the API may do with tasks and runs;
+    its downgrade leaves the schema exactly as 0007 left it, the daily total of the workspace included."""
+    url, admin = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0007_kopi_retail")
+    before = await _schema_of(admin)
+    before_objects = await _app_objects(admin)
+    before_total = await _function_source(admin, "model_usage_total")
+    untouched = set(before["tables"]) - TABLES_0008_EXTENDS
+    before_untouched = await _schema_of(admin, untouched)
+    before_extended = await _schema_of(admin, TABLES_0008_EXTENDS)
+
+    await asyncio.to_thread(run_migrations, url, "0008_controlled_autonomy")
+    assert _without_the_scheduler(await _schema_of(admin, untouched)) == before_untouched
+    extended = _without_the_scheduler(await _schema_of(admin, TABLES_0008_EXTENDS))
+    assert _added(extended, before_extended, "columns") == {
+        ("model_usage_ledger", "run_id"),  # may be NULL now
+        ("model_usage_ledger", "eval_run_id"),
+        ("worker_heartbeats", "model_id"),
+        ("worker_heartbeats", "effort"),
+        ("agent_runs", "automation_firing_id"),
+    }
+    assert _removed(extended, before_extended, "columns") == {("model_usage_ledger", "run_id")}
+    assert _removed(extended, before_extended, "constraints") == {
+        ("app.model_usage_ledger", "model_usage_ledger_run_id_not_null"),
+        ("app.notifications", "notifications_kind_check"),
+    }
+    assert _added(extended, before_extended, "constraints") == {
+        ("app.model_usage_ledger", "ck_model_usage_one_source"),
+        ("app.model_usage_ledger", "model_usage_ledger_eval_run_id_fkey"),
+        ("app.worker_heartbeats", "worker_heartbeats_effort_check"),
+        ("app.agent_runs", "fk_agent_runs_firing_same_unit"),
+        ("app.notifications", "notifications_kind_check"),
+    }
+    assert _removed(extended, before_extended, "policies") == set()
+    new_policies = set(extended["policies"]) - set(before_extended["policies"])
+    assert {row[:2] for row in new_policies} == {
+        ("agent_runs", "agent_runs_api_starts_no_automatic_run"),
+        ("agent_runs", "agent_runs_scheduler_sees_automatic_runs"),
+        ("agent_runs", "agent_runs_scheduler_starts_live_firings"),
+        ("tasks", "tasks_scheduler_touches_its_own"),
+        ("tasks", "tasks_scheduler_creates_for_live_firings"),
+    }
+    assert {row[2] for row in new_policies} == {"RESTRICTIVE"}
+    assert _removed(extended, before_extended, "privileges") == set()
+    new_columns = {"eval_run_id", "model_id", "effort", "automation_firing_id"}
+    assert all(
+        row[2] in new_columns for row in set(extended["privileges"]) - set(before_extended["privileges"])
+    )
+    added = await _app_objects(admin) - before_objects
+    assert added == {
+        "agent_eval_runs",
+        "agent_eval_scores",
+        "agent_eval_results",
+        "agent_draft_feedback",
+        "eval_usage_total",
+        "eval_run_usage",
+        "guard_agent_eval_run",
+        "guard_agent_eval_score",
+        "guard_agent_eval_result",
+        "guard_agent_draft_feedback",
+        "insight_rule_settings",
+        "insight_dismissals",
+        "automations",
+        "automation_firings",
+        "scheduler_heartbeats",
+        "system_notices",
+        "guard_automation",
+        "guard_automation_firing",
+        "task_exists",
+        "task_has_active_run",
+    }
+
+    await asyncio.to_thread(run_migrations, url, "0007_kopi_retail", downgrade=True)
+    assert await _app_objects(admin) == before_objects
+    assert await _schema_of(admin) == before
+    assert await _function_source(admin, "model_usage_total") == before_total
+
+
+async def _function_source(admin_url: str, name: str) -> str:
+    conn = await asyncpg.connect(admin_url)
+    try:
+        source = await conn.fetchval(
+            "SELECT p.prosrc FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
+            "WHERE n.nspname = 'app' AND p.proname = $1",
+            name,
+        )
+    finally:
+        await conn.close()
+    return " ".join(str(source).split())

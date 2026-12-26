@@ -951,6 +951,10 @@ Protect main branch, require review for migrations/security files/agent tool per
 
 **Exit:** autonomous features have evidence from evaluations, monitored rollout, kill switches, and approved risk policy.
 
+**Scope as approved (2026-12-25, `docs/phase-6/DESIGN.md`):** evaluations, one Owner page with rule-based recommendations,
+three low-risk automations, a load test. The Marketing & Social Media module becomes a stage of its own, and additional
+official integrations wait for the accounts and permissions of each platform.
+
 ---
 
 # 14. Open Decisions Before Production

@@ -45,6 +45,7 @@ from tests.support.clients import (
     video_ids,
 )
 from tests.support.creative import Member, member
+from tests.support.eval_shapes import cases_unlike
 
 CLIENT_TOOLS = {"draft_client_intake", "draft_client_message"}
 LINKS = "/api/v1/client-task-links"
@@ -300,6 +301,7 @@ async def test_a_linked_task_is_offered_the_drafts_and_shown_no_contact_or_money
     assert "Client work:" in request.system_prompt
     assert '<client_context source="user" trust="untrusted">' in request.user_message
     snapshot = await snapshot_of(admin_db, run_id)
+    assert [*cases_unlike(snapshot, "client_intake"), *cases_unlike(snapshot, "client_message")] == []
     assert snapshot["client_unit"] is True
     assert snapshot["client"] == {"display_name": client["display_name"]}
     shown = snapshot["project"]

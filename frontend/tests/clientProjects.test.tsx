@@ -211,7 +211,8 @@ describe('ProjectDetail', () => {
         jsonResponse(clientProjectFixture({ videos: [videoFixture({ stage: 'PRODUKSI', studio_project: { id: STUDIO_ID, status: 'DRAFT' } })] })),
     });
     await user.click(await screen.findByRole('button', { name: 'Tautkan proyek studio' }));
-    await user.selectOptions(await screen.findByLabelText('Proyek studio'), STUDIO_ID);
+    await screen.findByRole('option', { name: /Draf profil/ });
+    await user.selectOptions(screen.getByLabelText('Proyek studio'), STUDIO_ID);
     await user.click(screen.getByRole('button', { name: 'Tautkan' }));
     await screen.findByRole('link', { name: /Buka di studio/ });
     const body = bodyOf(api, 'POST', `${PROJECT}/videos/${VIDEO_ID}/link-studio-project`);

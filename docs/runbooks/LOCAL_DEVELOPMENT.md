@@ -32,7 +32,8 @@ dev-idp, web, storage) → `docker compose up -d --wait`. Urutan start yang dija
 
 1. `postgres`, lalu `db-roles` (sekali jalan) — `infra/postgres/roles.sh` membuat role yang belum ada dan
    menerapkan ulang atribut serta password-nya: `kbt_migrator` (pemilik schema `app`), `kbt_app` (runtime API,
-   limit 50 koneksi), `kbt_agent_worker` (worker agent) dan `kbt_media` (media worker, Phase 2); ketiga role
+   limit 50 koneksi), `kbt_agent_worker` (worker agent), `kbt_media` (media worker, Phase 2) dan `kbt_scheduler`
+   (penjadwal otomatisasi, Phase 6, limit 5 koneksi); keempat role
    runtime `NOBYPASSRLS` dan tidak memiliki objek apa pun. Saat volume masih kosong, initdb menjalankan skrip
    yang sama; volume lama mendapat role baru tanpa `make reset`.
 2. `redis` — `infra/redis/start.sh` menulis konfigurasi ACL (user `default` mati; `kbt_api` hanya boleh
@@ -82,6 +83,7 @@ browser ──> edge (nginx, 127.0.0.1:3000) ──/api/*───────�
                                          └──/*─────────────> web:3000                      (edge_web, internal)
 browser ──> dev-idp (127.0.0.1:9000)  <── back-channel api (jaringan idp, internal)
 worker ──> postgres                                                                        (data, internal)
+scheduler ──> postgres (tanpa port, tanpa internet, tanpa kunci AI)                        (data, internal)
 db-roles, migrate (sekali jalan) ──> postgres
 storage-init (sekali jalan) ──> storage:7070 (S3) dan storage:7071 (admin)                 (storage, internal)
 clamav:3310 — belum ada pemakai sampai media worker (Phase 2)                              (scan, internal)
@@ -113,6 +115,7 @@ clamav:3310 — belum ada pemakai sampai media worker (Phase 2)                 
 | `make ps` / `make logs` | status / ikuti log semua service (log API berupa JSON terstruktur dengan `request_id`) |
 | `make down` | hentikan stack, data tetap ada |
 | `make reset` | **destruktif**: hentikan stack dan hapus semua volume lokal (database, object storage, spool media) |
+| `make scheduler-logs` | ikuti log penjadwal otomatisasi (`AUTOMATION_OPERATIONS.md`) |
 | `make audit-verify` | verifikasi rantai hash audit database lokal |
 | `make backup` / `make restore-drill` | lihat `BACKUP_RESTORE.md` |
 | `make help` | daftar semua target |
@@ -125,6 +128,8 @@ ulang migrasi yang sudah tercatat, jadi database lokal yang dimigrasikan dengan 
 mendapat tabel atau kolom barunya. Gejalanya: API menjawab 500 dan log-nya berisi `column … does not exist`.
 Jalankan `make reset` lalu `make up` (semua data lokal hilang).
 
+Hal yang sama berlaku untuk migrasi terbaru sampai PR-nya di-merge; pada Phase 6 itu `0008_controlled_autonomy`.
+
 ## 5. Pengujian
 
 | Perintah | Isi |
@@ -132,12 +137,13 @@ Jalankan `make reset` lalu `make up` (semua data lokal hilang).
 | `make test-backend` | menyalakan container tes sekali pakai (`make test-services`): PostgreSQL `127.0.0.1:55432`, Redis `127.0.0.1:56379`, VersityGW `127.0.0.1:57070` (S3) dan `127.0.0.1:57071` (admin), clamd `127.0.0.1:53310`. Lalu pytest unit + integrasi dengan coverage cabang. Start pertama clamd bisa memakan waktu sampai 3 menit (memuat signature) |
 | `make test-idp` | tes dev IdP |
 | `make test-frontend` | Vitest |
-| `make e2e` | Playwright terhadap stack yang sedang jalan (`make up` dulu); `E2E_BASE_URL` default `http://localhost:3000`. Bila browser Playwright tidak bisa diunduh tetapi Chromium sudah terpasang: `PW_CHROMIUM_PATH=/path/chromium make e2e` |
+| `make e2e` | Playwright terhadap stack yang sedang jalan (`make up` dulu); `E2E_BASE_URL` default `http://localhost:3000`. Bila browser Playwright tidak bisa diunduh tetapi Chromium sudah terpasang: `PW_CHROMIUM_PATH=/path/chromium make e2e`. Seluruh tes datang dari satu alamat, jadi stack lokal memakai batas 6.000 permintaan per menit; server tetap 600 |
 | `make lint` / `make typecheck` | ruff + eslint / mypy strict + tsc |
 | `make scan` | bandit, pip-audit `--strict`, `npm audit --omit=dev` |
 | `make bundle-check` | build frontend dengan nilai *canary* di posisi secret server, lalu buktikan tidak ada canary di output build |
 | `make secret-scan` | gitleaks atas seluruh riwayat git (perlu gitleaks ≥ 8.25) |
 | `make check` | semua di atas kecuali E2E (setara job CI non-E2E) |
+| `make loadtest` / `make loadtest-down` | uji beban Kopi di database sekali pakai miliknya sendiri, ±15-20 menit, bukan bagian `make check` atau CI (`backend/loadtest/README.md`, ADR-025) / hapus wadahnya |
 | `make test-services-down` | hapus container tes backend |
 
 Tes backend memakai database acak per sesi di container tes, bukan database stack Compose. Object storage tes

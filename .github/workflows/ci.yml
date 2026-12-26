@@ -19,9 +19,9 @@ jobs:
   backend:
     name: backend (lint, types, security, tests)
     runs-on: ubuntu-24.04
-    # The suite runs against real PostgreSQL and Redis; with Phase 5 it outgrew 20 minutes (the Phase 4 job
-    # already took 19.5). The limit only stops a hung job, so it leaves room for the suite to grow.
-    timeout-minutes: 60
+    # The suite runs against real PostgreSQL and Redis; with Phase 6 the job takes 53 minutes (Phase 5: 32).
+    # The limit only stops a hung job, so it leaves room for the suite to grow.
+    timeout-minutes: 90
     services:
       postgres:
         image: postgres:18.7-alpine
@@ -172,6 +172,11 @@ jobs:
         run: npx playwright test
       - name: Audit chain still verifies after the scenarios
         run: docker compose run --rm --no-deps migrate python -m app.cli audit-verify
+      - name: What the failed pages showed, and the warnings of the API
+        if: failure()
+        run: |
+          find frontend/test-results -name error-context.md -exec cat {} +
+          docker compose logs --no-color api | grep -E '"level": "(warning|error|critical)"' | tail -n 100 || true
       - name: Service logs
         if: failure()
         run: docker compose logs --no-color --tail=200

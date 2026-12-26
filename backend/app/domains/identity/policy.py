@@ -94,6 +94,14 @@ class Permission(StrEnum):
     KOPI_DAYCLOSE_MANAGE = "kopi.dayclose.manage"
     KOPI_PAYOUTS_RECORD = "kopi.payouts.record"
     KOPI_REPORTS_READ = "kopi.reports.read"
+    # Phase 6: evaluations, insights and controlled autonomy (docs/phase-6/DESIGN.md section 9). All GLOBAL.
+    INSIGHTS_READ = "insights.read"
+    INSIGHTS_MANAGE = "insights.manage"
+    AGENT_EVALS_READ = "agent_evals.read"
+    AGENT_EVALS_RUN = "agent_evals.run"
+    AUTOMATIONS_READ = "automations.read"
+    AUTOMATIONS_ACTIVATE = "automations.activate"
+    AUTOMATIONS_STOP = "automations.stop"
 
 
 @dataclass(frozen=True)
@@ -376,6 +384,33 @@ PERMISSIONS: Mapping[Permission, PermissionDefinition] = MappingProxyType(
                     ),
                 )
             ),
+            *(
+                PermissionDefinition(code, PermissionScope.GLOBAL, description)
+                for code, description in (
+                    (
+                        Permission.INSIGHTS_READ,
+                        "View the three businesses together, with their results and recommendations.",
+                    ),
+                    (
+                        Permission.INSIGHTS_MANAGE,
+                        "Dismiss or postpone recommendations and turn them into draft tasks.",
+                    ),
+                    (
+                        Permission.AGENT_EVALS_READ,
+                        "View evaluations of the AI agent, their case results and how drafts were rated.",
+                    ),
+                    (
+                        Permission.AGENT_EVALS_RUN,
+                        "Start and cancel evaluations of the AI agent (they may cost money).",
+                    ),
+                    (Permission.AUTOMATIONS_READ, "View automations, their schedules and their runs."),
+                    (
+                        Permission.AUTOMATIONS_ACTIVATE,
+                        "Turn an automation on, resume it and change its schedule and limits.",
+                    ),
+                    (Permission.AUTOMATIONS_STOP, "Stop one automation or all of them at once."),
+                )
+            ),
         )
     }
 )
@@ -403,6 +438,17 @@ class RoleDefinition:
     permissions: frozenset[Permission]
 
 
+# Phase 6: the Owner alone sees the three businesses together, spends on evaluations and lets work run by
+# itself; an Administrator may watch and stop it.
+_AUTONOMY_OWNER_ONLY = frozenset(
+    {
+        Permission.INSIGHTS_READ,
+        Permission.INSIGHTS_MANAGE,
+        Permission.AGENT_EVALS_RUN,
+        Permission.AUTOMATIONS_ACTIVATE,
+    }
+)
+_AUTONOMY_OBSERVER = frozenset({Permission.AGENT_EVALS_READ, Permission.AUTOMATIONS_READ})
 _OPERATOR = frozenset(
     {
         Permission.OFFICE_OVERVIEW_READ,
@@ -530,7 +576,11 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 global_only=False,
                 privileged=True,
                 permissions=(
-                    frozenset(Permission) - {Permission.ROLES_ASSIGN_PRIVILEGED} - _CLIENTS_ALL - _KOPI_ALL
+                    frozenset(Permission)
+                    - {Permission.ROLES_ASSIGN_PRIVILEGED}
+                    - _CLIENTS_ALL
+                    - _KOPI_ALL
+                    - _AUTONOMY_OWNER_ONLY
                 )
                 | _CLIENTS_SUMMARY
                 | _KOPI_CATALOG,
@@ -598,7 +648,8 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 | _MEDIA_VIEWER
                 | _STOCK_VIEWER
                 | _CLIENTS_SUMMARY
-                | _KOPI_CATALOG,
+                | _KOPI_CATALOG
+                | _AUTONOMY_OBSERVER,
             ),
         )
     }

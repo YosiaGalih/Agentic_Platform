@@ -91,6 +91,10 @@ class Principal:
     grants: tuple[RoleGrant, ...]
     active_business_unit_ids: frozenset[uuid.UUID]
 
+    def actor(self) -> Actor:
+        """The same permissions, for code that also serves people without a session."""
+        return Actor(self.user_id, self.grants, self.active_business_unit_ids)
+
     # ---------------------------------------------------------------- permissions
     def has_global(self, permission: Permission) -> bool:
         """GLOBAL permissions are only conferred by GLOBAL grants."""

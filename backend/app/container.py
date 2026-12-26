@@ -13,12 +13,15 @@ from app.core.ratelimit import RateLimiter
 from app.domains.agents.activity import ActivityService
 from app.domains.agents.approvals import ApprovalService
 from app.domains.agents.controls import AgentControlService
+from app.domains.agents.evals.service import EvalService
+from app.domains.agents.feedback import FeedbackService
 from app.domains.agents.notifications import NotificationService
 from app.domains.agents.runs import RunService
 from app.domains.assets.library import AssetLibrary
 from app.domains.assets.media_urls import MediaUrlService
 from app.domains.assets.uploads import UploadService
 from app.domains.audit.service import AuditWriter
+from app.domains.automations.service import AutomationService
 from app.domains.clients.cancellation import CancellationService
 from app.domains.clients.clients import ClientService
 from app.domains.clients.drafts import ClientDraftService
@@ -49,6 +52,8 @@ from app.domains.identity.authz import Authorizer
 from app.domains.identity.login import LoginService
 from app.domains.identity.oidc import OidcClient
 from app.domains.identity.sessions import SessionPolicy, SessionService
+from app.domains.insights.overview import OverviewService
+from app.domains.insights.service import InsightService
 from app.domains.kopi.adjustments import StockCountService
 from app.domains.kopi.cash import CashService
 from app.domains.kopi.catalog import CatalogService
@@ -104,6 +109,11 @@ class Services:
     agent_controls: AgentControlService
     approvals: ApprovalService
     agent_runs: RunService
+    agent_evals: EvalService
+    automations: AutomationService
+    agent_feedback: FeedbackService
+    insights: InsightService
+    insights_overview: OverviewService
     notifications: NotificationService
     activity: ActivityService
     uploads: UploadService
@@ -212,6 +222,11 @@ class Services:
         stock_items = StockItemService(authorizer=authorizer, clock=clock)
         creative_projects = ProjectService(authorizer=authorizer, clock=clock, asset_library=asset_library)
         client_projects = ClientProjectService(authorizer=authorizer, clock=clock)
+        agent_controls = AgentControlService(authorizer=authorizer, clock=clock, settings=settings)
+        agent_feedback = FeedbackService(authorizer=authorizer, clock=clock)
+        stock_reports = ReportService(authorizer=authorizer)
+        client_reports = ClientReportService(authorizer=authorizer, clock=clock)
+        kopi_reports = KopiReportService(authorizer=authorizer, clock=clock)
         return cls(
             settings=settings,
             clock=clock,
@@ -238,10 +253,27 @@ class Services:
             ),
             tasks=TaskService(authorizer=authorizer, clock=clock),
             office=OfficeOverviewService(authorizer=authorizer, clock=clock),
-            agent_controls=AgentControlService(authorizer=authorizer, clock=clock, settings=settings),
+            agent_controls=agent_controls,
             approvals=approvals,
             agent_runs=RunService(
                 authorizer=authorizer, clock=clock, settings=settings, limiter=limiter, approvals=approvals
+            ),
+            agent_evals=EvalService(
+                authorizer=authorizer, clock=clock, settings=settings, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            automations=AutomationService(
+                authorizer=authorizer, clock=clock, settings=settings, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            agent_feedback=agent_feedback,
+            insights=InsightService(authorizer=authorizer, clock=clock),
+            insights_overview=OverviewService(
+                authorizer=authorizer,
+                clock=clock,
+                kopi=kopi_reports,
+                clients=client_reports,
+                stock=stock_reports,
+                controls=agent_controls,
+                feedback=agent_feedback,
             ),
             notifications=NotificationService(clock=clock),
             activity=ActivityService(authorizer=authorizer),
@@ -285,7 +317,7 @@ class Services:
             stock_royalties=RoyaltyService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
-            stock_reports=ReportService(authorizer=authorizer),
+            stock_reports=stock_reports,
             clients=ClientService(authorizer=authorizer, clock=clock),
             client_rate_cards=RateCardService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
@@ -331,7 +363,7 @@ class Services:
             client_refunds=RefundService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
-            client_reports=ClientReportService(authorizer=authorizer, clock=clock),
+            client_reports=client_reports,
             kopi_settings=KopiSettingsService(authorizer=authorizer, clock=clock),
             kopi_catalog=CatalogService(authorizer=authorizer, clock=clock),
             kopi_customers=CustomerService(authorizer=authorizer, clock=clock),
@@ -361,7 +393,7 @@ class Services:
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
             kopi_payouts=PayoutService(authorizer=authorizer, clock=clock),
-            kopi_reports=KopiReportService(authorizer=authorizer, clock=clock),
+            kopi_reports=kopi_reports,
             kopi_drafts=KopiDraftService(authorizer=authorizer, clock=clock),
         )
 

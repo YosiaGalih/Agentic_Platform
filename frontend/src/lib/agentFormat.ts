@@ -2,6 +2,8 @@ import type { Tone } from './format';
 import { visibleText } from './safeText';
 import type {
   ApprovalStatus,
+  DraftReason,
+  DraftVerdict,
   JsonObject,
   PolicyDecision,
   RiskLevel,
@@ -248,10 +250,33 @@ export const eventLabel = (eventType: string) => EVENT_LABELS[eventType] ?? even
 const TOOL_LABELS: Record<string, string> = {
   create_subtask_draft: 'Buat draft subtask',
   draft_content_brief: 'Draft content brief',
+  draft_creative_brief: 'Draf brief kreatif',
+  draft_storyboard: 'Draf storyboard',
+  create_stock_idea_draft: 'Draf ide klip stok',
+  draft_stock_metadata: 'Draf metadata klip stok',
+  draft_client_intake: 'Draf intake klien',
+  draft_client_message: 'Draf pesan untuk klien',
+  request_hpp_preview: 'Pratinjau HPP',
+  draft_kopi_daily_summary: 'Draf ringkasan harian Kopi',
   send_client_message: 'Kirim pesan ke klien',
   publish_social_post: 'Publikasikan posting sosial',
 };
 export const toolLabel = (name: string) => TOOL_LABELS[name] ?? name;
+
+const DRAFT_VERDICT_LABELS: Record<DraftVerdict, string> = { USED: 'Dipakai', NOT_USED: 'Tidak dipakai' };
+export const draftVerdictLabel = (verdict: string | null | undefined) => lookup(DRAFT_VERDICT_LABELS, verdict);
+export const draftVerdictTone = (verdict: string | null | undefined): Tone => (verdict === 'USED' ? 'success' : 'neutral');
+
+/** In the order the form lists them (docs/phase-6/DESIGN.md section 5.2). */
+export const DRAFT_REASONS: readonly DraftReason[] = ['INACCURATE', 'STYLE', 'DUPLICATE', 'NOT_NEEDED', 'OTHER'];
+const DRAFT_REASON_LABELS: Record<DraftReason, string> = {
+  INACCURATE: 'Tidak akurat',
+  STYLE: 'Gaya bahasa tidak cocok',
+  DUPLICATE: 'Sudah ada',
+  NOT_NEEDED: 'Tidak dibutuhkan',
+  OTHER: 'Lainnya',
+};
+export const draftReasonLabel = (reason: string | null | undefined) => lookup(DRAFT_REASON_LABELS, reason);
 
 const FAILURE_LABELS: Record<string, string> = {
   PLAN_REJECTED_BY_POLICY: 'Rencana ditolak policy: ada tindakan di luar izin atau di luar batas.',
@@ -268,6 +293,8 @@ const FAILURE_LABELS: Record<string, string> = {
   APPROVAL_INVALID: 'Approval tidak lagi cocok dengan langkah yang akan dijalankan.',
   TOOL_FAILED: 'Tool gagal; perubahan langkah itu dibatalkan.',
   TASK_CLOSED: 'Task ditutup saat run aktif.',
+  AUTOMATION_STOPPED: 'Otomatisasi dimatikan atau ditangguhkan sebelum run ini selesai.',
+  EVALUATION_REQUIRED: 'Model yang dipakai belum lulus evaluasi untuk otomatisasi ini.',
   WORKER_ERROR: 'Worker mengalami kesalahan tak terduga.',
 };
 export const failureLabel = (code: string | null | undefined) => (code ? (FAILURE_LABELS[code] ?? code) : '');

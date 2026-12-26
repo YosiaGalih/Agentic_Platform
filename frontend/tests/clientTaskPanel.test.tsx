@@ -95,6 +95,7 @@ function renderTask(permissions: string[], routes: Parameters<typeof stubApi>[0]
     'GET /api/v1/me': () => jsonResponse(makeMe({ business_units: [unit(BU.client, permissions), unit(BU.kopi)] })),
     'GET /api/v1/notifications/summary': () => jsonResponse(NO_NOTIFICATIONS),
     'GET /api/v1/agent-runs': () => jsonResponse({ items: [], next_cursor: null }),
+    'GET /api/v1/agent-draft-ratings': () => jsonResponse({ items: [] }),
     [`GET ${TASK_PATH}`]: () => jsonResponse(current),
     ...routes,
   });
@@ -136,11 +137,14 @@ describe('Client panel on a task', () => {
 
     const panel = await screen.findByRole('region', { name: 'Klien' });
     expect(await within(panel).findByText('Task ini belum ditautkan ke klien.')).toBeInTheDocument();
-    await userEvent.selectOptions(await within(panel).findByLabelText('Klien'), CLIENT_ID);
+    // The choices arrive after the select itself.
+    await within(panel).findByRole('option', { name: 'PT Contoh Jaya' });
+    await userEvent.selectOptions(within(panel).getByLabelText('Klien'), CLIENT_ID);
     await userEvent.click(within(panel).getByRole('button', { name: 'Tautkan klien' }));
 
-    expect(await within(panel).findByText('PT Kopi Nusantara')).toBeInTheDocument();
-    await userEvent.selectOptions(await within(panel).findByLabelText('Proyek'), CLIENT_PROJECT_ID);
+    await within(panel).findByRole('option', { name: /PNW-2026-0001/ });
+    expect(within(panel).getByText('PT Kopi Nusantara')).toBeInTheDocument();
+    await userEvent.selectOptions(within(panel).getByLabelText('Proyek'), CLIENT_PROJECT_ID);
     await userEvent.click(within(panel).getByRole('button', { name: 'Tautkan proyek' }));
 
     expect(await within(panel).findByText(/PNW-2026-0001/)).toBeInTheDocument();
@@ -316,6 +320,25 @@ describe('Drafts for the client', () => {
     expect(await within(panel).findByText('Teks ini berisi karakter tersembunyi dan tidak dapat disalin.')).toBeInTheDocument();
     expect(within(panel).queryByRole('button', { name: 'Salin teks' })).not.toBeInTheDocument();
     expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it('is rated next to the draft itself, by someone who may work with agents there', async () => {
+    const STEP_ID = '88888888-8888-4888-8888-888888888888';
+    const ratable = { run_id: RUN_ID, step_id: STEP_ID, tool_name: 'draft_client_message', title: null, draft_id: DRAFT_ID, finished_at: '2026-01-02T00:00:00Z', feedback: null, can_rate: true };
+    const { calls } = renderTask([...EDITOR, 'agent_runs.read', 'agent_runs.create'], {
+      [`GET ${LINK_PATH}`]: () => jsonResponse(LINKED_PROJECT),
+      'GET /api/v1/client-drafts': () => jsonResponse({ items: [messageDraft()] }),
+      'GET /api/v1/client-invoices': () => jsonResponse({ items: [], next_cursor: null }),
+      'GET /api/v1/agent-draft-ratings': () => jsonResponse({ items: [ratable] }),
+      [`PUT /api/v1/agent-runs/${RUN_ID}/steps/${STEP_ID}/feedback`]: () =>
+        jsonResponse({ verdict: 'USED', reason: null, note: null, source: 'BUTTON', decided_by: { id: 'e', display_name: 'Sales Demo' }, decided_at: '2026-01-02T01:00:00Z', version: 1 }),
+    });
+    const panel = await screen.findByRole('region', { name: 'Draf untuk klien' });
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Dipakai' }));
+    expect(await within(panel).findByTestId('draft-verdict')).toHaveTextContent('Dipakai');
+    expect(bodies(calls, 'PUT', `/api/v1/agent-runs/${RUN_ID}/steps/${STEP_ID}/feedback`)).toEqual([{ verdict: 'USED', expected_version: 0 }]);
+    // Listed once: the general list of drafts leaves it to this panel.
+    expect(screen.queryByTestId('task-draft')).not.toBeInTheDocument();
   });
 
   it('is not loaded for a person without the client summary', async () => {

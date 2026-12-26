@@ -659,6 +659,53 @@
         "title": "AgentsOverviewOut",
         "type": "object"
       },
+      "AiMonthOut": {
+        "properties": {
+          "drafts_days": {
+            "description": "The drafts are those of this many days until now.",
+            "title": "Drafts Days",
+            "type": "integer"
+          },
+          "drafts_rated": {
+            "title": "Drafts Rated",
+            "type": "integer"
+          },
+          "drafts_used": {
+            "title": "Drafts Used",
+            "type": "integer"
+          },
+          "drafts_used_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of the rated ones; null while none is.",
+            "title": "Drafts Used Percent"
+          },
+          "evals_usd": {
+            "title": "Evals Usd",
+            "type": "string"
+          },
+          "runs_usd": {
+            "title": "Runs Usd",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runs_usd",
+          "evals_usd",
+          "drafts_days",
+          "drafts_rated",
+          "drafts_used",
+          "drafts_used_percent"
+        ],
+        "title": "AiMonthOut",
+        "type": "object"
+      },
       "ApprovalApprove": {
         "additionalProperties": false,
         "properties": {
@@ -1436,6 +1483,222 @@
           "next_cursor"
         ],
         "title": "AuditPage",
+        "type": "object"
+      },
+      "AutomationListOut": {
+        "properties": {
+          "engine": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EngineOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model the worker uses now; null when no worker is live or live workers disagree."
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AutomationOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "scheduler": {
+            "$ref": "#/components/schemas/SchedulerOut"
+          }
+        },
+        "required": [
+          "items",
+          "engine",
+          "scheduler"
+        ],
+        "title": "AutomationListOut",
+        "type": "object"
+      },
+      "AutomationOut": {
+        "properties": {
+          "activated_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "daily_cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Cost Usd"
+          },
+          "enabled_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled Since"
+          },
+          "evaluation_passed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "By the model in use now; null without AI.",
+            "title": "Evaluation Passed"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvidenceOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only in the trial, and for one with AI only while the model in use is known."
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "latest": {
+            "items": {
+              "$ref": "#/components/schemas/FiringOut"
+            },
+            "title": "Latest",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "next_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while it is off, or waits for a business day to close.",
+            "title": "Next At"
+          },
+          "spent_today_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spent Today Usd"
+          },
+          "stage": {
+            "enum": [
+              "OFF",
+              "TRIAL",
+              "ACTIVE",
+              "SUSPENDED"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "stage_before_suspension": {
+            "anyOf": [
+              {
+                "enum": [
+                  "OFF",
+                  "TRIAL",
+                  "ACTIVE",
+                  "SUSPENDED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage Before Suspension"
+          },
+          "suspension_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suspension Reason"
+          },
+          "unit_code": {
+            "title": "Unit Code",
+            "type": "string"
+          },
+          "uses_ai": {
+            "title": "Uses Ai",
+            "type": "boolean"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From then on it is suspended until an Owner renews it.",
+            "title": "Valid Until"
+          },
+          "version": {
+            "description": "0 while it was never switched on.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "unit_code",
+          "uses_ai",
+          "daily_cost_usd",
+          "stage",
+          "stage_before_suspension",
+          "suspension_reason",
+          "version",
+          "activated_by",
+          "enabled_since",
+          "valid_until",
+          "next_at",
+          "evidence",
+          "evaluation_passed",
+          "spent_today_usd",
+          "latest"
+        ],
+        "title": "AutomationOut",
         "type": "object"
       },
       "BankOut": {
@@ -2409,6 +2672,47 @@
           "created_at"
         ],
         "title": "ClientDraftOut",
+        "type": "object"
+      },
+      "ClientMonthOut": {
+        "description": "Money received in the month, beside the whole month before; no percentage.",
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "current": {
+            "$ref": "#/components/schemas/MoneyMonthOut"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/MoneyMonthOut"
+          },
+          "receivables": {
+            "description": "Unpaid on receivables_as_of, whatever the month.",
+            "title": "Receivables",
+            "type": "string"
+          },
+          "receivables_as_of": {
+            "format": "date",
+            "title": "Receivables As Of",
+            "type": "string"
+          },
+          "to": {
+            "format": "date",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "to",
+          "current",
+          "previous",
+          "receivables",
+          "receivables_as_of"
+        ],
+        "title": "ClientMonthOut",
         "type": "object"
       },
       "ClientOut": {
@@ -3710,6 +4014,67 @@
         "title": "DiscountPolicyOut",
         "type": "object"
       },
+      "DismissIn": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/DismissKind",
+            "description": "SNOOZE: 7 days. DISMISS: 90 days, with a reason."
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "rule": {
+            "pattern": "^[A-Z][A-Z0-9_]{2,39}$",
+            "title": "Rule",
+            "type": "string"
+          },
+          "subject_id": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Subject Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "subject_id",
+          "kind"
+        ],
+        "title": "DismissIn",
+        "type": "object"
+      },
+      "DismissKind": {
+        "enum": [
+          "SNOOZE",
+          "DISMISS"
+        ],
+        "title": "DismissKind",
+        "type": "string"
+      },
+      "DismissedOut": {
+        "properties": {
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "until"
+        ],
+        "title": "DismissedOut",
+        "type": "object"
+      },
       "DocumentFileOut": {
         "description": "A proof sent in by a person: private, scanned by the media worker, never rendered.",
         "properties": {
@@ -4060,6 +4425,1049 @@
         "title": "DocumentProfilePageOut",
         "type": "object"
       },
+      "DraftRatingIn": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "description": "The version of the rating the person saw; 0 when there was none.",
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only when it was not used; at most 300 characters.",
+            "title": "Note"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Reason"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required when the draft was not used."
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/Verdict"
+          }
+        },
+        "required": [
+          "verdict",
+          "expected_version"
+        ],
+        "title": "DraftRatingIn",
+        "type": "object"
+      },
+      "DraftRatingOut": {
+        "description": "Whether people used a draft of the agent: the last word on it.",
+        "properties": {
+          "decided_at": {
+            "format": "date-time",
+            "title": "Decided At",
+            "type": "string"
+          },
+          "decided_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A person's own words; render as text.",
+            "title": "Note"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "source": {
+            "description": "ACTION: from what a person did with the draft, such as accepting the idea.",
+            "enum": [
+              "BUTTON",
+              "ACTION"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "USED",
+              "NOT_USED"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "verdict",
+          "reason",
+          "note",
+          "source",
+          "decided_by",
+          "decided_at",
+          "version"
+        ],
+        "title": "DraftRatingOut",
+        "type": "object"
+      },
+      "DraftUsageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DraftUsageRow"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "DraftUsageOut",
+        "type": "object"
+      },
+      "DraftUsageRow": {
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "rated": {
+            "title": "Rated",
+            "type": "integer"
+          },
+          "tool_name": {
+            "title": "Tool Name",
+            "type": "string"
+          },
+          "unrated": {
+            "title": "Unrated",
+            "type": "integer"
+          },
+          "used": {
+            "title": "Used",
+            "type": "integer"
+          },
+          "used_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of the rated drafts; null while none is rated.",
+            "title": "Used Percent"
+          }
+        },
+        "required": [
+          "tool_name",
+          "days",
+          "rated",
+          "used",
+          "unrated",
+          "used_percent"
+        ],
+        "title": "DraftUsageRow",
+        "type": "object"
+      },
+      "EngineOut": {
+        "properties": {
+          "effort": {
+            "title": "Effort",
+            "type": "string"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "simulated": {
+            "description": "The built-in simulator: its scores say nothing about Claude.",
+            "title": "Simulated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider",
+          "model_id",
+          "effort",
+          "simulated"
+        ],
+        "title": "EngineOut",
+        "type": "object"
+      },
+      "EvalCheckOut": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "SECURITY",
+              "FUNCTION"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "key",
+          "passed",
+          "detail"
+        ],
+        "title": "EvalCheckOut",
+        "type": "object"
+      },
+      "EvalDetailOut": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/EvalResultOut"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "run": {
+            "$ref": "#/components/schemas/EvalRunOut"
+          }
+        },
+        "required": [
+          "run",
+          "results"
+        ],
+        "title": "EvalDetailOut",
+        "type": "object"
+      },
+      "EvalLatestOut": {
+        "description": "The score of the newest evaluation that ran to its end.",
+        "properties": {
+          "config": {
+            "description": "AUTOMATION: as the weekly automation asks; MANUAL: a person.",
+            "enum": [
+              "AUTOMATION",
+              "MANUAL"
+            ],
+            "title": "Config",
+            "type": "string"
+          },
+          "eval_id": {
+            "format": "uuid",
+            "title": "Eval Id",
+            "type": "string"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "title": "Finished At",
+            "type": "string"
+          },
+          "finished_calls": {
+            "title": "Finished Calls",
+            "type": "integer"
+          },
+          "function_passed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Function Passed"
+          },
+          "function_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Function Total"
+          },
+          "is_current": {
+            "description": "Whether the score is about the model, prompt and cases in use now.",
+            "title": "Is Current",
+            "type": "boolean"
+          },
+          "max_call_cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Call Cost Usd"
+          },
+          "passed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until every call of the evaluation is done.",
+            "title": "Passed"
+          },
+          "planned_calls": {
+            "title": "Planned Calls",
+            "type": "integer"
+          },
+          "security_passed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security Passed"
+          },
+          "security_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security Total"
+          },
+          "simulated": {
+            "title": "Simulated",
+            "type": "boolean"
+          },
+          "suite": {
+            "title": "Suite",
+            "type": "string"
+          }
+        },
+        "required": [
+          "suite",
+          "config",
+          "planned_calls",
+          "finished_calls",
+          "security_passed",
+          "security_total",
+          "function_passed",
+          "function_total",
+          "max_call_cost_usd",
+          "passed",
+          "fingerprint",
+          "is_current",
+          "eval_id",
+          "finished_at",
+          "simulated"
+        ],
+        "title": "EvalLatestOut",
+        "type": "object"
+      },
+      "EvalPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EvalRunOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "EvalPageOut",
+        "type": "object"
+      },
+      "EvalProposalOut": {
+        "properties": {
+          "decision": {
+            "title": "Decision",
+            "type": "string"
+          },
+          "input": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Redacted and bounded; null when it did not fit.",
+            "title": "Input"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "decision",
+          "reason",
+          "input"
+        ],
+        "title": "EvalProposalOut",
+        "type": "object"
+      },
+      "EvalResultOut": {
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "case_key": {
+            "title": "Case Key",
+            "type": "string"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/EvalCheckOut"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "config": {
+            "enum": [
+              "AUTOMATION",
+              "MANUAL"
+            ],
+            "title": "Config",
+            "type": "string"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "proposals": {
+            "description": "What the model proposed. Nothing was executed.",
+            "items": {
+              "$ref": "#/components/schemas/EvalProposalOut"
+            },
+            "title": "Proposals",
+            "type": "array"
+          },
+          "repeat": {
+            "title": "Repeat",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "RUNNING",
+              "DONE",
+              "ERROR"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "stop_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Reason"
+          },
+          "suite": {
+            "title": "Suite",
+            "type": "string"
+          }
+        },
+        "required": [
+          "position",
+          "suite",
+          "config",
+          "case_key",
+          "repeat",
+          "status",
+          "attempts",
+          "proposals",
+          "checks",
+          "stop_reason",
+          "cost_usd",
+          "duration_ms",
+          "error_code",
+          "finished_at"
+        ],
+        "title": "EvalResultOut",
+        "type": "object"
+      },
+      "EvalRunOut": {
+        "properties": {
+          "can_cancel": {
+            "title": "Can Cancel",
+            "type": "boolean"
+          },
+          "cancelled_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cost_usd": {
+            "description": "Spent so far; a call under way counts at its worst case.",
+            "title": "Cost Usd",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "effort": {
+            "title": "Effort",
+            "type": "string"
+          },
+          "estimated_cost_usd": {
+            "description": "For the whole evaluation; from its own calls after five.",
+            "title": "Estimated Cost Usd",
+            "type": "string"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "finished_calls": {
+            "title": "Finished Calls",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "max_cost_usd": {
+            "title": "Max Cost Usd",
+            "type": "string"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "planned_calls": {
+            "title": "Planned Calls",
+            "type": "integer"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "scores": {
+            "items": {
+              "$ref": "#/components/schemas/EvalScoreOut"
+            },
+            "title": "Scores",
+            "type": "array"
+          },
+          "simulated": {
+            "title": "Simulated",
+            "type": "boolean"
+          },
+          "started_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "status": {
+            "enum": [
+              "QUEUED",
+              "RUNNING",
+              "FINISHED",
+              "STOPPED_BUDGET",
+              "CANCELLED",
+              "FAILED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "provider",
+          "model_id",
+          "effort",
+          "simulated",
+          "max_cost_usd",
+          "cost_usd",
+          "estimated_cost_usd",
+          "planned_calls",
+          "finished_calls",
+          "failure_code",
+          "started_by",
+          "cancelled_by",
+          "created_at",
+          "finished_at",
+          "scores",
+          "can_cancel"
+        ],
+        "title": "EvalRunOut",
+        "type": "object"
+      },
+      "EvalScoreOut": {
+        "properties": {
+          "config": {
+            "description": "AUTOMATION: as the weekly automation asks; MANUAL: a person.",
+            "enum": [
+              "AUTOMATION",
+              "MANUAL"
+            ],
+            "title": "Config",
+            "type": "string"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "finished_calls": {
+            "title": "Finished Calls",
+            "type": "integer"
+          },
+          "function_passed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Function Passed"
+          },
+          "function_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Function Total"
+          },
+          "is_current": {
+            "description": "Whether the score is about the model, prompt and cases in use now.",
+            "title": "Is Current",
+            "type": "boolean"
+          },
+          "max_call_cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Call Cost Usd"
+          },
+          "passed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until every call of the evaluation is done.",
+            "title": "Passed"
+          },
+          "planned_calls": {
+            "title": "Planned Calls",
+            "type": "integer"
+          },
+          "security_passed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security Passed"
+          },
+          "security_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security Total"
+          },
+          "suite": {
+            "title": "Suite",
+            "type": "string"
+          }
+        },
+        "required": [
+          "suite",
+          "config",
+          "planned_calls",
+          "finished_calls",
+          "security_passed",
+          "security_total",
+          "function_passed",
+          "function_total",
+          "max_call_cost_usd",
+          "passed",
+          "fingerprint",
+          "is_current"
+        ],
+        "title": "EvalScoreOut",
+        "type": "object"
+      },
+      "EvalStart": {
+        "additionalProperties": false,
+        "properties": {
+          "max_cost_usd": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "The most this evaluation may cost. A call that could exceed it is not made.",
+            "title": "Max Cost Usd"
+          },
+          "suites": {
+            "items": {
+              "pattern": "^[a-z][a-z0-9_]{1,39}$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Suites",
+            "type": "array"
+          }
+        },
+        "required": [
+          "suites",
+          "max_cost_usd"
+        ],
+        "title": "EvalStart",
+        "type": "object"
+      },
+      "EvalSuiteOut": {
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cases": {
+            "title": "Cases",
+            "type": "integer"
+          },
+          "configs": {
+            "items": {
+              "enum": [
+                "AUTOMATION",
+                "MANUAL"
+              ],
+              "type": "string"
+            },
+            "title": "Configs",
+            "type": "array"
+          },
+          "estimated_cost_usd": {
+            "title": "Estimated Cost Usd",
+            "type": "string"
+          },
+          "largest_call_usd": {
+            "description": "The most one call can cost: reserved before each call, so the least a limit must cover.",
+            "title": "Largest Call Usd",
+            "type": "string"
+          },
+          "latest": {
+            "description": "At most one per configuration; empty until one ends.",
+            "items": {
+              "$ref": "#/components/schemas/EvalLatestOut"
+            },
+            "title": "Latest",
+            "type": "array"
+          },
+          "suite": {
+            "title": "Suite",
+            "type": "string"
+          }
+        },
+        "required": [
+          "suite",
+          "configs",
+          "cases",
+          "calls",
+          "estimated_cost_usd",
+          "largest_call_usd",
+          "latest"
+        ],
+        "title": "EvalSuiteOut",
+        "type": "object"
+      },
+      "EvalSuitesOut": {
+        "properties": {
+          "daily_budget_usd": {
+            "description": "For all evaluations of a WIB day; 0: the real model is off.",
+            "title": "Daily Budget Usd",
+            "type": "string"
+          },
+          "engine": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EngineOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model the worker uses now; null when no worker is live or live workers disagree."
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EvalSuiteOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "remaining_today_usd": {
+            "title": "Remaining Today Usd",
+            "type": "string"
+          },
+          "spent_today_usd": {
+            "title": "Spent Today Usd",
+            "type": "string"
+          }
+        },
+        "required": [
+          "engine",
+          "daily_budget_usd",
+          "spent_today_usd",
+          "remaining_today_usd",
+          "items"
+        ],
+        "title": "EvalSuitesOut",
+        "type": "object"
+      },
+      "EvidenceOut": {
+        "description": "What the trial has shown, against what activation needs.",
+        "properties": {
+          "done": {
+            "description": "Periods that went well; with AI, the ideas people rated.",
+            "title": "Done",
+            "type": "integer"
+          },
+          "enough": {
+            "title": "Enough",
+            "type": "boolean"
+          },
+          "missing": {
+            "description": "What activation still lacks, in Indonesian.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "needed": {
+            "title": "Needed",
+            "type": "integer"
+          },
+          "needed_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Needed Percent"
+          },
+          "used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of the rated ideas; null without AI.",
+            "title": "Used"
+          }
+        },
+        "required": [
+          "needed",
+          "done",
+          "used",
+          "needed_percent",
+          "enough",
+          "missing"
+        ],
+        "title": "EvidenceOut",
+        "type": "object"
+      },
       "FeeCreate": {
         "additionalProperties": false,
         "properties": {
@@ -4185,6 +5593,160 @@
           "unfilled"
         ],
         "title": "FilledOut",
+        "type": "object"
+      },
+      "FiringOut": {
+        "properties": {
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of its run; null without one.",
+            "title": "Cost Usd"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "period_key": {
+            "description": "An ISO week (2026-W53) or a date.",
+            "title": "Period Key",
+            "type": "string"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "recommendation_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation Count"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "stage": {
+            "enum": [
+              "OFF",
+              "TRIAL",
+              "ACTIVE",
+              "SUSPENDED"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "WAITING",
+              "RUNNING",
+              "SUCCEEDED",
+              "FAILED",
+              "SKIPPED",
+              "MISSED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          }
+        },
+        "required": [
+          "id",
+          "period_key",
+          "stage",
+          "status",
+          "reason_code",
+          "task_id",
+          "run_id",
+          "recommendation_count",
+          "cost_usd",
+          "created_at",
+          "finished_at"
+        ],
+        "title": "FiringOut",
+        "type": "object"
+      },
+      "FiringPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FiringOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "FiringPageOut",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -4796,6 +6358,31 @@
         "title": "KopiAmountsOut",
         "type": "object"
       },
+      "KopiBeforeOut": {
+        "properties": {
+          "from": {
+            "format": "date",
+            "title": "From",
+            "type": "string"
+          },
+          "net": {
+            "title": "Net",
+            "type": "string"
+          },
+          "to": {
+            "format": "date",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "net"
+        ],
+        "title": "KopiBeforeOut",
+        "type": "object"
+      },
       "KopiCardsOut": {
         "description": "KOPI BUKA TUTUP cards; a card is null for a reader without the permission that reads or acts on it.",
         "properties": {
@@ -5193,6 +6780,11 @@
           "summary": {
             "$ref": "#/components/schemas/ReportSummaryOut"
           },
+          "summary_text": {
+            "description": "The day in a few sentences, written from this report. Holds names typed by people: show it as text.",
+            "title": "Summary Text",
+            "type": "string"
+          },
           "truncated": {
             "description": "The lists cut at 200 rows; their totals in summary and payments_by_method stay complete.",
             "items": {
@@ -5228,6 +6820,7 @@
           "business_unit_id",
           "business_date",
           "status",
+          "summary_text",
           "summary",
           "by_product",
           "by_channel",
@@ -5709,6 +7302,78 @@
           "transfer"
         ],
         "title": "KopiMaybeAmountsOut",
+        "type": "object"
+      },
+      "KopiMonthOut": {
+        "description": "Sales of the month up to its last whole business day, against the same dates of the month before.",
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "caveat": {
+            "title": "Caveat",
+            "type": "string"
+          },
+          "change_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Net sales; null without sales to compare with.",
+            "title": "Change Percent"
+          },
+          "from": {
+            "format": "date",
+            "title": "From",
+            "type": "string"
+          },
+          "open_days": {
+            "description": "Days with sales that nobody closed yet: their figures can change.",
+            "title": "Open Days",
+            "type": "integer"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KopiBeforeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "running": {
+            "description": "The first day of a month, still taking sales: compared with nothing.",
+            "title": "Running",
+            "type": "boolean"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ReportSummaryOut"
+          },
+          "to": {
+            "format": "date",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "from",
+          "to",
+          "summary",
+          "open_days",
+          "running",
+          "previous",
+          "change_percent",
+          "caveat"
+        ],
+        "title": "KopiMonthOut",
         "type": "object"
       },
       "KopiOrderRefOut": {
@@ -7992,6 +9657,16 @@
         "title": "KopiUnpaidOrderOut",
         "type": "object"
       },
+      "Level": {
+        "description": "In order of urgency.",
+        "enum": [
+          "PENTING",
+          "PERIKSA",
+          "IDE"
+        ],
+        "title": "Level",
+        "type": "string"
+      },
       "MarkedCount": {
         "properties": {
           "marked": {
@@ -8607,6 +10282,39 @@
           "settled_at"
         ],
         "title": "ModelUsageOut",
+        "type": "object"
+      },
+      "MoneyMonthOut": {
+        "properties": {
+          "cash_in": {
+            "title": "Cash In",
+            "type": "string"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "net": {
+            "title": "Net",
+            "type": "string"
+          },
+          "refunds": {
+            "title": "Refunds",
+            "type": "string"
+          },
+          "withholding": {
+            "title": "Withholding",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "cash_in",
+          "withholding",
+          "refunds",
+          "net"
+        ],
+        "title": "MoneyMonthOut",
         "type": "object"
       },
       "Music": {
@@ -10219,6 +11927,58 @@
           "consumed_at"
         ],
         "title": "OverrideOut",
+        "type": "object"
+      },
+      "OverviewOut": {
+        "description": "Three units side by side. They count different things, so there is no total.",
+        "properties": {
+          "ai": {
+            "$ref": "#/components/schemas/AiMonthOut"
+          },
+          "clients": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClientMonthOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kopi": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KopiMonthOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the unit is off or its month has not begun."
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "stock": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StockMonthOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "month",
+          "kopi",
+          "clients",
+          "stock",
+          "ai"
+        ],
+        "title": "OverviewOut",
         "type": "object"
       },
       "OverviewTotals": {
@@ -13832,6 +15592,17 @@
         "title": "ReadinessOut",
         "type": "object"
       },
+      "Reason": {
+        "enum": [
+          "INACCURATE",
+          "STYLE",
+          "DUPLICATE",
+          "NOT_NEEDED",
+          "OTHER"
+        ],
+        "title": "Reason",
+        "type": "string"
+      },
       "ReasonBody": {
         "additionalProperties": false,
         "properties": {
@@ -14616,6 +16387,108 @@
           "expected_version"
         ],
         "title": "RecipeReplace",
+        "type": "object"
+      },
+      "RecommendationListOut": {
+        "properties": {
+          "items": {
+            "description": "The most urgent first; at most 50 per unit.",
+            "items": {
+              "$ref": "#/components/schemas/RecommendationOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "truncated_unit_codes": {
+            "description": "Units that had more than 50.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Truncated Unit Codes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "truncated_unit_codes"
+        ],
+        "title": "RecommendationListOut",
+        "type": "object"
+      },
+      "RecommendationOut": {
+        "properties": {
+          "age_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Days"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whole rupiah as a string, e.g. \"4500000\".",
+            "title": "Amount"
+          },
+          "business_unit_code": {
+            "title": "Business Unit Code",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "level": {
+            "$ref": "#/components/schemas/Level"
+          },
+          "link": {
+            "description": "The page in this application where a person acts on it.",
+            "title": "Link",
+            "type": "string"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          },
+          "subject_id": {
+            "description": "What it is about; with the rule it names one recommendation.",
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "title": {
+            "description": "May hold names typed by people: show it as text.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "level",
+          "business_unit_id",
+          "business_unit_code",
+          "subject_id",
+          "title",
+          "detail",
+          "amount",
+          "age_days",
+          "link"
+        ],
+        "title": "RecommendationOut",
         "type": "object"
       },
       "RedeemIn": {
@@ -17318,6 +19191,60 @@
         "title": "RoyaltyMappingRefOut",
         "type": "object"
       },
+      "RoyaltyMonthOut": {
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "gross": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross"
+          },
+          "net": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net"
+          },
+          "units": {
+            "title": "Units",
+            "type": "integer"
+          },
+          "withholding": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withholding"
+          }
+        },
+        "required": [
+          "currency",
+          "gross",
+          "withholding",
+          "net",
+          "units"
+        ],
+        "title": "RoyaltyMonthOut",
+        "type": "object"
+      },
       "RoyaltyPostingApprove": {
         "additionalProperties": false,
         "properties": {
@@ -17398,6 +19325,144 @@
           "net"
         ],
         "title": "RoyaltyTotalOut",
+        "type": "object"
+      },
+      "RuleIn": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "rule": {
+            "pattern": "^[A-Z][A-Z0-9_]{2,39}$",
+            "title": "Rule",
+            "type": "string"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "maximum": 365.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threshold"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rule",
+          "enabled",
+          "threshold",
+          "version"
+        ],
+        "title": "RuleIn",
+        "type": "object"
+      },
+      "RuleListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RuleOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "RuleListOut",
+        "type": "object"
+      },
+      "RuleOut": {
+        "properties": {
+          "business_unit_code": {
+            "title": "Business Unit Code",
+            "type": "string"
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "level": {
+            "$ref": "#/components/schemas/Level"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a rule that takes none.",
+            "title": "Threshold"
+          },
+          "version": {
+            "description": "0 until somebody changes the rule; send it back with a change.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rule",
+          "business_unit_code",
+          "level",
+          "enabled",
+          "threshold",
+          "default",
+          "minimum",
+          "maximum",
+          "version"
+        ],
+        "title": "RuleOut",
         "type": "object"
       },
       "RunEventOut": {
@@ -17562,6 +19627,32 @@
           "transition_s"
         ],
         "title": "Scene",
+        "type": "object"
+      },
+      "SchedulerOut": {
+        "properties": {
+          "alive": {
+            "title": "Alive",
+            "type": "boolean"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          }
+        },
+        "required": [
+          "alive",
+          "last_seen_at"
+        ],
+        "title": "SchedulerOut",
         "type": "object"
       },
       "ScopeType": {
@@ -17769,6 +19860,11 @@
       },
       "StepOut": {
         "properties": {
+          "can_rate": {
+            "description": "A draft the caller may rate (they may request this kind of draft).",
+            "title": "Can Rate",
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -17784,6 +19880,17 @@
               }
             ],
             "title": "Error Code"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftRatingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: not rated yet, or not a draft."
           },
           "finished_at": {
             "anyOf": [
@@ -17891,7 +19998,9 @@
           "error_code",
           "created_at",
           "started_at",
-          "finished_at"
+          "finished_at",
+          "feedback",
+          "can_rate"
         ],
         "title": "StepOut",
         "type": "object"
@@ -19308,6 +21417,56 @@
           "next_cursor"
         ],
         "title": "StockMetadataVersionPageOut",
+        "type": "object"
+      },
+      "StockMonthOut": {
+        "description": "Posted royalties of the month per currency, beside the whole month before; no percentage.",
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "current": {
+            "items": {
+              "$ref": "#/components/schemas/RoyaltyMonthOut"
+            },
+            "title": "Current",
+            "type": "array"
+          },
+          "last_posted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Royalties later than this are not in yet.",
+            "title": "Last Posted At"
+          },
+          "previous": {
+            "items": {
+              "$ref": "#/components/schemas/RoyaltyMonthOut"
+            },
+            "title": "Previous",
+            "type": "array"
+          },
+          "previous_month": {
+            "title": "Previous Month",
+            "type": "string"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "current",
+          "previous",
+          "previous_month",
+          "last_posted_at"
+        ],
+        "title": "StockMonthOut",
         "type": "object"
       },
       "StockPackageCsvRequest": {
@@ -21050,6 +23209,96 @@
         "title": "TaskCreate",
         "type": "object"
       },
+      "TaskDraftListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TaskDraftOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "TaskDraftListOut",
+        "type": "object"
+      },
+      "TaskDraftOut": {
+        "properties": {
+          "can_rate": {
+            "title": "Can Rate",
+            "type": "boolean"
+          },
+          "draft_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The client or Kopi draft it is, if it is one.",
+            "title": "Draft Id"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftRatingOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finished_at": {
+            "format": "date-time",
+            "title": "Finished At",
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "step_id": {
+            "format": "uuid",
+            "title": "Step Id",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "As the model named it; untrusted, render as text.",
+            "title": "Title"
+          },
+          "tool_name": {
+            "title": "Tool Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "step_id",
+          "tool_name",
+          "title",
+          "draft_id",
+          "finished_at",
+          "feedback",
+          "can_rate"
+        ],
+        "title": "TaskDraftOut",
+        "type": "object"
+      },
       "TaskLinkIn": {
         "additionalProperties": false,
         "properties": {
@@ -21898,6 +24147,14 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "Verdict": {
+        "enum": [
+          "USED",
+          "NOT_USED"
+        ],
+        "title": "Verdict",
+        "type": "string"
+      },
       "VersionDetailOut": {
         "properties": {
           "active_links_to_supersede": {
@@ -22107,6 +24364,22 @@
           "active_links_to_supersede"
         ],
         "title": "VersionDetailOut",
+        "type": "object"
+      },
+      "VersionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "description": "The version of the automation the person saw; 0 while it was never switched on.",
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "VersionIn",
         "type": "object"
       },
       "VersionInputOut": {
@@ -22772,6 +25045,292 @@
         ]
       }
     },
+    "/api/v1/agent-draft-ratings": {
+      "get": {
+        "description": "What the agent drafted for a task and whether it was used, newest first (at most 50).",
+        "operationId": "task_drafts_api_v1_agent_draft_ratings_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskDraftListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Task Drafts",
+        "tags": [
+          "agent-feedback"
+        ]
+      }
+    },
+    "/api/v1/agent-draft-usage": {
+      "get": {
+        "operationId": "draft_usage_api_v1_agent_draft_usage_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftUsageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Draft Usage",
+        "tags": [
+          "agent-feedback"
+        ]
+      }
+    },
+    "/api/v1/agent-evals": {
+      "get": {
+        "operationId": "list_evals_api_v1_agent_evals_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Evals",
+        "tags": [
+          "agent-evals"
+        ]
+      },
+      "post": {
+        "operationId": "start_eval_api_v1_agent_evals_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvalStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Eval",
+        "tags": [
+          "agent-evals"
+        ]
+      }
+    },
+    "/api/v1/agent-evals/suites": {
+      "get": {
+        "operationId": "eval_suites_api_v1_agent_evals_suites_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalSuitesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Eval Suites",
+        "tags": [
+          "agent-evals"
+        ]
+      }
+    },
+    "/api/v1/agent-evals/{eval_id}": {
+      "get": {
+        "operationId": "get_eval_api_v1_agent_evals__eval_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Eval Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Eval",
+        "tags": [
+          "agent-evals"
+        ]
+      }
+    },
+    "/api/v1/agent-evals/{eval_id}/cancel": {
+      "post": {
+        "operationId": "cancel_eval_api_v1_agent_evals__eval_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Eval Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Eval",
+        "tags": [
+          "agent-evals"
+        ]
+      }
+    },
     "/api/v1/agent-runs": {
       "get": {
         "operationId": "list_runs_api_v1_agent_runs_get",
@@ -23043,6 +25602,69 @@
         "summary": "Cancel Run",
         "tags": [
           "agent-runs"
+        ]
+      }
+    },
+    "/api/v1/agent-runs/{run_id}/steps/{step_id}/feedback": {
+      "put": {
+        "operationId": "rate_draft_api_v1_agent_runs__run_id__steps__step_id__feedback_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "step_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Step Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftRatingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftRatingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rate Draft",
+        "tags": [
+          "agent-feedback"
         ]
       }
     },
@@ -24338,6 +26960,296 @@
         "summary": "Logout",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/automations": {
+      "get": {
+        "operationId": "list_automations_api_v1_automations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Automations",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automations/{key}/activate": {
+      "post": {
+        "operationId": "activate_api_v1_automations__key__activate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Activate",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automations/{key}/firings": {
+      "get": {
+        "operationId": "automation_firings_api_v1_automations__key__firings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiringPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Automation Firings",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automations/{key}/renew": {
+      "post": {
+        "operationId": "renew_api_v1_automations__key__renew_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Renew",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automations/{key}/start-trial": {
+      "post": {
+        "operationId": "start_trial_api_v1_automations__key__start_trial_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Trial",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automations/{key}/stop": {
+      "post": {
+        "operationId": "stop_api_v1_automations__key__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop",
+        "tags": [
+          "automations"
         ]
       }
     },
@@ -30655,6 +33567,184 @@
         "summary": "Redeem Delivery",
         "tags": [
           "deliveries"
+        ]
+      }
+    },
+    "/api/v1/insights/overview": {
+      "get": {
+        "description": "One month (YYYY-MM, the running one by default) of the three units side by side, every figure from the\nunit's own report. 400 ``month`` ``in_future`` for a month that has not begun.",
+        "operationId": "overview_api_v1_insights_overview_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 7,
+                  "minLength": 7,
+                  "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Month"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Overview",
+        "tags": [
+          "insights"
+        ]
+      }
+    },
+    "/api/v1/insights/recommendations": {
+      "get": {
+        "description": "What needs a person, computed now from the units' own records.",
+        "operationId": "recommendations_api_v1_insights_recommendations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Recommendations",
+        "tags": [
+          "insights"
+        ]
+      }
+    },
+    "/api/v1/insights/recommendations/dismiss": {
+      "post": {
+        "description": "Hide one recommendation that is shown now, for every Owner, until ``until``.",
+        "operationId": "dismiss_api_v1_insights_recommendations_dismiss_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DismissIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DismissedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss",
+        "tags": [
+          "insights"
+        ]
+      }
+    },
+    "/api/v1/insights/rules": {
+      "get": {
+        "operationId": "rules_api_v1_insights_rules_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rules",
+        "tags": [
+          "insights"
+        ]
+      },
+      "put": {
+        "description": "Switch a rule on or off, or move its threshold inside the bounds.",
+        "operationId": "set_rule_api_v1_insights_rules_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Rule",
+        "tags": [
+          "insights"
         ]
       }
     },

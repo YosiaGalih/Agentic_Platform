@@ -88,6 +88,8 @@ class BaseAppSettings(BaseSettings):
     agent_refusal_fallback: bool = True
     agent_daily_budget_usd: Decimal = Decimal("5.00")
     agent_run_budget_usd: Decimal = Decimal("1.00")
+    # Real-model evaluations have a daily budget of their own, for all of them together; 0 keeps them off.
+    agent_eval_daily_budget_usd: Decimal = Decimal("0")
     agent_budget_utc_offset_minutes: int = 420  # WIB (Asia/Jakarta, no daylight saving time)
     agent_runs_per_user_per_hour: int = 20
     agent_approval_ttl_seconds: int = 86_400
@@ -136,6 +138,8 @@ class BaseAppSettings(BaseSettings):
             problems.append("AGENT_DAILY_BUDGET_USD and AGENT_RUN_BUDGET_USD must be positive")
         elif self.agent_run_budget_usd > self.agent_daily_budget_usd:
             problems.append("AGENT_RUN_BUDGET_USD must not exceed AGENT_DAILY_BUDGET_USD")
+        if not 0 <= self.agent_eval_daily_budget_usd <= 100:
+            problems.append("AGENT_EVAL_DAILY_BUDGET_USD must be between 0 and 100")
         if not -720 <= self.agent_budget_utc_offset_minutes <= 840:
             problems.append("AGENT_BUDGET_UTC_OFFSET_MINUTES must be between -720 and 840")
         if not 1 <= self.agent_runs_per_user_per_hour <= 1000:
@@ -399,6 +403,28 @@ class WorkerSettings(BaseAppSettings):
         return self
 
 
+class SchedulerSettings(BaseAppSettings):
+    """The scheduler of automations: the database and the audit key. It never talks to a model, so it does not
+    start where someone gave it a key or a provider."""
+
+    scheduler_id: str | None = None
+    scheduler_heartbeat_file: str | None = None
+    agent_provider: str | None = None
+    anthropic_api_key: SecretStr | None = None
+
+    def problems(self) -> list[str]:
+        problems = self._common_problems()
+        if self.anthropic_api_key is not None:
+            problems.append("ANTHROPIC_API_KEY belongs to the agent worker; the scheduler must not have it")
+        if self.agent_provider is not None:
+            problems.append("AGENT_PROVIDER belongs to the agent worker; the scheduler calls no model")
+        return problems
+
+    def ensure_valid(self) -> SchedulerSettings:
+        super().ensure_valid()
+        return self
+
+
 class MediaWorkerSettings(BaseAppSettings):
     """Media worker (dispatcher) settings: storage, clamd and the sandbox spool. No model key, no Redis."""
 
@@ -564,6 +590,12 @@ def load_worker_settings(**overrides: Any) -> WorkerSettings:
     """Load agent-worker settings (environment + ``KBT_SECRETS_DIR``)."""
     secrets_dir = os.environ.get("KBT_SECRETS_DIR") or None
     return WorkerSettings(_secrets_dir=secrets_dir, **overrides)
+
+
+def load_scheduler_settings(**overrides: Any) -> SchedulerSettings:
+    """Load scheduler settings (environment + ``KBT_SECRETS_DIR``)."""
+    secrets_dir = os.environ.get("KBT_SECRETS_DIR") or None
+    return SchedulerSettings(_secrets_dir=secrets_dir, **overrides)
 
 
 def load_media_worker_settings(**overrides: Any) -> MediaWorkerSettings:

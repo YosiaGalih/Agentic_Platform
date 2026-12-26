@@ -9,7 +9,9 @@ import { describeKopiError, formatPercent, formatValue } from '@/lib/kopiFormat'
 import { hasHiddenCharacters, visibleText } from '@/lib/safeText';
 import type { FilledDraft, KopiDraft, KopiFilledDraft, KopiPreview } from '@/lib/types';
 
-import { buttonClass, Chip, EmptyState, ErrorBanner, labelClass, LoadingState, Panel, SuccessBanner } from '../ui';
+import { DraftRatingFor, type TaskDraftsResource } from '../agents/TaskDrafts';
+import { CopyText } from '../CopyText';
+import { buttonClass, Chip, EmptyState, ErrorBanner, labelClass, LoadingState, Panel } from '../ui';
 
 /**
  * The task page's Kopi drafts (docs/phase-5/DESIGN.md section 10). An agent run asks for an HPP preview (a product,
@@ -17,7 +19,17 @@ import { buttonClass, Chip, EmptyState, ErrorBanner, labelClass, LoadingState, P
  * come from the backend for the reader: "Hitung" computes the preview from today's costs, prices and fees, "Isi angka"
  * fills the summary from that day's report. Nothing here prices, costs, orders or sends anything.
  */
-export function KopiTaskPanel({ taskId, canCompute, canFill }: { taskId: string; canCompute: boolean; canFill: boolean }) {
+export function KopiTaskPanel({
+  taskId,
+  canCompute,
+  canFill,
+  ratings,
+}: {
+  taskId: string;
+  canCompute: boolean;
+  canFill: boolean;
+  ratings: TaskDraftsResource;
+}) {
   const drafts = useApiResource<{ items: KopiDraft[] }>('/api/v1/kopi-drafts', { task_id: taskId });
 
   return (
@@ -42,12 +54,20 @@ export function KopiTaskPanel({ taskId, canCompute, canFill }: { taskId: string;
                 ) : (
                   <SummaryDraft draft={draft} canFill={canFill} />
                 )}
+                <DraftRatingFor drafts={ratings} draftId={draft.id} />
               </li>
             ))}
           </ul>
         )}
         {drafts.error ? null : (
-          <button type="button" className={buttonClass.ghost} onClick={drafts.reload}>
+          <button
+            type="button"
+            className={buttonClass.ghost}
+            onClick={() => {
+              drafts.reload();
+              ratings.reload();
+            }}
+          >
             Muat ulang draf
           </button>
         )}
@@ -246,12 +266,10 @@ function SummaryDraft({ draft, canFill }: { draft: KopiDraft; canFill: boolean }
   const [filled, setFilled] = useState<FilledDraft | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [copied, setCopied] = useState<'yes' | 'failed' | null>(null);
 
   async function fill() {
     setBusy(true);
     setError(null);
-    setCopied(null);
     try {
       const result = await api.post<KopiFilledDraft>(`/api/v1/kopi-drafts/${draft.id}/fill`, {});
       setFilled(result.summary);
@@ -263,17 +281,7 @@ function SummaryDraft({ draft, canFill }: { draft: KopiDraft; canFill: boolean }
     }
   }
 
-  async function copy(value: string) {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied('yes');
-    } catch {
-      setCopied('failed');
-    }
-  }
-
   const rawHidden = hasHiddenCharacters(raw);
-  const filledHidden = filled ? hasHiddenCharacters(filled.text) : false;
 
   return (
     <div className="space-y-2 text-sm">
@@ -297,17 +305,7 @@ function SummaryDraft({ draft, canFill }: { draft: KopiDraft; canFill: boolean }
               {`Belum terisi: ${filled.unfilled.map((name) => `{{${name}}}`).join(', ')}. Datanya belum ada atau laporan hari itu terpotong; lengkapi sendiri sebelum dibagikan.`}
             </p>
           ) : null}
-          {filledHidden ? (
-            <ErrorBanner message={HIDDEN_TEXT} />
-          ) : (
-            <button type="button" className={buttonClass.primary} onClick={() => void copy(filled.text)}>
-              Salin
-            </button>
-          )}
-          {copied === 'yes' ? <SuccessBanner message="Teks disalin. Periksa dulu sebelum dibagikan." /> : null}
-          {copied === 'failed' ? (
-            <ErrorBanner message="Teks tidak dapat disalin otomatis. Pilih teksnya lalu salin secara manual." />
-          ) : null}
+          <CopyText text={filled.text} done="Teks disalin. Periksa dulu sebelum dibagikan." />
         </div>
       ) : null}
     </div>

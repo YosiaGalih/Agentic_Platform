@@ -565,6 +565,20 @@ class AgentRunPageOut(BaseModel):
     next_cursor: str | None
 
 
+class DraftRatingOut(BaseModel):
+    """Whether people used a draft of the agent: the last word on it."""
+
+    verdict: Literal["USED", "NOT_USED"]
+    reason: str | None
+    note: str | None = Field(description="A person's own words; render as text.")
+    source: Literal["BUTTON", "ACTION"] = Field(
+        description="ACTION: from what a person did with the draft, such as accepting the idea."
+    )
+    decided_by: UserRef
+    decided_at: datetime
+    version: int
+
+
 class StepOut(BaseModel):
     id: uuid.UUID
     step_index: int
@@ -582,6 +596,8 @@ class StepOut(BaseModel):
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+    feedback: DraftRatingOut | None = Field(description="Null: not rated yet, or not a draft.")
+    can_rate: bool = Field(description="A draft the caller may rate (they may request this kind of draft).")
 
 
 class RunEventOut(BaseModel):

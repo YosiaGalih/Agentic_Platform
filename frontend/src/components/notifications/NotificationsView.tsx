@@ -23,6 +23,10 @@ const KIND_LABELS: Record<string, string> = {
   ASSET_QUARANTINED: 'Upload dikarantina',
   RENDER_SUCCEEDED: 'Render selesai',
   RENDER_FAILED: 'Render gagal',
+  AUTOMATION_RESULT: 'Hasil otomatisasi',
+  AUTOMATION_SUSPENDED: 'Otomatisasi perlu dilihat',
+  INSIGHTS_DAILY: 'Rekomendasi pagi',
+  BUDGET_WARNING: 'Budget AI',
 };
 
 /** The signed-in user's own in-app notifications (the API never returns anyone else's). */
@@ -61,7 +65,7 @@ export function NotificationsView() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Notifikasi" description="Permintaan approval, hasil run agent, dan hasil upload yang ditujukan kepada Anda." />
+      <PageHeader title="Notifikasi" description="Permintaan approval, hasil run agent dan otomatisasi, dan hasil upload yang ditujukan kepada Anda." />
       <Panel
         title="Kotak masuk"
         titleId="notifications-heading"

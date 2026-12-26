@@ -9,8 +9,8 @@ import type { Me } from './types';
  * hiding a link is presentation only: the API authorizes every request again.
  */
 
-/** The phase this build delivers (docs/phase-5/DESIGN.md). */
-export const CURRENT_PHASE = 5;
+/** The phase this build delivers (docs/phase-6/DESIGN.md). */
+export const CURRENT_PHASE = 6;
 
 export interface NavRequirement {
   /** Permission that must be granted through a GLOBAL grant. */
@@ -55,7 +55,11 @@ export const NAV_MODULES: readonly NavModule[] = [
     label: 'Home / Office',
     href: '/',
     phase: 0,
-    children: [{ key: 'tasks', label: 'Tasks', href: '/tasks', requires: { anyBusinessUnit: PERMISSIONS.tasksRead } }],
+    children: [
+      { key: 'tasks', label: 'Tasks', href: '/tasks', requires: { anyBusinessUnit: PERMISSIONS.tasksRead } },
+      // docs/phase-6/DESIGN.md section 12: the Owner's page over the three units, above their own reports.
+      { key: 'insights', label: 'Ringkasan & Rekomendasi', href: '/insights', requires: { global: PERMISSIONS.insightsRead } },
+    ],
   },
   {
     key: 'agents',
@@ -63,6 +67,10 @@ export const NAV_MODULES: readonly NavModule[] = [
     href: '/agents',
     phase: 1,
     requires: { anyBusinessUnit: PERMISSIONS.agentsRead },
+    children: [
+      { key: 'agent-automations', label: 'Otomatisasi', href: '/agents/automations', requires: { global: PERMISSIONS.automationsRead } },
+      { key: 'agent-evals', label: 'Evaluasi AI', href: '/agents/evals', requires: { global: PERMISSIONS.agentEvalsRead } },
+    ],
   },
   {
     key: 'creative',
@@ -243,9 +251,10 @@ export const NAV_MODULES: readonly NavModule[] = [
       },
     ],
   },
-  // docs/phase-5/IMPLEMENTATION_PLAN.md decision 15: marketing is Phase 6; orders, finance and reports are
-  // shortcuts to the Kopi pages (the orders list, the day close, the reports).
-  { key: 'marketing', label: 'Marketing & Social Media', phase: 6 },
+  // Its own stage later, without a date (docs/phase-6/DESIGN.md section 12).
+  { key: 'marketing', label: 'Marketing & Social Media', phase: null },
+  // docs/phase-5/IMPLEMENTATION_PLAN.md decision 15: orders, finance and reports are shortcuts to the Kopi pages
+  // (the orders list, the day close, the reports).
   {
     key: 'orders',
     label: 'Orders & Customers',

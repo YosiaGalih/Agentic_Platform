@@ -511,6 +511,7 @@ describe('item submissions', () => {
     await user.click(await screen.findByRole('button', { name: 'Minta persetujuan Adobe Stock…' }));
     expect(screen.queryByRole('button', { name: 'Minta persetujuan Shutterstock…' })).not.toBeInTheDocument();
     const dialog = await screen.findByRole('dialog');
+    expect(screen.getByRole('region', { name: 'Pengajuan marketplace' })).not.toContainElement(dialog);
     const send = await within(dialog).findByRole('button', { name: 'Kirim ke penyetuju' });
     expect(send).toBeDisabled();
     await user.click(within(dialog).getByRole('checkbox', { name: 'Klip tidak di-upscale dari resolusi lebih rendah.' }));

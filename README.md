@@ -5,28 +5,28 @@ Satu kantor digital untuk tiga lini bisnis: **Stock Video Business**, **Client V
 per `business_unit_id`. Blueprint lengkapnya ada di `docs/END_TO_END_DESIGN.md`, dan README paket aslinya di
 `docs/ORIGINAL_PACKAGE_README.md`.
 
-## Status: Phase 1 — Integrated Office Core
+## Status: Phase 0-6 selesai dibangun, belum siap produksi
 
-**Phase 0 (fondasi keamanan)**, sudah di-merge: login OIDC (PKCE, BFF) dengan MFA wajib untuk
-Owner/Administrator; sesi server-side; RBAC + ABAC deny-by-default; isolasi business unit (service + PostgreSQL
-RLS); audit log berantai HMAC; secret hanya sebagai file; CSRF, rate limit, security headers; stack Docker
-yang dikeraskan. Hasil: `docs/phase-0/VALIDATION_REPORT.md`.
+| Phase | Isi | Laporan |
+|---|---|---|
+| 0 Fondasi keamanan | login OIDC dengan MFA, RBAC/ABAC, isolasi unit bisnis (RLS), audit berantai, secret | `docs/phase-0/VALIDATION_REPORT.md` |
+| 1 Kantor inti | tugas, agent dengan persetujuan berbasis risiko, budget AI, kill switch, kantor 2D | `docs/phase-1/VALIDATION_REPORT.md` |
+| 2 Creative Studio | unggahan yang dipindai, storyboard, render FFmpeg terisolasi, review, link delivery | `docs/phase-2/VALIDATION_REPORT.md` |
+| 3 Stock Video | ide, hak jual, metadata, pengajuan marketplace secara manual, impor royalti | `docs/phase-3/VALIDATION_REPORT.md` |
+| 4 Client Services | penawaran, proyek, tagihan, pembayaran, refund, preview watermark | `docs/phase-4/VALIDATION_REPORT.md` |
+| 5 KOPI BUKA TUTUP | resep dan HPP, stok, kasir, kas, tutup hari, laporan | `docs/phase-5/VALIDATION_REPORT.md` |
+| 6 Optimasi dan otonomi terkendali | evaluasi agent, Ringkasan & Rekomendasi Owner, tiga otomatisasi, uji beban | `docs/phase-6/VALIDATION_REPORT.md` |
 
-**Phase 1 (kantor yang bekerja)**, di branch ini:
+**Belum bisa dipakai sehari-hari.** Aplikasi baru berjalan di komputer lokal dengan identitas demo. Yang masih harus
+dipilih dan disiapkan: hosting, penyedia login dengan MFA, database terkelola dengan backup, dan alarm
+(`docs/END_TO_END_DESIGN.md` bagian 14).
 
-- agent `orchestrator` di registry kode, dengan batas panggilan model, usulan tool, dan waktu;
-- adapter Claude yang hanya ada di worker, plus provider `scripted` yang deterministik untuk lokal dan E2E;
-- alur *plan-then-execute*: model hanya **mengusulkan**, backend memvalidasi, manusia menyetujui tindakan
-  berisiko, executor deterministik menjalankan (ADR-008);
-- approval terikat hash payload dan aturan berbasis risiko, dengan step-up MFA untuk HIGH (ADR-010);
-- antrean job PostgreSQL + worker terpisah: lease, retry, dead-letter, circuit breaker, sweeper (ADR-009);
-- budget AI ($5/hari, $1/run) dengan reservasi sebelum setiap panggilan model, plus kill switch (ADR-011);
-- edit task dengan optimistic locking, notifikasi in-app, activity feed, dan kantor 2D dengan status agent nyata.
+**Tidak ada yang keluar dari aplikasi dengan sendirinya.** Belum ada koneksi ke marketplace, bank, QRIS, WhatsApp, email,
+atau media sosial; orang mengunggah, mengirim, dan mencatat dengan tangan. `send_client_message` dan
+`publish_social_post` hanya simulasi. Marketing & Social Media adalah tahap tersendiri yang belum dibangun.
 
-Tool berisiko (`send_client_message`, `publish_social_post`) **hanya mensimulasikan** efek eksternalnya di
-Phase 1. Hasil uji: `docs/phase-1/VALIDATION_REPORT.md`.
-
-**Belum dibangun:** integrasi eksternal nyata, modul bisnis, upload, knowledge base, dan multi-agent.
+**Perilaku AI asli baru diuji sedikit** (dua percobaan di Phase 1). Evaluasi Phase 6 siap dijalankan, tetapi berbayar dan
+menunggu izin pemilik.
 
 ## Mulai cepat
 
@@ -56,16 +56,16 @@ make up-anthropic    # hanya worker yang menerima kunci dan jalur keluar interne
 ## Struktur repository
 
 ```
-backend/            FastAPI (Python 3.13): app/{core,infrastructure,domains,api}, migrations/ (Alembic), tests/
+backend/            FastAPI (Python 3.13): app/{core,infrastructure,domains,api}, migrations/ (Alembic), tests/, loadtest/
 frontend/           Next.js 16 + React 19 (TypeScript, Tailwind): src/, tests/ (Vitest), e2e/ (Playwright)
 tools/dev-idp/      OpenID provider khusus lokal/E2E (menolak start di luar APP_ENV=local|test)
 infra/              konfigurasi edge nginx, init role PostgreSQL, ACL Redis
 scripts/            secret lokal, kunci Anthropic lokal, backup, restore drill, pemindai Unicode tersembunyi
 api/                openapi.v1.json (kontrak yang dijaga tes) + outline asli
 db/                 skema awal dari paket (referensi; skema nyata = migrasi Alembic)
-docs/               blueprint, architecture review, desain & rencana & laporan Phase 0 dan 1, runbook
-security/           checklist, threat model dan bukti per item checklist (Phase 0, Phase 1)
-adr/                keputusan arsitektur (ADR-001 s.d. ADR-011)
+docs/               blueprint, architecture review, desain & rencana & laporan tiap phase, runbook
+security/           checklist, threat model tiap phase, bukti per item checklist (Phase 0, Phase 1)
+adr/                keputusan arsitektur (ADR-001 s.d. ADR-025)
 .github/            CI (lint, tipe, tes, audit dependensi, gitleaks, E2E Compose) dan Dependabot
 ```
 
@@ -75,12 +75,10 @@ adr/                keputusan arsitektur (ADR-001 s.d. ADR-011)
 |---|---|
 | `CLAUDE.md` | aturan proyek dan guardrail keamanan (wajib dibaca sebelum mengubah kode) |
 | `docs/architecture/ARCHITECTURE_REVIEW.md` | tinjauan arsitektur dan koreksi terhadap paket awal |
-| `docs/phase-0/DESIGN.md` · `IMPLEMENTATION_PLAN.md` · `VALIDATION_REPORT.md` | desain, rencana, dan hasil validasi Phase 0 |
-| `docs/phase-1/DESIGN.md` · `IMPLEMENTATION_PLAN.md` · `VALIDATION_REPORT.md` | desain, rencana, dan hasil validasi Phase 1 |
-| `adr/` | ADR-001 modular monolith · 002 autentikasi · 003 otorisasi/RLS · 004 secret · 005 audit · 006 dev IdP · 007 topologi lokal · 008 eksekusi agent · 009 antrean job · 010 approval berbasis risiko · 011 adapter model, budget, realtime |
-| `security/THREAT_MODEL_PHASE0.md` · `PHASE0_EVIDENCE.md` | ancaman, kontrol, sisa risiko; status bukti per item checklist |
-| `security/THREAT_MODEL_PHASE1.md` · `PHASE1_EVIDENCE.md` | ancaman agent/approval/worker, kontrol, sisa risiko; bukti checklist Phase 1 |
-| `docs/runbooks/` | pengembangan lokal, manajemen & rotasi secret, backup/restore, respons insiden, operasi AI agent |
+| `docs/phase-0/` … `docs/phase-6/` | per phase: `DESIGN.md`, `IMPLEMENTATION_PLAN.md`, `VALIDATION_REPORT.md`; sejak Phase 4 juga `BUILD_RULINGS.md` |
+| `adr/` | fondasi 001-007 · agent dan budget 008-011 · media 012-015 · stock 016-017 · klien 018-020 · Kopi 021-022 · evaluasi, otomatisasi, uji beban 023-025 |
+| `security/THREAT_MODEL_PHASE0.md` … `THREAT_MODEL_PHASE6.md` | ancaman, kontrol, bukti tes, dan sisa risiko tiap phase |
+| `docs/runbooks/` | pengembangan lokal, secret, backup/restore, respons insiden, dan operasi agent, media, stock, klien, Kopi, dan otomatisasi |
 
 ## Aturan yang tidak bisa ditawar
 

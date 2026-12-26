@@ -91,6 +91,7 @@ AGENT_SETTINGS = (
     "agent_refusal_fallback",
     "agent_daily_budget_usd",
     "agent_run_budget_usd",
+    "agent_eval_daily_budget_usd",
     "agent_budget_utc_offset_minutes",
     "agent_approval_ttl_seconds",
     "agent_job_max_attempts",

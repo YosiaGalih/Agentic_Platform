@@ -24,7 +24,9 @@ import type {
   TaskClientLink,
 } from '@/lib/types';
 
-import { buttonClass, Chip, EmptyState, ErrorBanner, inputClass, labelClass, LoadingState, Panel, SuccessBanner } from '../ui';
+import { DraftRatingFor, type TaskDraftsResource } from '../agents/TaskDrafts';
+import { CopyText } from '../CopyText';
+import { buttonClass, Chip, EmptyState, ErrorBanner, inputClass, labelClass, LoadingState, Panel } from '../ui';
 import { LoadMore } from './LoadMore';
 
 /**
@@ -32,7 +34,7 @@ import { LoadMore } from './LoadMore';
  * to, and the drafts agent runs wrote for that client. Nothing here sends anything to a client: a person fills the
  * placeholders from data the backend may show them, copies the text and sends it themselves.
  */
-export function ClientTaskPanels({ taskId, unitId }: { taskId: string; unitId: string }) {
+export function ClientTaskPanels({ taskId, unitId, ratings }: { taskId: string; unitId: string; ratings: TaskDraftsResource }) {
   const { hasInBu } = useSession();
   const link = useApiResource<TaskClientLink>(`/api/v1/client-task-links/${taskId}`);
   // The backend asks both: the client side (clients.edit) and the task side (tasks.update).
@@ -50,7 +52,7 @@ export function ClientTaskPanels({ taskId, unitId }: { taskId: string; unitId: s
         )}
       </Panel>
       <Panel title="Draf untuk klien" titleId="task-client-drafts-heading">
-        <DraftList taskId={taskId} unitId={unitId} link={link.data ?? null} />
+        <DraftList taskId={taskId} unitId={unitId} link={link.data ?? null} ratings={ratings} />
       </Panel>
     </div>
   );
@@ -228,7 +230,17 @@ function ProjectPicker({
   );
 }
 
-function DraftList({ taskId, unitId, link }: { taskId: string; unitId: string; link: TaskClientLink | null }) {
+function DraftList({
+  taskId,
+  unitId,
+  link,
+  ratings,
+}: {
+  taskId: string;
+  unitId: string;
+  link: TaskClientLink | null;
+  ratings: TaskDraftsResource;
+}) {
   const drafts = useApiResource<{ items: ClientDraft[] }>('/api/v1/client-drafts', { task_id: taskId });
 
   return (
@@ -252,12 +264,20 @@ function DraftList({ taskId, unitId, link }: { taskId: string; unitId: string; l
               ) : (
                 <MessageDraft draft={draft} unitId={unitId} link={link} />
               )}
+              <DraftRatingFor drafts={ratings} draftId={draft.id} />
             </li>
           ))}
         </ul>
       )}
       {drafts.error ? null : (
-        <button type="button" className={buttonClass.ghost} onClick={drafts.reload}>
+        <button
+          type="button"
+          className={buttonClass.ghost}
+          onClick={() => {
+            drafts.reload();
+            ratings.reload();
+          }}
+        >
           Muat ulang draf
         </button>
       )}
@@ -388,12 +408,10 @@ function MessageDraft({ draft, unitId, link }: { draft: ClientDraft; unitId: str
   const [filled, setFilled] = useState<FilledDraft | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [copied, setCopied] = useState<'yes' | 'failed' | null>(null);
 
   async function fill() {
     setBusy(true);
     setError(null);
-    setCopied(null);
     try {
       const body = subjectKey && subject ? { [subjectKey]: subject } : {};
       setFilled(await api.post<FilledDraft>(`/api/v1/client-drafts/${draft.id}/fill`, body));
@@ -405,17 +423,7 @@ function MessageDraft({ draft, unitId, link }: { draft: ClientDraft; unitId: str
     }
   }
 
-  async function copy(value: string) {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied('yes');
-    } catch {
-      setCopied('failed');
-    }
-  }
-
   const rawHidden = hasHiddenCharacters(raw);
-  const filledHidden = filled ? hasHiddenCharacters(filled.text) : false;
 
   return (
     <div className="space-y-2 text-sm">
@@ -454,17 +462,7 @@ function MessageDraft({ draft, unitId, link }: { draft: ClientDraft; unitId: str
               {`Belum terisi: ${filled.unfilled.map((name) => `{{${name}}}`).join(', ')}. Data ini belum ada atau tidak boleh Anda lihat; lengkapi sendiri sebelum mengirim.`}
             </p>
           ) : null}
-          {filledHidden ? (
-            <ErrorBanner message={HIDDEN_TEXT} />
-          ) : (
-            <button type="button" className={buttonClass.primary} onClick={() => void copy(filled.text)}>
-              Salin teks
-            </button>
-          )}
-          {copied === 'yes' ? <SuccessBanner message="Teks disalin. Periksa lalu kirim sendiri." /> : null}
-          {copied === 'failed' ? (
-            <ErrorBanner message="Teks tidak dapat disalin otomatis. Pilih teksnya lalu salin secara manual." />
-          ) : null}
+          <CopyText text={filled.text} label="Salin teks" done="Teks disalin. Periksa lalu kirim sendiri." />
         </div>
       ) : null}
     </div>

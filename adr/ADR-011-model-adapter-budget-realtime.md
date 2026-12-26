@@ -50,3 +50,18 @@ server, dan perilaku Claude Opus 5.5 berbeda dari model lama: thinking tidak bis
 - Menaikkan budget run adalah keputusan Owner. Rekomendasinya `AGENT_RUN_BUDGET_USD=2.00` bila run kreatif
   dipakai rutin. Budget harian workspace (`AGENT_DAILY_BUDGET_USD=5.00`) tetap menjadi batas atas.
 - Reservasi tetap dihitung di bawah advisory lock sebelum setiap panggilan, sama seperti keputusan 4.
+
+## Addendum — budget evaluasi dan batas per otomatisasi (2026-12-25)
+- Status: Accepted (Phase 6). Terkait: ADR-023, ADR-024; `docs/phase-6/DESIGN.md` §5.1, §5.4; runbook
+  AGENT_OPERATIONS §5, AUTOMATION_OPERATIONS.
+
+- **Satu baris ledger milik satu run atau satu evaluasi, tidak pernah keduanya** (CHECK di `model_usage_ledger`). Total
+  harian workspace (`AGENT_DAILY_BUDGET_USD`) tidak menghitung evaluasi; evaluasi punya `AGENT_EVAL_DAILY_BUDGET_USD`
+  sendiri, bawaan 0. Biaya AI terburuk per hari = jumlah kedua batas itu, dan tetap bisa dibuktikan dari ledger.
+- **Otomatisasi AI punya batas US$1 per hari** di `registry.py`, diperiksa di tempat yang sama dengan budget harian: saat
+  mencadangkan biaya, di bawah advisory lock yang sama. Budget workspace tetap berlaku di atasnya.
+- **Reservasi `orchestrator.v6`** (dihitung dari kode, 2026-12-25): run biasa ±US$0,49; run ide mingguan ±US$0,50, jadi satu
+  percobaan ulang setelah timeout masih muat dalam budget run US$1. Isian terbesar yang sah tanpa proyek video paling mahal
+  ±US$0,99.
+- **Owner diberi tahu sekali sehari** saat biaya AI hari itu melewati 80 % budget workspace (desain induk §6.7, belum pernah
+  dibangun sebelumnya).

@@ -244,7 +244,11 @@ async def active_recipe(
     ).scalar_one_or_none()
     if recipe is None:
         return None
-    view = (await _views(session, [recipe]))[0]
+    return loaded((await _views(session, [recipe]))[0])
+
+
+def loaded(view: RecipeView) -> LoadedRecipe:
+    """What orders and calculations need of a recipe."""
     return LoadedRecipe(
         id=view.id,
         business_unit_id=view.business_unit_id,

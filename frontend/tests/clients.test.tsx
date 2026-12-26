@@ -234,6 +234,13 @@ describe('client detail', () => {
   });
 });
 
+/** A new version starts from the active one, so its button works only once the versions have loaded. */
+async function findEnabledButton(name: string) {
+  const button = await screen.findByRole('button', { name });
+  await waitFor(() => expect(button).toBeEnabled());
+  return button;
+}
+
 describe('client settings', () => {
   function settingsRoutes(overrides: Routes = {}): Routes {
     return {
@@ -266,7 +273,7 @@ describe('client settings', () => {
       [`POST ${CARDS}/${CARD_ID}/activate`]: () => jsonResponse({ ...draft, status: 'ACTIVE', version: 2 }),
     }));
 
-    await user.click(await screen.findByRole('button', { name: 'Buat rate card' }));
+    await user.click(await findEnabledButton('Buat rate card'));
     const item = screen.getByTestId('rate-card-item');
     await user.type(within(item).getByLabelText('Kode'), 'VIDEO_30S');
     await user.type(within(item).getByLabelText('Nama'), 'Video promosi 30 detik');
@@ -306,7 +313,7 @@ describe('client settings', () => {
     const user = userEvent.setup();
     const api = renderWith(owner, <ClientSettings />, settingsRoutes({ [`GET ${CARDS}`]: () => page([]) }));
 
-    await user.click(await screen.findByRole('button', { name: 'Buat rate card' }));
+    await user.click(await findEnabledButton('Buat rate card'));
     const item = screen.getByTestId('rate-card-item');
     await user.type(within(item).getByLabelText('Kode'), 'VIDEO_30S');
     await user.type(within(item).getByLabelText('Nama'), 'Video promosi 30 detik');
@@ -324,7 +331,7 @@ describe('client settings', () => {
       [`POST ${PROFILES}`]: () => jsonResponse(draft, { status: 201 }),
     }));
 
-    await user.click(await screen.findByRole('button', { name: 'Buat profil baru' }));
+    await user.click(await findEnabledButton('Buat profil baru'));
     const form = screen.getByTestId('profile-form');
     // The form starts from the active profile, so a correction changes only what differs.
     expect(within(form).getByLabelText('Nama usaha')).toHaveValue('KOPI BUKA TUTUP Studio');
@@ -336,6 +343,26 @@ describe('client settings', () => {
     const body = bodyOf(api, 'POST', PROFILES);
     expect(schemaErrors('DocumentProfileCreate', body)).toEqual([]);
     expect(body).toMatchObject({ business_unit_id: BU.client.id, bank_account_number: '9876543210', bank_name: 'BCA' });
+  });
+
+  it.each([
+    ['Buat rate card', CARDS],
+    ['Buat profil baru', PROFILES],
+  ])('offers "%s" only once the active version is known, so its form never starts empty', async (name, path) => {
+    let answer: () => void = () => undefined;
+    const loaded = new Promise<void>((resolve) => (answer = resolve));
+    const routes = settingsRoutes();
+    renderWith(owner, <ClientSettings />, {
+      ...routes,
+      [`GET ${path}`]: async (request) => {
+        await loaded;
+        return routes[`GET ${path}`]!(request);
+      },
+    });
+
+    expect(await screen.findByRole('button', { name })).toBeDisabled();
+    answer();
+    await findEnabledButton(name);
   });
 
   it('is closed to Sales, who cannot manage the rate card', async () => {

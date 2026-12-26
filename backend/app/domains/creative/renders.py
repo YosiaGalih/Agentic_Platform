@@ -39,6 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.clock import Clock
 from app.core.errors import Conflict, FieldError, NotFound, ValidationFailed
 from app.core.pagination import decode_cursor, encode_cursor
+from app.domains.agents.ratings import Verdict, record_action
 from app.domains.assets.uploads import IDEMPOTENCY_KEY
 from app.domains.assets.views import user_names
 from app.domains.audit.unit_of_work import UnitOfWork
@@ -343,6 +344,16 @@ class RenderService:
                     "version": project.version,
                 },
             )
+        )
+        await record_action(
+            uow,
+            principal,
+            run_id=storyboard.created_by_run_id,
+            tool_name="draft_storyboard",
+            output_key="storyboard_id",
+            object_id=storyboard.id,
+            verdict=Verdict.USED,
+            now=now,
         )
         return RenderRequested(
             render=(await render_views(session, [render]))[0],

@@ -18,7 +18,7 @@
 * ``KopiDraftService`` lists a task's drafts for people who read its unit's tasks, each kind only for those
   who may read what filling it shows (``kopi.costs.read`` for an HPP preview, ``kopi.reports.read`` for a
   daily summary), and fills a draft for its reader: an HPP preview is computed from today's averages,
-  prices and fees (``costing.py``; nothing is stored), a summary's placeholders from the daily report. The
+  prices and fees (``margins.py``; nothing is stored), a summary's placeholders from the daily report. The
   model never writes a figure.
 """
 
@@ -29,7 +29,7 @@ import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
@@ -48,12 +48,11 @@ from app.domains.identity.principal import Principal
 from app.domains.kopi import costing
 from app.domains.kopi.business_day import business_date, cutoff_hour
 from app.domains.kopi.catalog import ProductKind, RecordStatus
-from app.domains.kopi.channels import current_fees
 from app.domains.kopi.costing import CostingRejected
+from app.domains.kopi.margins import averages, margin, price_list, selection, unit_hpp
 from app.domains.kopi.placeholders import fill_summary
-from app.domains.kopi.prices import current_price
 from app.domains.kopi.quantities import percent_text, value_text
-from app.domains.kopi.recipes import GroupRule, LoadedOption, LoadedRecipe, RecipePurpose, RecipeStatus
+from app.domains.kopi.recipes import LoadedOption, RecipePurpose, RecipeStatus
 from app.domains.kopi.recipes import active_recipe as load_active_recipe
 from app.domains.kopi.reports import DailyReport, ReportService
 from app.domains.kopi.units import KOPI_UNIT_CODE, require_kopi_unit, require_permission, visible
@@ -67,7 +66,6 @@ from app.infrastructure.models import (
     KopiOptionGroup,
     KopiProduct,
     KopiRecipe,
-    KopiStockBalance,
     Task,
 )
 
@@ -471,51 +469,9 @@ class FilledDraft:
     summary: SummaryView | None
 
 
-def _selection(recipe: LoadedRecipe, codes: Sequence[str]) -> builtins.list[LoadedOption] | None:
-    """The named options and, in each group none of them is in, its default, in recipe order; ``None`` when
-    the recipe no longer allows the choice (an unknown code, two in a choose-one group, too many add-ons)."""
-    named = set(codes)
-    if named - {option.code for group in recipe.groups for option in group.options}:
-        return None
-    chosen: builtins.list[LoadedOption] = []
-    for group in recipe.groups:
-        picked = [option for option in group.options if option.code in named] or [
-            option for option in group.options if option.is_default
-        ]
-        if group.rule == GroupRule.PILIH_SATU and len(picked) != 1:
-            return None
-        if group.rule == GroupRule.TAMBAHAN and len(picked) > group.max_select:
-            return None
-        chosen.extend(picked)
-    return chosen
-
-
-async def _averages(session: AsyncSession, item_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, Decimal]:
-    ids = list(item_ids)
-    found = {
-        row.item_id: row.avg_cost
-        for row in await session.execute(
-            select(KopiStockBalance.item_id, KopiStockBalance.avg_cost).where(
-                KopiStockBalance.item_id.in_(ids)
-            )
-        )
-    }
-    return {item_id: found.get(item_id, Decimal(0)) for item_id in ids}
-
-
-def _hpp(
-    kind: str, used: Mapping[uuid.UUID, Decimal], waste_percent: Decimal, avg: Mapping[uuid.UUID, Decimal]
-) -> Decimal:
-    if kind == ProductKind.STOK.value:
-        (item_id,) = used  # a STOK product's HPP is its item's average, as an order records it
-        return avg[item_id].quantize(costing.VALUE, rounding=ROUND_HALF_UP)
-    return costing.racik_hpp(used, waste_percent, avg)
-
-
 def _margin(price: Decimal | None, fee_percent: Decimal | None, hpp: Decimal) -> str | None:
-    if price is None or fee_percent is None:
-        return None
-    return value_text(costing.unit_margin(price, fee_percent, hpp))
+    left = margin(price, fee_percent, hpp)
+    return None if left is None else value_text(left)
 
 
 class KopiDraftService:
@@ -640,7 +596,7 @@ class KopiDraftService:
         waste = Decimal(0)
         if product.kind == ProductKind.RACIK.value:
             recipe = await load_active_recipe(session, product_id=product.id)
-            selected = None if recipe is None else _selection(recipe, content["option_codes"])
+            selected = None if recipe is None else selection(recipe, content["option_codes"])
             if recipe is None or selected is None:
                 raise _stale()
             chosen, waste = selected, recipe.waste_percent
@@ -652,14 +608,14 @@ class KopiDraftService:
             raise _stale()
         else:
             used = {product.stock_item_id: Decimal(1)}
-        avg = await _averages(session, used)
+        avg = await averages(session, used)
         percent = {items[code].id: change for code, change in changes}
         what_if = {
             item_id: costing.adjusted_avg(value, percent[item_id]) if item_id in percent else value
             for item_id, value in avg.items()
         }
-        current_hpp = _hpp(product.kind, used, waste, avg)
-        what_if_hpp = _hpp(product.kind, used, waste, what_if)
+        current_hpp = unit_hpp(product.kind, used, waste, avg)
+        what_if_hpp = unit_hpp(product.kind, used, waste, what_if)
         new_price = content.get("new_price")
         return PreviewView(
             product_code=product.code,
@@ -704,38 +660,19 @@ class KopiDraftService:
         the add-ons), a new base price plus the same add-ons, and what one unit leaves after the channel's fee
         and the HPP. Promotions and discounts are left out; a product never priced has no price or margin
         now."""
-        channels = (
-            (
-                await session.execute(
-                    select(KopiChannel)
-                    .where(
-                        KopiChannel.business_unit_id == product.business_unit_id,
-                        KopiChannel.status == RecordStatus.ACTIVE.value,
-                    )
-                    .order_by(KopiChannel.code)
-                )
-            )
-            .scalars()
-            .all()
-        )
-        fees = await current_fees(session, [channel.id for channel in channels])
+        prices = await price_list(session, product.business_unit_id, [product.id])
         margins = []
-        for channel in channels:
-            price = await current_price(session, product.id, channel.id)
-            add_ons = {} if price is None else price.add_ons
-            add_on = sum((add_ons.get(option.code, Decimal(0)) for option in chosen), Decimal(0))
-            now_price = None if price is None else price.unit_price + add_on
-            new = None if new_price is None else new_price + add_on
-            fee = fees[channel.id].fee_percent if channel.id in fees else None
+        for row in prices.of(product.id, chosen):
+            new = None if new_price is None else new_price + row.add_on
             margins.append(
                 ChannelMargin(
-                    code=channel.code,
-                    name=channel.name,
-                    fee_percent=None if fee is None else percent_text(fee),
-                    price_now=None if now_price is None else rupiah_text(now_price),
+                    code=row.code,
+                    name=row.name,
+                    fee_percent=None if row.fee_percent is None else percent_text(row.fee_percent),
+                    price_now=None if row.price is None else rupiah_text(row.price),
                     price_new=None if new is None else rupiah_text(new),
-                    margin_now=_margin(now_price, fee, current_hpp),
-                    margin_new=_margin(now_price if new is None else new, fee, what_if_hpp),
+                    margin_now=_margin(row.price, row.fee_percent, current_hpp),
+                    margin_new=_margin(row.price if new is None else new, row.fee_percent, what_if_hpp),
                 )
             )
         return margins

@@ -35,6 +35,11 @@ export function useCurrentBusinessDate(unitId: string | null): string | null {
   return useBusinessDay(unitId).date;
 }
 
+/** Whether `value` is a day of the calendar as the API writes it (`2026-12-20`). */
+export function isCalendarDate(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && shiftDate(value, 0) === value;
+}
+
 /** `"2026-12-20"` moved by whole days on the calendar (no time zone involved). */
 export function shiftDate(day: string, days: number): string {
   const [year, month, date] = day.split('-').map(Number);

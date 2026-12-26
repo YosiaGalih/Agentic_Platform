@@ -36,9 +36,11 @@ from tests.support.kopi import (
     create_customer,
     create_order,
     create_product,
+    fulfil,
     key,
     order_body,
     order_line,
+    pay,
     publish_price,
     receipt_body,
     receipt_line,
@@ -95,19 +97,6 @@ async def period(
 ) -> Any:
     path = f"{REPORTS}/period.csv" if csv_file else f"{REPORTS}/period"
     return await http.get(path, params={"business_unit_id": str(unit), "from": start, "to": end})
-
-
-async def pay(http: httpx.AsyncClient, order: dict[str, Any], method: str, amount: str, tag: str) -> None:
-    body: dict[str, Any] = {"method": method, "amount": amount}
-    if method in ("QRIS", "TRANSFER"):
-        body["reference"] = f"REF-{tag}"
-    response = await http.post(f"{ORDERS}/{order['id']}/payments", json=body, headers=key(f"bayar-{tag}"))
-    assert response.status_code == 201, response.text
-
-
-async def fulfil(http: httpx.AsyncClient, order: dict[str, Any], **body: Any) -> None:
-    response = await http.post(f"{ORDERS}/{order['id']}/fulfil", json={"pay_later": False} | body)
-    assert response.status_code == 200, response.text
 
 
 async def promo(owner: Member, menu: SaleMenu, day: date, percent: int = 30) -> None:
@@ -429,6 +418,88 @@ async def test_the_daily_report_lists_the_drawer_unpaid_orders_refunds_and_stock
         ("PJ_KOPI_BOTOL_1L", "-2.000")
     ]
     assert report["current_stock"]["as_of"] is not None
+
+
+async def test_the_day_in_words_compares_with_the_sales_days_of_the_week_before(
+    harness: Harness, owner: Member, finance: Member, unit: uuid.UUID, admin_db: asyncpg.Connection
+) -> None:
+    """``summary_text`` is written by code from the same report (docs/phase-6/DESIGN.md section 5.3)."""
+    menu = await sale_menu(owner, unit, admin_db, stock={"PJ_KOPI_BOTOL_1L": ("99", "30000")})
+    # 8 days ago is outside the week; the shop was shut 1, 4, 5 and 7 days ago.
+    for ago, bottles in ((8, 9), (6, 1), (3, 2), (2, 3), (0, 1)):
+        harness.clock.offset = -timedelta(days=ago)
+        (owner,) = await relogin(harness, owner)
+        order = await create_order(owner.client, order_body(unit, menu.langsung, botol(menu, bottles)))
+        order = await confirmed(owner.client, order, str(85000 * bottles), f"kalimat-{ago}")
+        await pay(owner.client, order, "TUNAI", str(85000 * bottles), f"kalimat-{ago}")
+        await fulfil(owner.client, order)
+        if ago == 2:  # cancelled: no part of that day
+            lost = await create_order(owner.client, order_body(unit, menu.langsung, botol(menu, 5)))
+            await confirmed(owner.client, lost, "425000", "kalimat-batal")
+            gone = await owner.client.post(
+                f"{ORDERS}/{lost['id']}/cancel", json={"reason": "Salah catat", "stock": "BELUM_DIBUAT"}
+            )
+            assert gone.status_code == 200, gone.text
+    today = await business_day(owner.client, unit)
+    report = await daily_report(finance.client, unit, today)
+    assert report["summary_text"] == (
+        "Sementara, hari belum ditutup. Penjualan bersih Rp 85.000 dari 1 pesanan."
+    )
+
+    await admin_db.execute("UPDATE app.kopi_items SET min_stock = 99999 WHERE code = 'SUSU_SAPI'")
+    name = (await items_by_code(admin_db))["SUSU_SAPI"][0]
+    closed = await finance.client.post(
+        CLOSES,
+        json={
+            "business_unit_id": str(unit),
+            "business_date": today,
+            "counted": {"cash": "80000", "qris": "0", "transfer": "0"},
+            "note": "Kurang 5000",
+        },
+        headers=key("kalimat-tutup"),
+    )
+    assert closed.status_code == 201, closed.text
+    # (85,000 + 170,000 + 255,000) / 3 days with sales = 170,000 a day
+    report = await daily_report(finance.client, unit, today)
+    assert report["summary_text"] == (
+        "Penjualan bersih Rp 85.000 dari 1 pesanan, 50% di bawah rata-rata 7 hari. Kas kurang Rp 5.000. "
+        f"{name} di bawah minimum."
+    )
+
+    two_ago = (date.fromisoformat(today) - timedelta(days=2)).isoformat()
+    past = await daily_report(finance.client, unit, two_ago)
+    assert past["summary_text"].endswith(f"Stok saat ini: {name} di bawah minimum.")
+
+    yesterday = (date.fromisoformat(today) - timedelta(days=1)).isoformat()
+    shut = await daily_report(finance.client, unit, yesterday)
+    assert shut["summary_text"].startswith("Sementara, hari belum ditutup. Tidak ada pesanan.")
+
+
+async def test_two_days_with_orders_are_too_few_to_compare_with(
+    harness: Harness, owner: Member, unit: uuid.UUID, admin_db: asyncpg.Connection
+) -> None:
+    menu = await sale_menu(owner, unit, admin_db)
+    for ago in (3, 2, 0):
+        harness.clock.offset = -timedelta(days=ago)
+        (owner,) = await relogin(harness, owner)
+        order = await create_order(owner.client, order_body(unit, menu.langsung, botol(menu)))
+        order = await confirmed(owner.client, order, "85000", f"hari-sepi-{ago}")
+        await pay(owner.client, order, "QRIS", "85000", f"hari-sepi-{ago}")
+        await fulfil(owner.client, order)
+    today = await business_day(owner.client, unit)
+    closed = await owner.client.post(
+        CLOSES,
+        json={
+            "business_unit_id": str(unit),
+            "business_date": today,
+            "counted": {"cash": "0", "qris": "85000", "transfer": "0"},
+            "note": None,
+        },
+        headers=key("sepi-tutup-hari"),
+    )
+    assert closed.status_code == 201, closed.text
+    report = await daily_report(owner.client, unit, today)
+    assert report["summary_text"] == "Penjualan bersih Rp 85.000 dari 1 pesanan."
 
 
 async def test_a_list_cut_at_the_row_limit_says_so(

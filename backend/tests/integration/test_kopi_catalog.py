@@ -10,7 +10,7 @@ import asyncpg
 import pytest
 from app.domains.kopi.business_day import current_business_date
 from app.domains.kopi.channels import active_promo, current_policy
-from app.domains.kopi.prices import current_price
+from app.domains.kopi.prices import prices_on_channel
 
 from tests.conftest import Harness, SeedUser
 from tests.support.assets import error_of, field_errors, last_denial
@@ -438,6 +438,7 @@ async def test_prices_are_versions_resolved_per_channel(
         owner.client, unit, "PESAN_ANTAR", kind="MARKETPLACE", fee_percent="20"
     )
 
+    unpriced = await create_product(owner.client, unit, "TEH_TARIK", name="Teh Tarik")
     first = await publish_price(owner.client, product["id"], "22000")
     second = await publish_price(
         owner.client, product["id"], "25000", channel_prices={pesan_antar["id"]: "30000"}
@@ -446,10 +447,11 @@ async def test_prices_are_versions_resolved_per_channel(
     assert second["channel_prices"] == [{"channel_id": pesan_antar["id"], "price": "30000"}]
 
     async with unit_session(harness, owner) as session:
-        direct = await current_price(session, uuid.UUID(product["id"]), uuid.UUID(langsung["id"]))
-        delivery = await current_price(session, uuid.UUID(product["id"]), uuid.UUID(pesan_antar["id"]))
-    assert direct is not None
-    assert delivery is not None
+        both = [uuid.UUID(product["id"]), uuid.UUID(unpriced["id"])]
+        at_counter = await prices_on_channel(session, both, uuid.UUID(langsung["id"]))
+        delivered = await prices_on_channel(session, both, uuid.UUID(pesan_antar["id"]))
+    assert set(at_counter) == set(delivered) == {uuid.UUID(product["id"])}  # never priced: left out
+    direct, delivery = at_counter[uuid.UUID(product["id"])], delivered[uuid.UUID(product["id"])]
     assert (direct.price_id, direct.unit_price) == (uuid.UUID(second["id"]), 25000)
     assert (delivery.price_id, delivery.unit_price) == (uuid.UUID(second["id"]), 30000)
     stored = await admin_db.fetchrow(

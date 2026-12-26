@@ -24,7 +24,7 @@ from sqlalchemy.sql.dml import Update
 from app.core.clock import Clock
 from app.core.config import Settings
 from app.domains.identity.policy import ROLES, RoleCode, ScopeType
-from app.domains.identity.principal import Principal, RoleGrant, SessionInfo, effective_grants
+from app.domains.identity.principal import Actor, Principal, RoleGrant, SessionInfo, effective_grants
 from app.infrastructure.models import BusinessUnit, User, UserRole, UserSession
 
 SESSION_COOKIE = "__Host-session"
@@ -137,6 +137,15 @@ async def load_grants_of_active_users(db: AsyncSession) -> dict[uuid.UUID, tuple
 async def active_business_unit_ids(db: AsyncSession) -> frozenset[uuid.UUID]:
     rows = (await db.execute(select(BusinessUnit.id).where(BusinessUnit.is_active.is_(True)))).scalars().all()
     return frozenset(rows)
+
+
+async def active_actor(db: AsyncSession, user_id: uuid.UUID) -> Actor | None:
+    """What an ACTIVE user may do, every role counted: for a consent they gave with a step-up and that holds
+    without a session of theirs (an automation). None for anyone else."""
+    grants = (await load_grants_of_active_users(db)).get(user_id)
+    if grants is None:
+        return None
+    return Actor(user_id, grants, await active_business_unit_ids(db))
 
 
 class SessionService:

@@ -172,7 +172,7 @@ export function ClientSettings() {
         title="Rate card"
         actions={
           cardEditor ? null : (
-            <button type="button" className={buttonClass.primary} onClick={() => setCardEditor({})}>
+            <button type="button" className={buttonClass.primary} disabled={cards.loading} onClick={() => setCardEditor({})}>
               Buat rate card
             </button>
           )
@@ -219,7 +219,7 @@ export function ClientSettings() {
         title="Profil dokumen"
         actions={
           profileForm ? null : (
-            <button type="button" className={buttonClass.primary} onClick={() => setProfileForm(true)}>
+            <button type="button" className={buttonClass.primary} disabled={profiles.loading} onClick={() => setProfileForm(true)}>
               Buat profil baru
             </button>
           )

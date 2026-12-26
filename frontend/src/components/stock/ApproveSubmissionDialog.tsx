@@ -20,6 +20,7 @@ import {
 } from '@/lib/stockFormat';
 import type { StockSubmissionDetail } from '@/lib/types';
 
+import { ModalOverlay } from '../ModalOverlay';
 import { buttonClass, Chip, ErrorBanner, FieldHint, inputClass, labelClass } from '../ui';
 
 /** The API's limit for a decline reason. */
@@ -94,7 +95,7 @@ export function ApproveSubmissionDialog({
 
   const reasonError = stockFieldErrorText(fieldErrorsByName(error).reason, fieldErrorText);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/70 p-4" onKeyDown={onKeyDown}>
+    <ModalOverlay onKeyDown={onKeyDown}>
       <div
         ref={panel}
         role="dialog"
@@ -239,6 +240,6 @@ export function ApproveSubmissionDialog({
           )}
         </div>
       </div>
-    </div>
+    </ModalOverlay>
   );
 }

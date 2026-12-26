@@ -109,7 +109,7 @@ describe('Approval detail', () => {
     expect(JSON.parse(String(post?.init?.body))).toEqual({ payload_hash: HASH, reason: null });
     expect((post?.init?.headers as Record<string, string>)['X-CSRF-Token']).toBe('csrf-test-token');
     expect(await screen.findByText('Approval disetujui.')).toBeInTheDocument();
-    expect(await screen.findByTestId('approval-status')).toHaveTextContent('Disetujui');
+    await waitFor(() => expect(screen.getByTestId('approval-status')).toHaveTextContent('Disetujui'));
     expect(screen.queryByTestId('decision-form')).toBeNull();
   });
 

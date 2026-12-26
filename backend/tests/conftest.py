@@ -51,6 +51,7 @@ MIGRATOR_ROLE = "kbt_test_migrator"
 APP_ROLE = "kbt_test_app"
 MEDIA_ROLE = "kbt_test_media"
 AGENT_WORKER_ROLE = "kbt_test_agent_worker"
+SCHEDULER_ROLE = "kbt_test_scheduler"
 APP_ORIGIN = "https://office.kbt.test"
 ISSUER = "https://idp.kbt.test"
 CLIENT_ID = "kbt-office-test"
@@ -78,6 +79,7 @@ class TestDatabase:
     app_url: str  # the API's runtime role
     media_url: str  # the media worker's role
     agent_worker_url: str  # the agent worker's role
+    scheduler_url: str  # the automations' scheduler
 
 
 @dataclass(frozen=True)
@@ -86,10 +88,11 @@ class RolePasswords:
     app: str
     media: str
     agent_worker: str
+    scheduler: str
 
     @classmethod
     def generate(cls) -> RolePasswords:
-        return cls(*(secrets.token_urlsafe(18) for _ in range(4)))
+        return cls(*(secrets.token_urlsafe(18) for _ in range(5)))
 
     def database(self, name: str) -> TestDatabase:
         return TestDatabase(
@@ -99,6 +102,7 @@ class RolePasswords:
             app_url=_with_credentials(ADMIN_URL, APP_ROLE, self.app, name),
             media_url=_with_credentials(ADMIN_URL, MEDIA_ROLE, self.media, name),
             agent_worker_url=_with_credentials(ADMIN_URL, AGENT_WORKER_ROLE, self.agent_worker, name),
+            scheduler_url=_with_credentials(ADMIN_URL, SCHEDULER_ROLE, self.scheduler, name),
         )
 
 
@@ -111,13 +115,14 @@ async def _provision(name: str, passwords: RolePasswords) -> None:
             (APP_ROLE, passwords.app, restricted),
             (MEDIA_ROLE, passwords.media, restricted),
             (AGENT_WORKER_ROLE, passwords.agent_worker, restricted),
+            (SCHEDULER_ROLE, passwords.scheduler, restricted),
         ):
             exists = await conn.fetchval("SELECT 1 FROM pg_roles WHERE rolname = $1", role)
             verb = "ALTER" if exists else "CREATE"
             await conn.execute(f"{verb} ROLE {role} LOGIN PASSWORD '{password}'{extra}")
         await conn.execute(f'CREATE DATABASE "{name}"')
         await conn.execute(f'REVOKE ALL ON DATABASE "{name}" FROM PUBLIC')
-        roles = ", ".join((MIGRATOR_ROLE, APP_ROLE, MEDIA_ROLE, AGENT_WORKER_ROLE))
+        roles = ", ".join((MIGRATOR_ROLE, APP_ROLE, MEDIA_ROLE, AGENT_WORKER_ROLE, SCHEDULER_ROLE))
         await conn.execute(f'GRANT CONNECT ON DATABASE "{name}" TO {roles}')
     finally:
         await conn.close()
@@ -150,6 +155,7 @@ def run_migrations(migrator_url: str, target: str = "head", *, downgrade: bool =
     cfg.attributes["runtime_role"] = APP_ROLE
     cfg.attributes["media_role"] = MEDIA_ROLE
     cfg.attributes["agent_worker_role"] = AGENT_WORKER_ROLE
+    cfg.attributes["scheduler_role"] = SCHEDULER_ROLE
     if downgrade:
         command.downgrade(cfg, target)
     else:
@@ -216,11 +222,12 @@ async def _clean_state(request: pytest.FixtureRequest) -> AsyncIterator[None]:
     try:
         # CASCADE also empties every agent table that references tasks/users (runs, steps, approvals,
         # events, ledger, jobs, notifications).
-        # media_jobs, document_counters and kopi_order_counters reference no user or task: they are listed
-        # explicitly.
+        # media_jobs, the counters, scheduler_heartbeats and system_notices reference no user or task: they
+        # are listed explicitly.
         await conn.execute(
             "TRUNCATE app.tasks, app.user_sessions, app.user_roles, app.users, app.worker_heartbeats, "
-            "app.media_jobs, app.document_counters, app.kopi_order_counters CASCADE"
+            "app.media_jobs, app.document_counters, app.kopi_order_counters, app.scheduler_heartbeats, "
+            "app.system_notices CASCADE"
         )
         await conn.execute(
             "UPDATE app.agent_controls SET all_runs_paused = false, reason = NULL, updated_by = NULL"

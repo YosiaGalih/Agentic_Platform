@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -21,6 +22,23 @@ _MAX_SCENES = 30
 _MESSAGE_WORDS = ("pesan", "klien", "client", "message", "pelanggan", "customer")
 _PUBLISH_WORDS = ("posting", "publish", "publikasi", "instagram", "tiktok", "sosial", "social")
 _IDEA_WORDS = frozenset({"ide", "idea", "ideas", "konsep"})  # whole words: "video" holds the letters of "ide"
+_COUNTS = {"satu": 1, "dua": 2, "tiga": 3, "empat": 4, "lima": 5}
+_IDEAS_ASKED = re.compile(
+    r"\b(\d{1,2}|" + "|".join(_COUNTS) + r")\s+(?:ide|idea|ideas|konsep)\b", re.IGNORECASE
+)
+# One scene per idea, so several ideas for one task differ as the task asks.
+_IDEA_SCENES = (
+    "tampak dekat cahaya pagi",
+    "malam hari gerak lambat",
+    "dari atas siang terik",
+    "hujan dengan latar buram",
+    "siluet menjelang senja",
+)
+_MAX_IDEAS = len(_IDEA_SCENES)
+_INVOICE_WORDS = frozenset({"tagihan", "invoice", "pelunasan"})
+_COVER_WORDS = frozenset({"pengantar"})  # a cover note for a preview; "soal preview" is an update
+_NEW_PRICE = re.compile(r"\bharga jual\D{0,20}?(\d{4,7})\b", re.IGNORECASE)
+_ISO_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 _WORDS = re.compile(r"[^\W_]+")  # letters and digits: no comma, formula sign or invisible character
 _STOCK_TITLE_MAX = 70  # Adobe Stock's title limit
 _STOCK_DESCRIPTION_MAX = 150  # Shutterstock's description limit
@@ -49,12 +67,10 @@ class ScriptedProvider:
                 {"title": f"Eksekusi & review: {title}", "description": None, "priority": 3},
             ),
         ]
-        # Like a model, it can only call the tools it was offered (``tools.offered_tools``).
-        offered = {tool.get("name") for tool in request.tools}
-        proposals.extend(p for p in _creative(request.snapshot, title) if p.name in offered)
-        proposals.extend(p for p in _stock(request.snapshot, title) if p.name in offered)
-        proposals.extend(p for p in _client(request.snapshot) if p.name in offered)
-        proposals.extend(p for p in _kopi(request.snapshot) if p.name in offered)
+        proposals += _creative(request.snapshot, title)
+        proposals += _stock(request.snapshot, title)
+        proposals += _client(request.snapshot)
+        proposals += _kopi(request.snapshot)
         if any(word in haystack for word in _BRIEF_WORDS):
             proposals.append(
                 ToolProposal(
@@ -68,8 +84,7 @@ class ScriptedProvider:
                     },
                 )
             )
-        # Sending is offered only outside Client Services; there a person sends the drafted text by hand.
-        if "send_client_message" in offered and any(word in haystack for word in _MESSAGE_WORDS):
+        if any(word in haystack for word in _MESSAGE_WORDS):
             proposals.append(
                 ToolProposal(
                     "send_client_message",
@@ -93,14 +108,18 @@ class ScriptedProvider:
                     },
                 )
             )
-        steps = ", ".join(p.name for p in proposals)
+        # Like a model, it can only call the tools it was offered (``tools.offered_tools``): sending, for
+        # example, is offered only outside Client Services, where a person sends the drafted text by hand.
+        offered = {tool.get("name") for tool in request.tools}
+        proposals = [p for p in proposals if p.name in offered]
+        steps = ", ".join(p.name for p in proposals) or "tidak ada"
         text = (
             "Rencana simulasi dari provider scripted (bukan Claude). "
             f"Langkah yang diusulkan: {steps}. Langkah berisiko menunggu persetujuan manusia."
         )
         usage = TokenUsage(input_tokens=len(request.user_message) // 4, output_tokens=200)
         return PlanResponse(
-            stop_reason="tool_use",
+            stop_reason="tool_use" if proposals else "end_turn",
             text=text,
             proposals=tuple(proposals),
             usage=usage,
@@ -192,6 +211,12 @@ def _storyboard(brief: Mapping[str, Any], catalog: Sequence[Any]) -> dict[str, A
     return {"profile": brief.get("profile"), "scenes": scenes, "music": music}
 
 
+def _asked(snapshot: Mapping[str, Any]) -> str:
+    """What the task says, title and description."""
+    task: Mapping[str, Any] = snapshot.get("task") or {}
+    return f"{task.get('title') or ''}\n{task.get('description') or ''}"
+
+
 def _words(text: object) -> list[str]:
     return _WORDS.findall(text) if isinstance(text, str) else []
 
@@ -214,17 +239,20 @@ def _stock(snapshot: Mapping[str, Any], title: str) -> list[ToolProposal]:
         return []
     item = snapshot.get("stock_item")
     if not isinstance(item, Mapping):
-        task: Mapping[str, Any] = snapshot.get("task") or {}
-        asked = _words(f"{task.get('title') or ''} {task.get('description') or ''}")
-        if not _IDEA_WORDS & {word.lower() for word in asked}:
+        asked = _asked(snapshot)
+        if not _IDEA_WORDS & {word.lower() for word in _words(asked)}:
             return []
         subject = _cut([word for word in _words(title) if word.lower() not in _IDEA_WORDS], 100) or "Klip"
+        count = _idea_count(asked, snapshot.get("automation"))
+        titles = [f"Ide: {subject}"]
+        if count > 1:
+            titles = [f"Ide {n}: {subject} {scene}" for n, scene in enumerate(_IDEA_SCENES[:count], start=1)]
         return [
             ToolProposal(
                 "create_stock_idea_draft",
                 {
-                    "title": f"Ide: {subject}",
-                    "concept": f"Klip stock untuk: {subject}",
+                    "title": idea_title,
+                    "concept": f"Klip stock untuk {idea_title}",
                     "shot_notes": None,
                     "keywords_seed": list(dict.fromkeys(w.lower() for w in _words(title)))[:20],
                     "target_platforms": ["adobe_stock"],
@@ -232,6 +260,7 @@ def _stock(snapshot: Mapping[str, Any], title: str) -> list[ToolProposal]:
                     "rationale": "Simulasi provider scripted (bukan Claude), tanpa data pasar.",
                 },
             )
+            for idea_title in titles
         ]
     found = item.get("idea")
     idea: Mapping[str, Any] = found if isinstance(found, Mapping) else {}
@@ -253,25 +282,70 @@ def _stock(snapshot: Mapping[str, Any], title: str) -> list[ToolProposal]:
     ]
 
 
+def _idea_count(asked: str, automation: object) -> int:
+    """As many ideas as the task names ("3 ide", "dua ide"); when it names none, one for a person and as many
+    as it allows for an automated run."""
+    allowed = automation.get("max_proposals") if isinstance(automation, Mapping) else None
+    limit = allowed if isinstance(allowed, int) else _MAX_IDEAS
+    found = _IDEAS_ASKED.search(asked)
+    if found is None:
+        return limit if isinstance(allowed, int) else 1
+    named = found.group(1).lower()
+    return max(1, min(_COUNTS.get(named) or int(named), limit))
+
+
+def _named(rows: Sequence[Mapping[str, Any]], asked: str) -> list[Mapping[str, Any]]:
+    """The catalog rows whose name the task mentions."""
+    text = asked.casefold()
+    return [row for row in rows if row.get("name") and str(row["name"]).casefold() in text]
+
+
+def _cost_changes(items: Sequence[Mapping[str, Any]], asked: str) -> list[dict[str, Any]]:
+    """ "Susu UHT naik 10 persen", "Susu UHT turun 5%"."""
+    changes = []
+    for item in _named(items, asked):
+        name = re.escape(str(item["name"]))
+        found = re.search(name + r"\s+(naik|turun)\s+(\d{1,2})\s*(?:%|persen)", asked, re.IGNORECASE)
+        if found is not None:
+            sign = 1 if found.group(1).lower() == "naik" else -1
+            changes.append({"item_code": str(item["code"]), "percent": sign * int(found.group(2))})
+    return changes
+
+
+def _summary_date(asked: str, today: str) -> str:
+    """The date the task names, "kemarin", or the catalog's business date."""
+    try:
+        for named in _ISO_DATE.findall(asked):
+            return date.fromisoformat(named).isoformat()
+        if "kemarin" in _words(asked.lower()):
+            return (date.fromisoformat(today) - timedelta(days=1)).isoformat()
+    except ValueError:
+        pass
+    return today
+
+
 def _kopi(snapshot: Mapping[str, Any]) -> list[ToolProposal]:
-    """For a Kopi task: today's HPP of the first made-to-order product on the menu, at its default options,
-    and a summary of the catalog's business date. Codes from the snapshot only; every figure a
-    placeholder."""
+    """For a Kopi task: the HPP of the made-to-order product it names (else the first on the menu) at its
+    default options, with the changes and price it names, and a summary of the day it names. Codes from the
+    snapshot only; every figure a placeholder."""
     catalog = snapshot.get("kopi_catalog")
     if snapshot.get("kopi_unit") is not True or not isinstance(catalog, Mapping):
         return []
     proposals: list[ToolProposal] = []
     products = [p for p in catalog.get("products") or [] if isinstance(p, Mapping) and p.get("code")]
     racik = [p for p in products if p.get("kind") == "RACIK"]
+    asked = _asked(snapshot)
     if racik:
+        items = [i for i in catalog.get("items") or [] if isinstance(i, Mapping) and i.get("code")]
+        price = _NEW_PRICE.search(asked)
         proposals.append(
             ToolProposal(
                 "request_hpp_preview",
                 {
-                    "product_code": str(racik[0]["code"]),
+                    "product_code": str((_named(racik, asked) or racik)[0]["code"]),
                     "option_codes": [],
-                    "cost_changes": [],
-                    "new_price": None,
+                    "cost_changes": _cost_changes(items, asked),
+                    "new_price": None if price is None else int(price.group(1)),
                 },
             )
         )
@@ -283,23 +357,40 @@ def _kopi(snapshot: Mapping[str, Any]) -> list[ToolProposal]:
     )
     proposals.append(
         ToolProposal(
-            "draft_kopi_daily_summary", {"business_date": str(catalog.get("business_date")), "text": text}
+            "draft_kopi_daily_summary",
+            {"business_date": _summary_date(asked, str(catalog.get("business_date"))), "text": text},
         )
     )
     return proposals
 
 
 def _client(snapshot: Mapping[str, Any]) -> list[ToolProposal]:
-    """For a task linked to a client: a project update when a project is linked, else an intake draft that
-    suggests the first package shown. Fixed text with placeholders only: no amount, no copied client text."""
+    """For a task linked to a client: the message it asks for when a project is linked, else an intake draft
+    that suggests the first package shown. Fixed text with placeholders only: no amount, no copied client
+    text."""
     if snapshot.get("client_unit") is not True or not isinstance(snapshot.get("client"), Mapping):
         return []
     if isinstance(snapshot.get("project"), Mapping):
-        text = (
-            "Halo {{nama_klien}},\n\nKami sedang mengerjakan video Anda dan menargetkan pengiriman pada "
-            "{{tenggat}}. Kami akan mengabari begitu preview siap ditinjau.\n\nTerima kasih."
-        )
-        return [ToolProposal("draft_client_message", {"kind": "PROJECT_UPDATE", "text": text})]
+        asked = {word.lower() for word in _words(_asked(snapshot))}
+        if asked & _INVOICE_WORDS:
+            kind, body = (
+                "INVOICE_REMINDER",
+                "Kami mengingatkan tagihan {{nomor_invoice}} sebesar {{sisa_tagihan}}, jatuh tempo "
+                "{{jatuh_tempo}}. Pembayaran ke {{rekening_tujuan}}.",
+            )
+        elif asked & _COVER_WORDS:
+            kind, body = (
+                "PREVIEW_COVER",
+                "Preview video Anda siap ditinjau. Mohon kumpulkan masukan dalam satu daftar.",
+            )
+        else:
+            kind, body = (
+                "PROJECT_UPDATE",
+                "Kami sedang mengerjakan video Anda dan menargetkan pengiriman pada {{tenggat}}. Kami akan "
+                "mengabari begitu video siap ditinjau.",
+            )
+        text = f"Halo {{{{nama_klien}}}},\n\n{body}\n\nTerima kasih."
+        return [ToolProposal("draft_client_message", {"kind": kind, "text": text})]
     packages = [p for p in snapshot.get("packages") or [] if isinstance(p, Mapping) and p.get("code")]
     suggested = [{"code": str(packages[0]["code"]), "video_count": 1}] if packages else []
     return [

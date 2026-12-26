@@ -49,6 +49,7 @@ def test_defaults_match_the_approved_budget_and_model() -> None:
     assert settings.problems() == []
     assert settings.agent_daily_budget_usd == Decimal("5.00")
     assert settings.agent_run_budget_usd == Decimal("1.00")
+    assert settings.agent_eval_daily_budget_usd == Decimal("0")  # real-model evaluations are off by default
     assert settings.agent_budget_utc_offset_minutes == 420
     assert (settings.agent_model_planner, settings.agent_effort) == ("claude-opus-5-5", "medium")
     assert settings.agent_refusal_fallback is True
@@ -65,6 +66,8 @@ def test_defaults_match_the_approved_budget_and_model() -> None:
         ({"agent_daily_budget_usd": "0"}, "must be positive"),
         ({"agent_run_budget_usd": "-1"}, "must be positive"),
         ({"agent_run_budget_usd": "6"}, "must not exceed AGENT_DAILY_BUDGET_USD"),
+        ({"agent_eval_daily_budget_usd": "-0.01"}, "AGENT_EVAL_DAILY_BUDGET_USD must be between 0 and 100"),
+        ({"agent_eval_daily_budget_usd": "100.01"}, "AGENT_EVAL_DAILY_BUDGET_USD must be between 0 and 100"),
         ({"agent_budget_utc_offset_minutes": 900}, "AGENT_BUDGET_UTC_OFFSET_MINUTES"),
         ({"agent_runs_per_user_per_hour": 0}, "AGENT_RUNS_PER_USER_PER_HOUR"),
         ({"agent_job_max_attempts": 0}, "AGENT_JOB_MAX_ATTEMPTS must be between 1 and 10"),

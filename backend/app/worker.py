@@ -1,7 +1,8 @@
 """Agent worker: ``python -m app.worker`` (same image as the API, separate process and secrets).
 
-It claims jobs from ``agent_jobs``, plans (one model call) and executes approved steps, and sweeps
-expired approvals, deadlines, dead leases and abandoned reservations. Only this process ever receives
+It claims jobs from ``agent_jobs``, plans (one model call) and executes approved steps, works through an
+evaluation while no job is ready, and sweeps expired approvals, deadlines, dead leases and abandoned
+reservations. Only this process ever receives
 the Anthropic API key. SIGTERM stops it after the current job.
 """
 
@@ -23,6 +24,8 @@ from app.core.clock import Clock, SystemClock
 from app.core.config import ConfigurationError, WorkerSettings, load_worker_settings
 from app.core.logging import configure_logging, get_logger
 from app.domains.agents import jobs
+from app.domains.agents.engine import engine_of
+from app.domains.agents.evals.runner import EvalRunner
 from app.domains.agents.executor import Executor
 from app.domains.agents.planner import Planner
 from app.domains.agents.providers.base import ModelProvider
@@ -36,7 +39,7 @@ from app.infrastructure.db import Database
 
 log = get_logger("kbt.worker")
 
-WORKER_VERSION = "0.2.0"
+WORKER_VERSION = "0.3.0"
 HEARTBEAT_INTERVAL_SECONDS = 5.0
 SWEEP_INTERVAL_SECONDS = 10.0
 
@@ -52,9 +55,11 @@ def build_provider(settings: WorkerSettings) -> ModelProvider:
 class Worker:
     def __init__(self, ctx: WorkerContext) -> None:
         self.ctx = ctx
+        self.engine = engine_of(ctx.provider.name, ctx.settings)
         self.planner = Planner(ctx)
         self.executor = Executor(ctx)
         self.sweeper = Sweeper(ctx)
+        self.evals = EvalRunner(ctx)
         self.breaker = CircuitBreaker()
         self._monotonic = time.monotonic
         self._started_at = ctx.clock.now()
@@ -64,15 +69,17 @@ class Worker:
         async with self.ctx.database.session() as session:
             await session.execute(
                 text(
-                    "INSERT INTO app.worker_heartbeats (worker_id, provider, version, started_at, "
-                    "last_seen_at) VALUES (:id, :provider, :version, :started, :now) "
-                    "ON CONFLICT (worker_id) DO UPDATE SET provider = EXCLUDED.provider, "
-                    "version = EXCLUDED.version, started_at = EXCLUDED.started_at, "
-                    "last_seen_at = EXCLUDED.last_seen_at"
+                    "INSERT INTO app.worker_heartbeats (worker_id, provider, model_id, effort, version, "
+                    "started_at, last_seen_at) VALUES (:id, :provider, :model_id, :effort, :version, "
+                    ":started, :now) ON CONFLICT (worker_id) DO UPDATE SET provider = EXCLUDED.provider, "
+                    "model_id = EXCLUDED.model_id, effort = EXCLUDED.effort, version = EXCLUDED.version, "
+                    "started_at = EXCLUDED.started_at, last_seen_at = EXCLUDED.last_seen_at"
                 ),
                 {
                     "id": self.ctx.worker_id,
-                    "provider": self.ctx.provider.name,
+                    "provider": self.engine.provider,
+                    "model_id": self.engine.model_id,
+                    "effort": self.engine.effort,
                     "version": WORKER_VERSION,
                     "started": self._started_at,
                     "now": now,
@@ -95,13 +102,23 @@ class Worker:
             return job
 
     async def run_once(self) -> bool:
-        """Claim and process at most one job. Returns True when a job was processed."""
+        """Claim and process at most one job, or one case of an evaluation when no job is ready. Returns True
+        when there was something to do."""
         if not self.breaker.allow(self._monotonic()):
             return False
         job = await self.claim()
         if job is None:
-            return False
+            return await self._evaluate()
         await self.process(job)
+        return True
+
+    async def _evaluate(self) -> bool:
+        try:
+            if not await self.evals.run_once():
+                return False
+            self.breaker.success()
+        except TransientJobError:  # recorded by the runner; an outage counts for the breaker whoever meets it
+            self.breaker.failure(self._monotonic())
         return True
 
     async def process(self, job: jobs.ClaimedJob) -> None:

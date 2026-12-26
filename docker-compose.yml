@@ -57,7 +57,13 @@ services:
       POSTGRES_DB: kbt
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       POSTGRES_INITDB_ARGS: "--auth-local=scram-sha-256 --auth-host=scram-sha-256"
-    secrets: [postgres_password, db_migrator_password, db_app_password, db_media_password, db_agent_worker_password]
+    secrets:
+      - postgres_password
+      - db_migrator_password
+      - db_app_password
+      - db_media_password
+      - db_agent_worker_password
+      - db_scheduler_password
     volumes:
       - pgdata:/var/lib/postgresql
       - ./infra/postgres/initdb:/docker-entrypoint-initdb.d:ro
@@ -123,7 +129,7 @@ services:
     image: postgres:18.7-alpine
     user: "70:70"
     # Applies infra/postgres/roles.sh on every start, as the bootstrap superuser: an existing volume gets the roles
-    # added by later phases (kbt_media, kbt_agent_worker) and any rotated role password, without a reset.
+    # added by later phases (kbt_media, kbt_agent_worker, kbt_scheduler) and any rotated role password, without a reset.
     entrypoint: ["/bin/sh", "/opt/kbt/roles.sh"]
     command: []
     environment:
@@ -133,7 +139,13 @@ services:
       PGDATABASE: kbt
       PGCONNECT_TIMEOUT: "10"
       KBT_SUPERUSER_PASSWORD_FILE: /run/secrets/postgres_password
-    secrets: [postgres_password, db_migrator_password, db_app_password, db_media_password, db_agent_worker_password]
+    secrets:
+      - postgres_password
+      - db_migrator_password
+      - db_app_password
+      - db_media_password
+      - db_agent_worker_password
+      - db_scheduler_password
     volumes:
       - ./infra/postgres/roles.sh:/opt/kbt/roles.sh:ro
     tmpfs:
@@ -164,6 +176,7 @@ services:
       # Roles the migrations grant privileges to (backend/migrations/env.py); roles.sh creates them.
       DB_MEDIA_ROLE: kbt_media
       DB_AGENT_WORKER_ROLE: kbt_agent_worker
+      DB_SCHEDULER_ROLE: kbt_scheduler
     secrets: [migration_database_url, database_url, redis_url, oidc_client_secret, audit_hmac_keys]
     tmpfs:
       - /tmp:size=16m,mode=1777
@@ -187,6 +200,15 @@ services:
       # which may only PutObject into kbt-incoming and GetObject from kbt-media. It is not on the storage
       # network and never connects to storage; the endpoint is the media worker's.
       STORAGE_ENDPOINT_URL: http://storage:7070
+      # Every browser of this local stack, and the whole end-to-end suite, comes from one address. The suite
+      # makes more than 600 requests a minute on a fast machine; a server keeps that limit (app/core/config.py).
+      RATE_LIMIT_API_PER_MINUTE_PER_IP: ${RATE_LIMIT_API_PER_MINUTE_PER_IP:-6000}
+      # AI spending limits. Every process that reads one gets the same value: the API shows it, the worker enforces
+      # it and the scheduler counts against it (backend/tests/unit/test_compose_settings.py). The last one is the
+      # daily limit of all evaluations with the real model; 0 keeps them off.
+      AGENT_DAILY_BUDGET_USD: ${AGENT_DAILY_BUDGET_USD:-5.00}
+      AGENT_RUN_BUDGET_USD: ${AGENT_RUN_BUDGET_USD:-1.00}
+      AGENT_EVAL_DAILY_BUDGET_USD: ${AGENT_EVAL_DAILY_BUDGET_USD:-0}
     secrets:
       - database_url
       - redis_url
@@ -221,6 +243,9 @@ services:
       KBT_SECRETS_DIR: /run/secrets
       AGENT_PROVIDER: scripted
       WORKER_HEARTBEAT_FILE: /tmp/worker-heartbeat
+      AGENT_DAILY_BUDGET_USD: ${AGENT_DAILY_BUDGET_USD:-5.00}
+      AGENT_RUN_BUDGET_USD: ${AGENT_RUN_BUDGET_USD:-1.00}
+      AGENT_EVAL_DAILY_BUDGET_USD: ${AGENT_EVAL_DAILY_BUDGET_USD:-0}
     # The database and the audit key only: no Redis, no OIDC secret, no model key in this file. The worker connects
     # as its own role, kbt_agent_worker (agent tables and the few columns it reads; never e-mail addresses).
     secrets:
@@ -237,6 +262,46 @@ services:
         - python
         - -c
         - "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/worker-heartbeat') < 60 else 1)"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    stop_grace_period: 30s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  scheduler:
+    <<: *hardening
+    image: kbt-api:dev
+    pull_policy: never
+    init: true
+    command: ["python", "-m", "app.scheduler"]
+    environment:
+      APP_ENV: local
+      LOG_LEVEL: INFO
+      LOG_JSON: "true"
+      KBT_SECRETS_DIR: /run/secrets
+      SCHEDULER_HEARTBEAT_FILE: /tmp/scheduler-heartbeat
+      AGENT_DAILY_BUDGET_USD: ${AGENT_DAILY_BUDGET_USD:-5.00}
+      AGENT_RUN_BUDGET_USD: ${AGENT_RUN_BUDGET_USD:-1.00}
+    # The database and the audit key only. It connects as kbt_scheduler, which makes tasks, runs and notices of
+    # automations and changes nothing else, and it does not start with a model key or a provider setting.
+    secrets:
+      - source: scheduler_database_url
+        target: database_url
+      - audit_hmac_keys
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    networks: [data]
+    healthcheck:
+      # The file is rewritten after every round (30 seconds apart); a stale file means a stuck loop.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/scheduler-heartbeat') < 120 else 1)"
       interval: 15s
       timeout: 5s
       retries: 3
@@ -497,6 +562,8 @@ secrets:
     file: ./.secrets/db_media_password
   db_agent_worker_password:
     file: ./.secrets/db_agent_worker_password
+  db_scheduler_password:
+    file: ./.secrets/db_scheduler_password
   redis_password:
     file: ./.secrets/redis_password
   oidc_client_secret:
@@ -509,6 +576,8 @@ secrets:
     file: ./.secrets/migration_database_url
   agent_worker_database_url:
     file: ./.secrets/agent_worker_database_url
+  scheduler_database_url:
+    file: ./.secrets/scheduler_database_url
   media_database_url:
     file: ./.secrets/media_database_url
   redis_url:

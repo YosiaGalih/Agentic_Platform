@@ -65,7 +65,8 @@ dan kunci tidak pernah di-log.**
 
 Semua perubahan teraudit (`agent.kill_switch.set`, `agent.enabled.set`) dengan alasan. Pakai kill switch lebih
 dulu bila ada keraguan (prompt injection yang dicurigai, biaya melonjak, provider berperilaku aneh), baru
-investigasi (fail closed).
+investigasi (fail closed). Jeda semua run juga menahan semua otomatisasi, termasuk yang tidak memakai AI
+(`AUTOMATION_OPERATIONS.md` §4).
 
 ## 5. Budget dan biaya
 
@@ -74,11 +75,20 @@ investigasi (fail closed).
 - Sebelum setiap panggilan model, worker mereservasi biaya **terburuk** di `model_usage_ledger`; sesudahnya
   diselesaikan dengan usage aktual. Panggilan yang crash diselesaikan sweeper pada nilai reservasi.
 - Budget habis: run baru ditolak `BUDGET_EXHAUSTED` (409), run yang akan memanggil model gagal
-  `BUDGET_EXCEEDED` (audit `agent.budget.exceeded`). Tidak ada override di UI: menaikkan batas = mengubah
-  konfigurasi dan me-restart api + worker (keputusan Owner, catat di tiket).
+  `BUDGET_EXCEEDED` (audit `agent.budget.exceeded`). Tidak ada override di UI: mengubah batas = mengubah
+  konfigurasi dan membuat ulang **api, worker, dan scheduler** (keputusan Owner, catat di tiket). Untuk compose, isi
+  kedua nilai di `.env`, lalu `make up`. Nilainya harus sama di ketiganya: penjadwal yang masih memakai batas lama
+  memberi peringatan 80 % yang keliru atau menahan ide mingguan padahal budget masih ada.
 - Harga per model ada di `backend/app/domains/agents/pricing.py`. Model yang tidak ada di tabel dihargai
   plafon (fail closed). Perubahan harga provider = perubahan kode yang direview.
 - Rate limit: 20 run per user per jam (`AGENT_RUNS_PER_USER_PER_HOUR`).
+- **Evaluasi** (`/api/v1/agent-evals`) punya batas sendiri: `AGENT_EVAL_DAILY_BUDGET_USD` untuk semua evaluasi
+  satu hari WIB (default 0 = model asli dimatikan; simulator tidak butuh budget), ditambah batas per evaluasi yang
+  diisi Owner saat memulai. Nilainya harus sama di api dan worker (`.env` untuk compose). Biayanya tidak mengurangi
+  budget run biasa. Worker mengerjakan evaluasi hanya saat tidak ada job yang siap; kill switch menundanya.
+  Cara menjalankannya: `AUTOMATION_OPERATIONS.md` §1.
+- **Otomatisasi AI** paling banyak US$1 per hari per otomatisasi, di dalam budget workspace. Owner diberi tahu sekali
+  sehari saat biaya hari itu melewati 80 % budget workspace (dikirim penjadwal).
 - **Run pada task berproyek video (Phase 2)** membawa proyek, brief, katalog aset, dan skema tool kreatif, jadi
   reservasinya lebih besar (§10). Dengan budget run bawaan $1, run kreatif hanya mendapat **satu** panggilan
   model. Satu timeout (ditagih pada nilai reservasi) membuat retry-nya ditolak `BUDGET_EXCEEDED`. Teks
@@ -102,6 +112,8 @@ investigasi (fail closed).
 | `APPROVAL_INVALID` | approval tidak cocok/kedaluwarsa saat eksekusi | run baru bila masih diperlukan |
 | `TOOL_FAILED` | tool menolak argumen di aturan bisnis; tulisan langkah itu di-rollback | lihat `error_code` langkah |
 | `TASK_CLOSED` | task ditutup saat run aktif | sesuai desain |
+| `AUTOMATION_STOPPED` | otomatisasi dimatikan atau ditangguhkan setelah run-nya dibuat | sesuai desain; rencana dibuang, panggilan yang sudah terjadi tetap ditagih |
+| `EVALUATION_REQUIRED` | mesin worker (penyedia, model, effort) belum lulus evaluasi otomatisasi; model tidak dipanggil | jalankan evaluasi untuk mesin itu, lalu mulai uji coba lagi |
 
 ## 7. Kunci Anthropic bocor atau dicurigai bocor
 
@@ -155,6 +167,8 @@ Hanya dengan persetujuan Owner. Angka di bawah dihitung dengan `pricing.py` untu
   cache write plafon + 8.000 token output plafon, ×2 percobaan karena fallback penolakan aktif; setengahnya
   bila `AGENT_REFUSAL_FALLBACK=false`). Deskripsi terpanjang (10.000 karakter 4-byte) memberi ±US$0,99,
   masih di bawah budget run. Reservasi diganti biaya aktual saat settle;
+- run ide mingguan otomatis (Phase 6): ±US$0,50. Run stock, klien, dan Kopi dengan isian terbesar yang sah: ±US$0,79,
+  ±US$0,81, dan ±US$0,98 (dihitung ulang untuk `orchestrator.v6`, 2026-12-25);
 - run pada task berproyek video (Orchestrator v2, Phase 2): ±US$0,56 dengan brief pendek dan 2 aset,
   ±US$0,64 dengan 50 aset, ±US$0,91 bila semua teks proyek dan task maksimum (ASCII), ±US$1,72 bila
   maksimum dengan karakter 4-byte. Dihitung oleh `tests/unit/test_agent_prompts_pricing.py`; akibatnya di §5;

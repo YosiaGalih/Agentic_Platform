@@ -301,3 +301,11 @@ def whole_rupiah(value: Decimal) -> Decimal:
 def gross_profit(net: Decimal, platform_fee: Decimal, hpp: Decimal) -> Decimal:
     """Net sales less the platform's cut less HPP, to the whole rupiah (before operating costs)."""
     return _round(net - platform_fee - hpp, RUPIAH)
+
+
+def change_percent(current: Decimal, previous: Decimal) -> int | None:
+    """How much ``current`` is above (or below) ``previous`` in whole percent; ``None`` without something
+    above zero to compare with."""
+    if previous <= 0:
+        return None
+    return int(_round((current - previous) * HUNDRED / previous, RUPIAH))

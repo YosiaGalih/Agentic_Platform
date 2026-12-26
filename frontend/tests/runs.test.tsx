@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -70,6 +70,8 @@ function detail(overrides: Partial<AgentRunDetail> = {}): AgentRunDetail {
         input_hash: 'b'.repeat(64),
         output: null,
         error_code: null,
+        feedback: null,
+        can_rate: false,
         created_at: '2026-01-01T00:00:01Z',
         started_at: null,
         finished_at: null,
@@ -151,7 +153,7 @@ describe('Starting a run', () => {
     const headers = post?.init?.headers as Record<string, string>;
     expect(headers['Idempotency-Key']).toMatch(/^[0-9a-f-]{36}$/);
     expect(headers['X-CSRF-Token']).toBe('csrf-test-token');
-    expect(push).toHaveBeenCalledWith(`/agents/runs/${RUN_ID}`);
+    await waitFor(() => expect(push).toHaveBeenCalledWith(`/agents/runs/${RUN_ID}`));
   });
 
   it('retries with the same key after a lost response, and uses a new key for a new request', async () => {
@@ -170,7 +172,10 @@ describe('Starting a run', () => {
     await userEvent.click(submit);
     expect(await screen.findByText('Tidak dapat terhubung ke server.')).toBeInTheDocument();
     await userEvent.click(submit);
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(submit).toBeEnabled());
     await userEvent.click(submit);
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(2));
 
     const keys = calls
       .filter((call) => call.method === 'POST')
@@ -211,6 +216,22 @@ describe('Run detail', () => {
     // Ledger amounts are decimal strings shown exactly (no float rounding).
     expect(screen.getByText('US$0.000123')).toBeInTheDocument();
     expect(screen.getByText('US$0.25')).toBeInTheDocument();
+  });
+
+  it('lets the reader say whether a finished draft was used', async () => {
+    const [step] = detail().steps;
+    renderInShell(<RunDetailView runId={RUN_ID} />, {
+      [`GET /api/v1/agent-runs/${RUN_ID}`]: () =>
+        jsonResponse(
+          detail({
+            run: run({ status: 'COMPLETED', can_cancel: false }),
+            steps: step ? [{ ...step, status: 'SUCCEEDED', can_rate: true }, { ...step, id: 'other', step_index: 2 }] : [],
+          }),
+        ),
+    });
+    const [draft, other] = await screen.findAllByTestId('run-step');
+    expect(within(draft as HTMLElement).getByRole('button', { name: 'Dipakai' })).toBeInTheDocument();
+    expect(within(other as HTMLElement).queryByRole('button', { name: 'Dipakai' })).not.toBeInTheDocument();
   });
 
   it('cancels an active run and reloads it', async () => {

@@ -12,6 +12,7 @@ from typing import Any
 import asyncpg
 import pytest
 from app.domains.kopi.business_day import current_business_date
+from sqlalchemy import event
 
 from tests.conftest import Harness, SeedUser
 from tests.support.assets import error_of, field_errors, last_denial
@@ -209,6 +210,32 @@ async def test_the_menu_shows_each_product_with_its_price_options_and_stock(
     assert field_errors(await kasir.client.get(MENU, params=params | {"channel_id": str(uuid.uuid4())})) == [
         ("channel_id", "unknown")
     ]
+
+
+async def test_a_longer_menu_takes_no_more_queries(harness: Harness, owner: Member, menu: SaleMenu) -> None:
+    """The cashier loads the menu before every order: prices are read for all products together."""
+    params = {"business_unit_id": str(menu.unit), "channel_id": menu.langsung["id"]}
+    statements: list[str] = []
+
+    def count(_conn: Any, _cursor: Any, statement: str, *_rest: Any) -> None:
+        statements.append(statement)
+
+    engine = harness.services.database.engine.sync_engine
+    event.listen(engine, "before_cursor_execute", count)
+    try:
+        assert (await owner.client.get(MENU, params=params)).status_code == 200
+        short = len(statements)
+        for number in range(5):
+            product = await create_product(owner.client, menu.unit, f"TEH_{number}", name=f"Teh {number}")
+            await publish_price(owner.client, product["id"], str(8000 + number))
+        statements.clear()
+        longer = await owner.client.get(MENU, params=params)
+    finally:
+        event.remove(engine, "before_cursor_execute", count)
+
+    prices = {product["code"]: product["unit_price"] for product in longer.json()["products"]}
+    assert [prices[f"TEH_{number}"] for number in range(5)] == ["8000", "8001", "8002", "8003", "8004"]
+    assert len(statements) == short
 
 
 # ---------------------------------------------------------------------- drafts

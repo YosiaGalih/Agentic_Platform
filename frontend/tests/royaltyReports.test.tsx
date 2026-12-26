@@ -180,6 +180,7 @@ describe('performance report', () => {
     await screen.findAllByTestId('report-row');
     await user.selectOptions(screen.getByLabelText('Kelompokkan'), 'Per marketplace');
     await waitFor(() => expect(lastQuery(api).group_by).toBe('platform'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Unduh CSV' })).toBeEnabled());
     await user.click(screen.getByRole('button', { name: 'Unduh CSV' }));
 
     await waitFor(() => expect(saved).toHaveLength(1));

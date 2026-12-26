@@ -12,7 +12,7 @@
 |---|---|---|
 | Database `kbt` (schema `app`, data, privilege objek, RLS, trigger) | ya, `pg_dump` format custom | berisi data pribadi dan audit log |
 | Entri `DATABASE kbt` + ACL-nya (`REVOKE … FROM PUBLIC`, `GRANT CONNECT`) | ya, di arsip | **hanya diterapkan oleh `pg_restore --create`** |
-| Role cluster (`kbt_migrator`, `kbt_app`, `kbt_agent_worker`, `kbt_media`, password) | tidak | dibuat dari secret oleh `infra/postgres/roles.sh` (service `db-roles`); harus ada sebelum restore |
+| Role cluster (`kbt_migrator`, `kbt_app`, `kbt_agent_worker`, `kbt_media`, `kbt_scheduler`, password) | tidak | dibuat dari secret oleh `infra/postgres/roles.sh` (service `db-roles`); harus ada sebelum restore |
 | Object storage: isi bucket `kbt-incoming`, `kbt-media`, `kbt-quarantine` beserta atribut `user.*` (ETag, checksum, content type, policy bucket) | ya, `make backup-storage` (§7) | berisi media klien dan data pribadi; arsip tidak dienkripsi |
 | Akun storage (`iam/` di volume storage) | tidak, disengaja | dibuat ulang oleh `storage-init` dari `.secrets/storage_*_credentials` setiap start |
 | File lock gateway (`.vgwlocks`) dan upload yang belum selesai (`.sgwtmp`) | tidak, disengaja | sementara; klien mengulang upload |
@@ -59,7 +59,7 @@ waktu dump.
 
 ```bash
 make backup                                   # jaring pengaman: kondisi sekarang
-docker compose stop edge web api              # hentikan semua penulis
+docker compose stop edge web api worker media-worker scheduler   # hentikan semua penulis
 docker compose exec -T postgres sh -ec 'PGPASSWORD="$(cat /run/secrets/postgres_password)" exec psql --host=127.0.0.1 --username=postgres --dbname=postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE kbt WITH (FORCE)"'
 docker compose exec -T postgres sh -ec 'PGPASSWORD="$(cat /run/secrets/postgres_password)" exec pg_restore --host=127.0.0.1 --username=postgres --dbname=postgres --create --exit-on-error' < backups/kbt-<UTC>.dump
 ```
@@ -71,7 +71,7 @@ sebelum aplikasi dinyalakan:
 docker compose exec -T postgres sh -ec 'PGPASSWORD="$(cat /run/secrets/postgres_password)" exec psql --host=127.0.0.1 --username=postgres --dbname=kbt -v ON_ERROR_STOP=1' <<'SQL'
 UPDATE app.user_sessions SET revoked_at = now(), revoke_reason = 'ADMIN_REVOKED' WHERE revoked_at IS NULL;
 SQL
-docker compose up -d --no-build --force-recreate --wait migrate api web edge   # migrate menjalankan audit-verify
+docker compose up -d --no-build --force-recreate --wait migrate api worker media-worker scheduler web edge   # migrate menjalankan audit-verify
 ```
 
 Pencabutan massal ini dilakukan lewat SQL superuser, jadi **tidak tercatat di audit log**. Catat waktu, pelaku,
@@ -106,6 +106,10 @@ bandingkan `max(seq)`/`entry_hash` hasil restore dengan jangkar terakhir yang di
   dari role media. Tidak ada data yang berubah. Hentikan media worker dulu: worker versi baru di atas guard lama
   gagal mencatat render gagal yang diminta saat `REVIEW` (job diulang lalu `RENDER_ERROR`). Proyek yang sudah
   kembali ke `REVIEW` tetap di sana; kode lama juga mengizinkan status itu.
+- `0008_controlled_autonomy.downgrade` menghapus semua tabel dan fungsi Phase 6 beserta isinya: evaluasi, penilaian draf,
+  riwayat otomatisasi, ambang dan daftar yang diabaikan, baris biaya milik evaluasi, dan pemberitahuan jenis baru. Run dan
+  biayanya tetap, termasuk run otomatis.
+  Hentikan `scheduler` dan `worker` dulu. Diuji di `tests/integration/test_migrations.py`.
 - **Staging/produksi: jangan pernah downgrade revisi `0003`.** Rollback = restore dari backup (§4 / §6) ke titik
   sebelum migrasi, lalu deploy ulang versi aplikasi sebelumnya.
 - Migrasi berikutnya wajib punya `downgrade` yang aman atau rencana rollback tertulis di docstring-nya
@@ -180,12 +184,11 @@ Hasil 2026-12-13:
 ### 7.3 Restore in-place (lokal) — tervalidasi
 
 Dipakai bila isi bucket lokal rusak atau hilang. **Destruktif** bagi objek yang disimpan setelah arsip dibuat.
-Bila database juga di-restore, jalankan §4 dulu, dengan `worker` dan `media-worker` ikut dihentikan, lalu
-langkah ini. Dump dan arsip harus berasal dari pasangan backup yang sama (§7.1).
+Bila database juga di-restore, jalankan §4 dulu, lalu langkah ini. Dump dan arsip harus berasal dari pasangan backup yang sama (§7.1).
 
 ```bash
 make backup-storage   # jaring pengaman: kondisi sekarang (gagal bila buckets/ sudah tidak ada)
-docker compose stop edge web api worker media-worker storage
+docker compose stop edge web api worker media-worker scheduler storage
 docker run --rm --network none --read-only --user 0 --cap-drop ALL \
   --cap-add DAC_OVERRIDE --cap-add CHOWN --cap-add FOWNER --security-opt no-new-privileges \
   --mount type=volume,source=kbt-office_storagedata,target=/data \

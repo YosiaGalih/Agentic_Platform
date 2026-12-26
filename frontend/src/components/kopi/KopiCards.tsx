@@ -3,14 +3,15 @@ import Link from 'next/link';
 import { formatValue, GROSS_PROFIT_NOTE } from '@/lib/kopiFormat';
 import type { KopiCards } from '@/lib/types';
 
-type Card = { key: keyof KopiCards; label: string; href: string; value: (cards: KopiCards) => string };
+/** `wide`: an amount needs the whole row; beside another card it would run over the edge. */
+type Card = { key: keyof KopiCards; label: string; href: string; wide?: true; value: (cards: KopiCards) => string };
 
 const count = (key: keyof KopiCards) => (cards: KopiCards) => String(cards[key]);
 
 // A card is null when the reader may not see or act on it (the API decides); a null card is not shown.
 const CARDS: readonly Card[] = [
-  { key: 'net_sales_today', label: 'Penjualan bersih hari ini', href: '/kopi/reports', value: (cards) => formatValue(cards.net_sales_today) },
-  { key: 'gross_profit_yesterday', label: 'Laba kotor kemarin', href: '/kopi/reports', value: (cards) => formatValue(cards.gross_profit_yesterday) },
+  { key: 'net_sales_today', label: 'Penjualan bersih hari ini', href: '/kopi/reports', wide: true, value: (cards) => formatValue(cards.net_sales_today) },
+  { key: 'gross_profit_yesterday', label: 'Laba kotor kemarin', href: '/kopi/reports', wide: true, value: (cards) => formatValue(cards.gross_profit_yesterday) },
   { key: 'yesterday_closed', label: 'Tutup hari kemarin', href: '/kopi/day-close', value: (cards) => (cards.yesterday_closed ? 'Sudah' : 'Belum') },
   { key: 'low_stock', label: 'Stok menipis atau minus', href: '/kopi/items', value: count('low_stock') },
   { key: 'pending_discounts', label: 'Diskon menunggu persetujuan', href: '/kopi/orders', value: count('pending_discounts') },
@@ -31,7 +32,7 @@ export function KopiCardList({ name, cards }: { name: string; cards: KopiCards |
     <div className="mt-4">
       <ul className="grid gap-2 sm:grid-cols-2" aria-label={`Ringkasan ${name}`}>
         {shown.map((card) => (
-          <li key={card.key}>
+          <li key={card.key} className={card.wide ? 'sm:col-span-2' : undefined}>
             <Link
               href={card.href}
               data-testid="kopi-card"

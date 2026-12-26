@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import func, select
@@ -265,6 +265,16 @@ class AgentControlService:
         await uow.session.flush()
         return await self._controls_view(uow)
 
+    async def month_spend(
+        self, uow: UnitOfWork, principal: Principal, month: date
+    ) -> tuple[Decimal, Decimal]:
+        """USD spent by runs and by evaluations in a calendar month."""
+        await self._authorizer.require_global(
+            principal, Permission.AGENT_USAGE_READ, action="agent.usage.read"
+        )
+        offset = self._settings.agent_budget_utc_offset_minutes
+        return await budget.month_spend(uow.session, month, offset_minutes=offset)
+
     async def usage(self, uow: UnitOfWork, principal: Principal) -> UsageReport:
         await self._authorizer.require_global(
             principal, Permission.AGENT_USAGE_READ, action="agent.usage.read"
@@ -283,6 +293,7 @@ class AgentControlService:
                 .join(
                     ModelUsage,
                     (ModelUsage.business_unit_id == BusinessUnit.id)
+                    & ModelUsage.run_id.is_not(None)  # evaluations have a budget of their own
                     & (ModelUsage.created_at >= start)
                     & (ModelUsage.created_at < end),
                     isouter=True,

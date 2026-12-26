@@ -7,7 +7,8 @@ import { BASE_UNIT_LABELS, CASH_KIND_LABELS, CASH_STATUS_LABELS, describeKopiErr
 import { visibleText } from '@/lib/safeText';
 import type { KopiDailyReport, KopiReportList, KopiReportMethod, KopiReportStockLevel } from '@/lib/types';
 
-import { EmptyState, ErrorBanner, LoadingState, Panel } from '../ui';
+import { CopyText } from '../CopyText';
+import { EmptyState, ErrorBanner, LoadingState, Panel, UntrustedText } from '../ui';
 import { GrossProfitNote, moneyCells, ProductTable, StatusChip, SummaryFacts, Table } from './ReportParts';
 
 const WASTE_SOURCES = { WASTE: 'Pemborosan', ORDER_CANCEL: 'Pesanan batal' } as const;
@@ -55,6 +56,10 @@ export function DailyReport({ businessUnitId, businessDate }: { businessUnitId: 
       <Panel title={`Laporan harian ${data.business_date}`} titleId="kopi-daily-title" actions={<StatusChip status={data.status} testId="kopi-report-status" />}>
         {data.status === 'provisional' ? <p className="mb-3 text-xs text-amber-200">Sementara: hari usaha ini belum ditutup, angkanya masih bisa berubah.</p> : null}
         <SummaryFacts summary={data.summary} />
+      </Panel>
+      <Panel title="Ringkasan kalimat" titleId="kopi-daily-text-title" className="space-y-3">
+        <UntrustedText text={data.summary_text} />
+        <CopyText text={data.summary_text} done="Teks disalin. Periksa dulu sebelum dibagikan." />
       </Panel>
       <Panel title="Per produk">
         <ProductTable products={data.by_product} />

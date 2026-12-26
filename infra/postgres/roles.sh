@@ -5,6 +5,7 @@
 #   kbt_app           runtime role of the API.
 #   kbt_media         runtime role of the media worker (Phase 2).
 #   kbt_agent_worker  runtime role of the agent worker (Phase 2; until then the worker shared kbt_app).
+#   kbt_scheduler     runtime role of the automations' scheduler (Phase 6).
 # The runtime roles are not superusers, have no BYPASSRLS and own nothing: the migrations grant each one exactly
 # the table and column privileges it needs. This script never grants table privileges.
 #
@@ -20,7 +21,8 @@
 # list, an environment variable or the logs. The superuser's password goes into a private pgpass file on tmpfs.
 set -eu
 
-for name in db_migrator_password db_app_password db_media_password db_agent_worker_password; do
+for name in db_migrator_password db_app_password db_media_password db_agent_worker_password \
+    db_scheduler_password; do
     if [ ! -s "/run/secrets/${name}" ]; then
         echo "roles.sh: missing secret /run/secrets/${name}" >&2
         exit 1
@@ -47,13 +49,14 @@ psql --no-psqlrc --quiet -v ON_ERROR_STOP=1 --set=db="$PGDATABASE" <<'SQL'
 \set app_password `cat /run/secrets/db_app_password`
 \set media_password `cat /run/secrets/db_media_password`
 \set agent_worker_password `cat /run/secrets/db_agent_worker_password`
+\set scheduler_password `cat /run/secrets/db_scheduler_password`
 SET client_min_messages = warning;
 
 BEGIN;
 
 -- Create the roles that are missing (a new volume, or one initialised by an earlier phase)...
 SELECT format('CREATE ROLE %I', name)
-FROM unnest(ARRAY['kbt_migrator', 'kbt_app', 'kbt_media', 'kbt_agent_worker']) AS name
+FROM unnest(ARRAY['kbt_migrator', 'kbt_app', 'kbt_media', 'kbt_agent_worker', 'kbt_scheduler']) AS name
 WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = name)
 \gexec
 
@@ -66,9 +69,11 @@ ALTER ROLE kbt_media LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOB
     CONNECTION LIMIT 20 PASSWORD :'media_password';
 ALTER ROLE kbt_agent_worker LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
     CONNECTION LIMIT 20 PASSWORD :'agent_worker_password';
+ALTER ROLE kbt_scheduler LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
+    CONNECTION LIMIT 5 PASSWORD :'scheduler_password';
 
 REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
-GRANT CONNECT ON DATABASE :"db" TO kbt_migrator, kbt_app, kbt_media, kbt_agent_worker;
+GRANT CONNECT ON DATABASE :"db" TO kbt_migrator, kbt_app, kbt_media, kbt_agent_worker, kbt_scheduler;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 
 -- gen_random_uuid() is built in; pgcrypto is kept for parity with the schema package.
@@ -81,6 +86,7 @@ COMMIT;
 \unset app_password
 \unset media_password
 \unset agent_worker_password
+\unset scheduler_password
 SQL
 
-echo "roles.sh: roles kbt_migrator, kbt_app, kbt_media, kbt_agent_worker and schema app are ready"
+echo "roles.sh: roles kbt_migrator, kbt_app, kbt_media, kbt_agent_worker, kbt_scheduler and schema app are ready"

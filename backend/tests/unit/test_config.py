@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import base64
+from pathlib import Path
 from typing import Any
 
 import pytest
-from app.core.config import ConfigurationError, Settings
+from app.core.config import ConfigurationError, SchedulerSettings, Settings, load_scheduler_settings
 
 STRONG_KEY = base64.b64encode(b"x" * 32).decode()
 SECRET_DB_PASSWORD = "Db-Password-7f3c9a1e55"
@@ -116,3 +117,46 @@ def test_secrets_are_loaded_from_secret_files(tmp_path: Any, monkeypatch: pytest
     settings = load_settings()
     assert settings.database_url.get_secret_value() == "postgresql://kbt_app:from-file-password@db/kbt"
     assert settings.oidc_client_secret.get_secret_value() == "file-secret"
+
+
+# ---------------------------------------------------------------------- the scheduler
+def _scheduler(**overrides: Any) -> SchedulerSettings:
+    values: dict[str, Any] = {
+        "app_env": "production",
+        "database_url": f"postgresql://kbt_scheduler:{SECRET_DB_PASSWORD}@db.internal/kbt?sslmode=verify-full",
+        "audit_hmac_keys": f"k2026:{STRONG_KEY}",
+    }
+    return SchedulerSettings(**(values | overrides))
+
+
+def test_the_scheduler_needs_a_database_and_an_audit_key_only() -> None:
+    assert _scheduler().problems() == []
+
+
+@pytest.mark.parametrize(
+    ("override", "expected"),
+    [
+        ({"anthropic_api_key": "sk-ant-" + "x" * 40}, "ANTHROPIC_API_KEY"),
+        ({"agent_provider": "anthropic"}, "AGENT_PROVIDER"),
+        ({"agent_provider": "scripted"}, "AGENT_PROVIDER"),
+    ],
+)
+def test_the_scheduler_refuses_an_ai_key_or_a_provider_setting(
+    override: dict[str, Any], expected: str
+) -> None:
+    with pytest.raises(ConfigurationError) as refused:
+        _scheduler(**override).ensure_valid()
+    [problem] = refused.value.problems
+    assert expected in problem
+    assert "xxxx" not in problem
+
+
+def test_a_key_file_among_the_secrets_is_refused_as_well(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "database_url").write_text("postgresql://kbt_scheduler:local-only@postgres/kbt")
+    (tmp_path / "audit_hmac_keys").write_text(f"k2026:{STRONG_KEY}")
+    monkeypatch.setenv("KBT_SECRETS_DIR", str(tmp_path))
+    assert load_scheduler_settings().problems() == []
+    (tmp_path / "anthropic_api_key").write_text("sk-ant-" + "x" * 40)
+    assert any("ANTHROPIC_API_KEY" in problem for problem in load_scheduler_settings().problems())

@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.clock import Clock
 from app.core.errors import Conflict, FieldError, NotFound, ValidationFailed
 from app.core.pagination import decode_cursor, encode_cursor
+from app.domains.agents.ratings import Verdict, record_action
 from app.domains.assets.views import user_names
 from app.domains.audit.unit_of_work import UnitOfWork
 from app.domains.identity.authz import Authorizer
@@ -313,6 +314,16 @@ class MetadataService:
                     "version_number": version.version_number,
                 },
             )
+        )
+        await record_action(
+            uow,
+            principal,
+            run_id=draft.created_by_run_id,
+            tool_name="draft_stock_metadata",
+            output_key="metadata_version_id",
+            object_id=draft.id,
+            verdict=Verdict.USED,
+            now=version.created_at,
         )
         return (await version_views(uow.session, [version], item.current_metadata_version_id))[0]
 
