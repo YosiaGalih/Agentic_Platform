@@ -799,7 +799,7 @@ describe('Delivery tab', () => {
     await user.click(within(row).getByRole('button', { name: 'Cabut link' }));
 
     await waitFor(() => expect(screen.getByTestId('delivery-link')).toHaveAttribute('data-state', 'REVOKED'));
-    expect(screen.getByTestId('delivery-link')).toHaveFocus(); // the row now says it is revoked
+    await waitFor(() => expect(screen.getByTestId('delivery-link')).toHaveFocus()); // the row now says it is revoked
     expect(screen.getByTestId('delivery-link')).toHaveTextContent('oleh Owner Demo (dicabut manual)');
     expect(within(screen.getByTestId('delivery-link')).queryByRole('button', { name: 'Cabut…' })).not.toBeInTheDocument();
     expect(calls.filter((call) => call.method === 'DELETE')).toHaveLength(1);

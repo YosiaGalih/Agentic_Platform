@@ -452,7 +452,7 @@ describe('approve posting dialog', () => {
     expect(body).toEqual({ approval_hash: APPROVAL_HASH });
     expect(schemaErrors('RoyaltyPostingApprove', body)).toEqual([]);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(window.location.search).toBe('');
+    await waitFor(() => expect(window.location.search).toBe(''));
   });
 
   it('shows the approver the lines that may report sales already posted', async () => {

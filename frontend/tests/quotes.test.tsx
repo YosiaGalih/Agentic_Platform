@@ -307,7 +307,7 @@ describe('quote approval', () => {
     });
 
     const dialog = await screen.findByTestId('approve-quote-dialog');
-    expect(within(dialog).getByRole('button', { name: 'Batal' })).toHaveFocus();
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Batal' })).toHaveFocus());
   });
 
   it('rejects with a reason', async () => {
