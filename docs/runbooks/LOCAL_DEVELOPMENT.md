@@ -21,6 +21,38 @@ Memori (diukur 2026-12-12, stack idle): seluruh stack memakai ±1,5 GiB RAM, dan
 clamd (batas container 3 GiB). Container tes backend (`make test-services`) menambah ±1,1 GiB karena menjalankan
 clamd kedua.
 
+### 1.1 Docker Desktop (Windows dan macOS)
+
+Belum diuji di Docker Desktop sungguhan: validasi dan CI berjalan di Linux.
+
+**Windows** memakai WSL2; `make` dan skrip repo butuh shell Linux.
+
+1. PowerShell sebagai administrator: `wsl --install -d Ubuntu`, lalu restart dan buat user Ubuntu.
+2. Docker Desktop, Settings > Resources > WSL integration: nyalakan **Ubuntu**, lalu "Apply & restart".
+3. Semua perintah berikutnya dijalankan di terminal **Ubuntu**, dan repo di-clone ke folder home Ubuntu (`~`), bukan
+   `/mnt/c/...`: izin file `.secrets/` tidak berlaku di sana dan aksesnya lambat.
+
+```bash
+sudo apt update && sudo apt install -y git make
+git clone https://github.com/YosiaGalih/Agentic_Platform.git ~/Agentic_Platform
+cd ~/Agentic_Platform
+make up
+```
+
+**macOS:** pasang Docker Desktop dan alat baris perintah Xcode (`xcode-select --install`), lalu perintah yang sama tanpa
+`apt`. Image `clamav` hanya tersedia untuk amd64, jadi Mac Apple Silicon menjalankannya lewat emulasi: start pertamanya
+bisa lebih lama dari batas tunggu.
+
+Beri Docker minimal 8 GB memori: stack idle memakai ±1,5 GiB, tetapi build dan render butuh lebih. Untuk menjalankan
+aplikasi saja, uv dan Node.js tidak diperlukan.
+
+| Gejala | Tindakan |
+|---|---|
+| `make up` berhenti karena batas tunggu 240 detik | jalankan `make up` lagi; `clamav` memuat signature sampai ±3 menit |
+| `set: Illegal option -` atau `no such file or directory` pada file `.sh` | file ter-checkout dengan CRLF: hapus clone, lalu clone ulang dari terminal Ubuntu |
+| port 3000 atau 9000 sudah terpakai | salin `.env.example` ke `.env`, ganti `KBT_HTTP_PORT` atau `KBT_IDP_PORT` |
+| halaman menjawab 421 | buka `http://localhost:3000`, bukan `127.0.0.1` |
+
 ## 2. Menjalankan
 
 ```bash
