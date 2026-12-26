@@ -30,7 +30,8 @@ menunggu izin pemilik.
 
 ## Mulai cepat
 
-Prasyarat: Docker + Compose v2, GNU Make, uv, Node.js ≥ 22.12 (rincian: `docs/runbooks/LOCAL_DEVELOPMENT.md`).
+Prasyarat: Docker + Compose v2, GNU Make, uv, Node.js ≥ 22.12 (rincian: `docs/runbooks/LOCAL_DEVELOPMENT.md`). Di Windows atau macOS dengan
+Docker Desktop, ikuti bagian 1.1 runbook itu dulu.
 
 ```bash
 make up

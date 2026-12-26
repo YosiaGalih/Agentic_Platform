@@ -597,7 +597,7 @@ describe('Rights decisions', () => {
     await waitFor(() => expect(within(form).getByLabelText('Catatan keputusan')).toHaveAttribute('aria-invalid', 'true'));
     expect(within(form).getByText('Mengandung karakter pengubah arah teks yang tidak diizinkan.')).toBeInTheDocument();
     // Focus moves to the refused field, so a screen reader reads its error.
-    expect(within(form).getByLabelText('Catatan keputusan')).toHaveFocus();
+    await waitFor(() => expect(within(form).getByLabelText('Catatan keputusan')).toHaveFocus());
     // The error is shown at its field, not repeated as a banner.
     expect(within(form).queryByText(/Periksa kembali isian formulir/)).not.toBeInTheDocument();
   });

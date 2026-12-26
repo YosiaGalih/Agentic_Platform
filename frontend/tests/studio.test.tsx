@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -132,7 +132,7 @@ describe('Creative Studio project list', () => {
 
     expect(await screen.findByText('Mengandung karakter pengubah arah teks yang tidak diizinkan.')).toBeInTheDocument();
     expect(screen.getByLabelText('Judul')).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByLabelText('Judul')).toHaveFocus();
+    await waitFor(() => expect(screen.getByLabelText('Judul')).toHaveFocus());
     expect(push).not.toHaveBeenCalled();
   });
 

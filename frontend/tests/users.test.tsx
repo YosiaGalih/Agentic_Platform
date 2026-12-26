@@ -113,6 +113,6 @@ describe('Users & Roles', () => {
     expect(suspend?.method).toBe('POST');
     expect((suspend?.init?.headers as Record<string, string>)['X-CSRF-Token']).toBe('csrf-test-token');
     // The list was reloaded after the change.
-    expect(calls.filter((call) => call.url.pathname === '/api/v1/users')).toHaveLength(2);
+    await waitFor(() => expect(calls.filter((call) => call.url.pathname === '/api/v1/users')).toHaveLength(2));
   });
 });

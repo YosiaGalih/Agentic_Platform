@@ -1,0 +1,3 @@
+# Every text file is checked out with LF, on every operating system. Git for Windows writes CRLF by default, and the
+# scripts and configuration that run inside the Linux containers do not start with it.
+* text=auto eol=lf

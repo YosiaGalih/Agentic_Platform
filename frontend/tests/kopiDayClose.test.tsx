@@ -242,7 +242,7 @@ describe('DayClosePanel', () => {
         jsonResponse(dayClosePreviewFixture({ counted: { cash: '303000', qris: '35900', transfer: '0' }, differences: { cash: '0', qris: '0', transfer: '0' } })),
     });
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByRole('button', { name: 'Batal' })).toHaveFocus();
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Batal' })).toHaveFocus());
     expect(screen.getByLabelText('Tunai dihitung (Rp)')).toHaveValue('303000');
     expect(screen.getByLabelText('Catatan selisih')).toHaveValue('Semua cocok');
     expect(previewCalls(api).at(-1)?.url.searchParams.get('counted_qris')).toBe('35900');
