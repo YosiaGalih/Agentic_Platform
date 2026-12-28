@@ -120,10 +120,10 @@ Hasilnya bisa dicek dengan `docker compose exec media-sandbox ls -lnd /spool /sp
 
 ## 6. Signature ClamAV
 
-- Compose tidak menjalankan freshclam. Signature berasal dari image `clamav/clamav` yang dipatok dengan digest
+- Compose tidak menjalankan freshclam. Signature berasal dari image `clamav/clamav-debian` yang dipatok dengan digest
   di `docker-compose.yml`. Setiap versi aset mencatat engine, versi signature, dan tanggal signature.
 - Untuk melihat versi yang sedang dimuat: `docker compose exec -T clamav sh -c 'echo VERSION | nc -w 3 127.0.0.1 3310'`.
-  Pada 2026-12-12 hasilnya `ClamAV 1.5.5/28196/Sun Nov 29 06:25:42 2026`, yaitu sudah 13 hari.
+  Pada 2026-12-28 hasilnya `ClamAV 1.5.5/28224/Mon Dec 28 06:25:39 2026`.
 - Batas umur diatur `CLAMAV_MAX_SIGNATURE_AGE_DAYS` (bawaan 7). Di lokal/test, signature yang lebih tua hanya
   memicu peringatan. Di staging/production, ingest gagal-tertutup dengan `CLAMAV_SIGNATURES_STALE`: job dicoba
   ulang, lalu versinya menjadi `INGEST_UNAVAILABLE`.

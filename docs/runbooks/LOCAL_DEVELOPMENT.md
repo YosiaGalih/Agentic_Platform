@@ -40,8 +40,7 @@ make up
 ```
 
 **macOS:** pasang Docker Desktop dan alat baris perintah Xcode (`xcode-select --install`), lalu perintah yang sama tanpa
-`apt`. Image `clamav` hanya tersedia untuk amd64, jadi Mac Apple Silicon menjalankannya lewat emulasi: start pertamanya
-bisa lebih lama dari batas tunggu.
+`apt`. Semua image tersedia untuk amd64 dan arm64, jadi Mac Apple Silicon tidak memakai emulasi.
 
 Beri Docker minimal 8 GB memori: stack idle memakai ±1,5 GiB, tetapi build dan render butuh lebih. Untuk menjalankan
 aplikasi saja, uv dan Node.js tidak diperlukan.
@@ -50,7 +49,9 @@ aplikasi saja, uv dan Node.js tidak diperlukan.
 |---|---|
 | `make up` berhenti karena batas tunggu 240 detik | jalankan `make up` lagi; `clamav` memuat signature sampai ±3 menit |
 | `set: Illegal option -` atau `no such file or directory` pada file `.sh` | file ter-checkout dengan CRLF: hapus clone, lalu clone ulang dari terminal Ubuntu |
-| port 3000 atau 9000 sudah terpakai | salin `.env.example` ke `.env`, ganti `KBT_HTTP_PORT` atau `KBT_IDP_PORT` |
+| `no matching manifest for linux/arm64` | versi lama memakai image `clamav` tanpa arm64: `git pull`, lalu nyalakan lagi |
+| port 3000 atau 9000 sudah terpakai | salin `.env.example` ke `.env`, ganti `KBT_HTTP_PORT` atau `KBT_IDP_PORT` sebelum start pertama yang berhasil |
+| semua user ditolak (`access_denied`) setelah `KBT_IDP_PORT` diganti | user terikat ke alamat IdP saat dibuat: kembalikan port lama, atau `make reset` (menghapus semua data lokal) |
 | halaman menjawab 421 | buka `http://localhost:3000`, bukan `127.0.0.1` |
 
 ## 2. Menjalankan
