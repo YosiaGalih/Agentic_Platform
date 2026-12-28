@@ -360,8 +360,9 @@ services:
 
   clamav:
     <<: *hardening
-    image: clamav/clamav:1.5.5@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56
-    user: "100:101"
+    # The Debian variant: the Alpine one (clamav/clamav) has no arm64 image, so it does not start on Apple Silicon.
+    image: clamav/clamav-debian:1.5.5@sha256:e5e9d956ed5e67841bb82c082f65ffd0057b15d70cbcf3a4524ce2f2ce8fd72e
+    user: "1000:1000"
     # clamd only (infra/clamav/clamd.conf): signatures come from the pinned image, freshclam does not run,
     # and the scan network has no egress. No secret. INSTREAM uploads (up to 2.1 GB) are spooled on a
     # disk volume, not in memory.

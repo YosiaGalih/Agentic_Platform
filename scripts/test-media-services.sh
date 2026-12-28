@@ -25,7 +25,7 @@ SANDBOX_CONTAINER="${TEST_SANDBOX_CONTAINER:-kbt-test-sandbox}"
 SANDBOX_IMAGE=kbt-media-sandbox:dev
 SPOOL_DIR="${TEST_MEDIA_SPOOL_DIR:-${TMPDIR:-/tmp}/kbt-test-spool}"
 VERSITYGW_IMAGE="versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158"
-CLAMAV_IMAGE="clamav/clamav:1.5.5@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56"
+CLAMAV_IMAGE="clamav/clamav-debian:1.5.5@sha256:e5e9d956ed5e67841bb82c082f65ffd0057b15d70cbcf3a4524ce2f2ce8fd72e"
 TEST_ROOT_ACCESS_KEY="kbt-test-root"
 TEST_ROOT_SECRET="kbt-test-root-secret-0123456789"
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -62,8 +62,8 @@ start() {
     # marker anywhere in a file: the ingest tests quarantine a valid PNG with it. EICAR is only detected as
     # a whole file, which no media format check lets through. Never mounted outside the test suite.
     exists "$CLAMD_CONTAINER" || docker run -d --name "$CLAMD_CONTAINER" \
-        --read-only --cap-drop ALL --security-opt no-new-privileges:true --user 100:101 \
-        --tmpfs /tmp:rw,size=256m,uid=100,gid=101,mode=0700 \
+        --read-only --cap-drop ALL --security-opt no-new-privileges:true --user 1000:1000 \
+        --tmpfs /tmp:rw,size=256m,uid=1000,gid=1000,mode=0700 \
         -v "$repo_root/infra/clamav/clamd.conf:/etc/kbt/clamd.conf:ro" \
         -v "$repo_root/backend/tests/fixtures/clamav/kbt-test.ndb:/var/lib/clamav/kbt-test.ndb:ro" \
         -p 127.0.0.1:53310:3310 \

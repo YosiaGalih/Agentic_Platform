@@ -115,6 +115,11 @@ async def office(
     seed_user: SeedUser,
     business_units: dict[str, uuid.UUID],
 ) -> Office:
+    # Next week's Wednesday, 13:00: no calendar period is open, so a tick fires only what the test set up. By
+    # the real time, the weekly ideas would fire as well in every run from Monday 08:00 to Tuesday 08:00.
+    today = harness.clock.now().astimezone(JAKARTA)
+    wednesday = today + timedelta(days=9 - today.weekday())
+    set_clock(harness, wednesday.replace(hour=13, minute=0, second=0, microsecond=0))
     return Office(
         harness,
         admin_db,
