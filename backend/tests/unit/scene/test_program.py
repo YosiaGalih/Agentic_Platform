@@ -16,7 +16,7 @@ from app.media_sandbox import commands
 from app.media_sandbox.scene import program
 from app.media_sandbox.scene.model import canonical_json
 
-from tests.unit.scene.conftest import SKIA_FOLDER
+from tests.support.drawing import SKIA_FOLDER
 from tests.unit.scene.samples import document, layer, rect, text
 
 BACKEND = Path(__file__).resolve().parents[3]

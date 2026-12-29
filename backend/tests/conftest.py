@@ -40,6 +40,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
+import tests.support.drawing  # noqa: F401 - first of all: it decides which drawing library every test gets
 from tests.support import storage as test_s3
 from tests.support.fake_oidc import FakeIdentityProvider, IdpUser
 

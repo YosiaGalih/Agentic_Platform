@@ -11,7 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from tests.unit.scene.conftest import SKIA_FOLDER
+from tests.support.drawing import SKIA_FOLDER
 
 BACKEND = Path(__file__).resolve().parents[2]
 # pydantic and the packages it needs, as the sandbox image installs them from uv.lock.

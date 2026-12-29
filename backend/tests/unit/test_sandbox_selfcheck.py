@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 from app.media_sandbox import selfcheck
 
-from tests.unit.scene.conftest import SKIA_FOLDER
+from tests.support.drawing import SKIA_FOLDER
 
 ISOLATED_STATUS = """Name:\tpython
 Uid:\t10100\t10100\t10100\t10100

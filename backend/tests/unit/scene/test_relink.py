@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import skia
 
 from tests.support.scenes import relink_skia
 
@@ -22,6 +23,10 @@ canvas.drawString("Kopi", 2, 24, skia.Font(face, 24), skia.Paint(AntiAlias=True)
 data = surface.makeImageSnapshot().tobytes()
 print(len(data), sum(1 for i in range(0, len(data), 4) if data[i] < 128) > 50)
 """
+
+
+def test_every_test_draws_with_the_relinked_library(skia_folder: Path) -> None:
+    assert Path(skia.__file__).parent == skia_folder
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="only the Linux wheels need a driver")
