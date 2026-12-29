@@ -68,6 +68,9 @@ class Failure(StrEnum):
     VIDEO_DAILY_BUDGET_EXCEEDED = "VIDEO_DAILY_BUDGET_EXCEEDED"
     REQUESTER_NOT_AUTHORIZED = "REQUESTER_NOT_AUTHORIZED"
     ENGINE_CHANGED = "ENGINE_CHANGED"
+    DRAWING_FAILED = "DRAWING_FAILED"
+    DRAWING_TOO_HEAVY = "DRAWING_TOO_HEAVY"
+    DRAWING_UNAVAILABLE = "DRAWING_UNAVAILABLE"
     WORKER_ERROR = "WORKER_ERROR"
 
 
@@ -87,5 +90,11 @@ FAILURE_TEXT: Final[Mapping[str, str]] = {
     Failure.VIDEO_DAILY_BUDGET_EXCEEDED: "Batas biaya video untuk hari ini tercapai. Coba lagi besok.",
     Failure.REQUESTER_NOT_AUTHORIZED: "Orang yang meminta video ini tidak lagi berwenang membuat video.",
     Failure.ENGINE_CHANGED: "Mesin AI sudah diganti sejak video ini dimulai. Buat video baru.",
+    Failure.DRAWING_FAILED: "Program gagal menggambar video ini. Coba lagi tanpa biaya AI; kalau tetap "
+    "gagal, buat video baru.",
+    Failure.DRAWING_TOO_HEAVY: "Gambarnya terlalu rumit untuk selesai dalam batas waktu. Coba lagi tanpa "
+    "biaya AI; kalau tetap gagal, buat video baru yang lebih sederhana.",
+    Failure.DRAWING_UNAVAILABLE: "Bagian yang menggambar video sedang tidak bisa bekerja. Coba lagi nanti "
+    "tanpa biaya AI.",
     Failure.WORKER_ERROR: "Ada masalah di aplikasi saat membuat video ini. Coba lagi.",
 }

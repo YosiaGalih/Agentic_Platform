@@ -73,6 +73,19 @@ async def simulated(request: DirectorRequest) -> DirectorReply:
     return reply((await ScriptedDirector().ask(request)).text)
 
 
+def for_scene(number: int, answer: Answer) -> Callable[[DirectorRequest], Awaitable[DirectorReply]]:
+    """``answer`` when this scene is asked for, the simulator's otherwise."""
+
+    async def respond(request: DirectorRequest) -> DirectorReply:
+        if request.task["scene"] != number:
+            return await simulated(request)
+        if isinstance(answer, BaseException):
+            raise answer
+        return reply(answer) if isinstance(answer, str) else await answer(request)  # type: ignore[operator]
+
+    return respond
+
+
 async def principal_of(harness: Harness, client: httpx.AsyncClient) -> Principal:
     """Whoever is signed in at ``client``, as a route would know them."""
     token = next(cookie.value for cookie in client.cookies.jar if cookie.name == SESSION_COOKIE)

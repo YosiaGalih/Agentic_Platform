@@ -6,10 +6,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.domains.video.plan import VideoPlan
+from app.infrastructure.models import VideoScene, VideoVersion
 from app.media_sandbox.scene.model import Format, Purpose, SceneData, SceneDocument, Symbol, SymbolSet
 
 
@@ -18,6 +23,35 @@ class VersionContent:
     plan: VideoPlan
     symbols: str
     scenes: tuple[str, ...]
+
+
+class Incomplete(Exception):
+    """A row lacks what its state promises. Only a bug or a hand in the database gets here."""
+
+
+def there[T](value: T | None) -> T:
+    if value is None:
+        raise Incomplete
+    return value
+
+
+async def scenes_of(session: AsyncSession, version_id: uuid.UUID) -> list[VideoScene]:
+    return list(
+        (
+            await session.execute(
+                select(VideoScene).where(VideoScene.version_id == version_id).order_by(VideoScene.position)
+            )
+        ).scalars()
+    )
+
+
+async def content_of(session: AsyncSession, version: VideoVersion) -> VersionContent:
+    """A version whose scenes are all written."""
+    return VersionContent(
+        plan=VideoPlan.model_validate(there(version.plan)),
+        symbols=there(version.symbols),
+        scenes=tuple(there(scene.data) for scene in await scenes_of(session, version.id)),
+    )
 
 
 def fingerprint_of(data: str) -> str:

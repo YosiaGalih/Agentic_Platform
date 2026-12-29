@@ -18,7 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.video.actions import Revision, SceneAction
-from app.domains.video.content import VersionContent, fingerprint_of
+from app.domains.video.content import VersionContent, content_of, fingerprint_of, scenes_of, there
 from app.domains.video.director import answers, requests
 from app.domains.video.director.answers import Note
 from app.domains.video.director.base import Call, DirectorReply, DirectorRequest
@@ -41,16 +41,6 @@ class Question:
     read: Callable[[DirectorReply], Answer]
 
 
-class Incomplete(Exception):
-    """A row lacks what its state promises. Only a bug or a hand in the database gets here."""
-
-
-def _there[T](value: T | None) -> T:
-    if value is None:
-        raise Incomplete
-    return value
-
-
 # ---------------------------------------------------------------- reading
 def brief_of(project: VideoProject) -> Brief:
     return Brief(
@@ -61,27 +51,8 @@ def brief_of(project: VideoProject) -> Brief:
     )
 
 
-async def _scenes(session: AsyncSession, version_id: uuid.UUID) -> list[VideoScene]:
-    return list(
-        (
-            await session.execute(
-                select(VideoScene).where(VideoScene.version_id == version_id).order_by(VideoScene.position)
-            )
-        ).scalars()
-    )
-
-
 async def _base(session: AsyncSession, version: VideoVersion) -> VideoVersion:
-    return _there(await session.get(VideoVersion, _there(version.base_version_id)))
-
-
-async def content_of(session: AsyncSession, version: VideoVersion) -> VersionContent:
-    """A version whose scenes are all written."""
-    return VersionContent(
-        plan=VideoPlan.model_validate(_there(version.plan)),
-        symbols=_there(version.symbols),
-        scenes=tuple(_there(scene.data) for scene in await _scenes(session, version.id)),
-    )
+    return there(await session.get(VideoVersion, there(version.base_version_id)))
 
 
 def _finding_note(finding: dict[str, Any]) -> str:
@@ -101,17 +72,17 @@ async def _findings(session: AsyncSession, version: VideoVersion) -> dict[int, l
 async def _scene_question(
     session: AsyncSession, version: VideoVersion, step: VideoStep, ask: Ask, brief: Brief
 ) -> Question:
-    plan = VideoPlan.model_validate(_there(version.plan))
-    number = _there(step.position)
+    plan = VideoPlan.model_validate(there(version.plan))
+    number = there(step.position)
     scene = await _scene(session, version, number)
     current, change, notes = scene.data, None, ()
     if step.round > 1:
         seen = [note["note"] for note in version.review_notes or () if note["scene"] == number]
         notes = (*seen, *(await _findings(session, version)).get(number, ()))
     elif scene.action == SceneAction.CHANGED:
-        source = await _scene(session, await _base(session, version), _there(scene.source_position))
-        current, change = _there(source.data), plan.scenes[number - 1].change
-    content = VersionContent(plan=plan, symbols=_there(version.symbols), scenes=())
+        source = await _scene(session, await _base(session, version), there(scene.source_position))
+        current, change = there(source.data), plan.scenes[number - 1].change
+    content = VersionContent(plan=plan, symbols=there(version.symbols), scenes=())
     task = SceneTask(number=number, current=current, change=change, notes=notes)
     return Question(
         requests.scene(ask, brief, content, task, problems=_problems(step)),
@@ -130,14 +101,14 @@ async def _scene(session: AsyncSession, version: VideoVersion, position: int) ->
 async def _symbols_question(
     session: AsyncSession, version: VideoVersion, step: VideoStep, ask: Ask, brief: Brief
 ) -> Question:
-    plan, problems = VideoPlan.model_validate(_there(version.plan)), _problems(step)
+    plan, problems = VideoPlan.model_validate(there(version.plan)), _problems(step)
     if version.symbols is None:
         return Question(
             requests.symbols(ask, brief, plan, problems=problems),
             partial(answers.symbols, plan=plan, purpose=brief.purpose),
         )
     again = tuple(symbol.id for symbol in plan.symbols if symbol.change)
-    written = tuple(scene.data for scene in await _scenes(session, version.id) if scene.data is not None)
+    written = tuple(scene.data for scene in await scenes_of(session, version.id) if scene.data is not None)
     now = VersionContent(plan=plan, symbols=version.symbols, scenes=written)
     return Question(
         requests.symbols(ask, brief, plan, current=version.symbols, only=again, problems=problems),
@@ -166,7 +137,7 @@ async def question(
                     ask,
                     brief,
                     base,
-                    _there(version.instruction),
+                    there(version.instruction),
                     number=version.instruction_position,
                     problems=_problems(step),
                 ),
@@ -177,11 +148,11 @@ async def question(
         case Call.SCENE:
             return await _scene_question(session, version, step, ask, brief)
         case Call.REVIEW:
-            stills = _there(await session.get(VideoStills, version.id))
+            stills = there(await session.get(VideoStills, version.id))
             numbers = version.review_positions
             return Question(
                 requests.review(
-                    ask, brief, VideoPlan.model_validate(_there(version.plan)), numbers, stills.image
+                    ask, brief, VideoPlan.model_validate(there(version.plan)), numbers, stills.image
                 ),
                 partial(answers.notes, numbers=numbers),
             )
@@ -288,7 +259,7 @@ async def _design(session: AsyncSession, version: VideoVersion, now: datetime) -
 
 async def _write(session: AsyncSession, version: VideoVersion, now: datetime) -> None:
     """The scenes that have no data yet; none are left when only colours, lengths or the order changed."""
-    empty = [scene.position for scene in await _scenes(session, version.id) if scene.data is None]
+    empty = [scene.position for scene in await scenes_of(session, version.id) if scene.data is None]
     if not empty:
         await move(session, version, VersionStatus.STILLS, now)
         return
@@ -299,7 +270,7 @@ async def _write(session: AsyncSession, version: VideoVersion, now: datetime) ->
 async def _keep_scene(
     session: AsyncSession, version: VideoVersion, step: VideoStep, data: str, now: datetime
 ) -> None:
-    scene = await _scene(session, version, _there(step.position))
+    scene = await _scene(session, version, there(step.position))
     scene.data = data
     scene.data_sha256 = fingerprint_of(data)
     scene.updated_at = now

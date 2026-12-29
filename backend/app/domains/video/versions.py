@@ -112,9 +112,16 @@ def touch(project: VideoProject, status: ProjectStatus, now: datetime) -> None:
 
 
 async def fail(
-    uow: UnitOfWork, project: VideoProject, version: VideoVersion, code: Failure, now: datetime
+    uow: UnitOfWork,
+    project: VideoProject,
+    version: VideoVersion,
+    code: Failure,
+    now: datetime,
+    *,
+    detail: str | None = None,
 ) -> None:
-    """The version stops where it is and can go on from there."""
+    """The version stops where it is and can go on from there. ``detail`` is the exact code behind ``code``,
+    for the audit trail."""
     stage = version.status
     version.resume_status = stage
     version.failure_code = code.value
@@ -137,6 +144,6 @@ async def fail(
             version,
             "stock.video.failed",
             failure=code.value,
-            metadata={"stage": stage, "cost_usd": str(cost)},
+            metadata={"stage": stage, "cost_usd": str(cost)} | ({"detail": detail} if detail else {}),
         )
     )

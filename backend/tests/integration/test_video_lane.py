@@ -28,6 +28,7 @@ from tests.support.video_desk import (
     SCRIPT,
     Answer,
     VideoDesk,
+    for_scene,
     open_desk,
     reply,
     simulated,
@@ -47,19 +48,6 @@ async def desk(
 
 class Died(BaseException):
     """The worker is gone: nothing after the call happens."""
-
-
-def for_scene(number: int, answer: Answer) -> Callable[[DirectorRequest], Awaitable[DirectorReply]]:
-    """``answer`` when this scene is asked for, the simulator's otherwise."""
-
-    async def respond(request: DirectorRequest) -> DirectorReply:
-        if request.task["scene"] != number:
-            return await simulated(request)
-        if isinstance(answer, BaseException):
-            raise answer
-        return reply(answer) if isinstance(answer, str) else await answer(request)  # type: ignore[operator]
-
-    return respond
 
 
 def problems_sent(request: DirectorRequest) -> list[str]:

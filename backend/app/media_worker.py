@@ -1,10 +1,10 @@
 """Media worker (dispatcher): ``python -m app.media_worker``, service ``media-worker``, the API's image.
 
-It claims INGEST, RENDER, RENDER_PREVIEW, SCAN_DOCUMENT and PURGE jobs from ``media_jobs`` and runs them
-(``app.domains.media.ingest``, ``render``, ``preview``, ``documents`` and ``purge``). It holds the media
-storage account and the ``kbt_media`` database role, talks to clamd, and hands files to the network-less
-sandbox through the spool; it never runs FFmpeg itself. One worker per spool
-(docs/runbooks/MEDIA_OPERATIONS.md). SIGTERM stops it after the current job.
+It claims INGEST, RENDER, RENDER_PREVIEW, DRAW_STILLS, DRAW_VIDEO, SCAN_DOCUMENT and PURGE jobs from
+``media_jobs`` and runs them (``app.domains.media.ingest``, ``render``, ``preview``, ``video_render``,
+``documents`` and ``purge``). It holds the media storage account and the ``kbt_media`` database role, talks to
+clamd, and hands files to the network-less sandbox through the spool; it never runs FFmpeg itself. One worker
+per spool (docs/runbooks/MEDIA_OPERATIONS.md). SIGTERM stops it after the current job.
 
 Before claiming, the worker checks that clamd answers and that the sandbox's heartbeat is fresh; while either
 is down it claims only PURGE jobs, and SCAN_DOCUMENT jobs while clamd answers (scanning a proof needs neither
@@ -42,6 +42,7 @@ from app.domains.media.purge import PurgeService
 from app.domains.media.render import RenderProcessor
 from app.domains.media.scanner import ClamdClient
 from app.domains.media.spool import SpoolClient
+from app.domains.media.video_render import VideoRenderProcessor
 from app.infrastructure.db import Database
 from app.infrastructure.storage import ObjectStorage
 
@@ -55,6 +56,8 @@ SANDBOX_READY = (
     MediaJobKind.INGEST,
     MediaJobKind.RENDER,
     MediaJobKind.RENDER_PREVIEW,
+    MediaJobKind.DRAW_STILLS,
+    MediaJobKind.DRAW_VIDEO,
     MediaJobKind.SCAN_DOCUMENT,
     MediaJobKind.PURGE,
 )
@@ -66,6 +69,8 @@ DEAD_JOB_CODES = {
     MediaJobKind.RENDER: ("RENDER_UNAVAILABLE", "RENDER_ERROR"),
     MediaJobKind.RENDER_PREVIEW: ("PREVIEW_UNAVAILABLE", "PREVIEW_ERROR"),
     MediaJobKind.SCAN_DOCUMENT: ("SCAN_UNAVAILABLE", "SCAN_ERROR"),
+    MediaJobKind.DRAW_STILLS: ("DRAWING_UNAVAILABLE", "WORKER_ERROR"),
+    MediaJobKind.DRAW_VIDEO: ("DRAWING_UNAVAILABLE", "WORKER_ERROR"),
 }
 
 _NOT_CODE = re.compile(r"[^A-Z0-9_]")
@@ -84,6 +89,7 @@ class MediaWorker:
         self.ingest = IngestProcessor(ctx)
         self.render = RenderProcessor(ctx)
         self.preview = PreviewProcessor(ctx)
+        self.drawing = VideoRenderProcessor(ctx)
         self.documents = DocumentScanner(ctx)
         self.purge = PurgeService(ctx)
         self.breaker = CircuitBreaker(name="media")
@@ -123,10 +129,10 @@ class MediaWorker:
             await session.commit()
 
     async def reclaim(self) -> None:
-        """Requeue the jobs of a worker that died (an upload, a render, a client preview or a proof whose job
-        used every attempt fails), then fail the uploads, renders, previews and proofs no job will finish:
-        their job died and the failure that should have followed did not happen (the worker stopped or the
-        database failed in between)."""
+        """Requeue the jobs of a worker that died (an upload, a render, a client preview, a drawing or a proof
+        whose job used every attempt fails), then fail the uploads, renders, previews, drawings and proofs no
+        job will finish: their job died and the failure that should have followed did not happen (the worker
+        stopped or the database failed in between)."""
         async with self.ctx.database.session() as session:
             expired = await jobs.reclaim_expired_media_leases(session, now=self.ctx.clock.now())
             await session.commit()
@@ -146,11 +152,14 @@ class MediaWorker:
         for unit_id, file_id in await self.documents.stranded():
             log.warning("media_document_stranded", file_id=str(file_id))
             await self._fail_target(MediaJobKind.SCAN_DOCUMENT, unit_id, file_id, transient=True)
+        for unit_id, version_id, kind in await self.drawing.stranded():
+            log.warning("media_drawing_stranded", version_id=str(version_id), kind=kind.value)
+            await self._fail_target(kind, unit_id, version_id, transient=True)
 
     # ------------------------------------------------------------------ claiming
     async def ready_kinds(self) -> tuple[MediaJobKind, ...]:
-        """INGEST, RENDER and RENDER_PREVIEW need clamd, the sandbox and a safe spool; SCAN_DOCUMENT needs
-        clamd; PURGE needs none. Cached for a few seconds."""
+        """INGEST, RENDER, RENDER_PREVIEW and the DRAW jobs need clamd, the sandbox and a safe spool;
+        SCAN_DOCUMENT needs clamd; PURGE needs none. Cached for a few seconds."""
         now = self._monotonic()
         if now >= self._ready_until:
             clamd_up = await self.ctx.clamd.ping()
@@ -235,6 +244,10 @@ class MediaWorker:
                 await self.render.handle(job)
             elif job.kind is MediaJobKind.RENDER_PREVIEW:
                 await self.preview.handle(job)
+            elif job.kind is MediaJobKind.DRAW_STILLS:
+                await self.drawing.stills(job)
+            elif job.kind is MediaJobKind.DRAW_VIDEO:
+                await self.drawing.video(job)
             elif job.kind is MediaJobKind.SCAN_DOCUMENT:
                 await self.documents.handle(job)
             elif job.kind is MediaJobKind.PURGE:
@@ -271,7 +284,7 @@ class MediaWorker:
     ) -> None:
         """Fail what a dead job was for: an upload's version is rejected, a render fails and its project goes
         back to EDITING (to REVIEW while its latest version is undecided), a client preview fails, a proof is
-        rejected. PURGE jobs have no target."""
+        rejected, a video version fails and can be tried again. PURGE jobs have no target."""
         codes = DEAD_JOB_CODES.get(kind)
         if codes is None or unit_id is None or target_id is None:
             return
@@ -283,6 +296,8 @@ class MediaWorker:
                 await self.render.fail(business_unit_id=unit_id, render_id=target_id, code=code)
             elif kind is MediaJobKind.SCAN_DOCUMENT:
                 await self.documents.fail(business_unit_id=unit_id, file_id=target_id, code=code)
+            elif kind in (MediaJobKind.DRAW_STILLS, MediaJobKind.DRAW_VIDEO):
+                await self.drawing.fail(business_unit_id=unit_id, version_id=target_id, kind=kind, code=code)
             else:
                 await self.preview.fail(business_unit_id=unit_id, preview_id=target_id, code=code)
         except Exception as exc:  # noqa: BLE001 - the next reclaim fails the target (``stranded``)

@@ -6,6 +6,7 @@ import re
 
 import pytest
 from app.domains.video.status import (
+    FAILURE_TEXT,
     FINISHED,
     RUNNING,
     TRANSITIONS,
@@ -47,3 +48,8 @@ def test_a_version_moves_only_along_the_table(before: VersionStatus, after: Vers
 
 def test_failure_codes_fit_their_column() -> None:
     assert all(re.fullmatch(r"[A-Z][A-Z0-9_]{2,59}", code) for code in Failure)
+
+
+def test_every_failure_has_a_sentence_for_people() -> None:
+    assert set(FAILURE_TEXT) == set(Failure)
+    assert all(text.endswith(".") and "_" not in text for text in FAILURE_TEXT.values())
