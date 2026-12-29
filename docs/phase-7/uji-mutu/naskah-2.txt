@@ -1,0 +1,3 @@
+Sebuah toko kecil menerima pesanan dari ponsel. Pesanan masuk satu per satu di layar, penjual membungkus barang ke dalam
+kotak kardus, kotak bertumpuk di meja, lalu kurir bermotor membawanya melewati deretan rumah kota. Terakhir, kotak itu tiba di
+depan pintu rumah pembeli. Gayanya ilustrasi datar yang ceria.

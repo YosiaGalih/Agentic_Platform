@@ -73,7 +73,7 @@ Menjalankan `create` atau `revise` dua kali berarti dua permintaan. Setiap perin
 
 ## 4. Bila gagal
 
-Kode ada di `error_code` hasil `show`, dan di audit `stock.video.failed`.
+Kode ada di `failure_code` hasil `show`, dan di audit `stock.video.failed`.
 
 | Kode | Arti | Tindakan |
 |---|---|---|
@@ -122,8 +122,11 @@ sebesar cadangannya, dan langkahnya baru diulang setelah sewanya habis, ±21 men
 
 ### Uji mutu berbayar (DESIGN §17): cara menjaga US$15
 
-Aplikasi hanya mengenal batas per versi dan per hari. Batas US$15 untuk seluruh uji dijaga dengan setelan ini, **setelah** pemilik
-memberi izin terpisah:
+Panduan langkah demi langkah untuk pemilik: `docs/phase-7/uji-mutu/PANDUAN.md`. Perintahnya, `scripts/uji-video.sh`, menolak
+memulai versi baru bila yang terpakai ditambah batas satu versi melewati US$15; dengan perintah itu langkah 2 di bawah tidak
+diperlukan. Izin pemilik: 2026-12-29, paling banyak US$15.
+
+Tanpa perintah itu aplikasi hanya mengenal batas per versi dan per hari, dan batas US$15 dijaga dengan setelan ini:
 
 1. Buat kunci Anthropic baru khusus uji ini, di workspace dengan batas belanja US$15. Itu penjaga terakhir bila aplikasi salah
    hitung. Kunci dimasukkan dengan `make anthropic-key`, tidak pernah lewat chat.

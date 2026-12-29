@@ -1,0 +1,221 @@
+"""``scripts/uji-video.sh``, the command of the paid quality test (docs/phase-7/DESIGN.md section 17): it must
+never start a version that could take the test past US$15, and never pay for what the simulator should do.
+
+``docker`` is replaced by a program that answers like the containers, so nothing here calls a model."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "uji-video.sh"
+
+# docker compose exec -T worker printenv AGENT_PROVIDER, or
+# docker compose exec -T api python, with -c CODE ... or -m app.cli video ...
+FAKE_DOCKER = """#!{python}
+import json, os, sys
+from pathlib import Path
+world = Path(os.environ["WORLD"])
+arguments = sys.argv[5:]
+if sys.argv[4] == "worker":
+    print((world / "provider").read_text())
+elif "-c" in arguments:
+    os.execv(sys.executable, [sys.executable, *arguments[1:]])
+else:
+    action = arguments[arguments.index("video") + 1]
+    with (world / "calls").open("a") as calls:
+        calls.write(json.dumps(arguments[arguments.index("video") + 1:]) + "\\n")
+    if action == "show":
+        shown = world / arguments[arguments.index("show") + 1]
+        print(shown.read_text() if shown.exists() else json.dumps(dict(ok=False, reason="NOT_FOUND")))
+        sys.exit(0 if shown.exists() else 1)
+    print(json.dumps(dict(ok=True, project="new", version="v-new")))
+"""
+
+
+def version(number: int, status: str = "READY", cost: str = "1.00", **extra: Any) -> dict[str, Any]:
+    return {
+        "id": f"v{number}",
+        "number": number,
+        "status": status,
+        "cost_usd": cost,
+        "failure_code": None,
+        "instruction": None,
+        "notes": [],
+        "scenes": [{}],
+        "duration_seconds": "12.0",
+        "created_at": "2026-12-29T08:00:00+00:00",
+        "finished_at": "2026-12-29T08:09:00+00:00",
+        **extra,
+    }
+
+
+class World:
+    """The videos made so far, and what the script asked of the application."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.provider("anthropic")
+        self.video("new", version(1))
+
+    def provider(self, name: str) -> None:
+        (self.folder / "provider").write_text(name)
+
+    def video(self, project: str, *versions: dict[str, Any]) -> None:
+        """Newest version first, as the command prints them."""
+        shown = {"ok": True, "versions": list(versions), "watch": None}
+        (self.folder / project).write_text(json.dumps(shown))
+
+    def made(self, script: int, *versions: dict[str, Any]) -> None:
+        self.video(f"p{script}", *versions)
+        notes = self.folder / "notes" / "asli"
+        notes.mkdir(parents=True, exist_ok=True)
+        (notes / str(script)).write_text(f"p{script}\n")
+
+    def started(self) -> list[list[str]]:
+        """What costs money: everything but looking."""
+        calls = self.folder / "calls"
+        lines = calls.read_text().splitlines() if calls.exists() else []
+        return [call for call in map(json.loads, lines) if call[0] != "show"]
+
+
+type Run = Callable[..., subprocess.CompletedProcess[str]]
+
+
+@pytest.fixture
+def world(tmp_path: Path) -> World:
+    return World(tmp_path)
+
+
+@pytest.fixture
+def run(tmp_path: Path) -> Run:
+    programs = tmp_path / "bin"
+    programs.mkdir()
+    (programs / "docker").write_text(FAKE_DOCKER.replace("{python}", sys.executable))
+    (programs / "docker").chmod(0o755)
+
+    def run(*arguments: str, **environment: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(  # noqa: S603 - the script of this repository, with a stand-in for docker
+            [str(SCRIPT), *arguments],
+            env={
+                "PATH": f"{programs}{os.pathsep}{os.environ['PATH']}",
+                "WORLD": str(tmp_path),
+                "UJI_CATATAN": str(tmp_path / "notes"),
+                "UJI_JEDA": "0",
+                **environment,
+            },
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+
+    return run
+
+
+def test_a_video_is_made_followed_and_remembered(world: World, run: Run) -> None:
+    done = run("buat", "3")
+    assert done.returncode == 0, done.stderr
+    assert "READY  US$1.00" in done.stdout
+    [call] = world.started()
+    assert call[:5] == ["create", "--purpose", "social", "--format", "vertical"]
+    assert call[-2:] == ["--as", "stock@kbt.test"]
+    again = run("buat", "3")
+    assert again.returncode == 1
+    assert "sudah dibuat" in again.stderr
+    assert len(world.started()) == 1
+
+
+@pytest.mark.parametrize(("cost", "allowed"), [("5.00", True), ("5.00000001", False)])
+def test_a_version_starts_only_when_its_own_limit_still_fits(
+    world: World, run: Run, cost: str, allowed: bool
+) -> None:
+    world.made(1, version(2, cost="4.00"), version(1, cost="1.00"))
+    world.made(2, version(1, cost=cost))
+    done = run("buat", "3")
+    assert (done.returncode == 0) is allowed
+    assert len(world.started()) == int(allowed)
+    if not allowed:
+        assert "sisa uang uji tidak cukup" in done.stderr
+
+
+def test_a_version_that_goes_on_brings_what_it_cost_already(world: World, run: Run) -> None:
+    world.made(1, version(1, cost="8.00"))
+    world.made(2, version(1, "FAILED", cost="4.00", failure_code="SCENE_INVALID"))
+    # 12.00 is spent. A new version does not fit; the failed one may still cost 1.00 more.
+    assert run("buat", "3").returncode == 1
+    assert run("perbaiki", "1", "lebih terang").returncode == 1
+    assert world.started() == []
+    run("lanjut", "2")
+    assert world.started() == [["retry", "v1", "--as", "stock@kbt.test"]]
+
+
+def test_what_cannot_be_read_counts_as_a_reason_to_stop(world: World, run: Run) -> None:
+    world.made(1, version(1))
+    (world.folder / "p1").unlink()
+    done = run("buat", "2")
+    assert done.returncode == 1
+    assert "tidak bisa dibaca" in done.stderr
+    assert world.started() == []
+
+
+def test_one_video_at_a_time(world: World, run: Run) -> None:
+    world.made(1, version(1, "WRITING", cost="0.40", finished_at=None))
+    done = run("buat", "2")
+    assert done.returncode == 1
+    assert "masih ada video" in done.stderr
+    assert world.started() == []
+
+
+def test_two_revisions_and_no_more(world: World, run: Run) -> None:
+    world.made(1, version(2), version(1))
+    assert run("perbaiki", "1", "gelasnya lebih besar; $(touch /tmp/x)").returncode == 0
+    [call] = world.started()
+    assert call == [
+        "revise",
+        "v2",
+        "--text",
+        "gelasnya lebih besar; $(touch /tmp/x)",
+        "--as",
+        "stock@kbt.test",
+    ]
+    world.made(1, version(3), version(2), version(1))
+    done = run("perbaiki", "1", "lebih terang")
+    assert done.returncode == 1
+    assert "sudah diperbaiki dua kali" in done.stderr
+    assert len(world.started()) == 1
+
+
+def test_the_rehearsal_never_uses_the_paid_model(world: World, run: Run) -> None:
+    assert run("buat", "1", UJI_SIMULASI="1").returncode == 1
+    world.provider("scripted")
+    assert run("buat", "1").returncode == 1
+    assert world.started() == []
+    assert run("buat", "1", UJI_SIMULASI="1").returncode == 0
+    # A rehearsal is not one of the four videos of the test.
+    world.provider("anthropic")
+    assert run("buat", "1").returncode == 0
+
+
+def test_the_summary_adds_up_what_was_spent(world: World, run: Run) -> None:
+    world.made(1, version(2, cost="0.25", instruction="gelasnya lebih besar"), version(1, cost="1.50"))
+    world.made(4, version(1, "FAILED", cost="2.00", failure_code="SCENE_INVALID"))
+    done = run("hasil")
+    assert done.returncode == 0, done.stderr
+    assert "perbaikan: gelasnya lebih besar" in done.stdout
+    assert "FAILED (SCENE_INVALID)" in done.stdout
+    assert done.stdout.splitlines()[-1] == "Terpakai seluruhnya: US$3.75 dari US$15.00"
+
+
+@pytest.mark.parametrize("arguments", [(), ("buat",), ("buat", "5"), ("hapus", "1"), ("perbaiki", "1")])
+def test_an_incomplete_command_starts_nothing(world: World, run: Run, arguments: tuple[str, ...]) -> None:
+    world.made(1, version(1))
+    assert run(*arguments).returncode == 1
+    assert world.started() == []

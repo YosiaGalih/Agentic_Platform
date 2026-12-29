@@ -1,0 +1,123 @@
+# Uji mutu video dengan Claude asli
+
+- **Tujuan:** Anda menilai apakah video buatan Claude layak dipakai. Lanjut ke M2 bila minimal **tiga dari empat** layak
+  (`docs/phase-7/DESIGN.md` §17).
+- **Izin:** paling banyak US$15 (2026-12-29). Perkiraan ±US$11 [Menebak].
+- **Tempat:** komputer Anda sendiri. Kunci Anthropic tidak boleh lewat chat, dan sesi cloud tidak punya tempat aman untuknya.
+- **Waktu:** ±5-15 menit per video [Menebak]. Batas aplikasi US$8 per hari, jadi ujinya bisa perlu dua hari.
+
+Setiap kotak di bawah adalah satu perintah di terminal VS Code, di folder proyek, dengan Docker Desktop menyala. Bila sebuah
+perintah gagal, berhenti di situ dan salin pesan errornya ke percakapan.
+
+## A. Gratis dulu: pastikan aplikasinya jalan
+
+1. Ambil kode mesin videonya.
+
+   ```bash
+   git fetch origin claude/vibrant-wozniak-5rf6hg
+   ```
+
+   ```bash
+   git switch claude/vibrant-wozniak-5rf6hg
+   ```
+
+2. Bangun dan nyalakan. Pertama kali bisa lama karena membangun dari awal.
+
+   ```bash
+   make up
+   ```
+
+3. Buat satu video latihan. Tidak memakai uang; gambarnya pola tetap bertanda "SIMULASI".
+
+   ```bash
+   UJI_SIMULASI=1 scripts/uji-video.sh buat 3
+   ```
+
+   Buka alamat yang muncul di browser. Bila videonya bisa diputar, komputer Anda siap. **Bila tidak, jangan lanjut ke B.**
+
+## B. Kunci
+
+1. Di Claude Console, cabut kunci lama yang pernah ditempel di chat.
+2. Buat *workspace* baru khusus uji ini dan pasang batas belanja **US$15** di workspace itu. Ini penjaga terakhir bila aplikasi
+   salah hitung.
+3. Buat satu kunci di workspace itu, lalu masukkan lewat perintah ini. Ketikannya tidak terlihat; itu memang begitu.
+
+   ```bash
+   make anthropic-key
+   ```
+
+4. Nyalakan ulang dengan Claude asli. Mulai dari sini setiap video memakai uang. Jangan menjalankan agent lain selama uji.
+
+   ```bash
+   make up-anthropic
+   ```
+
+## C. Empat video
+
+| Nomor | Jenis | Isi | Bentuk |
+|---|---|---|---|
+| 1 | stock, tanpa teks | kopi panas di dekat jendela saat hujan | mendatar |
+| 2 | stock, tanpa teks | perjalanan pesanan toko kecil sampai ke rumah pembeli | mendatar |
+| 3 | promosi | es kopi susu gula aren | tegak |
+| 4 | promosi, banyak adegan | sehari di Kopi Buka Tutup | tegak |
+
+Naskahnya di `docs/phase-7/uji-mutu/naskah-1.txt` sampai `naskah-4.txt`. Boleh Anda ganti dengan naskah sendiri **sebelum**
+videonya dibuat, asal jenisnya tetap.
+
+Buat satu per satu, ganti angkanya:
+
+```bash
+scripts/uji-video.sh buat 3
+```
+
+Bila perlu perbaikan, paling banyak dua kali per naskah:
+
+```bash
+scripts/uji-video.sh perbaiki 3 "gelasnya lebih besar dan warnanya lebih hangat"
+```
+
+| Perlu | Perintah |
+|---|---|
+| alamat tonton baru (berlaku 5 menit) | `scripts/uji-video.sh lihat 3` |
+| meneruskan yang gagal; bagian yang sudah jadi tidak dibayar lagi | `scripts/uji-video.sh lanjut 3` |
+
+**Berhenti lebih awal bila dua naskah sudah jelas tidak layak setelah diperbaiki.** Tiga dari empat tidak mungkin tercapai lagi, jadi
+sisa uangnya tidak perlu dipakai.
+
+## D. Menilai
+
+Untuk setiap naskah jawab satu pertanyaan: *apakah versi terbaiknya akan saya unggah atau jual apa adanya?* Ya berarti layak.
+"Lumayan untuk AI" berarti tidak.
+
+Salin keluaran perintah ini ke percakapan, bersama ya/tidak untuk setiap nomor dan alasannya satu kalimat. Isinya tidak memuat
+kunci atau alamat video.
+
+```bash
+scripts/uji-video.sh hasil
+```
+
+## E. Setelah selesai
+
+```bash
+make up
+```
+
+```bash
+scripts/anthropic-key.sh --remove
+```
+
+Lalu cabut kunci uji di Claude Console. Tetap di branch ini sampai pull request-nya digabung: database lokal Anda sudah memakai
+susunan baru, dan kode `main` yang lama menolaknya.
+
+## Cara uangnya dijaga
+
+| Penjaga | Batas |
+|---|---|
+| Aplikasi, dicadangkan sebelum setiap panggilan ke Claude | US$5 per versi, US$8 per hari WIB |
+| `scripts/uji-video.sh`: versi baru hanya mulai bila yang terpakai ditambah US$5 tidak melewati US$15, dan satu per satu | US$15 seluruh uji |
+| Batas belanja workspace di Anthropic | US$15, di luar aplikasi |
+
+Karena aturan baris kedua, uji bisa berhenti saat baru terpakai sedikit di atas US$10. Itu disengaja.
+
+Naskah pembanding dengan model separuh harga (DESIGN §17) **tidak** termasuk di sini. Hasilnya tidak menentukan lulus, jadi
+diputuskan sesudah nilai empat video ini ada.
