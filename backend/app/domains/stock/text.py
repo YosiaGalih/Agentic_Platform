@@ -53,6 +53,15 @@ def reject_invisible(text: str, *, allowed: frozenset[str] = frozenset()) -> Non
     _check_characters(text, allowed=allowed)
 
 
+def without_invisible(text: str) -> str:
+    """The text without those characters, for what a model writes and people only read (video plans)."""
+    return "".join(
+        char
+        for char in _VARIATION_SELECTORS.sub("", text)
+        if char not in _BLANK_LETTERS and unicodedata.category(char) not in _INVISIBLE_CATEGORIES
+    )
+
+
 def _csv_cell(value: str, *, max_length: int, comma: bool) -> str:
     text = unicodedata.normalize("NFC", value)
     if text.lstrip(" ").startswith(_FORMULA_PREFIXES):

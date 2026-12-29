@@ -52,14 +52,17 @@ class Problem:
 def problems_of(error: ValidationError) -> list[Problem]:
     """A validation error as problems: the place and the rule, without the refused value."""
     found = []
-    for item in error.errors(include_url=False, include_input=False, include_context=False)[:MAX_PROBLEMS]:
+    for item in error.errors(include_url=False, include_input=False)[:MAX_PROBLEMS]:
         place = ""
         for part in item["loc"]:
             if isinstance(part, int):
                 place += f"[{part}]"
             elif part not in _TAGS:
                 place += f".{part}" if place else part
-        found.append(Problem("SHAPE_INVALID", place, item["msg"][:200]))
+        message = item["msg"]
+        if item["type"] == "union_tag_invalid":  # its message repeats the value
+            message = f"the kind is one of {item['ctx']['expected_tags']}"
+        found.append(Problem("SHAPE_INVALID", place[:200], message[:200]))
     return found
 
 
@@ -105,6 +108,23 @@ def _symbols_of(symbol: Symbol) -> set[str]:
         for shape, _ in _shapes(layer, place)
         if (used := _uses(shape)) is not None
     }
+
+
+def symbols_shown(scene: SceneData, symbols: Mapping[str, Symbol]) -> frozenset[str]:
+    """The symbols a scene draws, those inside other symbols included."""
+    pending = [
+        used
+        for layer, place, _ in _layers(scene.layers, "")
+        for shape, _ in _shapes(layer, place)
+        if (used := _uses(shape)) is not None
+    ]
+    shown: set[str] = set()
+    while pending:
+        name = pending.pop()
+        if name not in shown and name in symbols:
+            shown.add(name)
+            pending += _symbols_of(symbols[name])
+    return frozenset(shown)
 
 
 # ---------------------------------------------------------------- counting

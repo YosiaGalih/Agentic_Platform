@@ -21,6 +21,7 @@ import skia
 from app.media_sandbox.scene import lettering, placement
 from app.media_sandbox.scene.gradient import Colour, gradient
 from app.media_sandbox.scene.model import (
+    SIZES,
     Ellipse,
     EllipseGeometry,
     Follow,
@@ -47,11 +48,6 @@ from app.media_sandbox.scene.path import Command, parse_path
 from app.media_sandbox.scene.rules import document_problems
 from app.media_sandbox.scene.timeline import Shown, at, timeline
 
-SIZES: Final[Mapping[str, tuple[int, int]]] = {
-    "vertical": (1080, 1920),
-    "landscape": (1920, 1080),
-    "square": (1080, 1080),
-}
 SIMULATION_MARK: Final = "SIMULASI"
 
 _BLENDS: Final = {

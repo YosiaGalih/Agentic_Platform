@@ -1,14 +1,12 @@
 """Database-level defences of the video tables (docs/phase-7/DESIGN.md section 8), as the real roles.
 
-* Videos live in the stock unit only, and every table shows a unit nothing of another unit. * Each process
-writes only its own part: the API what a person asks for, the agent worker what the model wrote, the
-  media worker what was drawn. None of them removes anything.
+* Videos live in the stock unit only, and every table shows a unit nothing of another unit.
+* Each process writes only its own part: the API what a person asks for, the agent worker what the model
+  wrote, the media worker what was drawn. None of them removes anything.
 * A version moves along its machine and nowhere else, each move made by the process it belongs to; what a
-finished
-  version shows (its plan, its scenes, its file) never changes, for any role.
+  finished version shows (its plan, its scenes, its file) never changes, for any role.
 * One version runs per project. A model call is booked on exactly one of a run, an evaluation or a version,
-and the
-  agents' daily total counts no video.
+  and the agents' daily total counts no video.
 """
 
 from __future__ import annotations
@@ -17,7 +15,7 @@ import json
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -25,14 +23,13 @@ import asyncpg
 import pytest
 
 from tests.conftest import TestDatabase
+from tests.support.video import DAY, HASH, insert_project, insert_row, insert_version, version_state
 
-HASH = "d" * 64
 SCENE = json.dumps({"background": "ink", "layers": []})
 Denied = asyncpg.exceptions.InsufficientPrivilegeError
 CheckFailed = asyncpg.exceptions.CheckViolationError
 ForeignKeyFailed = asyncpg.exceptions.ForeignKeyViolationError
 Duplicate = asyncpg.exceptions.UniqueViolationError
-DAY = datetime(2026, 12, 29, tzinfo=UTC)
 
 TABLES = ("video_projects", "video_versions", "video_scenes", "video_steps", "video_stills")
 STATUSES = (
@@ -117,72 +114,6 @@ async def owner(admin_db: asyncpg.Connection) -> uuid.UUID:
     return user_id
 
 
-async def _insert(conn: asyncpg.Connection, table: str, values: dict[str, Any]) -> None:
-    columns = ", ".join(values)
-    marks = ", ".join(f"${n}" for n in range(1, len(values) + 1))
-    await conn.execute(f"INSERT INTO app.{table} ({columns}) VALUES ({marks})", *values.values())
-
-
-async def _project(conn: asyncpg.Connection, unit: uuid.UUID, owner: uuid.UUID, **values: Any) -> uuid.UUID:
-    project_id = uuid.uuid4()
-    row = {
-        "id": project_id,
-        "business_unit_id": unit,
-        "script": "Es kopi susu dituang pelan-pelan.",
-        "purpose": "SOCIAL",
-        "format": "vertical",
-        "status": "WORKING",
-        "created_by": owner,
-        "created_at": DAY,
-        "updated_at": DAY,
-    }
-    await _insert(conn, "video_projects", row | values)
-    return project_id
-
-
-def _state(status: str, owner: uuid.UUID) -> dict[str, Any]:
-    """What a version in ``status`` must also say."""
-    row: dict[str, Any] = {"status": status}
-    if status in {"READY", "FAILED", "CANCELLED"}:
-        row["finished_at"] = DAY
-    if status == "FAILED":
-        row |= {"resume_status": "WRITING", "failure_code": "SCENE_INVALID"}
-    if status == "CANCELLED":
-        row["cancelled_by"] = owner
-    if status == "READY":
-        row |= {
-            "storage_key": "videos/u/p/v/video.mp4",
-            "sha256": HASH,
-            "size_bytes": 1000,
-            "duration_seconds": Decimal("5.0"),
-        }
-    return row
-
-
-async def _version(
-    conn: asyncpg.Connection,
-    unit: uuid.UUID,
-    project_id: uuid.UUID,
-    owner: uuid.UUID,
-    status: str = "QUEUED",
-    **values: Any,
-) -> uuid.UUID:
-    version_id = uuid.uuid4()
-    row = {
-        "id": version_id,
-        "business_unit_id": unit,
-        "project_id": project_id,
-        "number": 1,
-        "requested_by": owner,
-        "idempotency_key": f"video-{version_id}",
-        "request_fingerprint": HASH,
-        "created_at": DAY,
-        "updated_at": DAY,
-    }
-    await _insert(conn, "video_versions", row | _state(status, owner) | values)
-    return version_id
-
-
 async def _scene(
     conn: asyncpg.Connection, unit: uuid.UUID, version_id: uuid.UUID, position: int = 1, **values: Any
 ) -> uuid.UUID:
@@ -198,7 +129,7 @@ async def _scene(
         "created_at": DAY,
         "updated_at": DAY,
     }
-    await _insert(conn, "video_scenes", row | values)
+    await insert_row(conn, "video_scenes", row | values)
     return scene_id
 
 
@@ -216,14 +147,14 @@ async def _step(
         "created_at": DAY,
         "updated_at": DAY,
     }
-    await _insert(conn, "video_steps", row | values)
+    await insert_row(conn, "video_steps", row | values)
     return step_id
 
 
 async def _stills(
     conn: asyncpg.Connection, unit: uuid.UUID, version_id: uuid.UUID, image: bytes = b"\xff\xd8jpeg"
 ) -> None:
-    await _insert(
+    await insert_row(
         conn,
         "video_stills",
         {
@@ -251,8 +182,8 @@ async def _undone(conn: asyncpg.Connection) -> AsyncIterator[None]:
 @pytest.fixture
 async def video(admin_db: asyncpg.Connection, unit: uuid.UUID, owner: uuid.UUID) -> dict[str, uuid.UUID]:
     """A version whose scenes are being written, with a row in every table."""
-    project_id = await _project(admin_db, unit, owner)
-    version_id = await _version(admin_db, unit, project_id, owner, "WRITING")
+    project_id = await insert_project(admin_db, unit, owner)
+    version_id = await insert_version(admin_db, unit, project_id, owner, "WRITING")
     rows = {
         "project": project_id,
         "version": version_id,
@@ -270,8 +201,8 @@ async def test_videos_live_in_the_stock_unit_only(
 ) -> None:
     for role in ("api", "superuser"):
         with pytest.raises(CheckFailed):
-            await _project(roles[role], business_units[code], owner)
-    await _project(roles["api"], business_units["STOCK_VIDEO"], owner)
+            await insert_project(roles[role], business_units[code], owner)
+    await insert_project(roles["api"], business_units["STOCK_VIDEO"], owner)
 
 
 async def test_another_unit_sees_and_writes_nothing(
@@ -292,7 +223,7 @@ async def test_another_unit_sees_and_writes_nothing(
                 assert await outside.fetchval(count) == 0, (url, table)
     async with _connected(test_database.app_url, business_units["KOPI_RETAIL"]) as outside:
         with pytest.raises(Denied):
-            await _project(outside, unit, owner)
+            await insert_project(outside, unit, owner)
         assert await outside.execute("UPDATE app.video_projects SET status = 'REVIEW'") == "UPDATE 0"
     async with _connected(test_database.media_url, business_units["KOPI_RETAIL"]) as outside:
         with pytest.raises(Denied):
@@ -370,7 +301,7 @@ async def test_each_process_queues_its_own_steps(
     role: str,
     kinds: set[str],
 ) -> None:
-    version_id = await _version(admin_db, unit, await _project(admin_db, unit, owner), owner)
+    version_id = await insert_version(admin_db, unit, await insert_project(admin_db, unit, owner), owner)
     for kind in ("PLAN", "REVISE", "SYMBOLS", "SCENE", "REVIEW"):
         position = 1 if kind == "SCENE" else None
         async with _undone(roles[role]):
@@ -393,26 +324,26 @@ async def test_the_api_starts_a_version_and_claims_nothing_about_it(
     roles: dict[str, asyncpg.Connection], unit: uuid.UUID, owner: uuid.UUID
 ) -> None:
     api = roles["api"]
-    project_id = await _project(api, unit, owner)
+    project_id = await insert_project(api, unit, owner)
     with pytest.raises(Denied):
-        await _project(api, unit, owner, status="REVIEW")
+        await insert_project(api, unit, owner, status="REVIEW")
     for forged in (
         {"status": "PLANNING"},
-        _state("READY", owner),
+        version_state("READY", owner),
         {"plan": {"title": "x"}},
         {"provider": "claude"},
         {"review_positions": [1]},
     ):
         with pytest.raises(Denied):
-            await _version(api, unit, project_id, owner, **forged)
-    await _version(api, unit, project_id, owner)
+            await insert_version(api, unit, project_id, owner, **forged)
+    await insert_version(api, unit, project_id, owner)
 
 
 async def test_the_agent_worker_queues_drawings_and_no_other_media_job(
     roles: dict[str, asyncpg.Connection], unit: uuid.UUID, video: dict[str, uuid.UUID]
 ) -> None:
     async def queue(kind: str) -> None:
-        await _insert(
+        await insert_row(
             roles["agent"],
             "media_jobs",
             {
@@ -457,10 +388,10 @@ async def test_a_version_moves_along_its_machine(
     new state needs is there already."""
     conn, made = roles[role], set()
     for old in STATUSES:
-        project_id = await _project(admin_db, unit, owner)
-        drawn = {key: value for key, value in _state("READY", owner).items() if key != "status"}
+        project_id = await insert_project(admin_db, unit, owner)
+        drawn = {key: value for key, value in version_state("READY", owner).items() if key != "status"}
         extra = drawn | {"finished_at": None} if old == "DRAWING" else {}
-        version_id = await _version(admin_db, unit, project_id, owner, old, **extra)
+        version_id = await insert_version(admin_db, unit, project_id, owner, old, **extra)
         for new in STATUSES:
             if new == old:
                 continue
@@ -492,8 +423,8 @@ async def test_a_version_moves_along_its_machine(
 async def test_a_failed_version_resumes_where_it_stopped(
     roles: dict[str, asyncpg.Connection], admin_db: asyncpg.Connection, unit: uuid.UUID, owner: uuid.UUID
 ) -> None:
-    project_id = await _project(admin_db, unit, owner)
-    version_id = await _version(admin_db, unit, project_id, owner, "DRAWING")
+    project_id = await insert_project(admin_db, unit, owner)
+    version_id = await insert_version(admin_db, unit, project_id, owner, "DRAWING")
     fail = "UPDATE app.video_versions SET status = 'FAILED', failure_code = 'X_FAILED', finished_at = now(), "
     with pytest.raises(Denied):
         await roles["media"].execute(fail + "resume_status = 'STILLS' WHERE id = $1", version_id)
@@ -510,30 +441,30 @@ async def test_a_failed_version_resumes_where_it_stopped(
 async def test_one_version_runs_per_project(
     admin_db: asyncpg.Connection, unit: uuid.UUID, owner: uuid.UUID
 ) -> None:
-    project_id = await _project(admin_db, unit, owner)
-    await _version(admin_db, unit, project_id, owner, "FAILED")
-    await _version(admin_db, unit, project_id, owner, "DRAWING", number=2)
+    project_id = await insert_project(admin_db, unit, owner)
+    await insert_version(admin_db, unit, project_id, owner, "FAILED")
+    await insert_version(admin_db, unit, project_id, owner, "DRAWING", number=2)
     with pytest.raises(Duplicate):
-        await _version(admin_db, unit, project_id, owner, "QUEUED", number=3)
+        await insert_version(admin_db, unit, project_id, owner, "QUEUED", number=3)
     with pytest.raises(Duplicate):
-        await _version(admin_db, unit, project_id, owner, "CANCELLED", number=2)
-    await _version(admin_db, unit, await _project(admin_db, unit, owner), owner, "QUEUED")
+        await insert_version(admin_db, unit, project_id, owner, "CANCELLED", number=2)
+    await insert_version(admin_db, unit, await insert_project(admin_db, unit, owner), owner, "QUEUED")
 
 
 async def test_a_revision_starts_from_a_version_of_its_own_project(
     admin_db: asyncpg.Connection, unit: uuid.UUID, owner: uuid.UUID
 ) -> None:
-    project_id = await _project(admin_db, unit, owner)
-    base = await _version(admin_db, unit, project_id, owner, "READY")
-    other = await _version(admin_db, unit, await _project(admin_db, unit, owner), owner, "READY")
+    project_id = await insert_project(admin_db, unit, owner)
+    base = await insert_version(admin_db, unit, project_id, owner, "READY")
+    other = await insert_version(admin_db, unit, await insert_project(admin_db, unit, owner), owner, "READY")
     words: dict[str, Any] = {"instruction": "Gelasnya lebih besar"}
     with pytest.raises(ForeignKeyFailed):
-        await _version(admin_db, unit, project_id, owner, number=2, base_version_id=other, **words)
+        await insert_version(admin_db, unit, project_id, owner, number=2, base_version_id=other, **words)
     with pytest.raises(CheckFailed):  # the two go together
-        await _version(admin_db, unit, project_id, owner, number=2, base_version_id=base)
+        await insert_version(admin_db, unit, project_id, owner, number=2, base_version_id=base)
     with pytest.raises(CheckFailed):
-        await _version(admin_db, unit, project_id, owner, number=2, **words)
-    await _version(admin_db, unit, project_id, owner, number=2, base_version_id=base, **words)
+        await insert_version(admin_db, unit, project_id, owner, number=2, **words)
+    await insert_version(admin_db, unit, project_id, owner, number=2, base_version_id=base, **words)
 
 
 # ------------------------------------------------------------------ what is finished stays
@@ -545,7 +476,9 @@ async def test_the_scenes_of_a_finished_version_never_change(
     owner: uuid.UUID,
     status: str,
 ) -> None:
-    version_id = await _version(admin_db, unit, await _project(admin_db, unit, owner), owner, status)
+    version_id = await insert_version(
+        admin_db, unit, await insert_project(admin_db, unit, owner), owner, status
+    )
     scene_id = await _scene(admin_db, unit, version_id, data=SCENE, data_sha256=HASH)
     for role in ("agent", "superuser"):
         with pytest.raises(Denied):
@@ -565,7 +498,9 @@ async def test_scenes_are_planned_once_and_written_while_the_version_is_written(
     roles: dict[str, asyncpg.Connection], admin_db: asyncpg.Connection, unit: uuid.UUID, owner: uuid.UUID
 ) -> None:
     agent = roles["agent"]
-    version_id = await _version(admin_db, unit, await _project(admin_db, unit, owner), owner, "PLANNING")
+    version_id = await insert_version(
+        admin_db, unit, await insert_project(admin_db, unit, owner), owner, "PLANNING"
+    )
     scene_id = await _scene(agent, unit, version_id)
     write = "UPDATE app.video_scenes SET data = $2, data_sha256 = $3 WHERE id = $1"
     with pytest.raises(Denied):
@@ -590,7 +525,9 @@ async def test_a_finished_version_never_changes(
     owner: uuid.UUID,
     status: str,
 ) -> None:
-    version_id = await _version(admin_db, unit, await _project(admin_db, unit, owner), owner, status)
+    version_id = await insert_version(
+        admin_db, unit, await insert_project(admin_db, unit, owner), owner, status
+    )
     for role, change in (
         ("agent", 'plan = \'{"title": "lain"}\''),
         ("media", "storage_key = 'videos/lain.mp4'"),
@@ -617,8 +554,8 @@ async def test_a_plan_is_settled_before_the_scenes_are_written(
 async def test_a_version_is_rewritten_once(
     roles: dict[str, asyncpg.Connection], admin_db: asyncpg.Connection, unit: uuid.UUID, owner: uuid.UUID
 ) -> None:
-    version_id = await _version(
-        admin_db, unit, await _project(admin_db, unit, owner), owner, "REVIEWING", round=1
+    version_id = await insert_version(
+        admin_db, unit, await insert_project(admin_db, unit, owner), owner, "REVIEWING", round=1
     )
     agent = roles["agent"]
     with pytest.raises(Denied):
@@ -699,7 +636,7 @@ async def _ledger(
     cost: str | None = "0.10",
     at: datetime = DAY,
 ) -> None:
-    await _insert(
+    await insert_row(
         conn,
         "model_usage_ledger",
         {
@@ -728,7 +665,7 @@ async def test_a_video_call_is_booked_on_its_version_alone(
     video: dict[str, uuid.UUID],
 ) -> None:
     eval_id = uuid.uuid4()
-    await _insert(
+    await insert_row(
         admin_db,
         "agent_eval_runs",
         {
@@ -762,21 +699,25 @@ async def test_the_totals_keep_videos_and_agents_apart(
     owner: uuid.UUID,
     video: dict[str, uuid.UUID],
 ) -> None:
-    other = await _version(admin_db, unit, await _project(admin_db, unit, owner), owner, "READY")
+    other = await insert_version(admin_db, unit, await insert_project(admin_db, unit, owner), owner, "READY")
     await _ledger(admin_db, unit, owner, video_version_id=video["version"], cost="0.40")
     await _ledger(
         admin_db, unit, owner, video_version_id=video["version"], cost=None
     )  # reserved: counts in full
     await _ledger(admin_db, unit, owner, video_version_id=other, cost="0.25", at=DAY + timedelta(days=1))
+
+    async def usage(conn: asyncpg.Connection, call: str, *values: Any) -> tuple[Any, ...]:
+        return tuple(await conn.fetchrow(f"SELECT spent, held FROM app.{call}", *values))
+
     day = (DAY, DAY + timedelta(days=1))
     for role in ("api", "agent"):
         conn = roles[role]
         assert await conn.fetchval("SELECT app.model_usage_total($1, $2)", *day) == 0
         assert await conn.fetchval("SELECT app.eval_usage_total($1, $2)", *day) == 0
-        assert await conn.fetchval("SELECT app.video_usage_total($1, $2)", *day) == Decimal("1.40")
-        assert await conn.fetchval("SELECT app.video_version_usage($1)", video["version"]) == Decimal("1.40")
-        assert await conn.fetchval("SELECT app.video_version_usage($1)", other) == Decimal("0.25")
+        assert await usage(conn, "video_usage_total($1, $2)", *day) == (Decimal("0.40"), Decimal(1))
+        assert await usage(conn, "video_version_usage($1)", video["version"]) == (Decimal("0.40"), Decimal(1))
+        assert await usage(conn, "video_version_usage($1)", other) == (Decimal("0.25"), 0)
     media = roles["media"]
-    assert await media.fetchval("SELECT app.video_version_usage($1)", other) == Decimal("0.25")
+    assert await usage(media, "video_version_usage($1)", other) == (Decimal("0.25"), 0)
     with pytest.raises(Denied):
-        await media.fetchval("SELECT app.video_usage_total($1, $2)", *day)
+        await usage(media, "video_usage_total($1, $2)", *day)

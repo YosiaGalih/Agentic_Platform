@@ -804,7 +804,10 @@ async def test_agent_worker_drafts_only_into_projects_open_to_drafts(
         "SELECT * FROM app.assets",
         "UPDATE app.creative_briefs SET status = 'APPROVED'",
         "UPDATE app.storyboards SET spec = '{}'::jsonb",
-        "INSERT INTO app.media_jobs (id) VALUES (gen_random_uuid())",
+        # It may queue drawings since Phase 7 (test_video_db_security.py) and do nothing else with it.
+        "SELECT * FROM app.media_jobs",
+        "UPDATE app.media_jobs SET status = 'DONE'",
+        "DELETE FROM app.media_jobs",
         "SELECT * FROM app.delivery_links",
         "INSERT INTO app.review_decisions (id) VALUES (gen_random_uuid())",
         "SELECT * FROM app.project_reopenings",

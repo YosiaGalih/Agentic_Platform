@@ -34,9 +34,9 @@ from app.media_sandbox.protocol import (
 )
 from app.media_sandbox.render import X264
 from app.media_sandbox.scene import RENDERER, lettering
-from app.media_sandbox.scene.draw import SIZES, Painter, Picture
+from app.media_sandbox.scene.draw import Painter, Picture
 from app.media_sandbox.scene.measure import Measured, measure
-from app.media_sandbox.scene.model import SceneDocument, Text
+from app.media_sandbox.scene.model import SIZES, SceneDocument, Text
 from app.media_sandbox.scene.timeline import FRAMES_PER_SECOND, STILLS_PER_SCENE
 
 SHEET_SIDE: Final = 2000  # pixels

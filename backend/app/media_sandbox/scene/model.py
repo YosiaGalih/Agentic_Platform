@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 from itertools import pairwise
 from typing import Annotated, Any, Final, Literal, NamedTuple, Self
 
@@ -28,6 +29,11 @@ from pydantic import (
 
 from app.media_sandbox.scene.path import parse_path, same_commands
 
+SIZES: Final[Mapping[str, tuple[int, int]]] = {
+    "vertical": (1080, 1920),
+    "landscape": (1920, 1080),
+    "square": (1080, 1080),
+}
 MAX_SCENES: Final = 12
 MIN_SCENE_SECONDS: Final = 2.0
 MAX_SCENE_SECONDS: Final = 12.0

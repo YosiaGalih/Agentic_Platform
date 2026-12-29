@@ -29,7 +29,8 @@ class LedgerStatus:
 
 class BudgetExceeded(Exception):
     def __init__(self, scope: str) -> None:
-        self.scope = scope  # "daily", "run" or "automation"; for an evaluation "eval" or "eval_daily"
+        # "daily", "run" or "automation"; "eval" or "eval_daily"; "video" or "video_daily"
+        self.scope = scope
         super().__init__(scope)
 
 
@@ -155,10 +156,9 @@ async def reserve(
         spent = await automation_day_spend(session, key, now=now, offset_minutes=offset_minutes)
         if spent + amount > cap:
             raise BudgetExceeded("automation")
-    return await _book(
+    return await book(
         session,
         run_id=run_id,
-        eval_run_id=None,
         business_unit_id=business_unit_id,
         agent_key=agent_key,
         requested_by=requested_by,
@@ -205,9 +205,8 @@ async def reserve_eval(
             raise BudgetExceeded("eval")
         if await eval_day_spend(session, now=now, offset_minutes=offset_minutes) + amount > daily_cap:
             raise BudgetExceeded("eval_daily")
-    return await _book(
+    return await book(
         session,
-        run_id=None,
         eval_run_id=eval_run_id,
         business_unit_id=business_unit_id,
         agent_key=agent_key,
@@ -219,11 +218,12 @@ async def reserve_eval(
     )
 
 
-async def _book(
+async def book(
     session: AsyncSession,
     *,
-    run_id: uuid.UUID | None,
-    eval_run_id: uuid.UUID | None,
+    run_id: uuid.UUID | None = None,
+    eval_run_id: uuid.UUID | None = None,
+    video_version_id: uuid.UUID | None = None,
     business_unit_id: uuid.UUID,
     agent_key: str,
     requested_by: uuid.UUID,
@@ -232,19 +232,22 @@ async def _book(
     amount: Decimal,
     now: datetime,
 ) -> Reservation:
+    """Write a reservation for one run, evaluation or video version. The caller holds the lock and has checked
+    the limits."""
     ledger_id = uuid.uuid4()
     await session.execute(
         text(
-            "INSERT INTO app.model_usage_ledger (id, business_unit_id, run_id, eval_run_id, agent_key, "
-            "requested_by, model_alias, model_id, status, reserved_usd, created_at) "
-            "VALUES (:id, :unit, :run_id, :eval_run_id, :agent_key, :requested_by, :alias, :model_id, "
-            "'RESERVED', :amount, :now)"
+            "INSERT INTO app.model_usage_ledger (id, business_unit_id, run_id, eval_run_id, "
+            "video_version_id, agent_key, requested_by, model_alias, model_id, status, reserved_usd, "
+            "created_at) VALUES (:id, :unit, :run_id, :eval_run_id, :video_version_id, :agent_key, "
+            ":requested_by, :alias, :model_id, 'RESERVED', :amount, :now)"
         ),
         {
             "id": ledger_id,
             "unit": business_unit_id,
             "run_id": run_id,
             "eval_run_id": eval_run_id,
+            "video_version_id": video_version_id,
             "agent_key": agent_key,
             "requested_by": requested_by,
             "alias": model_alias,

@@ -17,7 +17,8 @@ The canonical JSON of a scene and of the symbols is ``text``, not ``jsonb``: a s
 copied byte for byte and keeps its fingerprint, which ``jsonb`` (key order, number format) would not promise.
 
 ``app.model_usage_total`` (the agents' daily budget) leaves videos out; they have a budget of their own
-(``app.video_usage_total``), as evaluations do. Both functions show one number, never another unit's rows.
+(``app.video_usage_total``), as evaluations do. The functions of videos tell what was spent from what is held for
+calls still running, and show sums only, never another unit's rows.
 
 Rollback plan: ``downgrade`` removes every object created here and gives ``model_usage_ledger``, ``media_jobs`` and
 ``notifications`` their earlier shape back, which deletes the ledger rows of videos and the jobs and notifications of
@@ -316,11 +317,12 @@ def _extend_the_usage_ledger() -> None:
     ):
         op.execute(
             f"""
-            CREATE FUNCTION app.{name}({parameters}) RETURNS numeric
+            CREATE FUNCTION app.{name}({parameters}) RETURNS TABLE (spent numeric, held numeric)
                 LANGUAGE sql STABLE SECURITY DEFINER
                 SET search_path = pg_catalog, pg_temp
             AS $$
-                SELECT COALESCE(SUM(CASE WHEN status = 'RESERVED' THEN reserved_usd ELSE cost_usd END), 0)::numeric
+                SELECT COALESCE(SUM(cost_usd) FILTER (WHERE status <> 'RESERVED'), 0)::numeric,
+                       COALESCE(SUM(reserved_usd) FILTER (WHERE status = 'RESERVED'), 0)::numeric
                 FROM app.model_usage_ledger
                 WHERE {condition}
             $$
