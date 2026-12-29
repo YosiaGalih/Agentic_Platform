@@ -215,6 +215,30 @@ async def test_a_revision_starts_from_a_finished_version_of_the_same_video(desk:
     assert refused.value.code == "VERSION_NOT_READY"
 
 
+@pytest.mark.parametrize(("stage", "allowed"), [("DRAWING", True), ("STILLS", True), ("WRITING", False)])
+async def test_a_version_that_only_failed_to_be_drawn_can_be_revised(
+    desk: VideoDesk, stage: str, allowed: bool
+) -> None:
+    """Its scenes are written and paid for; drawing the same data again may fail again."""
+    made = await desk.create()
+    await desk.work()
+    await desk.admin.execute(
+        "ALTER TABLE app.video_versions DISABLE TRIGGER USER;"
+        "UPDATE app.video_versions SET status = 'FAILED', failure_code = 'DRAWING_TOO_HEAVY', "
+        f"resume_status = '{stage}', finished_at = now();"
+        "ALTER TABLE app.video_versions ENABLE TRIGGER USER"
+    )
+    if not allowed:
+        with pytest.raises(Conflict) as refused:
+            await desk.revise(made.project_id, made.version_id, "Hapus adegan 1")
+        assert refused.value.code == "VERSION_NOT_READY"
+        return
+    revised = await desk.revise(made.project_id, made.version_id, "Hapus adegan 1")
+    await desk.finish(revised.version_id)
+    [version, _] = (await desk.show(made.project_id)).versions
+    assert (version.status, len(version.scenes)) == ("READY", 2)
+
+
 async def test_a_person_starts_ten_versions_an_hour(desk: VideoDesk, harness: Harness) -> None:
     for _ in range(10):
         await desk.create()

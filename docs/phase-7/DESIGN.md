@@ -482,8 +482,8 @@ adegannya tetap ada, jadi video bisa digambar ulang tanpa biaya AI. Versi final,
 1. **M1 — Mesin:** data adegan, program gambar, sutradara (Claude dan simulasi), langkah di worker, batas biaya; dipakai
    lewat perintah terminal dan tes, belum ada layar.
    **Titik keputusan:** sesudah M1, empat naskah (dua stock, dua promosi) dibuat dengan model yang dipakai aplikasi, masing-masing
-   boleh diperbaiki paling banyak dua kali. Perkiraan ±US$11, batas keras US$15 untuk seluruh uji, dengan kunci baru dan izin
-   terpisah dari Anda. Anda yang menilai. Lanjut ke M2 bila minimal tiga dari empat layak dipakai. Dua naskah juga dicoba
+   boleh diperbaiki paling banyak dua kali. Perkiraan ±US$11, batas keras US$15 untuk seluruh uji (setelannya di runbook
+   §5), dengan kunci baru dan izin terpisah dari Anda. Anda yang menilai. Lanjut ke M2 bila minimal tiga dari empat layak dipakai. Dua naskah juga dicoba
    sekali dengan model yang separuh harga, di dalam batas yang sama; hasilnya hanya untuk memilih model, tidak menentukan
    lulus. Bila tidak lulus, berhenti di sini dan pilih lagi: perbaiki prompt, atau tambah mesin realistis. Dengan urutan ini
    yang hilang paling banyak satu milestone.
@@ -546,6 +546,10 @@ Yang tidak disebut di sini dibangun seperti tertulis. ADR-026, ADR-027, dan adde
 - Simbol boleh berisi simbol lain sampai tiga tingkat; desain tidak menyebut angkanya.
 - Teks di dalam simbol (papan nama, label gelas) tidak dinilai letak, ukuran, dan kontrasnya, karena memang kecil. Kelonggaran
   12 piksel di sekeliling bidang aman, karena kamera yang bergerak pelan menggeser teks beberapa piksel.
+- Saat memeriksa cuplikan, satu gambar yang melewati 2,4 detik waktu prosesor tidak diselesaikan. Adegannya dilaporkan terlalu
+  berat dan ditulis ulang di putaran perbaikan. Tanpa itu, satu adegan bisa menghabiskan waktu semua adegan.
+- Buram dibatasi selebar gambar setelah dikalikan skala, dan lapisan kosong ikut dihitung sebagai bentuk, supaya memori dan
+  waktu tetap terbatas.
 - Gradasi dihitung program kita sendiri supaya numpy tidak masuk sandbox. Warnanya bisa berbeda 2 dari 255 dari cara pustaka.
 - Kecepatan yang terukur di lingkungan pembangunan, dua proses: 27,6 detik video tegak dalam 116 detik.
 
@@ -553,7 +557,12 @@ Yang tidak disebut di sini dibangun seperti tertulis. ADR-026, ADR-027, dan adde
 - `POST …/versions` yang tidak dimengerti gagal sebagai `REVISION_INVALID`, bukan `PLAN_INVALID`, karena yang harus ditulis ulang
   adalah perbaikannya.
 - Bila satu bagian gagal, adegan yang sedang ditulis diselesaikan dan disimpan dulu, karena sudah dibayar. Akibatnya kegagalan
-  bisa baru terlihat sampai ±10 menit kemudian.
+  bisa baru terlihat sampai ±20 menit kemudian.
+- Satu jawaban boleh berjalan 20 menit (`VIDEO_REQUEST_TIMEOUT_SECONDS`), dengan jeda antarpotongan paling lama 10 menit.
+  Jawaban yang melewati 20 menit dibayar penuh dan tidak diulang sendiri.
+- Perbaikan otomatis mengirim kembali jawaban yang ditolak bersama alasannya (sampai 64 KB), supaya model memperbaiki, bukan
+  menggambar ulang dari nol. Jawaban yang terpotong tidak dikirim kembali.
+- Versi yang gagal di tahap menggambar bisa diperbaiki dengan kalimat, bukan hanya diulang, karena adegannya sudah dibayar.
 - Pemeriksaan AI dan penulisan ulangnya tidak pernah menghentikan versi, apa pun sebabnya. Videonya mengatakan bila ia belum
   diperiksa.
 - Video yang gelap atau diam seluruhnya tetap `READY`; ukurannya tersimpan di laporan QA dan orang yang menilai.
@@ -565,6 +574,8 @@ Yang tidak disebut di sini dibangun seperti tertulis. ADR-026, ADR-027, dan adde
 - Data adegan disimpan sebagai teks JSON kanonik, bukan `jsonb`, supaya salinannya sama sampai ke byte.
 - Status per adegan dan biaya per versi tidak disimpan, melainkan dihitung dari langkah dan ledger, jadi tidak bisa berbeda.
 - Mesin (simulasi atau asli) dikunci per versi oleh database.
+- API tidak bisa menulis atau mengubah catatan biaya video; hanya worker agent (kebijakan database di `0009`).
+- Batas keluaran pemeriksaan dan pembacaan perbaikan 16.000 token, karena proses berpikir model ikut dihitung.
 - Angka video belum tampil di halaman biaya agent; sampai M2 hanya lewat `show` di terminal.
 - `VIDEO_MODEL` di `.env` memilih model lain untuk video (dipakai uji mutu §17).
 

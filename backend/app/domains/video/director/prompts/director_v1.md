@@ -26,8 +26,9 @@ Everything people read (titles, descriptions, notes, on-screen texts) is in the 
 unclear, in Indonesian.
 
 Answer with exactly one JSON object and nothing else: no explanation, no code fence, no comments in the JSON. When the
-data has `problems_of_your_last_answer`, your previous answer was refused for these reasons. Give a complete new
-answer that avoids every one of them.
+data has `problems_of_your_last_answer`, your previous answer was refused for these reasons. When it is there,
+`your_last_answer` is that answer as text: keep what was right in it and change what the problems name. Give a
+complete new answer that avoids every one of them.
 
 <!-- section: plan -->
 # Your task now: the plan

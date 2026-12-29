@@ -89,6 +89,15 @@ def test_repeats_particles_and_symbols_multiply_the_drawn_shapes() -> None:
     assert problems(scene(layer(*exact, rect())), symbols) == [("TOO_MANY_DRAWN", "layers")]
 
 
+def test_a_layer_that_draws_nothing_still_counts() -> None:
+    """Going through it takes as long: symbols full of empty layers would otherwise be without a limit."""
+    empty = {"layers": [layer(name=f"n{i}") for i in range(10)]}
+    crowd = {"type": "repeat", "of": use("empty"), "count": 200, "layout": "row", "step": [1, 0]}
+    symbols = {"empty": empty}
+    assert rules.drawn_shapes(load_scene(scene(layer(crowd))), load_symbols(symbols).symbols) == 2000
+    assert problems(scene(layer(*[crowd] * 3)), symbols) == [("TOO_MANY_DRAWN", "layers")]
+
+
 def test_the_counts_are_exact() -> None:
     small = {"type": "rect", "w": 1, "h": 1, "fill": "ink"}
     assert problems(scene(layer(*[small] * 400))) == []
@@ -178,3 +187,13 @@ def test_a_validation_error_becomes_a_short_list_without_the_data() -> None:
     assert len(found) == rules.MAX_PROBLEMS
     assert not any("SECRET" in problem.detail for problem in found)
     assert SceneData.model_validate(load_scene(scene())) == load_scene(scene())
+
+
+def test_a_mistake_inside_a_list_is_not_also_a_list_that_is_too_short() -> None:
+    raw = {**scene(), "layers": [layer(rect(fill="#fff"))]}
+    with pytest.raises(ValidationError) as caught:
+        load_scene(raw)
+    assert {problem.where for problem in rules.problems_of(caught.value)} == {"layers[0].shapes[0].fill"}
+    with pytest.raises(ValidationError) as caught:
+        load_scene({**scene(), "layers": []})
+    assert [problem.where for problem in rules.problems_of(caught.value)] == ["layers"]

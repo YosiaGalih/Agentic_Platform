@@ -37,7 +37,8 @@ Jawabannya satu baris JSON berisi nomor `project` dan `version`. Untuk melihat k
 docker compose exec -T api python -m app.cli video show NOMOR_PROJECT --as stock@kbt.test
 ```
 
-Perbaikan dimulai dari versi yang sudah siap. `--scene` boleh dikosongkan bila kalimatnya sudah menyebut adegannya:
+Perbaikan dimulai dari versi yang sudah siap, atau versi yang semua adegannya sudah ditulis tetapi gagal digambar. `--scene`
+boleh dikosongkan bila kalimatnya sudah menyebut adegannya:
 
 ```bash
 docker compose exec -T api python -m app.cli video revise NOMOR_VERSION --as stock@kbt.test --text "gelasnya lebih besar" --scene 3
@@ -81,13 +82,13 @@ Kode ada di `error_code` hasil `show`, dan di audit `stock.video.failed`.
 | `SCENE_INVALID` | dua kali satu bagian tidak lolos pemeriksaan | `retry`; hanya bagian itu yang diulang |
 | `MODEL_REFUSED` | model menolak isinya | ubah naskah |
 | `MODEL_ERROR` | penyedia menolak permintaan | cek log worker; biasanya kunci atau konfigurasi |
-| `MODEL_UNAVAILABLE` | penyedia tidak bisa dihubungi, sudah diulang | tunggu, `retry` |
+| `MODEL_UNAVAILABLE` | penyedia tidak bisa dihubungi, sudah diulang; atau satu jawaban melewati batas waktu (`answer_timeout` di log, tidak diulang sendiri karena dibayar penuh) | tunggu, `retry` |
 | `VIDEO_BUDGET_EXCEEDED` | batas satu versi tercapai | naskah lebih pendek, atau naikkan batas (§5) |
 | `VIDEO_DAILY_BUDGET_EXCEEDED` | batas hari ini tercapai | `retry` besok |
 | `REQUESTER_NOT_AUTHORIZED` | peminta kehilangan izin | orang lain membuat video baru |
 | `ENGINE_CHANGED` | mesin AI diganti di tengah jalan (simulasi ke asli atau sebaliknya) | buat video baru |
-| `DRAWING_TOO_HEAVY` | tidak selesai dalam batas waktu atau memori | `retry` (tanpa biaya AI), lalu video baru yang lebih sederhana |
-| `DRAWING_FAILED` | gambar gagal atau tidak lolos pemeriksaan | lihat `detail` di audit; `retry` tanpa biaya AI |
+| `DRAWING_TOO_HEAVY` | tidak selesai dalam batas waktu atau memori | `retry` (tanpa biaya AI); bila tetap gagal, `revise` dengan permintaan menyederhanakan adegannya |
+| `DRAWING_FAILED` | gambar gagal atau tidak lolos pemeriksaan | lihat `detail` di audit; `retry` tanpa biaya AI, lalu `revise` |
 | `DRAWING_UNAVAILABLE` | sandbox, clamd, storage, atau ruang spool tidak tersedia | `MEDIA_OPERATIONS.md` §4, lalu `retry` |
 | `WORKER_ERROR` | kesalahan aplikasi, atau worker mati tiga kali di langkah yang sama | cek log worker, lalu `retry` |
 
@@ -106,6 +107,7 @@ kemungkinan disusupi (`INCIDENT_RESPONSE.md`).
 | `VIDEO_VERSION_BUDGET_USD` | 5.00 | batas satu versi |
 | `VIDEO_DAILY_BUDGET_USD` | 8.00 | batas semua video satu hari WIB, terpisah dari agent dan evaluasi |
 | `VIDEO_MODEL` | kosong | kosong berarti model yang sama dengan agent. Model yang tidak ada di tabel harga dihitung dengan harga tertinggi |
+| `VIDEO_REQUEST_TIMEOUT_SECONDS` | 1200 | batas waktu satu jawaban, 60-1800 detik; hanya dipakai worker |
 
 **Api dan worker harus memakai nilai yang sama.** Setelah mengubahnya, jalankan ulang keduanya (`make up-anthropic`). Sebelum
 setiap panggilan biaya terburuknya dicadangkan; panggilan yang tidak muat tidak pernah dilakukan. `cost_usd` di hasil `show`
@@ -113,6 +115,23 @@ menghitung panggilan yang sedang berjalan sebesar cadangannya.
 
 Mengganti `VIDEO_MODEL` tidak mengganggu video yang sudah jadi. Perbaikan berikutnya memakai model yang baru; setiap versi
 menyimpan model dan prompt yang menulisnya.
+
+**Jangan menjalankan ulang worker selama ada video yang sedang ditulis.** Panggilan yang terputus (paling banyak tiga) dibukukan
+sebesar cadangannya, dan langkahnya baru diulang setelah sewanya habis, ±21 menit. Tunggu sampai `show` menyebut `READY` atau
+`FAILED`, atau batalkan dulu videonya.
+
+### Uji mutu berbayar (DESIGN §17): cara menjaga US$15
+
+Aplikasi hanya mengenal batas per versi dan per hari. Batas US$15 untuk seluruh uji dijaga dengan setelan ini, **setelah** pemilik
+memberi izin terpisah:
+
+1. Buat kunci Anthropic baru khusus uji ini, di workspace dengan batas belanja US$15. Itu penjaga terakhir bila aplikasi salah
+   hitung. Kunci dimasukkan dengan `make anthropic-key`, tidak pernah lewat chat.
+2. Hari pertama: `VIDEO_DAILY_BUDGET_USD=8.00`. Hari kedua (WIB): `VIDEO_DAILY_BUDGET_USD=7.00`. Tidak ada hari ketiga.
+3. `VIDEO_VERSION_BUDGET_USD=5.00` tetap. `AGENT_EVAL_DAILY_BUDGET_USD=0`, dan jangan menjalankan agent lain dengan kunci ini.
+4. Ganti `.env` dan jalankan `make up-anthropic` hanya bila tidak ada video yang sedang dibuat, termasuk saat mengganti
+   `VIDEO_MODEL` untuk naskah pembanding.
+5. Setelah selesai: `make up` (kembali ke simulasi) dan cabut kunci uji.
 
 ## 6. Yang dilihat di log
 

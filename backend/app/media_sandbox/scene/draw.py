@@ -68,6 +68,18 @@ type Geometry = RectGeometry | EllipseGeometry | PathGeometry | WaveGeometry
 type Drawn = Rect | Ellipse | PathShape | Wave
 
 
+class TooSlow(Exception):
+    """A picture was given up; ``picture`` is what was drawn of it."""
+
+    def __init__(self, picture: Picture) -> None:
+        self.picture = picture
+        super().__init__("the picture takes too long to draw")
+
+
+class _OutOfTime(Exception):
+    pass
+
+
 class Picture:
     """A finished picture."""
 
@@ -128,6 +140,10 @@ class _Look:
         return not layer.hidden and layer.name not in self.hidden
 
 
+def _never() -> bool:
+    return False
+
+
 def _surface(width: int, height: int) -> skia.Surface:
     surface = skia.Surface.MakeRaster(skia.ImageInfo.MakeN32Premul(width, height))
     if surface is None:
@@ -183,6 +199,7 @@ class Painter:
         self._always: dict[tuple[object, ...], object] = {}
         self._now: dict[tuple[int, float, str], object] = {}
         self._backgrounds: dict[int, skia.Image] = {}
+        self._out_of_time: Callable[[], bool] = _never
 
     @property
     def frame_count(self) -> int:
@@ -199,11 +216,32 @@ class Painter:
             self._entering(canvas, shown)
         return self._finished(canvas)
 
-    def still(self, scene: int, t: float, *, texts: bool = True, layers: bool = True) -> Picture:
-        """One scene alone at its own time ``t``, optionally without its texts or with its background only."""
+    def still(
+        self,
+        scene: int,
+        t: float,
+        *,
+        texts: bool = True,
+        layers: bool = True,
+        out_of_time: Callable[[], bool] | None = None,
+    ) -> Picture:
+        """One scene alone at its own time ``t``, optionally without its texts or with its background only.
+        ``out_of_time`` is asked before every shape; the picture then ends in ``TooSlow``."""
         canvas = self._fresh()
-        self._scene(canvas, scene, _Look(t, texts=texts), layers=layers)
+        self._out_of_time = out_of_time or _never
+        try:
+            self._scene(canvas, scene, _Look(t, texts=texts), layers=layers)
+        except _OutOfTime:
+            canvas.restoreToCount(1)
+            canvas.resetMatrix()
+            raise TooSlow(self._finished(canvas)) from None
+        finally:
+            self._out_of_time = _never
         return self._finished(canvas)
+
+    def _go_on(self) -> None:
+        if self._out_of_time():
+            raise _OutOfTime
 
     def _fresh(self) -> skia.Canvas:
         self._now.clear()
@@ -452,6 +490,7 @@ class Painter:
         opacity = min(1.0, opacity)
         if opacity <= _INVISIBLE:
             return
+        self._go_on()
         canvas.save()
         canvas.concat(self._matrix(layer, siblings, look.t))
         if layer.shadow is not None and not look.flat:
@@ -511,7 +550,8 @@ class Painter:
         """Draw ``body`` blurred. ``offset`` moves it in the picture, however the layer is turned."""
         matrix = canvas.getTotalMatrix()
         scale = _scale_of(matrix)
-        sigma = blur * scale
+        # Wider than the picture it is an even mist, and only costs memory.
+        sigma = min(blur * scale, max(self.size))
         shrink = 1 if sigma < 2.5 else 2 if sigma < 6 else 4 if sigma < 20 else 8
         dx, dy = offset[0] * scale, offset[1] * scale
         margin = 3 * sigma + 2
@@ -553,6 +593,7 @@ class Painter:
         opacity = min(1.0, look.opacity * value_at(shape.opacity, look.t))
         if opacity <= _INVISIBLE:
             return
+        self._go_on()
         look = replace(look, opacity=opacity)
         if isinstance(shape, Text):
             if look.texts:
@@ -592,6 +633,7 @@ class Painter:
     def _particles(self, canvas: skia.Canvas, group: Particles, look: _Look) -> None:
         made = self._kept(group, lambda: placement.grains(group))
         for speck in placement.specks(group, made, look.t):
+            self._go_on()
             one = replace(look, opacity=look.opacity * speck.opacity)
             canvas.save()
             canvas.translate(speck.x, speck.y)

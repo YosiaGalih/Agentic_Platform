@@ -81,6 +81,21 @@ def test_scenes_are_removed_added_and_moved_by_their_old_numbers() -> None:
 
 
 @pytest.mark.parametrize(
+    ("moves", "expected"),
+    [
+        ([(2, 0), (3, 0)], [2, 3, 1]),
+        ([(1, 3), (2, 3)], [3, 1, 2]),
+        ([(3, 1), (1, 3)], [3, 1, 2]),
+    ],
+)
+def test_scenes_moved_to_one_place_keep_the_order_they_were_named_in(
+    moves: list[tuple[int, int]], expected: list[int]
+) -> None:
+    revision = revise(*({"action": "PINDAH", "scene": number, "after": after} for number, after in moves))
+    assert [source for _, source in sources(revision)] == expected
+
+
+@pytest.mark.parametrize(
     "items", [[{"action": "HAPUS", "scene": 1}], [TAMBAH], [{"action": "PINDAH", "scene": 1, "after": 3}]]
 )
 def test_removing_or_adding_the_first_scene_keeps_a_valid_opening(items: list[dict[str, Any]]) -> None:

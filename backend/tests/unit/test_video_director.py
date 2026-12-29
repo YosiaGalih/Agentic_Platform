@@ -12,7 +12,7 @@ from app.domains.video.content import VersionContent
 from app.domains.video.director import answers, requests
 from app.domains.video.director.answers import AnswerInvalid, AnswerRefused
 from app.domains.video.director.base import Call, DirectorError, DirectorReply, DirectorRequest
-from app.domains.video.director.requests import Ask, Brief, SceneTask
+from app.domains.video.director.requests import Ask, Brief, Correction, SceneTask
 from app.domains.video.director.schemas import PLAN_SCHEMA, REVIEW_SCHEMA, REVISION_SCHEMA
 from app.media_sandbox.scene.rules import Problem
 
@@ -53,8 +53,8 @@ def test_every_call_has_its_own_limit_and_only_flat_answers_have_a_schema() -> N
         Call.PLAN: 16_000,
         Call.SYMBOLS: 40_000,
         Call.SCENE: 24_000,
-        Call.REVIEW: 4_000,
-        Call.REVISE: 8_000,
+        Call.REVIEW: 16_000,  # the model thinks before it answers, and that counts too
+        Call.REVISE: 16_000,
     }
     assert {call: request.schema for call, request in found.items()} == {
         Call.PLAN: PLAN_SCHEMA,
@@ -111,11 +111,30 @@ def test_the_drawing_format_is_explained_only_to_calls_that_draw() -> None:
 
 
 def test_a_correction_names_what_was_wrong() -> None:
-    request = requests.plan(ASK, BRIEF, problems=[PROBLEM])
+    request = requests.plan(ASK, BRIEF, correction=Correction(problems=(PROBLEM,)))
     assert json.loads(request.messages[-1])["problems_of_your_last_answer"] == [
         {"code": "TOTAL_SECONDS", "where": "scenes", "detail": "12 seconds together"}
     ]
     assert "problems_of_your_last_answer" not in requests.plan(ASK, BRIEF).messages[-1]
+
+
+def test_a_correction_shows_the_answer_that_was_refused() -> None:
+    """The problems name places in it; without it the model would have to draw everything anew."""
+    base = content()
+    refused = Correction(problems=(PROBLEM,), answer='{"title": "Kopi')
+    for request in (
+        requests.plan(ASK, BRIEF, correction=refused),
+        requests.symbols(ASK, BRIEF, base.plan, correction=refused),
+        requests.scene(ASK, BRIEF, base, SceneTask(number=2), correction=refused),
+        requests.revise(ASK, BRIEF, base, INSTRUCTION, correction=refused),
+    ):
+        told = json.loads(request.messages[-1])
+        assert told["your_last_answer"] == '{"title": "Kopi'
+        assert told["problems_of_your_last_answer"][0]["code"] == "TOTAL_SECONDS"
+        assert "your_last_answer" in request.system
+        assert '{"title": "Kopi' not in request.system
+    without = requests.plan(ASK, BRIEF, correction=Correction(problems=(PROBLEM,)))
+    assert "your_last_answer" not in json.loads(without.messages[-1])
 
 
 def test_a_scene_that_is_changed_is_shown_as_it_is() -> None:

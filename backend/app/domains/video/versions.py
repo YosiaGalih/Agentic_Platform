@@ -70,6 +70,7 @@ def new_step(
         status=StepStatus.PENDING.value,
         attempts=0,
         feedback=None,
+        refused_answer=None,
         run_after=now,
         locked_by=None,
         locked_until=None,

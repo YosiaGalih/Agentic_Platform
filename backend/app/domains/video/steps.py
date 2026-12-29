@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
@@ -36,10 +37,11 @@ from app.domains.identity.policy import Permission
 from app.domains.video import calls
 from app.domains.video.budget import BudgetBusy, call_lease, reserve_video, settle_abandoned_videos
 from app.domains.video.calls import Answer, Question
-from app.domains.video.director.answers import AnswerInvalid, AnswerRefused
-from app.domains.video.director.base import Call, DirectorError, DirectorReply
+from app.domains.video.director.answers import ANSWER_CUT, AnswerInvalid, AnswerRefused
+from app.domains.video.director.base import ANSWER_TIMEOUT, Call, DirectorError, DirectorReply
 from app.domains.video.director.factory import engine_for
 from app.domains.video.director.requests import PROMPT_VERSION
+from app.domains.video.limits import MAX_RETURNED_ANSWER
 from app.domains.video.status import RUNNING, Failure, StepStatus, VersionStatus
 from app.domains.video.units import lock_version, stock_unit_ids
 from app.domains.video.versions import fail, move
@@ -76,9 +78,10 @@ class Work:
 
 @dataclass(frozen=True)
 class Wrong:
-    """An answer that cannot be used, and why."""
+    """An answer that cannot be used, and why. ``answer``: its text, when the correction should see it."""
 
     problems: tuple[Problem, ...]
+    answer: str | None
 
 
 @dataclass(frozen=True)
@@ -286,7 +289,8 @@ class VideoSteps:
                 elif error.code == _BROKEN:
                     await _give_up(session, rows, Failure.WORKER_ERROR, now)
                 else:
-                    code = Failure.MODEL_UNAVAILABLE if error.transient else Failure.MODEL_ERROR
+                    slow = error.transient or error.code == ANSWER_TIMEOUT
+                    code = Failure.MODEL_UNAVAILABLE if slow else Failure.MODEL_ERROR
                     await _give_up(session, rows, code, now)
                 await _stop_if_over(uow, rows, now)
             await uow.commit()
@@ -296,9 +300,21 @@ def _read(question: Question, reply: DirectorReply) -> Answer | Wrong | Failure:
     try:
         return question.read(reply)
     except AnswerInvalid as exc:
-        return Wrong(tuple(exc.problems))
+        return Wrong(tuple(exc.problems), _worth_showing(reply, exc.problems))
     except AnswerRefused:
         return Failure.MODEL_REFUSED
+
+
+def _worth_showing(reply: DirectorReply, problems: Sequence[Problem]) -> str | None:
+    """The refused answer, for the correction. One that was cut or is far too long would only be repeated."""
+    text = reply.text.replace("\x00", "")
+    if (
+        not text
+        or len(text.encode()) > MAX_RETURNED_ANSWER
+        or any(one.code == ANSWER_CUT for one in problems)
+    ):
+        return None
+    return text
 
 
 def _outcome(result: Answer | Wrong | Failure) -> str:
@@ -383,6 +399,7 @@ async def _conclude(
     else:
         _release(step, now)
         step.feedback = [asdict(problem) for problem in result.problems]
+        step.refused_answer = result.answer
         step.attempts = 0
 
 

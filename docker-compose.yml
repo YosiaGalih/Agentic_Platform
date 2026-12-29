@@ -253,6 +253,7 @@ services:
       VIDEO_DAILY_BUDGET_USD: ${VIDEO_DAILY_BUDGET_USD:-8.00}
       VIDEO_VERSION_BUDGET_USD: ${VIDEO_VERSION_BUDGET_USD:-5.00}
       VIDEO_MODEL: ${VIDEO_MODEL:-}
+      VIDEO_REQUEST_TIMEOUT_SECONDS: ${VIDEO_REQUEST_TIMEOUT_SECONDS:-1200}
     # The database and the audit key only: no Redis, no OIDC secret, no model key in this file. The worker connects
     # as its own role, kbt_agent_worker (agent tables and the few columns it reads; never e-mail addresses).
     secrets:

@@ -314,6 +314,7 @@ async def test_each_process_queues_its_own_steps(
             {"status": "DONE", "finished_at": DAY},
             {"attempts": 1},
             {"feedback": []},
+            {"refused_answer": "{}"},
         ):
             async with _undone(roles[role]):
                 with pytest.raises(Denied):
@@ -690,6 +691,22 @@ async def test_a_video_call_is_booked_on_its_version_alone(
     with pytest.raises(ForeignKeyFailed):  # another unit's name on it
         await _ledger(admin_db, business_units["KOPI_RETAIL"], owner, video_version_id=video["version"])
     await _ledger(roles["agent"], unit, owner, video_version_id=video["version"])
+
+
+async def test_only_the_agent_worker_books_what_a_video_costs(
+    roles: dict[str, asyncpg.Connection], unit: uuid.UUID, owner: uuid.UUID, video: dict[str, uuid.UUID]
+) -> None:
+    """The limits count these rows: an API in the wrong hands must not lower them."""
+    version = video["version"]
+    await _ledger(roles["agent"], unit, owner, video_version_id=version, cost=None)
+    with pytest.raises(Denied):
+        await _ledger(roles["api"], unit, owner, video_version_id=version)
+    lowered = await roles["api"].execute("UPDATE app.model_usage_ledger SET cost_usd = 0, status = 'SETTLED'")
+    assert lowered == "UPDATE 0"
+    settled = await roles["agent"].execute(
+        "UPDATE app.model_usage_ledger SET cost_usd = 0.2, status = 'SETTLED', settled_at = now()"
+    )
+    assert settled == "UPDATE 1"
 
 
 async def test_the_totals_keep_videos_and_agents_apart(

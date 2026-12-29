@@ -65,6 +65,7 @@ NOTIFICATION_KINDS = f"{OLD_NOTIFICATION_KINDS},'VIDEO_READY','VIDEO_FAILED'"
 # Children first: ``downgrade`` drops them in this order.
 TABLES = ("video_stills", "video_steps", "video_scenes", "video_versions", "video_projects")
 GUARDS = ("video_project", "video_version", "video_scene", "video_step")
+USAGE_POLICY = "model_usage_api_books_no_video"
 
 # What the two workers find out; the API starts a version with none of it.
 AGENT_COLUMNS = (
@@ -255,6 +256,7 @@ def _create_scenes_steps_and_stills() -> None:
             status varchar(10) NOT NULL CHECK (status IN ('PENDING', 'RUNNING', 'DONE', 'FAILED')),
             attempts smallint NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 10),
             feedback jsonb CHECK (jsonb_typeof(feedback) = 'array' AND octet_length(feedback::text) <= 32768),
+            refused_answer text CHECK (octet_length(refused_answer) <= 65536),
             run_after timestamptz NOT NULL,
             locked_by varchar(100),
             locked_until timestamptz,
@@ -480,6 +482,7 @@ def _create_guards(runtime: str, agent: str, media: str) -> None:
                 "status",
                 "attempts",
                 "feedback",
+                "refused_answer",
                 "run_after",
                 "locked_by",
                 "locked_until",
@@ -531,7 +534,10 @@ def _create_policies(runtime: str, agent: str, media: str) -> None:
         for column in (*AGENT_COLUMNS, *MEDIA_COLUMNS)
         if column not in {"round", "review_positions"}
     )
-    fresh = "status = 'PENDING' AND attempts = 0 AND feedback IS NULL AND error_code IS NULL AND lease_token IS NULL"
+    fresh = (
+        "status = 'PENDING' AND attempts = 0 AND feedback IS NULL AND refused_answer IS NULL "
+        "AND error_code IS NULL AND lease_token IS NULL"
+    )
     for table, name, role, check in (
         ("video_projects", "api_starts_projects", runtime, "status = 'WORKING'"),
         (
@@ -547,6 +553,13 @@ def _create_policies(runtime: str, agent: str, media: str) -> None:
         op.execute(
             f'CREATE POLICY {table}_{name} ON app.{table} AS RESTRICTIVE FOR INSERT TO "{role}" WITH CHECK ({check})'
         )
+    # The API may write this table since Phase 1. The limits of videos count these rows, so for them only the agent
+    # worker reserves and settles.
+    for name, clause in (("insert", "FOR INSERT TO {} WITH CHECK"), ("update", "FOR UPDATE TO {} USING")):
+        op.execute(
+            f"CREATE POLICY {USAGE_POLICY}_{name} ON app.model_usage_ledger AS RESTRICTIVE "
+            f"{clause.format(f'"{runtime}"')} (video_version_id IS NULL)"
+        )
 
 
 def _runtime_grants(role: str) -> list[str]:
@@ -557,7 +570,7 @@ def _runtime_grants(role: str) -> list[str]:
         f"GRANT SELECT ON app.video_scenes, app.video_stills TO {r}",
         f"GRANT UPDATE (status, updated_at, version) ON app.video_projects TO {r}",
         f"GRANT UPDATE ({', '.join(STATE_COLUMNS)}, cancelled_by) ON app.video_versions TO {r}",
-        "GRANT UPDATE (status, attempts, feedback, run_after, error_code, finished_at, updated_at) "
+        "GRANT UPDATE (status, attempts, feedback, refused_answer, run_after, error_code, finished_at, updated_at) "
         f"ON app.video_steps TO {r}",
         *_usage_functions(
             r, "app.video_usage_total(timestamptz, timestamptz)", "app.video_version_usage(uuid)"
@@ -574,8 +587,8 @@ def _agent_worker_grants(role: str) -> list[str]:
         f"GRANT UPDATE ({', '.join((*STATE_COLUMNS, *AGENT_COLUMNS))}) ON app.video_versions TO {r}",
         f"GRANT INSERT ON app.video_scenes, app.video_steps, app.media_jobs TO {r}",
         f"GRANT UPDATE (data, data_sha256, updated_at) ON app.video_scenes TO {r}",
-        "GRANT UPDATE (status, attempts, feedback, run_after, locked_by, locked_until, lease_token, error_code, "
-        f"finished_at, updated_at) ON app.video_steps TO {r}",
+        "GRANT UPDATE (status, attempts, feedback, refused_answer, run_after, locked_by, locked_until, lease_token, "
+        f"error_code, finished_at, updated_at) ON app.video_steps TO {r}",
         *_usage_functions(
             r, "app.video_usage_total(timestamptz, timestamptz)", "app.video_version_usage(uuid)"
         ),
@@ -618,6 +631,8 @@ def downgrade() -> None:
     op.execute("DROP FUNCTION IF EXISTS app.video_usage_total(timestamptz, timestamptz)")
     op.execute("DROP FUNCTION IF EXISTS app.video_version_usage(uuid)")
     op.execute(MODEL_USAGE_TOTAL.format(videos=""))
+    for name in ("insert", "update"):
+        op.execute(f"DROP POLICY IF EXISTS {USAGE_POLICY}_{name} ON app.model_usage_ledger")
     op.execute("DELETE FROM app.model_usage_ledger WHERE video_version_id IS NOT NULL")
     op.execute(
         "ALTER TABLE app.model_usage_ledger DROP CONSTRAINT ck_model_usage_one_source, DROP COLUMN video_version_id, "

@@ -217,7 +217,7 @@ Test `tests/integration/test_video_db_security.py`, `test_migrations.py`, matrik
 `VideoStep`, `VideoStills`; `ModelUsage.video_version_id`; fungsi SQL `app.video_usage_total(since)` dan
 `app.video_version_usage(version_id)` (SECURITY DEFINER); pengaturan `video_version_budget_usd` 5, `video_daily_budget_usd` 8,
 `video_versions_per_user_per_hour` 10, `video_model` (kosong = model planner), `video_effort` `medium`,
-`video_request_timeout_seconds` 600.
+`video_request_timeout_seconds` 600 (as built: 1200, setelah review M1).
 
 | Tabel | `kbt_app` | `kbt_agent_worker` | `kbt_media` |
 |---|---|---|---|

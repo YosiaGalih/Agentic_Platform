@@ -52,7 +52,7 @@ def test_defaults_match_the_approved_budget_and_model() -> None:
     assert settings.agent_eval_daily_budget_usd == Decimal("0")  # real-model evaluations are off by default
     assert settings.video_version_budget_usd == Decimal("5.00")
     assert settings.video_daily_budget_usd == Decimal("8.00")
-    assert (settings.video_versions_per_user_per_hour, settings.video_request_timeout_seconds) == (10, 600)
+    assert (settings.video_versions_per_user_per_hour, settings.video_request_timeout_seconds) == (10, 1200)
     assert (settings.video_model_id, settings.video_effort) == (settings.agent_model_planner, "medium")
     assert _api(video_model="claude-sonnet-5-5").video_model_id == "claude-sonnet-5-5"
     assert settings.agent_budget_utc_offset_minutes == 420

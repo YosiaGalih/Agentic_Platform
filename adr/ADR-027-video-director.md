@@ -56,7 +56,7 @@ sampai final, dengan biaya yang terkendali.
 - (+) Worker yang mati di tengah kehilangan paling banyak panggilan yang sedang berjalan, dan panggilan itu tercatat penuh.
 - (+) Perbaikan satu adegan membayar tiga panggilan kecil, bukan satu video.
 - (+) Seluruh alur bisa dicoba gratis dengan simulator, dan diuji di CI tanpa kunci.
-- (-) Video yang gagal bisa baru dilaporkan setelah adegan yang sedang ditulis selesai (paling lama ±10 menit), karena jawaban
+- (-) Video yang gagal bisa baru dilaporkan setelah adegan yang sedang ditulis selesai (paling lama ±20 menit), karena jawaban
   yang sudah dibayar tidak dibuang.
 - (-) Tidak ada batas jumlah perbaikan selain biaya.
 - (-) Perkiraan biaya sebelum 20 video pertama hanyalah tabel tebakan. Batas kerasnya tetap berlaku.

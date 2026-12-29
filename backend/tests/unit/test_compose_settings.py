@@ -23,6 +23,7 @@ SHARED = {
     "VIDEO_DAILY_BUDGET_USD": ("${VIDEO_DAILY_BUDGET_USD:-8.00}", ("api", "worker")),
     "VIDEO_VERSION_BUDGET_USD": ("${VIDEO_VERSION_BUDGET_USD:-5.00}", ("api", "worker")),
     "VIDEO_MODEL": ("${VIDEO_MODEL:-}", ("api", "worker")),
+    "VIDEO_REQUEST_TIMEOUT_SECONDS": ("${VIDEO_REQUEST_TIMEOUT_SECONDS:-1200}", ("worker",)),
 }
 
 

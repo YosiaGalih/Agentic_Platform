@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Final
 
-from app.media_sandbox.scene.draw import DrawnText, Painter, Picture
+from app.media_sandbox.scene.draw import DrawnText, Painter, Picture, TooSlow
 from app.media_sandbox.scene.timeline import FRAMES_PER_SECOND, still_times
 
 type Box = tuple[float, float, float, float]
@@ -18,6 +18,8 @@ type Box = tuple[float, float, float, float]
 MIN_TEXT_SIZE: Final = 40.0
 MIN_CONTRAST: Final = 4.5
 MAX_SECONDS_PER_PICTURE: Final = 0.8
+# A picture that takes longer is not finished: one such scene would use up the time of all twelve.
+_GIVEN_UP_AFTER_SECONDS: Final = 3 * MAX_SECONDS_PER_PICTURE
 # Where the buttons and captions of the apps do not cover a vertical video.
 _VERTICAL_SAFE_AREA: Final[Box] = (90, 160, 990, 1640)
 _EDGE: Final = 0.05  # of the other formats
@@ -58,7 +60,11 @@ def measure(painter: Painter, scene: int, *, clock: Callable[[], float] = time.p
     seconds = 0.0
     for t in times:
         started = clock()
-        picture = painter.still(scene, t)
+        until = started + _GIVEN_UP_AFTER_SECONDS
+        try:
+            picture = painter.still(scene, t, out_of_time=lambda until=until: clock() >= until)  # type: ignore[misc]
+        except TooSlow as slow:
+            return _given_up(times, slow.picture, clock() - started)
         picture.pixels()
         seconds += clock() - started
         pictures.append(picture)
@@ -69,11 +75,23 @@ def measure(painter: Painter, scene: int, *, clock: Callable[[], float] = time.p
         *_life(painter, scene, pictures),
     ]
     if average > MAX_SECONDS_PER_PICTURE:
-        limit = round(MAX_SECONDS_PER_PICTURE * 1000)
-        detail = f"{round(average * 1000)} ms per picture, at most {limit}"
-        findings.append(Finding("SCENE_TOO_HEAVY", "", detail))
+        findings.append(_too_heavy(f"{_ms(average)} ms"))
     findings.sort(key=lambda finding: finding.where)  # stable: the problems of one text stay together
-    return Measured(times, tuple(pictures), round(average * 1000), tuple(findings))
+    return Measured(times, tuple(pictures), _ms(average), tuple(findings))
+
+
+def _given_up(times: tuple[float, ...], picture: Picture, seconds: float) -> Measured:
+    """Of a scene that is far too heavy only that is said, with what was drawn until then."""
+    finding = _too_heavy(f"more than {_ms(_GIVEN_UP_AFTER_SECONDS)} ms")
+    return Measured(times, (picture,) * len(times), _ms(seconds), (finding,))
+
+
+def _too_heavy(took: str) -> Finding:
+    return Finding("SCENE_TOO_HEAVY", "", f"{took} per picture, at most {_ms(MAX_SECONDS_PER_PICTURE)}")
+
+
+def _ms(seconds: float) -> int:
+    return round(seconds * 1000)
 
 
 # ---------------------------------------------------------------- texts

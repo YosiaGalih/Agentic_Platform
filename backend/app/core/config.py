@@ -102,7 +102,7 @@ class BaseAppSettings(BaseSettings):
     video_versions_per_user_per_hour: int = 10
     video_model: str = ""  # empty: the planner's model
     video_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
-    video_request_timeout_seconds: float = 600.0
+    video_request_timeout_seconds: float = 1200.0
 
     # --- media limits (docs/phase-2/DESIGN.md section 6). The defaults are ceilings: lower only.
     media_max_video_bytes: int = media.MAX_VIDEO_BYTES

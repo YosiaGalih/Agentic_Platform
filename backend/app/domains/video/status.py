@@ -38,6 +38,8 @@ RUNNING: Final = frozenset(
     {_S.QUEUED, _S.PLANNING, _S.DESIGNING, _S.WRITING, _S.STILLS, _S.REVIEWING, _S.DRAWING}
 )
 FINISHED: Final = frozenset({_S.READY, _S.FAILED, _S.CANCELLED})
+# A version that fails in one of these has all its scenes.
+WRITTEN: Final = frozenset({_S.STILLS, _S.REVIEWING, _S.DRAWING})
 _STOPS: Final = frozenset({_S.FAILED, _S.CANCELLED})
 TRANSITIONS: Final[Mapping[VersionStatus, frozenset[VersionStatus]]] = {
     _S.QUEUED: _STOPS | {_S.PLANNING},
@@ -91,9 +93,9 @@ FAILURE_TEXT: Final[Mapping[str, str]] = {
     Failure.REQUESTER_NOT_AUTHORIZED: "Orang yang meminta video ini tidak lagi berwenang membuat video.",
     Failure.ENGINE_CHANGED: "Mesin AI sudah diganti sejak video ini dimulai. Buat video baru.",
     Failure.DRAWING_FAILED: "Program gagal menggambar video ini. Coba lagi tanpa biaya AI; kalau tetap "
-    "gagal, buat video baru.",
+    "gagal, minta perbaikan pada adegannya.",
     Failure.DRAWING_TOO_HEAVY: "Gambarnya terlalu rumit untuk selesai dalam batas waktu. Coba lagi tanpa "
-    "biaya AI; kalau tetap gagal, buat video baru yang lebih sederhana.",
+    "biaya AI; kalau tetap gagal, minta perbaikan yang membuat adegannya lebih sederhana.",
     Failure.DRAWING_UNAVAILABLE: "Bagian yang menggambar video sedang tidak bisa bekerja. Coba lagi nanti "
     "tanpa biaya AI.",
     Failure.WORKER_ERROR: "Ada masalah di aplikasi saat membuat video ini. Coba lagi.",

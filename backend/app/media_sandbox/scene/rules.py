@@ -51,8 +51,17 @@ class Problem:
 
 def problems_of(error: ValidationError) -> list[Problem]:
     """A validation error as problems: the place and the rule, without the refused value."""
-    found = []
-    for item in error.errors(include_url=False, include_input=False)[:MAX_PROBLEMS]:
+    found: list[Problem] = []
+    errors = error.errors(include_url=False, include_input=False)
+    places = [item["loc"] for item in errors]
+    for item in errors:
+        # A list whose items are refused is reported as too short as well, which would send the reader astray.
+        if item["type"] == "too_short" and any(
+            len(place) > len(item["loc"]) and place[: len(item["loc"])] == item["loc"] for place in places
+        ):
+            continue
+        if len(found) == MAX_PROBLEMS:
+            break
         place = ""
         for part in item["loc"]:
             if isinstance(part, int):
@@ -137,6 +146,7 @@ class _Count:
 def _count(layers: Sequence[Layer], sizes: Mapping[str, _Count]) -> _Count:
     drawn = texts = 0
     for layer, place, _ in _layers(layers, ""):
+        drawn += int(not layer.shapes)  # an empty layer takes its time too
         for shape, _ in _shapes(layer, place):
             used = _uses(shape)
             one = sizes.get(used, _Count(1)) if used is not None else _Count(1, int(isinstance(shape, Text)))

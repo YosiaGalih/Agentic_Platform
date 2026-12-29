@@ -251,9 +251,25 @@ async def test_a_connection_lost_in_the_middle_is_paid_for() -> None:
     assert (error.code, error.transient, error.billable) == ("connection_error", True, True)
 
 
-async def test_the_whole_call_has_one_time_limit() -> None:
+async def test_an_answer_that_takes_too_long_is_paid_and_not_asked_again() -> None:
+    """The same question would take as long again, and every time the whole answer is paid."""
     error = await failure(unfinished(lambda: asyncio.sleep(60)), replace(PLAN, timeout_seconds=0.05))
-    assert (error.code, error.transient, error.billable) == ("timeout", True, True)
+    assert (error.code, error.transient, error.billable) == ("answer_timeout", False, True)
+
+
+@pytest.mark.parametrize(("whole", "silent"), [(1200, 600), (300, 300)])
+async def test_a_silent_connection_is_given_up_before_the_whole_answer_is(
+    whole: float, silent: float
+) -> None:
+    waits: list[dict[str, float]] = []
+
+    def fail(request: httpx2.Request) -> httpx2.Response:
+        waits.append(request.extensions["timeout"])
+        raise httpx2.ReadTimeout("silent", request=request)
+
+    error = await failure(fail, replace(PLAN, timeout_seconds=whole))
+    assert (error.code, error.transient) == ("timeout", True)
+    assert waits[0]["read"] == silent
 
 
 async def test_the_key_and_the_script_reach_no_error_and_no_log(

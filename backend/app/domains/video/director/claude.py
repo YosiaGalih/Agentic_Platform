@@ -14,11 +14,12 @@ import httpx2
 
 from app.core.logging import get_logger
 from app.domains.agents.providers.anthropic_client import Failure, failure_of, make_client, usage_of
-from app.domains.video.director.base import DirectorError, DirectorReply, DirectorRequest
+from app.domains.video.director.base import ANSWER_TIMEOUT, DirectorError, DirectorReply, DirectorRequest
 
 log = get_logger("kbt.video.director")
 
 _CACHED = {"type": "ephemeral"}
+_SILENCE_SECONDS = 600.0
 
 
 def build_params(request: DirectorRequest) -> dict[str, Any]:
@@ -57,16 +58,18 @@ class ClaudeDirector:
     async def ask(self, request: DirectorRequest) -> DirectorReply:
         params = build_params(request)
         try:
-            # The client's own limit is for the time between two pieces; this one is for the whole answer.
+            # The client's own limit is for the time between two pieces; the other is for the whole answer.
+            silence = min(_SILENCE_SECONDS, request.timeout_seconds)
             async with (
                 asyncio.timeout(request.timeout_seconds),
-                self._client.messages.stream(**params, timeout=request.timeout_seconds) as stream,
+                self._client.messages.stream(**params, timeout=silence) as stream,
             ):
                 message = await stream.get_final_message()
         except (anthropic.APIError, httpx2.RequestError) as exc:
             raise self._failed(request, failure_of(exc)) from None  # the cause may hold the request
         except TimeoutError:
-            raise self._failed(request, Failure("timeout", transient=True)) from None
+            # The same question would take as long again, and each time the whole answer is paid.
+            raise self._failed(request, Failure(ANSWER_TIMEOUT, transient=False)) from None
         except (ValueError, LookupError, TypeError, AssertionError, RuntimeError):  # pieces do not fit
             raise self._failed(request, Failure("stream_cut", transient=True)) from None
         if message.stop_reason is None:

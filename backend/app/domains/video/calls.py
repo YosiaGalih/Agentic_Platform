@@ -22,7 +22,7 @@ from app.domains.video.content import VersionContent, content_of, fingerprint_of
 from app.domains.video.director import answers, requests
 from app.domains.video.director.answers import Note
 from app.domains.video.director.base import Call, DirectorReply, DirectorRequest
-from app.domains.video.director.requests import Ask, Brief, SceneTask
+from app.domains.video.director.requests import Ask, Brief, Correction, SceneTask
 from app.domains.video.plan import VideoPlan
 from app.domains.video.status import StepStatus, VersionStatus
 from app.domains.video.versions import move, new_step
@@ -85,7 +85,7 @@ async def _scene_question(
     content = VersionContent(plan=plan, symbols=there(version.symbols), scenes=())
     task = SceneTask(number=number, current=current, change=change, notes=notes)
     return Question(
-        requests.scene(ask, brief, content, task, problems=_problems(step)),
+        requests.scene(ask, brief, content, task, correction=_correction(step)),
         partial(answers.scene, content=content, purpose=brief.purpose),
     )
 
@@ -101,23 +101,26 @@ async def _scene(session: AsyncSession, version: VideoVersion, position: int) ->
 async def _symbols_question(
     session: AsyncSession, version: VideoVersion, step: VideoStep, ask: Ask, brief: Brief
 ) -> Question:
-    plan, problems = VideoPlan.model_validate(there(version.plan)), _problems(step)
+    plan, correction = VideoPlan.model_validate(there(version.plan)), _correction(step)
     if version.symbols is None:
         return Question(
-            requests.symbols(ask, brief, plan, problems=problems),
+            requests.symbols(ask, brief, plan, correction=correction),
             partial(answers.symbols, plan=plan, purpose=brief.purpose),
         )
     again = tuple(symbol.id for symbol in plan.symbols if symbol.change)
     written = tuple(scene.data for scene in await scenes_of(session, version.id) if scene.data is not None)
     now = VersionContent(plan=plan, symbols=version.symbols, scenes=written)
     return Question(
-        requests.symbols(ask, brief, plan, current=version.symbols, only=again, problems=problems),
+        requests.symbols(ask, brief, plan, current=version.symbols, only=again, correction=correction),
         partial(answers.redrawn_symbols, base=now, only=again, purpose=brief.purpose),
     )
 
 
-def _problems(step: VideoStep) -> tuple[Problem, ...]:
-    return tuple(Problem(**problem) for problem in step.feedback or ())
+def _correction(step: VideoStep) -> Correction | None:
+    if step.feedback is None:
+        return None
+    problems = tuple(Problem(**problem) for problem in step.feedback)
+    return Correction(problems=problems, answer=step.refused_answer)
 
 
 async def question(
@@ -127,7 +130,7 @@ async def question(
     match Call(step.kind):
         case Call.PLAN:
             return Question(
-                requests.plan(ask, brief, problems=_problems(step)),
+                requests.plan(ask, brief, correction=_correction(step)),
                 partial(answers.plan, seconds=brief.seconds),
             )
         case Call.REVISE:
@@ -139,7 +142,7 @@ async def question(
                     base,
                     there(version.instruction),
                     number=version.instruction_position,
-                    problems=_problems(step),
+                    correction=_correction(step),
                 ),
                 partial(answers.revision, base=base, purpose=brief.purpose),
             )

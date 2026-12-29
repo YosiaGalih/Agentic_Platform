@@ -17,16 +17,18 @@ MAX_CHANGE: Final = 1_000
 MAX_OMITTED: Final = 500
 MAX_NOTE: Final = 300
 MAX_NOTES: Final = 40
+MAX_RETURNED_ANSWER: Final = 65_536  # bytes of a refused answer that go back with its problems
 
 LENGTH_TOLERANCE_PERCENT: Final = 10
 MIN_COLOURS: Final = 4
 MAX_COLOURS: Final = 14
 
-# The longest answer per call, thinking included; it is what a reservation is made for.
+# The longest answer per call; it is what a reservation is made for. The model thinks before it answers and
+# that counts too, so a short answer needs room as well.
 MAX_OUTPUT_TOKENS: Final[Mapping[str, int]] = {
     "PLAN": 16_000,
     "SYMBOLS": 40_000,
     "SCENE": 24_000,
-    "REVIEW": 4_000,
-    "REVISE": 8_000,
+    "REVIEW": 16_000,
+    "REVISE": 16_000,
 }

@@ -52,7 +52,7 @@ from app.domains.video.budget import day_cost
 from app.domains.video.director.base import Call
 from app.domains.video.director.factory import engine_for
 from app.domains.video.estimate import Basis, CostEstimate
-from app.domains.video.status import RUNNING, ProjectStatus, StepStatus, VersionStatus
+from app.domains.video.status import RUNNING, WRITTEN, ProjectStatus, StepStatus, VersionStatus
 from app.domains.video.units import changeable_project, changeable_version, visible_project
 from app.domains.video.versions import move, new_step, touch, video_event
 from app.domains.video.views import VideoDetail, VideoPage, video_detail, video_items
@@ -210,7 +210,8 @@ class VideoService:
         base = await session.get(VideoVersion, new.base_version_id)
         if base is None or base.project_id != project.id:
             raise NotFound()
-        if base.status != VersionStatus.READY:
+        # Scenes that could not be drawn are paid for, and only a change of them can help.
+        if base.status != VersionStatus.READY and base.resume_status not in WRITTEN:
             raise Conflict("Only a finished version can be revised.", code="VERSION_NOT_READY")
         await self._nothing_runs(session, project)
         scenes = await session.scalar(
@@ -384,6 +385,7 @@ class VideoService:
                 status=StepStatus.PENDING.value,
                 attempts=0,
                 feedback=None,
+                refused_answer=None,
                 error_code=None,
                 run_after=now,
                 finished_at=None,

@@ -17,6 +17,7 @@ from app.domains.video.plan import Description, Seconds, VideoPlan, plan_problem
 from app.media_sandbox.scene.model import Hex, Name, Purpose, SceneData, SymbolSet, canonical_json
 from app.media_sandbox.scene.rules import Problem, problems_of, scene_problems, symbol_problems
 
+ANSWER_CUT: Final = "ANSWER_CUT"
 _MANY: Final = 200
 _CUT: Final = frozenset({"max_tokens", "model_context_window_exceeded"})
 
@@ -83,7 +84,7 @@ def _object(reply: DirectorReply) -> str:
     if reply.stop_reason == "refusal":
         raise AnswerRefused
     if reply.stop_reason in _CUT:
-        raise AnswerInvalid([Problem("ANSWER_CUT", "", "the answer was too long and was cut off")])
+        raise AnswerInvalid([Problem(ANSWER_CUT, "", "the answer was too long and was cut off")])
     start, end = reply.text.find("{"), reply.text.rfind("}")
     return reply.text[start : end + 1] if 0 <= start < end else ""
 

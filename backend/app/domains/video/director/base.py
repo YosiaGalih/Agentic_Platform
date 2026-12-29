@@ -7,7 +7,7 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 
 from app.domains.agents.pricing import TokenUsage
 
@@ -60,6 +60,10 @@ class DirectorReply:
     stop_reason: str | None
     model_id: str
     request_id: str | None = None
+
+
+# The whole answer took longer than a call may; other failures have the names of ``failure_of``.
+ANSWER_TIMEOUT: Final = "answer_timeout"
 
 
 class DirectorError(Exception):

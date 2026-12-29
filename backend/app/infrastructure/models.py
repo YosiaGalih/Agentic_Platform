@@ -2413,6 +2413,7 @@ class VideoStep(Base):
     status: Mapped[str] = mapped_column(String(10))
     attempts: Mapped[int] = mapped_column(SmallInteger)
     feedback: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
+    refused_answer: Mapped[str | None] = mapped_column(Text)
     run_after: Mapped[datetime] = _ts()
     locked_by: Mapped[str | None] = mapped_column(String(100))
     locked_until: Mapped[datetime | None] = _ts()

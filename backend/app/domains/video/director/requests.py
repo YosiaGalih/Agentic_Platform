@@ -4,7 +4,7 @@ model wrote travels in the user message, as JSON."""
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import asdict, dataclass
 from functools import cache
 from pathlib import Path
@@ -64,6 +64,14 @@ class SceneTask:
     notes: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class Correction:
+    """Why the last answer to this question was refused. ``answer``: that answer, when it helps to see it."""
+
+    problems: tuple[Problem, ...]
+    answer: str | None = None
+
+
 def _sections(text: str) -> Iterator[tuple[str, str]]:
     for part in text.split(_SECTION)[1:]:
         name, _, body = part.partition(" -->")
@@ -81,12 +89,14 @@ def _request(
     call: Call,
     task: Mapping[str, Any],
     *,
-    problems: Sequence[Problem],
+    correction: Correction | None,
     shared: Mapping[str, Any] | None = None,
     image: bytes | None = None,
 ) -> DirectorRequest:
-    if problems:
-        task = {**task, "problems_of_your_last_answer": [asdict(problem) for problem in problems]}
+    if correction is not None:
+        task = {**task, "problems_of_your_last_answer": [asdict(problem) for problem in correction.problems]}
+        if correction.answer is not None:
+            task["your_last_answer"] = correction.answer
     return DirectorRequest(
         call=call,
         model=ask.model,
@@ -113,9 +123,9 @@ def _scenes(plan: VideoPlan) -> list[dict[str, Any]]:
     ]
 
 
-def plan(ask: Ask, brief: Brief, *, problems: Sequence[Problem] = ()) -> DirectorRequest:
+def plan(ask: Ask, brief: Brief, *, correction: Correction | None = None) -> DirectorRequest:
     task = {**_frame(brief), "seconds": brief.seconds, "script": brief.script}
-    return _request(ask, Call.PLAN, task, problems=problems)
+    return _request(ask, Call.PLAN, task, correction=correction)
 
 
 def symbols(
@@ -125,7 +135,7 @@ def symbols(
     *,
     current: str | None = None,
     only: Collection[str] | None = None,
-    problems: Sequence[Problem] = (),
+    correction: Correction | None = None,
 ) -> DirectorRequest:
     """All symbols of the plan, or ``only`` some of them again, which are ``current`` now."""
     task: dict[str, Any] = {
@@ -140,7 +150,7 @@ def symbols(
     }
     if current is not None:
         task["current"] = json.loads(current)["symbols"]
-    return _request(ask, Call.SYMBOLS, task, problems=problems)
+    return _request(ask, Call.SYMBOLS, task, correction=correction)
 
 
 def scene(
@@ -149,7 +159,7 @@ def scene(
     content: VersionContent,
     task: SceneTask,
     *,
-    problems: Sequence[Problem] = (),
+    correction: Correction | None = None,
 ) -> DirectorRequest:
     shared = {
         **_frame(brief),
@@ -165,7 +175,7 @@ def scene(
         own["change"] = task.change
     if task.notes:
         own["notes"] = task.notes
-    return _request(ask, Call.SCENE, own, shared=shared, problems=problems)
+    return _request(ask, Call.SCENE, own, shared=shared, correction=correction)
 
 
 def review(
@@ -177,7 +187,7 @@ def review(
         "look_at": sorted(numbers),
         "symbols": [{"id": symbol.id, "description": symbol.description} for symbol in plan.symbols],
     }
-    return _request(ask, Call.REVIEW, task, problems=(), image=image)
+    return _request(ask, Call.REVIEW, task, correction=None, image=image)
 
 
 def revise(
@@ -187,7 +197,7 @@ def revise(
     instruction: str,
     *,
     number: int | None = None,
-    problems: Sequence[Problem] = (),
+    correction: Correction | None = None,
 ) -> DirectorRequest:
     """``number``: the scene a person pointed at."""
     colours = symbol_colours(base)
@@ -204,4 +214,4 @@ def revise(
     }
     if number is not None:
         task["about_scene"] = number
-    return _request(ask, Call.REVISE, task, problems=problems)
+    return _request(ask, Call.REVISE, task, correction=correction)

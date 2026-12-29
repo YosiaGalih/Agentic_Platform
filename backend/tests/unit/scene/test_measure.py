@@ -3,14 +3,14 @@ scenes that take too long to draw."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from app.media_sandbox.scene.draw import Painter
+import skia
+from app.media_sandbox.scene.draw import Drawn, Painter
 from app.media_sandbox.scene.measure import Finding, Measured, measure
 
-from tests.unit.scene.samples import document, layer, rect, text
+from tests.unit.scene.samples import document, layer, rect, scene, text
 
 COLOURS = {"ink": "#111111", "paper": "#FFFFFF", "grey": "#8A8A8A", "sun": "#FFB300"}
 MOVING = {"anim": {"rotate": [[0, 0], [4, 90]]}, "pivot": [500, 900]}
@@ -144,14 +144,52 @@ def test_a_scene_in_which_nothing_moves_is_found() -> None:
     assert codes(moving_box()) == []
 
 
-def test_a_scene_that_takes_too_long_to_draw_is_found() -> None:
-    def clock(step: float) -> Iterator[float]:
-        now = 0.0
-        while True:
-            yield now
-            now += step
+class SlowPainter(Painter):
+    """Every shape takes ``seconds`` by its own clock."""
 
-    slow = look(moving_box(), clock=clock(0.9).__next__)
+    def __init__(self, seconds: float, *layers: dict[str, Any]) -> None:
+        super().__init__(
+            document(scene(*layers, background="paper"), palette=COLOURS, seconds=5, format="vertical")
+        )
+        self.seconds, self.now, self.drawn = seconds, 0.0, 0
+
+    def _drawn(self, canvas: skia.Canvas, shape: Drawn, look: Any) -> None:
+        self.now += self.seconds
+        self.drawn += 1
+        super()._drawn(canvas, shape, look)
+
+    def measured(self) -> Measured:
+        return measure(self, 0, clock=lambda: self.now)
+
+
+def test_a_scene_that_takes_too_long_to_draw_is_found() -> None:
+    slow = SlowPainter(0.9, moving_box()).measured()
     assert slow.findings == (Finding("SCENE_TOO_HEAVY", "", "900 ms per picture, at most 800"),)
     assert slow.frame_ms == 900
-    assert look(moving_box(), clock=clock(0.7).__next__).findings == ()
+    assert SlowPainter(0.7, moving_box()).measured().findings == ()
+
+
+def test_a_picture_that_never_ends_is_left_unfinished() -> None:
+    """One such scene would use up the time of all scenes, and nobody would learn which one it was."""
+    crowd = {"type": "repeat", "of": rect(x=450, y=850, w=9, h=9, fill="sun"), "count": 200}
+    painter = SlowPainter(1.0, layer({**crowd, "layout": "row", "step": [1, 0]}))
+    slow = painter.measured()
+    assert slow.findings == (Finding("SCENE_TOO_HEAVY", "", "more than 2400 ms per picture, at most 800"),)
+    assert painter.drawn == 3
+    assert slow.frame_ms == 3000
+    assert [picture.size for picture in slow.pictures] == [(1080, 1920)] * 3
+    assert painter.still(0, 0).size == (1080, 1920)  # the next picture is drawn to its end
+    assert painter.drawn == 203
+
+
+def test_soft_full_pictures_in_their_hundreds_end_in_seconds() -> None:
+    soft = rect(x=0, y=0, w=1080, h=1920, fill="sun/0.1", blur=2)
+    crowd = {"type": "repeat", "of": soft, "count": 200, "layout": "row", "step": [2, 2]}
+    assert "SCENE_TOO_HEAVY" in codes(*[layer(crowd)] * 5)
+
+
+@pytest.mark.parametrize("scale", [60, 3000])
+def test_a_blur_wider_than_the_picture_needs_no_more_room(scale: int) -> None:
+    """The memory of the sandbox is limited: without room for one blur the whole video would fail."""
+    measured = look(moving_box(), layer(rect(x=0, y=0, w=100, h=100, fill="grey"), blur=100, scale=scale))
+    assert [finding.code for finding in measured.findings] == []

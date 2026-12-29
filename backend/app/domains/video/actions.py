@@ -206,12 +206,14 @@ def _ordered(base: VersionContent, actions: Sequence[Action]) -> list[_Place]:
         for number, (brief, data) in enumerate(zip(base.plan.scenes, base.scenes, strict=True), start=1)
     ]
 
+    put: set[int] = set()  # scenes that were moved
+
     def spot(number: int) -> int:
         """Behind scene ``number`` and what was put there before."""
         at = 0
         if number:
             at = next(i for i, place in enumerate(places) if place.source == number) + 1
-        while at < len(places) and places[at].source is None:
+        while at < len(places) and (places[at].source is None or places[at].source in put):
             at += 1
         return at
 
@@ -219,6 +221,7 @@ def _ordered(base: VersionContent, actions: Sequence[Action]) -> list[_Place]:
         if isinstance(item, MoveScene):
             moved = places.pop(next(i for i, place in enumerate(places) if place.source == item.scene))
             places.insert(spot(item.after), moved)
+            put.add(item.scene)
         elif isinstance(item, AddScene):
             brief = SceneBrief(description=item.description, seconds=item.seconds, uses=item.uses)
             places.insert(spot(item.after), _Place(brief, SceneAction.ADDED, None, None))

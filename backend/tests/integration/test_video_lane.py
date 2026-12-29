@@ -34,7 +34,7 @@ from tests.support.video_desk import (
     simulated,
 )
 
-LEASE = timedelta(seconds=660)
+LEASE = timedelta(seconds=1260)
 NOT_AN_ANSWER = "Maaf, ini rencananya: satu, dua, tiga."
 OVERLOADED = DirectorError("overloaded", transient=True, status=529)
 
@@ -144,7 +144,9 @@ async def test_a_plan_or_scene_gets_one_correction_and_then_fails_clearly(
     await desk.work()
     assert (await desk.version(corrected.version_id))["status"] == "STILLS"
     assert problems_sent(desk.director.asked(call)[0]) == []
-    assert [request for request in desk.director.asked(call) if problems_sent(request) == ["NOT_JSON"]]
+    [correction] = [request for request in desk.director.asked(call) if problems_sent(request)]
+    assert problems_sent(correction) == ["NOT_JSON"]
+    assert correction.task["your_last_answer"] == NOT_AN_ANSWER
 
     failed = await desk.create()
     asked = len(desk.director.asked(call))
@@ -166,6 +168,36 @@ async def test_a_plan_or_scene_gets_one_correction_and_then_fails_clearly(
         str(failed.project_id),
     )
     assert outcome == code
+
+
+@pytest.mark.parametrize(
+    ("refused", "shown"),
+    [
+        (reply("{" + "x" * 65_536), None),  # too large to send back
+        (reply('{"title": "Kopi', stop_reason="max_tokens"), None),  # cut: its length was the mistake
+        (reply("Maaf\x00, tidak"), "Maaf, tidak"),  # PostgreSQL keeps no NUL
+    ],
+)
+async def test_an_answer_goes_back_only_when_it_helps(
+    desk: VideoDesk, refused: DirectorReply, shown: str | None
+) -> None:
+    async def answer(request: DirectorRequest) -> DirectorReply:
+        return refused
+
+    started = await desk.create()
+    desk.director.will(Call.PLAN, answer)
+    await desk.work()
+    assert (await desk.version(started.version_id))["status"] == "STILLS"
+    assert desk.director.asked(Call.PLAN)[1].task.get("your_last_answer") == shown
+
+
+async def test_an_answer_that_took_too_long_is_said_to_be_that(desk: VideoDesk) -> None:
+    started = await desk.create()
+    desk.director.will(Call.PLAN, DirectorError("answer_timeout", transient=False))
+    await desk.work()
+    version = await desk.version(started.version_id)
+    assert (version["status"], version["failure_code"]) == ("FAILED", "MODEL_UNAVAILABLE")
+    assert len(desk.director.asked(Call.PLAN)) == 1
 
 
 async def test_a_refusal_is_not_asked_again(desk: VideoDesk) -> None:
@@ -506,7 +538,7 @@ async def test_notes_stay_when_there_is_no_money_for_the_rewrite(desk: VideoDesk
     started = await desk.create()
     await desk.work()
     await desk.draw_stills(started.version_id)
-    await spend(desk, started.version_id, "4.50")  # the review fits, a scene does not
+    await spend(desk, started.version_id, "4.30")  # the review fits, a scene does not
     desk.director.will(Call.REVIEW, '{"notes": [{"scene": 2, "note": "Tutup cangkir terlepas."}]}')
     await desk.work()
     assert (await desk.version(started.version_id))["status"] == "STILLS"
