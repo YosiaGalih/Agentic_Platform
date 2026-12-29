@@ -37,6 +37,8 @@ class MediaJobKind(StrEnum):
     PURGE = "PURGE"
     SCAN_DOCUMENT = "SCAN_DOCUMENT"  # Phase 4: ClamAV scan of an uploaded client proof
     RENDER_PREVIEW = "RENDER_PREVIEW"  # Phase 4: 720p watermarked client preview of an approved render
+    DRAW_STILLS = "DRAW_STILLS"  # Phase 7: three pictures of every scene of a video version, and their checks
+    DRAW_VIDEO = "DRAW_VIDEO"  # Phase 7: the video of a version whose scenes are settled
 
 
 class MediaJobStatus(StrEnum):

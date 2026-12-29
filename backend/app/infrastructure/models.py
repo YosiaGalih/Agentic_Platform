@@ -331,9 +331,10 @@ class ModelUsage(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     business_unit_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
-    # Exactly one of the two: a run's call, or an evaluation's.
+    # Exactly one of the three: a run's call, an evaluation's, or a video version's.
     run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     eval_run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    video_version_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     agent_key: Mapped[str] = mapped_column(String(100))
     requested_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
     model_alias: Mapped[str] = mapped_column(String(60))
@@ -2312,4 +2313,124 @@ class SystemNotice(Base):
 
     kind: Mapped[str] = mapped_column(String(60), primary_key=True)
     day: Mapped[date] = mapped_column(Date, primary_key=True)
+    created_at: Mapped[datetime] = _ts()
+
+
+# --- Phase 7: video generation (migration 0009_video_generation, docs/phase-7/DESIGN.md section 8)
+
+
+class VideoProject(Base):
+    """A script and what the video is for."""
+
+    __tablename__ = "video_projects"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    title: Mapped[str | None] = mapped_column(String(120))  # the first plan names it
+    script: Mapped[str] = mapped_column(Text)
+    purpose: Mapped[str] = mapped_column(String(10))
+    format: Mapped[str] = mapped_column(String(10))
+    requested_seconds: Mapped[int | None] = mapped_column(SmallInteger)
+    status: Mapped[str] = mapped_column(String(10))
+    created_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class VideoVersion(Base):
+    """What came of the script, or of one revision. ``symbols`` is canonical JSON (kept as text, copied as it
+    is)."""
+
+    __tablename__ = "video_versions"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    project_id: Mapped[uuid.UUID] = _uuid()
+    number: Mapped[int] = mapped_column(SmallInteger)
+    base_version_id: Mapped[uuid.UUID | None] = _uuid()
+    instruction: Mapped[str | None] = mapped_column(Text)
+    instruction_position: Mapped[int | None] = mapped_column(SmallInteger)
+    status: Mapped[str] = mapped_column(String(10))
+    resume_status: Mapped[str | None] = mapped_column(String(10))
+    failure_code: Mapped[str | None] = mapped_column(String(60))
+    round: Mapped[int] = mapped_column(SmallInteger)
+    provider: Mapped[str | None] = mapped_column(String(20))
+    model_id: Mapped[str | None] = mapped_column(String(100))
+    effort: Mapped[str | None] = mapped_column(String(10))
+    prompt_version: Mapped[str | None] = mapped_column(String(40))
+    plan: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    symbols: Mapped[str | None] = mapped_column(Text)
+    review_positions: Mapped[list[int]] = mapped_column(ARRAY(SmallInteger))
+    review_notes: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
+    renderer: Mapped[str | None] = mapped_column(String(20))
+    storage_key: Mapped[str | None] = mapped_column(String(300))
+    sha256: Mapped[str | None] = mapped_column(CHAR(64))
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    duration_seconds: Mapped[Decimal | None] = mapped_column(Numeric(6, 3))
+    qa_report: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    tool_versions: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    requested_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    idempotency_key: Mapped[str] = mapped_column(String(100))
+    request_fingerprint: Mapped[str] = mapped_column(CHAR(64))
+    cancelled_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    finished_at: Mapped[datetime | None] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class VideoScene(Base):
+    """One scene of a version. ``data`` is canonical JSON with its SHA-256; NULL until it is written."""
+
+    __tablename__ = "video_scenes"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    version_id: Mapped[uuid.UUID] = _uuid()
+    position: Mapped[int] = mapped_column(SmallInteger)
+    description: Mapped[str] = mapped_column(String(1000))
+    seconds: Mapped[Decimal] = mapped_column(Numeric(4, 1))
+    action: Mapped[str] = mapped_column(String(10))
+    source_position: Mapped[int | None] = mapped_column(SmallInteger)
+    data: Mapped[str | None] = mapped_column(Text)
+    data_sha256: Mapped[str | None] = mapped_column(CHAR(64))
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+
+
+class VideoStep(Base):
+    """One call of the model, waiting, running or done."""
+
+    __tablename__ = "video_steps"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    version_id: Mapped[uuid.UUID] = _uuid()
+    kind: Mapped[str] = mapped_column(String(10))
+    position: Mapped[int | None] = mapped_column(SmallInteger)
+    round: Mapped[int] = mapped_column(SmallInteger)
+    status: Mapped[str] = mapped_column(String(10))
+    attempts: Mapped[int] = mapped_column(SmallInteger)
+    feedback: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
+    run_after: Mapped[datetime] = _ts()
+    locked_by: Mapped[str | None] = mapped_column(String(100))
+    locked_until: Mapped[datetime | None] = _ts()
+    lease_token: Mapped[uuid.UUID | None] = _uuid()
+    error_code: Mapped[str | None] = mapped_column(String(60))
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    finished_at: Mapped[datetime | None] = _ts()
+
+
+class VideoStills(Base):
+    """The sheet of pictures the review looks at (JPEG, at most 1 MiB) and what the program found in them."""
+
+    __tablename__ = "video_stills"
+
+    version_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    round: Mapped[int] = mapped_column(SmallInteger)
+    image: Mapped[bytes] = mapped_column(LargeBinary)
+    findings: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
     created_at: Mapped[datetime] = _ts()

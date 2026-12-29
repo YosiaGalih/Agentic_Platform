@@ -20,6 +20,8 @@ SHARED = {
     "AGENT_DAILY_BUDGET_USD": ("${AGENT_DAILY_BUDGET_USD:-5.00}", ("api", "worker", "scheduler")),
     "AGENT_RUN_BUDGET_USD": ("${AGENT_RUN_BUDGET_USD:-1.00}", ("api", "worker", "scheduler")),
     "AGENT_EVAL_DAILY_BUDGET_USD": ("${AGENT_EVAL_DAILY_BUDGET_USD:-0}", ("api", "worker")),
+    "VIDEO_DAILY_BUDGET_USD": ("${VIDEO_DAILY_BUDGET_USD:-8.00}", ("api", "worker")),
+    "VIDEO_VERSION_BUDGET_USD": ("${VIDEO_VERSION_BUDGET_USD:-5.00}", ("api", "worker")),
 }
 
 

@@ -50,6 +50,11 @@ def test_defaults_match_the_approved_budget_and_model() -> None:
     assert settings.agent_daily_budget_usd == Decimal("5.00")
     assert settings.agent_run_budget_usd == Decimal("1.00")
     assert settings.agent_eval_daily_budget_usd == Decimal("0")  # real-model evaluations are off by default
+    assert settings.video_version_budget_usd == Decimal("5.00")
+    assert settings.video_daily_budget_usd == Decimal("8.00")
+    assert (settings.video_versions_per_user_per_hour, settings.video_request_timeout_seconds) == (10, 600)
+    assert (settings.video_model_id, settings.video_effort) == (settings.agent_model_planner, "medium")
+    assert _api(video_model="claude-sonnet-5-5").video_model_id == "claude-sonnet-5-5"
     assert settings.agent_budget_utc_offset_minutes == 420
     assert (settings.agent_model_planner, settings.agent_effort) == ("claude-opus-5-5", "medium")
     assert settings.agent_refusal_fallback is True
@@ -68,6 +73,14 @@ def test_defaults_match_the_approved_budget_and_model() -> None:
         ({"agent_run_budget_usd": "6"}, "must not exceed AGENT_DAILY_BUDGET_USD"),
         ({"agent_eval_daily_budget_usd": "-0.01"}, "AGENT_EVAL_DAILY_BUDGET_USD must be between 0 and 100"),
         ({"agent_eval_daily_budget_usd": "100.01"}, "AGENT_EVAL_DAILY_BUDGET_USD must be between 0 and 100"),
+        ({"video_model": "gpt-4o"}, "VIDEO_MODEL"),
+        ({"video_version_budget_usd": "0"}, "VIDEO_VERSION_BUDGET_USD must be positive"),
+        ({"video_version_budget_usd": "8.01"}, "at most VIDEO_DAILY_BUDGET_USD"),
+        ({"video_daily_budget_usd": "100.01"}, "which is at most 100"),
+        ({"video_versions_per_user_per_hour": 0}, "VIDEO_VERSIONS_PER_USER_PER_HOUR"),
+        ({"video_versions_per_user_per_hour": 101}, "VIDEO_VERSIONS_PER_USER_PER_HOUR"),
+        ({"video_request_timeout_seconds": 59}, "VIDEO_REQUEST_TIMEOUT_SECONDS"),
+        ({"video_request_timeout_seconds": 1801}, "VIDEO_REQUEST_TIMEOUT_SECONDS"),
         ({"agent_budget_utc_offset_minutes": 900}, "AGENT_BUDGET_UTC_OFFSET_MINUTES"),
         ({"agent_runs_per_user_per_hour": 0}, "AGENT_RUNS_PER_USER_PER_HOUR"),
         ({"agent_job_max_attempts": 0}, "AGENT_JOB_MAX_ATTEMPTS must be between 1 and 10"),

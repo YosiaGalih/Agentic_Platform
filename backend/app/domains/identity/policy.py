@@ -60,6 +60,8 @@ class Permission(StrEnum):
     STOCK_ROYALTIES_READ = "stock.royalties.read"
     STOCK_ROYALTIES_IMPORT = "stock.royalties.import"
     STOCK_ROYALTIES_APPROVE = "stock.royalties.approve"
+    # Phase 7: videos made by the model (docs/phase-7/DESIGN.md section 9). It spends money.
+    STOCK_VIDEOS_GENERATE = "stock.videos.generate"
     # Phase 4: client video services (docs/phase-4/DESIGN.md section 9).
     CLIENTS_SUMMARY_READ = "clients.summary.read"
     CLIENTS_READ = "clients.read"
@@ -276,6 +278,11 @@ PERMISSIONS: Mapping[Permission, PermissionDefinition] = MappingProxyType(
                 PermissionScope.BUSINESS_UNIT,
                 "Approve, reject or void royalty postings (requires recent MFA).",
             ),
+            PermissionDefinition(
+                Permission.STOCK_VIDEOS_GENERATE,
+                PermissionScope.BUSINESS_UNIT,
+                "Create, revise and finalize AI-generated videos (spends the video budget).",
+            ),
             *(
                 PermissionDefinition(code, PermissionScope.BUSINESS_UNIT, description)
                 for code, description in (
@@ -486,12 +493,14 @@ _MEDIA_PRODUCER = frozenset(
 # Phase 2: those who only look (previews and render outputs, never originals).
 _MEDIA_VIEWER = frozenset({Permission.ASSETS_READ, Permission.CREATIVE_READ})
 # Phase 3: preparing submissions and importing royalties; approving either stays with someone else.
+# Phase 7: making videos.
 _STOCK_WORKER = frozenset(
     {
         Permission.STOCK_READ,
         Permission.STOCK_EDIT,
         Permission.STOCK_ROYALTIES_READ,
         Permission.STOCK_ROYALTIES_IMPORT,
+        Permission.STOCK_VIDEOS_GENERATE,
     }
 )
 _STOCK_FINANCE = frozenset({Permission.STOCK_ROYALTIES_READ, Permission.STOCK_ROYALTIES_APPROVE})

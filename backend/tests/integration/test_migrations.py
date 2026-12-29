@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 from tests.conftest import (
+    AGENT_WORKER_ROLE,
     MEDIA_ROLE,
     SCHEDULER_ROLE,
     RolePasswords,
@@ -428,3 +429,61 @@ async def _function_source(admin_url: str, name: str) -> str:
     finally:
         await conn.close()
     return " ".join(str(source).split())
+
+
+TABLES_0009_EXTENDS = {"model_usage_ledger", "media_jobs", "notifications"}
+
+
+async def test_0009_adds_video_objects_and_rolls_back(scratch_database: TestDatabase) -> None:
+    """Phase 7 M1 leaves every earlier table as it was, except the usage ledger (a call may belong to a
+    video), the media jobs (two kinds more, and the agent worker adds them) and the notifications (two kinds
+    more); its downgrade leaves the schema exactly as 0008 left it, the agents' daily total included."""
+    url, admin = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0008_controlled_autonomy")
+    before = await _schema_of(admin)
+    before_objects = await _app_objects(admin)
+    before_total = await _function_source(admin, "model_usage_total")
+    untouched = set(before["tables"]) - TABLES_0009_EXTENDS
+    before_untouched = await _schema_of(admin, untouched)
+    before_extended = await _schema_of(admin, TABLES_0009_EXTENDS)
+
+    await asyncio.to_thread(run_migrations, url, "0009_video_generation")
+    assert await _schema_of(admin, untouched) == before_untouched
+    extended = await _schema_of(admin, TABLES_0009_EXTENDS)
+    assert _added(extended, before_extended, "columns") == {("model_usage_ledger", "video_version_id")}
+    assert _removed(extended, before_extended, "columns") == set()
+    kinds = {
+        ("app.media_jobs", "media_jobs_kind_check"),
+        ("app.notifications", "notifications_kind_check"),
+        ("app.model_usage_ledger", "ck_model_usage_one_source"),
+    }
+    assert _removed(extended, before_extended, "constraints") == kinds
+    assert _added(extended, before_extended, "constraints") == kinds | {
+        ("app.model_usage_ledger", "fk_model_usage_video_same_unit")
+    }
+    assert extended["policies"] == before_extended["policies"]
+    assert _removed(extended, before_extended, "privileges") == set()
+    assert {
+        (row[0], row[1])
+        for row in set(extended["privileges"]) - set(before_extended["privileges"])
+        if row[2] != "video_version_id"
+    } == {(AGENT_WORKER_ROLE, "media_jobs")}
+    assert await _app_objects(admin) - before_objects == {
+        "video_projects",
+        "video_versions",
+        "video_scenes",
+        "video_steps",
+        "video_stills",
+        "video_usage_total",
+        "video_version_usage",
+        "guard_video_project",
+        "guard_video_version",
+        "guard_video_scene",
+        "guard_video_step",
+        "guard_media_job_of_agent",
+    }
+
+    await asyncio.to_thread(run_migrations, url, "0008_controlled_autonomy", downgrade=True)
+    assert await _app_objects(admin) == before_objects
+    assert await _schema_of(admin) == before
+    assert await _function_source(admin, "model_usage_total") == before_total

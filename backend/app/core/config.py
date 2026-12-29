@@ -95,6 +95,15 @@ class BaseAppSettings(BaseSettings):
     agent_approval_ttl_seconds: int = 86_400
     agent_job_max_attempts: int = 3  # worker claims per job before it is dead-lettered (run FAILED)
 
+    # --- video generation (docs/phase-7/DESIGN.md section 7): a budget apart from the agents' and the
+    # evaluations'.
+    video_version_budget_usd: Decimal = Decimal("5.00")
+    video_daily_budget_usd: Decimal = Decimal("8.00")
+    video_versions_per_user_per_hour: int = 10
+    video_model: str = ""  # empty: the planner's model
+    video_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
+    video_request_timeout_seconds: float = 600.0
+
     # --- media limits (docs/phase-2/DESIGN.md section 6). The defaults are ceilings: lower only.
     media_max_video_bytes: int = media.MAX_VIDEO_BYTES
     media_max_image_bytes: int = media.MAX_IMAGE_BYTES
@@ -113,6 +122,10 @@ class BaseAppSettings(BaseSettings):
             audio_max_seconds=self.media_max_audio_seconds,
             render_max_input_bytes=self.media_render_max_input_bytes,
         )
+
+    @property
+    def video_model_id(self) -> str:
+        return self.video_model or self.agent_model_planner
 
     @cached_property
     def audit_keyring(self) -> Keyring:
@@ -148,6 +161,17 @@ class BaseAppSettings(BaseSettings):
             problems.append("AGENT_JOB_MAX_ATTEMPTS must be between 1 and 10")
         if not 300 <= self.agent_approval_ttl_seconds <= 7 * 86_400:
             problems.append("AGENT_APPROVAL_TTL_SECONDS must be between 300 and 604800")
+        if self.video_model and not _MODEL_ID.fullmatch(self.video_model):
+            problems.append("VIDEO_MODEL must be a Claude model id (claude-...) or empty")
+        if not 0 < self.video_version_budget_usd <= self.video_daily_budget_usd <= 100:
+            problems.append(
+                "VIDEO_VERSION_BUDGET_USD must be positive and at most VIDEO_DAILY_BUDGET_USD, "
+                "which is at most 100"
+            )
+        if not 1 <= self.video_versions_per_user_per_hour <= 100:
+            problems.append("VIDEO_VERSIONS_PER_USER_PER_HOUR must be between 1 and 100")
+        if not 60 <= self.video_request_timeout_seconds <= 1800:
+            problems.append("VIDEO_REQUEST_TIMEOUT_SECONDS must be between 60 and 1800")
         for name, value, ceiling in (
             ("MEDIA_MAX_VIDEO_BYTES", self.media_max_video_bytes, media.MAX_VIDEO_BYTES),
             ("MEDIA_MAX_IMAGE_BYTES", self.media_max_image_bytes, media.MAX_IMAGE_BYTES),

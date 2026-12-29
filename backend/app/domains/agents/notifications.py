@@ -44,6 +44,9 @@ class NotificationKind(StrEnum):
     AUTOMATION_SUSPENDED = "AUTOMATION_SUSPENDED"
     INSIGHTS_DAILY = "INSIGHTS_DAILY"
     BUDGET_WARNING = "BUDGET_WARNING"
+    # The workers tell whoever asked for a video how it ended (docs/phase-7/DESIGN.md s5).
+    VIDEO_READY = "VIDEO_READY"
+    VIDEO_FAILED = "VIDEO_FAILED"
 
 
 def run_link(run_id: uuid.UUID) -> str:
