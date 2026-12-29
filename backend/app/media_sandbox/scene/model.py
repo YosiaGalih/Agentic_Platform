@@ -495,11 +495,22 @@ class SceneDocument(_Data):
         return self
 
 
+def _short(value: Any) -> Any:
+    """Whole numbers without ``.0``: every coordinate is a float, and most are whole."""
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, dict):
+        return {key: _short(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_short(item) for item in value]
+    return value
+
+
 def canonical_json(data: BaseModel) -> bytes:
     """The stored form: defaults left out, keys sorted, no spaces. Equal data has equal bytes."""
     plain = data.model_dump(mode="json", by_alias=True, exclude_defaults=True)
     return json.dumps(
-        plain, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+        _short(plain), sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
     ).encode()
 
 

@@ -195,6 +195,13 @@ def test_the_same_data_has_the_same_fingerprint_whatever_the_key_order_or_number
     assert fingerprint(first) != fingerprint(third)
 
 
+def test_the_stored_form_is_short() -> None:
+    data = load_scene(scene(layer(rect(x=5, y=2.5, w=30, h=40))))
+    assert canonical_json(data) == (
+        b'{"background":"cream","layers":[{"shapes":[{"fill":"leaf","h":40,"type":"rect","w":30,"x":5,"y":2.5}]}]}'
+    )
+
+
 def test_the_stored_form_reads_back_as_the_same_data() -> None:
     data = load_scene(
         scene(
