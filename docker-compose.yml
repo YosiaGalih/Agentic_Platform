@@ -206,12 +206,13 @@ services:
       # AI spending limits. Every process that reads one gets the same value: the API shows it, the worker enforces
       # it and the scheduler counts against it (backend/tests/unit/test_compose_settings.py). AGENT_EVAL is the
       # daily limit of all evaluations with the real model (0 keeps them off); VIDEO is that of all videos and of
-      # one version.
+      # one version. VIDEO_MODEL is the model that makes them; empty means the agents' own.
       AGENT_DAILY_BUDGET_USD: ${AGENT_DAILY_BUDGET_USD:-5.00}
       AGENT_RUN_BUDGET_USD: ${AGENT_RUN_BUDGET_USD:-1.00}
       AGENT_EVAL_DAILY_BUDGET_USD: ${AGENT_EVAL_DAILY_BUDGET_USD:-0}
       VIDEO_DAILY_BUDGET_USD: ${VIDEO_DAILY_BUDGET_USD:-8.00}
       VIDEO_VERSION_BUDGET_USD: ${VIDEO_VERSION_BUDGET_USD:-5.00}
+      VIDEO_MODEL: ${VIDEO_MODEL:-}
     secrets:
       - database_url
       - redis_url
@@ -251,6 +252,7 @@ services:
       AGENT_EVAL_DAILY_BUDGET_USD: ${AGENT_EVAL_DAILY_BUDGET_USD:-0}
       VIDEO_DAILY_BUDGET_USD: ${VIDEO_DAILY_BUDGET_USD:-8.00}
       VIDEO_VERSION_BUDGET_USD: ${VIDEO_VERSION_BUDGET_USD:-5.00}
+      VIDEO_MODEL: ${VIDEO_MODEL:-}
     # The database and the audit key only: no Redis, no OIDC secret, no model key in this file. The worker connects
     # as its own role, kbt_agent_worker (agent tables and the few columns it reads; never e-mail addresses).
     secrets:

@@ -66,7 +66,8 @@ dan kunci tidak pernah di-log.**
 Semua perubahan teraudit (`agent.kill_switch.set`, `agent.enabled.set`) dengan alasan. Pakai kill switch lebih
 dulu bila ada keraguan (prompt injection yang dicurigai, biaya melonjak, provider berperilaku aneh), baru
 investigasi (fail closed). Jeda semua run juga menahan semua otomatisasi, termasuk yang tidak memakai AI
-(`AUTOMATION_OPERATIONS.md` §4).
+(`AUTOMATION_OPERATIONS.md` §4). Video otomatis **menunggu** di langkahnya dan lanjut setelah diizinkan kembali; video baru
+ditolak (`VIDEO_OPERATIONS.md` §3).
 
 ## 5. Budget dan biaya
 
@@ -89,6 +90,8 @@ investigasi (fail closed). Jeda semua run juga menahan semua otomatisasi, termas
   Cara menjalankannya: `AUTOMATION_OPERATIONS.md` §1.
 - **Otomatisasi AI** paling banyak US$1 per hari per otomatisasi, di dalam budget workspace. Owner diberi tahu sekali
   sehari saat biaya hari itu melewati 80 % budget workspace (dikirim penjadwal).
+- **Video Otomatis (Phase 7)** punya batas sendiri per versi dan per hari (`VIDEO_VERSION_BUDGET_USD`,
+  `VIDEO_DAILY_BUDGET_USD`), di luar budget workspace: `VIDEO_OPERATIONS.md` §5.
 - **Run pada task berproyek video (Phase 2)** membawa proyek, brief, katalog aset, dan skema tool kreatif, jadi
   reservasinya lebih besar (§10). Dengan budget run bawaan $1, run kreatif hanya mendapat **satu** panggilan
   model. Satu timeout (ditagih pada nilai reservasi) membuat retry-nya ditolak `BUDGET_EXCEEDED`. Teks

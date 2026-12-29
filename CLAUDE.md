@@ -229,3 +229,30 @@ For each task:
 - Operations (evaluations, switching on and off, suspensions, thresholds): `docs/runbooks/AUTOMATION_OPERATIONS.md`.
 - Read first for Phase 6 decisions: `docs/phase-6/DESIGN.md` (section 21 as built), `adr/ADR-023`...`ADR-025`,
   ADR-011 addendum, `security/THREAT_MODEL_PHASE6.md`.
+
+## Phase 7 additions to the repository map (the rules above are unchanged)
+- Automatic video (M1 of the approved design; screens are M2, manual publication M3, Facebook/TikTok connections M4 and not
+  approved): `backend/app/media_sandbox/scene/` is the drawing format and program - `model.py` + `rules.py` (typed scene data
+  and its limits), `path.py` (our own SVG path reader), `glyphs.py`, `motion.py`, `timeline.py`, `measure.py` (checks on
+  pictures), `draw.py` + `gradient.py` + `lettering.py` + `placement.py` + `program.py`. Only those last ones import Skia, and
+  only the sandbox image has it (`tests/unit/test_sandbox_imports.py`).
+- `backend/app/domains/video/`: `projects.py` (service), `versions.py` + `status.py` (moves; the database holds the same
+  table), `plan.py`, `actions.py` + `recolour.py` (revisions), `steps.py` + `calls.py` + `lane.py` (one AI call per step,
+  three at a time in the agent worker), `budget.py`, `estimate.py`, `content.py`, `director/` (`claude.py`, `scripted.py`,
+  `answers.py`, prompt `director.v1`). Drawing: `media/video_render.py` with `media/sandbox_jobs.py` (jobs `DRAW_STILLS`,
+  `DRAW_VIDEO`). Migration `0009_video_generation` (M2 extends it).
+- The model writes data, never code: a new ability is a new field in `model.py` with its limit in `rules.py`, its drawing, its
+  place in `docs/phase-7/SCENE_FORMAT.md` and in the prompt, and tests at the limit. Never pass a script, a scene field or an
+  answer into a command line, and never draw outside the sandbox.
+- A scene no revision names is copied byte for byte (canonical JSON as text, SHA-256). A finished version never changes. A paid
+  version never fails because of a judgement about its pictures: leftovers become notes.
+- The director is not an agent: no tools, one task per call, one correction, one round of review. Limits US$5 a version and
+  US$8 a WIB day (`VIDEO_*_BUDGET_USD`, same value in api and worker), reserved before every call (ADR-011 addendum).
+- Permission `stock.videos.generate` (Owner, Administrator, Stock Operator); reading uses `stock.read`.
+- Until M2 a video is made with `python -m app.cli video create|show|revise|cancel|retry` (`backend/app/video_cli.py`). A
+  terminal has no second factor, so Owner and Administrator powers do not work there; use a Stock Operator.
+- Tests that use the real sandbox (`test_scene_sandbox`, `test_video_render`, `test_video_flow`) share one spool with the other
+  media suites: never run two of them at the same time.
+- Operations (commands, failure codes, cost, logs): `docs/runbooks/VIDEO_OPERATIONS.md`.
+- Read first for Phase 7 decisions: `docs/phase-7/DESIGN.md` (section 21 as built), `docs/phase-7/SCENE_FORMAT.md`,
+  `adr/ADR-026`, `adr/ADR-027`, ADR-011 addendum, `security/THREAT_MODEL_PHASE7.md`.

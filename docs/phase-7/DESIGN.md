@@ -1,7 +1,9 @@
 # Phase 7 — Video Otomatis dari naskah: Design
 
-- **Status:** Disetujui pemilik produk 2026-12-29 ("Setujui, mulai M1"), kecuali M4. M1 sedang dibangun menurut
-  [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md). Belum ada panggilan model berbayar atau akun yang dibuat.
+- **Status:** Disetujui pemilik produk 2026-12-29 ("Setujui, mulai M1"), kecuali M4. **M1 selesai dibangun** menurut
+  [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md); hasil pemeriksaannya di
+  [`VALIDATION_REPORT_M1.md`](VALIDATION_REPORT_M1.md), perbedaannya dari dokumen ini di §21. Berikutnya titik keputusan §17: uji
+  mutu berbayar, yang butuh izin terpisah. Belum ada panggilan model berbayar atau akun yang dibuat.
 - **Tanggal:** 2026-12-28
 - **Dasar:**
   - Permintaan pemilik 2026-12-28: "modul stock video business ini bisa melakukan pembuatan video secara otomatis …
@@ -535,3 +537,41 @@ Tidak ada pertanyaan yang menahan M1. Yang dibutuhkan, menurut waktunya:
 | Menggambar memperlambat antrean media (unggahan menunggu) | Biasanya 2–6 menit per video, paling lama 15 menit; tertulis di layar. Antrean terpisah hanya bila terbukti perlu |
 | Skia adalah pustaka besar di jalur data tidak tepercaya | Hanya di sandbox tanpa jaringan, dengan batas; versinya dipantau Dependabot |
 | Aturan TikTok dan Meta berubah | Sambungan langsung terpisah dan bisa dimatikan; Cara A selalu tersedia |
+
+## 21. Perbedaan implementasi dari desain (M1)
+
+Yang tidak disebut di sini dibangun seperti tertulis. ADR-026, ADR-027, dan addendum ADR-011 menjelaskan alasannya.
+
+**Data adegan dan menggambar**
+- Simbol boleh berisi simbol lain sampai tiga tingkat; desain tidak menyebut angkanya.
+- Teks di dalam simbol (papan nama, label gelas) tidak dinilai letak, ukuran, dan kontrasnya, karena memang kecil. Kelonggaran
+  12 piksel di sekeliling bidang aman, karena kamera yang bergerak pelan menggeser teks beberapa piksel.
+- Gradasi dihitung program kita sendiri supaya numpy tidak masuk sandbox. Warnanya bisa berbeda 2 dari 255 dari cara pustaka.
+- Kecepatan yang terukur di lingkungan pembangunan, dua proses: 27,6 detik video tegak dalam 116 detik.
+
+**Alur**
+- `POST …/versions` yang tidak dimengerti gagal sebagai `REVISION_INVALID`, bukan `PLAN_INVALID`, karena yang harus ditulis ulang
+  adalah perbaikannya.
+- Bila satu bagian gagal, adegan yang sedang ditulis diselesaikan dan disimpan dulu, karena sudah dibayar. Akibatnya kegagalan
+  bisa baru terlihat sampai ±10 menit kemudian.
+- Pemeriksaan AI dan penulisan ulangnya tidak pernah menghentikan versi, apa pun sebabnya. Videonya mengatakan bila ia belum
+  diperiksa.
+- Video yang gelap atau diam seluruhnya tetap `READY`; ukurannya tersimpan di laporan QA dan orang yang menilai.
+- Kill switch membuat video menunggu, bukan gagal, dan menolak permintaan baru.
+- Izin peminta diperiksa sebelum setiap langkah. "Coba lagi" oleh orang lain tidak memindahkan kepemilikannya.
+- Kode gagal menggambar: `DRAWING_FAILED`, `DRAWING_TOO_HEAVY`, `DRAWING_UNAVAILABLE`; kode aslinya di audit.
+
+**Data dan biaya**
+- Data adegan disimpan sebagai teks JSON kanonik, bukan `jsonb`, supaya salinannya sama sampai ke byte.
+- Status per adegan dan biaya per versi tidak disimpan, melainkan dihitung dari langkah dan ledger, jadi tidak bisa berbeda.
+- Mesin (simulasi atau asli) dikunci per versi oleh database.
+- Angka video belum tampil di halaman biaya agent; sampai M2 hanya lewat `show` di terminal.
+- `VIDEO_MODEL` di `.env` memilih model lain untuk video (dipakai uji mutu §17).
+
+**Terminal** (M1, tidak dirinci desain)
+- Terminal tidak punya verifikasi kedua, jadi wewenang Owner dan Administrator tidak berlaku di sana. Sampai layar M2 ada,
+  Owner memakai akun Stock Operator.
+- Setiap perintah tercatat sebagai `system.acted_as_user`. Alamat tonton tercatat sebagai `stock.video.watch_url_issued` dan
+  memakai kuota per jam yang sama dengan Aset.
+
+**Belum dibangun, seperti rencana:** route API dan layar, final, Aset, unduh, musik, item stock, retensi (M2); publikasi (M3).

@@ -11,8 +11,8 @@
 
 | Komponen | Peran | Secret |
 |---|---|---|
-| `media-worker` | Mengklaim job `INGEST`/`RENDER`/`PURGE` (lease 600 s, diperbarui tiap 60 s). Ingest: mengunduh upload ke spool, memeriksa ukuran, SHA-256, magic, dan markup, lalu meminta clamd memindai dan sandbox menjalankan probe, decode, dan derivatif. Render: menyalin file asli input ke spool, meminta sandbox merender, clamd memindai hasilnya, dan sandbox menjalankan QA dan derivatif (§10). Menyimpan hasil ke `kbt-media` atau `kbt-quarantine`, lalu menulis status, audit, dan notifikasi. | `media_database_url` (role `kbt_media`, dipasang sebagai `database_url`), `storage_media_credentials`, `audit_hmac_keys` |
-| `media-sandbox` | Menjalankan ffprobe/FFmpeg untuk job di spool. Tanpa jaringan, tanpa secret, uid 10100. | — |
+| `media-worker` | Mengklaim job `INGEST`/`RENDER`/`PURGE`, dan sejak Phase 7 `DRAW_STILLS`/`DRAW_VIDEO` (video otomatis, `VIDEO_OPERATIONS.md`) (lease 600 s, diperbarui tiap 60 s). Ingest: mengunduh upload ke spool, memeriksa ukuran, SHA-256, magic, dan markup, lalu meminta clamd memindai dan sandbox menjalankan probe, decode, dan derivatif. Render: menyalin file asli input ke spool, meminta sandbox merender, clamd memindai hasilnya, dan sandbox menjalankan QA dan derivatif (§10). Menyimpan hasil ke `kbt-media` atau `kbt-quarantine`, lalu menulis status, audit, dan notifikasi. | `media_database_url` (role `kbt_media`, dipasang sebagai `database_url`), `storage_media_credentials`, `audit_hmac_keys` |
+| `media-sandbox` | Menjalankan ffprobe/FFmpeg, dan program gambar Skia, untuk job di spool. Tanpa jaringan, tanpa secret, uid 10100. | — |
 | `clamav` | clamd (INSTREAM). Signature berasal dari image yang dipatok; freshclam tidak berjalan. | — |
 
 Hanya boleh ada **satu media worker per spool**. Saat start, worker menghapus semua direktori job miliknya di

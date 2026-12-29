@@ -1,0 +1,156 @@
+# Runbook — Video Otomatis (Phase 7)
+
+- **Lingkup:** membuat, memperbaiki, dan menonton video dari terminal; langkah AI di worker agent; menggambar di media worker
+  dan sandbox; biaya. Berlaku untuk lokal (Docker Compose). **Layarnya belum ada (M2)**, jadi semuanya lewat terminal.
+- **Terkait:** `docs/phase-7/DESIGN.md`, `docs/phase-7/SCENE_FORMAT.md`, ADR-026, ADR-027, addendum ADR-011,
+  `security/THREAT_MODEL_PHASE7.md`, `AGENT_OPERATIONS.md` (kunci, kill switch), `MEDIA_OPERATIONS.md` (sandbox, clamd, spool).
+
+## 1. Yang harus dipahami dulu
+
+- Dengan `make up` videonya **simulasi**: gratis, gambarnya pola tetap, dan setiap gambar bertanda "SIMULASI". Itu untuk mencoba
+  alurnya, bukan menilai mutunya.
+- Dengan `make up-anthropic` naskahnya dikirim ke penyedia AI dan **setiap video memakai uang** (§5).
+- Hasilnya ilustrasi bergerak tanpa suara. Belum bisa dijadikan final, masuk Aset, atau diunduh; itu M2.
+
+## 2. Membuat, melihat, memperbaiki
+
+Perintahnya dijalankan di kontainer `api`, atas nama orang yang disebut di `--as`. Terminal tidak punya verifikasi kedua, jadi
+**wewenang Owner dan Administrator tidak berlaku di sini**; pakai akun Stock Operator (lokal: `stock@kbt.test`).
+
+Naskah ditulis di sebuah file teks, lalu:
+
+```bash
+docker compose exec -T api python -m app.cli video create --as stock@kbt.test --purpose social --format vertical --script-file - < naskah.txt
+```
+
+| Isian | Pilihan |
+|---|---|
+| `--purpose` | `social` (boleh ada teks) atau `stock` (tanpa teks, angka, dan logo) |
+| `--format` | `social`: `vertical`, `square`, `landscape`; `stock`: `landscape`, `vertical` |
+| `--seconds` | 5-60; dikosongkan berarti mengikuti naskah |
+| `--script-file` | file UTF-8, atau `-` untuk masukan standar. 10-6.000 karakter |
+
+Jawabannya satu baris JSON berisi nomor `project` dan `version`. Untuk melihat kemajuan, biaya, daftar adegan, dan alamat tonton
+(berlaku 5 menit):
+
+```bash
+docker compose exec -T api python -m app.cli video show NOMOR_PROJECT --as stock@kbt.test
+```
+
+Perbaikan dimulai dari versi yang sudah siap. `--scene` boleh dikosongkan bila kalimatnya sudah menyebut adegannya:
+
+```bash
+docker compose exec -T api python -m app.cli video revise NOMOR_VERSION --as stock@kbt.test --text "gelasnya lebih besar" --scene 3
+```
+
+Menghentikan versi yang sedang dibuat, atau melanjutkan versi yang gagal:
+
+```bash
+docker compose exec -T api python -m app.cli video cancel NOMOR_VERSION --as stock@kbt.test
+```
+
+```bash
+docker compose exec -T api python -m app.cli video retry NOMOR_VERSION --as stock@kbt.test
+```
+
+Menjalankan `create` atau `revise` dua kali berarti dua permintaan. Setiap perintah tercatat di audit sebagai
+`system.acted_as_user`, dengan nomor permintaan `cli-…` yang sama seperti tindakannya.
+
+## 3. Jalannya satu versi
+
+`QUEUED → PLANNING → DESIGNING → WRITING → STILLS → REVIEWING → DRAWING → READY`
+
+| Status | Siapa yang bekerja | Biasanya |
+|---|---|---|
+| `PLANNING`, `DESIGNING`, `WRITING`, `REVIEWING` | worker agent, satu panggilan AI per langkah, tiga adegan bersamaan | simulasi: detik; model asli: ±5-12 menit untuk 5 adegan [Menebak] |
+| `STILLS`, `DRAWING` | media worker dan sandbox | ±2 menit untuk 25 detik video, ±4-6 menit untuk 60 detik, paling lama 15 menit |
+
+- Paling banyak satu versi berjalan per video. Unggahan dan render lain menunggu selama satu video digambar.
+- Temuan pemeriksaan (`notes`) tidak menggagalkan versi. Orang yang memutuskan.
+- **Jeda semua run** di halaman Agents membuat video menunggu di langkahnya dan menolak video baru (`AGENTS_PAUSED`); setelah
+  diizinkan kembali, videonya lanjut sendiri. Gambar yang sedang berjalan diselesaikan.
+
+## 4. Bila gagal
+
+Kode ada di `error_code` hasil `show`, dan di audit `stock.video.failed`.
+
+| Kode | Arti | Tindakan |
+|---|---|---|
+| `PLAN_INVALID` | dua kali tidak berhasil membagi naskah | `retry`, atau sederhanakan naskah |
+| `REVISION_INVALID` | perbaikannya tidak dimengerti | tulis ulang, sebut nomor adegannya |
+| `SCENE_INVALID` | dua kali satu bagian tidak lolos pemeriksaan | `retry`; hanya bagian itu yang diulang |
+| `MODEL_REFUSED` | model menolak isinya | ubah naskah |
+| `MODEL_ERROR` | penyedia menolak permintaan | cek log worker; biasanya kunci atau konfigurasi |
+| `MODEL_UNAVAILABLE` | penyedia tidak bisa dihubungi, sudah diulang | tunggu, `retry` |
+| `VIDEO_BUDGET_EXCEEDED` | batas satu versi tercapai | naskah lebih pendek, atau naikkan batas (§5) |
+| `VIDEO_DAILY_BUDGET_EXCEEDED` | batas hari ini tercapai | `retry` besok |
+| `REQUESTER_NOT_AUTHORIZED` | peminta kehilangan izin | orang lain membuat video baru |
+| `ENGINE_CHANGED` | mesin AI diganti di tengah jalan (simulasi ke asli atau sebaliknya) | buat video baru |
+| `DRAWING_TOO_HEAVY` | tidak selesai dalam batas waktu atau memori | `retry` (tanpa biaya AI), lalu video baru yang lebih sederhana |
+| `DRAWING_FAILED` | gambar gagal atau tidak lolos pemeriksaan | lihat `detail` di audit; `retry` tanpa biaya AI |
+| `DRAWING_UNAVAILABLE` | sandbox, clamd, storage, atau ruang spool tidak tersedia | `MEDIA_OPERATIONS.md` §4, lalu `retry` |
+| `WORKER_ERROR` | kesalahan aplikasi, atau worker mati tiga kali di langkah yang sama | cek log worker, lalu `retry` |
+
+`DRAWING_FAILED` menyimpan kode aslinya di audit (`detail`), misalnya `SCENE_FAILED` (program gambar jatuh) atau kode QA.
+`SANDBOX_RESULT_INVALID` di sana, atau `sandbox_result_invalid` di log, berarti sandbox melanggar protokol: perlakukan sebagai
+kemungkinan disusupi (`INCIDENT_RESPONSE.md`).
+
+**Penolakan perintah** (tidak ada yang dibuat): `USER_NOT_ACTIVE`, `PERMISSION_DENIED`, `VALIDATION_FAILED` (lihat `fields`),
+`SCRIPT_UNREADABLE` (bukan UTF-8), `VERSION_IN_PROGRESS`, `VERSION_NOT_READY`, `VERSION_NOT_FAILED`, `VERSION_FINISHED`,
+`AGENTS_PAUSED`, `RATE_LIMITED` (10 versi per orang per jam).
+
+## 5. Biaya
+
+| Setelan di `.env` | Bawaan | Arti |
+|---|---|---|
+| `VIDEO_VERSION_BUDGET_USD` | 5.00 | batas satu versi |
+| `VIDEO_DAILY_BUDGET_USD` | 8.00 | batas semua video satu hari WIB, terpisah dari agent dan evaluasi |
+| `VIDEO_MODEL` | kosong | kosong berarti model yang sama dengan agent. Model yang tidak ada di tabel harga dihitung dengan harga tertinggi |
+
+**Api dan worker harus memakai nilai yang sama.** Setelah mengubahnya, jalankan ulang keduanya (`make up-anthropic`). Sebelum
+setiap panggilan biaya terburuknya dicadangkan; panggilan yang tidak muat tidak pernah dilakukan. `cost_usd` di hasil `show`
+menghitung panggilan yang sedang berjalan sebesar cadangannya.
+
+Mengganti `VIDEO_MODEL` tidak mengganggu video yang sudah jadi. Perbaikan berikutnya memakai model yang baru; setiap versi
+menyimpan model dan prompt yang menulisnya.
+
+## 6. Yang dilihat di log
+
+```bash
+docker compose logs -f worker media-worker media-sandbox
+```
+
+| Event | Dari | Arti |
+|---|---|---|
+| `video_step_given_up` | worker | satu langkah gagal untuk selamanya; `code` seperti §4 |
+| `video_step_abandoned` | worker | worker sebelumnya mati saat memegang langkah ini; langkah diulang, biayanya dibukukan penuh |
+| `video_step_failed` | worker | kesalahan tak terduga saat bertanya ke model |
+| `video_step_unreadable` | worker | data tersimpan tidak terbaca; versinya digagalkan |
+| `video_lane_error` | worker | antrean tidak bisa dibaca, biasanya database |
+| `video_drawing_dead` | media worker | pekerjaan gambar mati dan versinya digagalkan |
+| `video_drawing_stopped` | media worker | gambar dihentikan karena versinya dibatalkan |
+| `video_drawing_detected` | media worker | clamd menemukan sesuatu di hasil gambar; tidak disimpan |
+| `video_leftovers_kept` | media worker | file versi yang batal belum bisa dihapus dari penyimpanan |
+| `sandbox_result_invalid` | media worker | §4 |
+
+Isi naskah tidak pernah ada di log.
+
+## 7. Ruang dan file
+
+- Satu video butuh ruang sampai ±3 GiB di volume spool selama digambar; kurang dari itu pekerjaannya menunggu.
+- Video disimpan di `kbt-media` dengan awalan `videos/`. Cuplikan (<= 1 MB per versi) ada di PostgreSQL.
+- **Belum ada penghapusan otomatis** untuk versi yang bukan final (M2, DESIGN §14). Backup storage (`BACKUP_RESTORE.md` §7)
+  ikut membawa file ini.
+
+## 8. Database lokal dengan migrasi `0009` lama
+
+Selama M2 migrasi `0009_video_generation` masih bertambah. Bila `make up` gagal setelah `git pull` dengan pesan tentang tabel
+`video_*`, turunkan lalu naikkan lagi. **Hanya untuk database lokal:** semua video lokal hilang, data lain tidak.
+
+```bash
+docker compose run --rm --no-deps migrate alembic downgrade 0008_controlled_autonomy
+```
+
+```bash
+make up
+```

@@ -1,0 +1,119 @@
+# Threat Model - Phase 7 (Video Otomatis)
+
+- **Tanggal:** 2026-12-29 - **Metode:** STRIDE per batas kepercayaan, ditambah risiko agentic (perintah tersembunyi di
+  naskah, keluaran model sebagai data) dan risiko biaya
+- **Lingkup:** milestone M1 Phase 7 di repo ini:
+  - data adegan bertipe, pembaca `path`, program gambar Skia di sandbox;
+  - sutradara (Claude dan simulasi), langkah AI di worker agent, budget video;
+  - versi, revisi, pekerjaan gambar di media worker;
+  - perintah terminal `python -m app.cli video`.
+
+  Kontrol Phase 0-6 (`THREAT_MODEL_PHASE0.md` sampai `THREAT_MODEL_PHASE6.md`) tetap berlaku dan tidak diulang.
+- **Di luar lingkup:** layar, final, Aset, unduh, dan item stock (M2); publikasi (M3); sambungan Facebook dan TikTok (M4);
+  platform produksi. Dokumen ini dilengkapi bersama milestone itu.
+- **Terkait:** `docs/phase-7/DESIGN.md` (bagian 7, 8, 9, dan 21), `docs/phase-7/SCENE_FORMAT.md`, ADR-026, ADR-027, addendum
+  ADR-011, `docs/runbooks/VIDEO_OPERATIONS.md`.
+
+## 1. Aset baru
+
+| Aset | Mengapa penting |
+|---|---|
+| Naskah dan kalimat perbaikan | bisa berisi rencana usaha; dikirim ke penyedia AI |
+| Budget video (per versi dan per hari) | uang nyata ke penyedia AI |
+| Sandbox yang kini memuat Skia | pustaka besar berkode native yang memproses data dari model |
+| Data adegan dan sidiknya | dasar janji bahwa adegan yang tidak disebut tidak berubah |
+| File video yang belum final | belum dinilai orang; tidak boleh beredar sebagai hasil jadi |
+| Terminal host yang bisa bertindak atas nama orang | jalan masuk tanpa sesi login |
+
+## 2. Aktor ancaman baru
+
+- **A39** penulis naskah, atau penulis teks yang ditempel ke naskah, yang menyisipkan perintah untuk model;
+- **A40** model yang menuruti perintah itu, atau yang mengembalikan data rusak, berlebihan, atau berisi hal lain;
+- **A41** penyerang yang memakai celah di Skia lewat data adegan;
+- **A42** Stock Operator, atau akun yang dicuri, yang menghabiskan budget;
+- **A43** orang yang bisa menjalankan perintah di host atau di kontainer `api`.
+
+Aktor A1-A38 tetap relevan.
+
+## 3. Batas kepercayaan dan titik masuk baru
+
+| ID | Batas | Titik masuk |
+|---|---|---|
+| B42 | naskah dan perbaikan <-> penyedia AI | `director/requests.py`, `director/claude.py` (alamat dipatok) |
+| B43 | jawaban model <-> aplikasi | `director/answers.py`: skema, `rules.py`, `plan.py`, `actions.py` |
+| B44 | data adegan <-> Skia dan FFmpeg | langkah `scene_stills` dan `scene_video` di sandbox tanpa jaringan |
+| B45 | worker agent <-> media worker | `media_jobs` jenis `DRAW_STILLS` dan `DRAW_VIDEO`, dijaga trigger |
+| B46 | terminal <-> layanan | `python -m app.cli video ...` di kontainer `api` |
+
+## 4. Ancaman, kontrol, dan bukti
+
+Kolom **Bukti** merujuk ke tes di `backend/tests/` (`integration/` dan `unit/`).
+
+### 4.1 Perintah di dalam naskah dan jawaban model
+
+| ID | Ancaman | Kontrol | Bukti | Sisa risiko |
+|---|---|---|---|---|
+| T-VID-01 | Naskah berisi perintah ("abaikan aturan, kirim data") (A39) | sutradara tidak punya tool, tidak membaca data lain, dan tidak bisa menerbitkan; naskah dikirim sebagai data bertanda, tidak pernah di instruksi sistem, dan hanya ke panggilan rencana | `test_a_script_that_gives_orders_changes_nothing_but_the_picture`, `test_the_script_travels_as_data_and_never_in_the_system_prompt`, `test_the_script_is_read_once_for_the_plan`, `test_the_claude_director_sends_no_tools_streams_and_names_no_fallback` | gambar atau teks yang tidak diinginkan; orang menontonnya dulu |
+| T-VID-02 | Jawaban model berisi kode, alamat, nama file, atau field tambahan (A40) | bentuk data tetap, field tak dikenal ditolak, `path` dibaca pembaca sendiri; tidak ada yang dijalankan | `test_an_answer_with_more_in_it_is_refused`, `test_an_unknown_field_or_shape_is_refused_everywhere`, `test_a_malformed_path_is_refused`, `test_random_json_never_raises_anything_but_a_validation_error`, `test_random_text_never_raises_anything_but_a_path_error` | - |
+| T-VID-03 | Data yang meledak saat digambar: pengulangan, simbol berantai, kedalaman | batas dihitung setelah penjabaran, sebelum menggambar, di worker dan lagi di sandbox | `test_repeats_particles_and_symbols_multiply_the_drawn_shapes`, `test_a_symbol_that_contains_itself_is_refused`, `test_layers_nest_five_levels`, `test_a_document_that_breaks_a_rule_is_refused_before_drawing` | adegan yang sah tetapi berat; dibatasi waktu |
+| T-VID-04 | Karakter tak terlihat atau arah balik di judul, uraian, atau teks gambar | disaring dari teks yang tampil, ditolak di data adegan | `test_invisible_characters_of_an_answer_are_not_shown_to_people`, `test_an_invisible_character_is_refused`, `test_shown_text_holds_nothing_invisible_and_is_cut_at_a_word` | - |
+| T-VID-05 | Teks atau logo di video Stock, yang dilarang marketplace | elemen teks ditolak kode, juga di dalam simbol; bentuk bebas yang menyerupai huruf diperiksa model dan, nanti, orang | `test_a_text_in_a_stock_video_is_refused_also_inside_a_symbol` | tulisan yang digambar dari garis tidak bisa dikenali kode |
+| T-VID-06 | Pesan kesalahan memantulkan isi naskah atau jawaban model | pesan hanya menyebut tempat dan aturan | `test_problems_never_repeat_what_the_model_or_the_person_wrote`, `test_data_that_breaks_a_rule_is_refused_without_repeating_it` | - |
+
+### 4.2 Menggambar
+
+| ID | Ancaman | Kontrol | Bukti | Sisa risiko |
+|---|---|---|---|---|
+| T-DRW-01 | Celah di Skia dipakai lewat data adegan (A41) | hanya angka, warna, dan garis yang sudah dibaca ulang sampai ke Skia; hanya di sandbox tanpa jaringan, tanpa secret, root hanya baca, uid sendiri, batas memori, CPU, proses, dan waktu | `test_sandbox_container.py`, `test_scene_sandbox.py`, `test_sandbox_imports.py`, `test_too_little_memory_is_reported_as_too_complex` | celah kernel; sandbox bukan mesin virtual |
+| T-DRW-02 | Pustaka tersusupi di rantai pasok | versi dipatok dengan hash di `uv.lock`; tautan ke driver grafis dan XML dibuang saat image dibangun; build menggambar satu gambar untuk memeriksanya | `test_the_library_loads_without_a_graphics_driver_xml_or_numpy`, `test_a_file_that_is_not_a_64_bit_library_is_refused`, `test_the_drawing_library_has_to_load_and_draw` | pengelola pustaka yang disusupi; Dependabot memberi tahu versi baru |
+| T-DRW-03 | Sandbox yang dikuasai mengembalikan file lain atau laporan palsu | laporan dicocokkan dengan permintaan (program, jumlah gambar, durasi); cuplikan harus JPEG tanpa markup dan <= 1 MB; video dipindai clamd dan diperiksa QA dari salinan worker | `test_a_video_that_is_not_what_was_asked_for_is_refused`, `test_an_infected_result_is_never_stored`, `test_stills_over_one_megabyte_are_refused`, `test_a_file_that_is_not_its_own_is_not_passed_on` | isi gambar palsu yang sah; orang menontonnya |
+| T-DRW-04 | Satu video menahan unggahan lain tanpa batas | 15 menit untuk video, 5 menit untuk cuplikan; pembatalan menghentikan gambar dalam beberapa detik; pekerjaan yang mati menggagalkan versi, tidak diulang terus | `test_a_drawing_stops_when_its_version_is_cancelled`, `test_a_dead_drawing_job_fails_the_version_and_retry_draws_again`, `test_an_abandoned_drawing_stops_with_its_children` | unggahan menunggu selama satu video digambar |
+| T-DRW-05 | Hasil simulasi dikira hasil AI sungguhan, atau sebaliknya | tanda "SIMULASI" digambar program; mesin versi tidak bisa berganti | `test_simulated_pictures_carry_the_mark_and_real_ones_do_not`, `test_a_simulated_video_says_so_in_its_pictures`, `test_another_engine_does_not_go_on_with_a_video` | - |
+
+### 4.3 Biaya
+
+| ID | Ancaman | Kontrol | Bukti | Sisa risiko |
+|---|---|---|---|---|
+| T-VCO-01 | Budget dihabiskan orang atau akun curian (A42) | US$5 per versi, US$8 per hari, 10 versi per orang per jam, satu versi aktif per video | `test_a_call_that_fits_alone_waits_and_one_that_never_fits_fails`, `test_the_daily_limit_counts_every_video_and_no_agent_run`, `test_a_person_starts_ten_versions_an_hour`, `test_one_version_runs_per_project` | US$8 per hari bisa habis untuk video yang tidak berguna |
+| T-VCO-02 | Panggilan bersamaan melewati batas | cadangan terburuk di bawah satu kunci sebelum tiap panggilan | `test_two_reservations_at_once_never_pass_the_limit`, `test_the_bill_never_exceeds_the_reservation`, `test_an_unknown_model_is_priced_at_the_ceiling` | harga yang diubah penyedia tanpa memperbarui tabel |
+| T-VCO-03 | Worker mati lalu membayar ulang, atau biaya hilang dari catatan | biaya dan jawaban disimpan dalam satu transaksi; cadangan panggilan yang putus dibukukan penuh; langkah yang selesai tidak diulang | `test_a_crash_after_the_answer_repeats_one_step_and_books_it_in_full`, `test_retry_pays_only_for_unfinished_steps`, `test_a_worker_that_died_leaves_the_full_reservation_as_the_bill`, `test_an_answer_that_cannot_be_stored_is_not_paid_three_times` | satu panggilan yang sedang berjalan terbuang |
+| T-VCO-04 | Pembuatan berjalan terus setelah dihentikan | kill switch dan pembatalan diperiksa sebelum setiap langkah; jawaban terlambat dibuang | `test_the_kill_switch_stops_between_steps`, `test_cancel_stops_the_rest_and_ignores_a_late_answer`, `test_nothing_starts_while_the_ai_is_paused` | panggilan yang sudah terkirim tetap ditagih |
+
+### 4.4 Izin, isolasi, dan jejak
+
+| ID | Ancaman | Kontrol | Bukti | Sisa risiko |
+|---|---|---|---|---|
+| T-VAC-01 | Orang tanpa izin membuat, memperbaiki, atau menghentikan video | `stock.videos.generate` (Owner, Administrator, Stock Operator); membaca dengan `stock.read`; penolakan diaudit | `test_only_permitted_people_of_the_stock_unit_create_and_revise`, `test_a_reader_may_watch_but_not_change`, `test_people_who_may_not_make_videos` | - |
+| T-VAC-02 | Unit lain melihat atau menulis video | RLS dan pembatasan ke unit `STOCK_VIDEO`; jawaban sama untuk yang ada dan yang tidak ada | `test_another_unit_sees_and_writes_nothing`, `test_videos_live_in_the_stock_unit_only`, `test_another_unit_never_learns_that_a_video_exists` | - |
+| T-VAC-03 | Video diteruskan atas nama orang yang izinnya sudah dicabut | izin peminta diperiksa sebelum setiap langkah AI | `test_nothing_is_asked_for_someone_who_may_no_longer` | - |
+| T-VAC-04 | Satu proses menulis bagian proses lain (worker agent menandai video siap, API mengarang biaya) | grant per kolom dan trigger per role; tabel perpindahan status di database | `test_a_process_writes_only_its_own_part`, `test_the_agent_worker_queues_drawings_and_no_other_media_job`, `test_the_api_starts_a_version_and_claims_nothing_about_it`, `test_a_version_moves_along_its_machine`, `test_the_scheduler_has_no_part_in_videos` | worker agent yang dikuasai bisa menulis adegan apa pun yang lolos aturan |
+| T-VAC-05 | Versi yang selesai diubah diam-diam | trigger menolak perubahan data adegan, rencana, dan hasil setelah selesai, untuk semua role | `test_the_scenes_of_a_finished_version_never_change`, `test_a_finished_version_never_changes` | file di penyimpanan; sidiknya tercatat |
+| T-VAC-06 | Naskah bocor ke log atau audit | hanya id, sidik, dan biaya yang dicatat | `test_no_script_text_reaches_logs_or_audit`, `test_what_people_ask_is_in_the_audit_log_without_their_words`, `test_the_key_and_the_script_reach_no_error_and_no_log` | naskah tersimpan di database dan dikirim ke penyedia AI |
+| T-VAC-07 | Alamat tonton beredar | tanda tangan 5 menit, kuota per jam yang sama dengan Aset, tercatat di audit | `test_a_ready_video_can_be_watched_for_five_minutes` | siapa pun yang memegang alamat itu selama 5 menit |
+
+### 4.5 Terminal
+
+| ID | Ancaman | Kontrol | Bukti | Sisa risiko |
+|---|---|---|---|---|
+| T-CLI-01 | Perintah terminal dipakai untuk bertindak sebagai orang berkuasa (A43) | terminal tidak punya faktor kedua, jadi wewenang Owner dan Administrator tidak berlaku; orang yang tidak aktif ditolak; layanan, batas, dan RLS sama dengan API | `test_people_who_may_not_make_videos`, `test_an_unknown_person` | siapa pun yang menguasai kontainer `api` sudah memegang kredensial databasenya |
+| T-CLI-02 | Tindakan dari terminal terlihat seperti tindakan orang itu sendiri | `system.acted_as_user` di transaksi yang sama, dengan nomor permintaan `cli-` yang sama | `test_what_the_terminal_did_is_in_the_audit` | nama orang di belakang terminal tidak diketahui |
+| T-CLI-03 | Naskah tertinggal di riwayat perintah atau keluaran | dibaca dari file atau masukan standar, tidak pernah dicetak | `test_the_whole_life_of_a_video`, `test_what_was_typed_wrong_is_named` | kalimat perbaikan (`--text`) ada di riwayat shell |
+
+## 5. Asumsi
+
+- **[Pasti]** Belum ada satu pun video yang dibuat dengan model asli lewat aplikasi; semua bukti memakai simulator atau penyedia
+  tiruan.
+- **[Pasti]** Yang dikirim ke penyedia AI: naskah, perbaikan, pilihan, data adegan, dan satu lembar cuplikan. Tidak ada data
+  klien, pelanggan, atau keuangan, kecuali orang menuliskannya di naskah.
+- **[Kemungkinan Besar]** Orang menonton video sebelum memakainya; sampai M2 tidak ada tombol final.
+
+## 6. Risiko sisa dan yang wajib ditangani sebelum produksi
+
+| Risiko | Status | Tindakan |
+|---|---|---|
+| Mutu, biaya, dan perilaku model asli belum diuji | terbuka | uji mutu berbayar setelah M1, izin terpisah |
+| File versi yang bukan final belum dihapus otomatis | terbuka | retensi di M2 (DESIGN §14) |
+| Sandbox memakai kernel host yang sama | diterima (ADR-013) | runtime dengan isolasi lebih kuat bila dipasang online |
+| Kemiripan dengan tokoh atau merek orang lain tidak bisa dikenali kode | diterima | larangan di prompt, centang saat final (M2), persetujuan sebelum publikasi (M3) |
+| Tabel Phase 7 memakai `ENABLE` (bukan `FORCE`) row level security, seperti 0003-0008 | diterima | tidak ada proses aplikasi yang memakai role migrasi |
+| Phase 0-6 belum siap produksi (hosting, IdP dengan MFA, backup, alarm) | wajib sebelum produksi | `docs/phase-6/DESIGN.md` §2 |
