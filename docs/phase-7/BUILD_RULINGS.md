@@ -1,0 +1,112 @@
+# Keputusan pembangunan Phase 7 M1 (ruling) dan minor yang ditunda
+
+Catatan dari ledger eksekusi rencana `docs/phase-7/IMPLEMENTATION_PLAN.md`, disalin apa adanya (bahasa Inggris, seperti
+ditulis saat membangun). Setiap ruling berformat *apa yang diputuskan — mengapa — biayanya bila keliru*. Ruling adalah
+keputusan pembangun atas konflik atau celah di rencana; spesifikasi (`DESIGN.md`) tetap otoritasnya, dan perubahan perilaku
+yang penting juga tercatat di `DESIGN.md` §21, ADR-026, ADR-027 dan addendum ADR-011. Ruling yang kemudian direvisi tetap
+tercantum; revisinya muncul di bagian review.
+
+Jumlah: 59 ruling, 10 minor yang ditunda.
+
+## Ruling
+
+### Task 1
+
+- names differ from the plan: model.SceneData (one scene, no id/seconds) and SceneItem(seconds, data); model.SymbolSet is a model with `symbols`; timeline.timeline()/at()/still_times(entry); scripts/build-scene-fonts.py makes fonts and glyphs.py together — the plan sets length, the model only the drawing — costs only naming if wrong.
+- symbols nest at most 3 levels (design gives no number) — bounds the drawing recursion; the format says so — a model that nests deeper gets TOO_DEEP and one retry.
+- glyphs.py is checked against the font files in Task 2, where Skia is available — fontTools is not a project dependency.
+
+### Task 2
+
+- `Painter.frame` gives blue-green-red-opacity rows (Skia's own order), not RGBA; `Picture` is a class; extra modules `gradient.py`, `lettering.py`, `placement.py`; references live in `tests/unit/scene/references/` with a refresh command — naming only — cost if wrong: none
+- gradients come from our own fixed shader because the library's need numpy — keeps numpy out of the sandbox — cost if wrong: a colour can differ by 2 of 255
+- a text inside a symbol is a sign on a prop and is not judged for place, size or contrast — signs are small on purpose — cost if wrong: an unreadable sign is not reported
+- 12 px of slack around the safe area, and the letters themselves count, not the line box — a slow camera moves a text a few pixels — cost if wrong: a text up to 12 px outside is not reported
+- 80 seeded random scenes instead of 200 — 17 s instead of 43 s per run — cost if wrong: a rare combination is found later
+
+### Task 3
+
+- `ProcessLimits.env` carries the environment (three variables), not a new argument of `run_process` — every tool call keeps one signature — cost if wrong: none
+- the self check gained `drawing` and the image build draws a picture; a new CI job builds the sandbox image on arm64 — the owner's computer is arm64 and nothing else here can prove it — cost if wrong: about two minutes of CI
+- `SceneVideoStep` names the profile and the program refuses a document of another size — QA would otherwise find it only after the drawing — cost if wrong: none
+- a drawing killed for memory or processor time is `SCENE_TOO_COMPLEX`, a crash `SCENE_FAILED` — cost if wrong: a misleading message
+
+### Task 4
+
+- `video_usage_total(from, to)` instead of `(since)` — the same shape as the evaluations' function — cost if wrong: none
+- no `status` on scenes and no cost on steps or versions: both are derived (scene data and steps; ledger) so they cannot disagree — cost if wrong: a join more for the screens of M2
+- scene data and symbols are stored as text (canonical JSON), not jsonb — byte-for-byte copies keep the fingerprint — cost if wrong: no JSON queries over scenes
+- the agent worker gets INSERT on `media_jobs`, held to the two drawing kinds by a trigger; the grants table of the plan had left it out although the lane queues DRAW_STILLS — cost if wrong: none
+- the agent worker may queue only SYMBOLS and SCENE steps (the plan said everything but delete) and may title an untitled project — cost if wrong: none
+- a version keeps the engine it started with (provider), held by the database — a simulated version must never continue with the real model or the reverse — cost if wrong: such a version has to be started again
+
+### Task 5
+
+- one method `ask(request)` instead of five — the adapter stays free of business rules and the simulator reads the same data as the model — cost if wrong: none
+- the usage functions in SQL return spent and held; no monthly video figure in M1 (comes with the screens of M2, `controls.py` unchanged) — cost if wrong: the owner sees video cost only through the CLI until M2
+- `plan_problems` has no `purpose`, `reserve_video` takes the amount (from `worst_case_cost_for`) — cost if wrong: none
+- the palette travels as a list of {name, color} because the provider's schema needs fixed property names — cost if wrong: none
+- a correction sends only the list of problems, not the refused answer — cheaper and no untrusted echo — cost if wrong: a correction may change more than it had to
+- the script is sent only for the plan; scenes and symbols get the plan — a scene costs less and an order hidden in a script reaches one call only — cost if wrong: a description that forgets a detail loses it
+- what both Anthropic adapters share moved to `providers/anthropic_client.py`; an error inside a stream that has begun counts as billed — cost if wrong: none
+- limits stand as numbers in the prompt and a test compares them with the code, instead of filling them in at run time — the prompt can be read as it is sent — cost if wrong: none
+- `test_media_db_roles` no longer says the agent worker cannot insert media jobs (changed by the Task 4 ruling; the refused kinds are tested in test_video_db_security); SELECT, UPDATE and DELETE are now listed as denied — cost if wrong: none
+
+### Task 6
+
+- extra modules `calls.py` (what a step asks and keeps), `versions.py` (moves, failure, events) and `estimate.py` — `steps.py` would otherwise do four things — cost if wrong: none
+- a revision that cannot be understood fails as REVISION_INVALID, not PLAN_INVALID — the person must rewrite their request, not the script — cost if wrong: none
+- when a step is given up, scenes that are already being written are kept and the version stops after them; scenes not begun are not started — answers in flight are paid for — cost if wrong: a failed video is reported up to ten minutes later
+- the review and its rewrites never stop a version, whatever goes wrong with them (unreadable, refused, error, no budget); only a lost permission or a changed engine does — DESIGN 5.3 "a paid version never fails because of the review" — cost if wrong: a video is shown without its review, and says so
+- the kill switch makes videos wait instead of failing them, and new ones are refused — nothing is lost by a pause — cost if wrong: a paused video looks as if it were running (M2 must say it waits)
+- each step checks the permissions of whoever asked, as MFA-authenticated, because the API demanded MFA when the version was asked for; "Coba lagi" by someone else does not take the version over — cost if wrong: a version of a person who left has to be made again
+- the estimate is a table [guess] by length until 20 finished videos of the same model and size exist, then their average — cost if wrong: a misleading figure before the paid test; the limits still hold
+- an answer that cannot be stored because of a mistake of ours is not asked again; only when the database was away is it — cost if wrong: one more "Coba lagi"
+
+### Task 7
+
+- shared sandbox helpers moved to media/sandbox_jobs.py (run_steps, check_steps, judged_video, hashing); render and preview use them — a third copy would drift — cost if wrong: a refactor of two tested files (their suites pass unchanged).
+- content_of/scenes_of/there moved from calls.py to content.py — the media worker must not import the AI step module — no cost.
+- a finished video never fails for being dark or still (thresholds 100/100); black_ms/frozen_ms stay in qa_report — "a paid version never fails because of a judgement" — cost: a wholly black video becomes READY and a person has to reject it.
+- three failure codes DRAWING_FAILED / DRAWING_TOO_HEAVY / DRAWING_UNAVAILABLE; the exact code goes to audit metadata "detail" — people need to know whether to retry — cost: none.
+- stills are scanned by clamd too, and a dead or stranded drawing fails the version instead of being queued again — a poison job must not loop — cost: one click "Coba lagi".
+- the running drawing is checked against its version every 3 s and stopped when cancelled — uploads wait in the same queue — cost: one small query per 3 s while drawing.
+
+### Task 8
+
+- the terminal has no second factor, so powers that demand one (Owner, Administrator) do not work through it — fail closed — cost: until M2 the Owner makes videos from the terminal with a Stock Operator account.
+- no session row is made for a terminal command; `system.acted_as_user` with the shared `cli-` request id is in the same transaction — cost if wrong: none
+- `show` leaves the script out and gives a watch address for the newest READY version only, audited as `stock.video.watch_url_issued` and counted against the hourly media quota — cost if wrong: none
+- running a command twice is a new request (random idempotency key) — cost if wrong: a command repeated by mistake costs a second video, inside the limits
+- the terminal tests run in process, except one that starts the real command — keeps the suite short — cost if wrong: none
+- VIDEO_MODEL is passed through docker-compose to api and worker (empty = the planner's model) — the paid test compares a second model and nothing else could set it — cost if wrong: none
+
+### Review independen
+
+- the review overturns the Task 5 ruling "a correction sends only the list of problems" — the refused answer goes back too (up to 64 KB, not when it was cut) — without it the model draws everything anew — cost if wrong: about US$0.05 more input per correction
+- A: one answer may take 1200 s (reviewer named 600 as too short, no number given), 600 s between two pieces; an answer that passes the limit is paid in full and not repeated by itself — three repeats of the same slow question would cost up to US$2.55 — cost if wrong: a person has to press "Coba lagi" once more
+- D: no new rule on what a scene may contain; the check gives a picture up after 2.4 s of processor time, names the scene and has it rewritten — an analytic rule would refuse good scenes or miss heavy ones — cost if wrong: a scene that is heavy only between its three stills still makes the final drawing slow, limited to 15 minutes
+- D: a version that failed in STILLS, REVIEWING or DRAWING can be revised, not only a READY one — its scenes are paid for and drawing the same data again may fail again — cost if wrong: scenes nobody has seen in pictures are carried into the next version, which is drawn and checked again
+- a MemoryError of one scene still fails the step as SCENE_TOO_COMPLEX; the known way to it (a blur scaled up) is closed and the version can be revised — cost if wrong: one more request by the person
+- M: the database refuses video rows of the usage ledger from the API role (0009, not shipped yet) instead of only correcting the sentence in the threat model — the claim should be true — cost if wrong: none, no API path writes such rows
+- quality with the real model, whether the API accepts the real request and whether the model can read a 12-scene sheet (declined to judge) — only the paid test can tell; that is what the decision point after M1 is for — cost if wrong: up to US$15 and one round of prompt work
+- the simulator drops characters it cannot draw (declined to judge) — it only shows the flow, and its pictures say SIMULASI — cost if wrong: none for real videos, there the model is told and corrected
+- one drawing holds the media queue for up to 15 minutes (declined to judge) — accepted in ADR-027 — cost if wrong: an upload waits that long
+- ENABLE instead of FORCE row level security (declined to judge) — same as every phase before, no process uses the migration role — cost if wrong: a leaked migration credential reads everything, as it already could
+- a wholly black or still video becomes READY (declined to judge) — Task 7 ruling: paid versions never fail on judgement and the finding is shown — cost if wrong: the person sees it and asks for a revision
+- files of versions that are not final stay (declined to judge) — retention is planned for M2 — cost if wrong: about 5 MB per version until then
+
+## Minor yang ditunda
+
+Huruf mengikuti laporan review independen M1. A–E, F dan M diperbaiki (`VALIDATION_REPORT_M1.md` §6).
+
+- G a step whose stored data is missing in the database raises a SQLAlchemy error and would be tried again and again at the head of the queue
+- H model, effort and prompt version of a version are overwritten by every step, so after a change in the middle only the last one is kept
+- I ledger rows of several videos are updated in no fixed order (a deadlock is possible in theory; PostgreSQL would end it)
+- J the first three scene calls each write the shared cache (about US$0.1-0.2 per video)
+- K the media worker's exception log can print stored scene data from a pydantic message
+- L decomposed accents and no-break spaces in a scene's text are refused instead of normalised, which costs a correction
+- N the media worker may still change the findings of the stills after READY (database grant only, no code does)
+- O a scene rewritten in round 2 keeps the label TETAP when the revision had not named it
+- P retry does not count towards the ten versions an hour, and the agent worker does not notice if the video lane ends by itself
+- Q prompt and code name slightly different lengths (900/1,000 and 80/120)
