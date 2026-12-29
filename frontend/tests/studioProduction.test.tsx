@@ -161,6 +161,19 @@ describe('Storyboard tab', () => {
     };
   }
 
+  /** The API's refusal of the second scene's length. */
+  function lengthRefused() {
+    return jsonResponse(
+      {
+        code: 'STORYBOARD_INVALID',
+        message: 'The storyboard does not fit.',
+        request_id: 'req-4',
+        field_errors: [{ field: 'scenes.1.duration_s', code: 'less_than_equal' }],
+      },
+      { status: 409 },
+    );
+  }
+
   async function openStoryboard() {
     await userEvent.click(await screen.findByRole('tab', { name: 'Storyboard' }));
     return screen.findByTestId('storyboard-editor');
@@ -311,6 +324,63 @@ describe('Storyboard tab', () => {
     expect(screen.queryByTestId('storyboard-other-errors')).not.toBeInTheDocument();
   });
 
+  it('moves the focus to the field the API refuses once it is drawn, on every refusal', async () => {
+    const user = userEvent.setup();
+    let refuse = () => {};
+    const { calls } = renderProject(producer, projectFixture({ status: 'PLANNED', approved_brief_id: BRIEF_ID }), {
+      ...storyboardRoutes([specFixture()]),
+      [`POST ${PROJECT_PATH}/storyboards`]: () =>
+        new Promise<Response>((resolve) => {
+          refuse = () => resolve(lengthRefused());
+        }),
+    });
+    await openStoryboard();
+    const duration = within(scene(1)).getByLabelText('Durasi tampil (detik, 0,5–60)');
+    const save = screen.getByRole('button', { name: 'Simpan sebagai storyboard v2' });
+
+    for (const attempt of [1, 2]) {
+      await user.click(save);
+      expect(posts(calls, `${PROJECT_PATH}/storyboards`)).toHaveLength(attempt);
+      expect(duration).not.toHaveFocus();
+
+      // A busy page: every timer fires before React draws the refusal, which it does when `act` ends.
+      vi.useFakeTimers({ toFake: [...TIMERS] });
+      await act(async () => {
+        refuse();
+        // The API client reads the answer over a few turns of the event loop.
+        for (let turn = 0; turn < 5; turn += 1) {
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+        vi.runOnlyPendingTimers();
+        expect(duration).not.toHaveAttribute('aria-invalid');
+      });
+      vi.useRealTimers();
+
+      expect(duration).toHaveAttribute('aria-invalid', 'true');
+      expect(duration).toHaveFocus();
+    }
+  });
+
+  it('leaves the focus where the user types after a refusal', async () => {
+    const user = userEvent.setup();
+    renderProject(producer, projectFixture({ status: 'PLANNED', approved_brief_id: BRIEF_ID }), {
+      ...storyboardRoutes([specFixture()]),
+      [`POST ${PROJECT_PATH}/storyboards`]: () => lengthRefused(),
+    });
+    await openStoryboard();
+    const duration = within(scene(1)).getByLabelText('Durasi tampil (detik, 0,5–60)');
+    const volume = screen.getByLabelText('Volume (0–1)');
+    await user.click(screen.getByRole('button', { name: 'Simpan sebagai storyboard v2' }));
+    await waitFor(() => expect(duration).toHaveFocus());
+
+    await retype(user, volume, '0.25');
+
+    // The API's verdict stays until the next save, but it must not pull the user back.
+    expect(duration).toHaveAttribute('aria-invalid', 'true');
+    expect(volume).toHaveValue('0.25');
+    expect(volume).toHaveFocus();
+  });
+
   it('refuses to send a length that is not a number, and says which', async () => {
     const user = userEvent.setup();
     const { calls } = renderProject(producer, projectFixture({ status: 'PLANNED', approved_brief_id: BRIEF_ID }), {
@@ -325,6 +395,9 @@ describe('Storyboard tab', () => {
 
     expect(await within(scene(1)).findByText('Isi dengan angka.')).toBeInTheDocument();
     expect(screen.getByText('Wajib diisi.')).toBeInTheDocument();
+    await waitFor(() => expect(duration).toHaveFocus());
+    // Saved again unchanged: refused for the same reason, and the focus moves again.
+    await user.click(screen.getByRole('button', { name: 'Simpan sebagai storyboard v2' }));
     await waitFor(() => expect(duration).toHaveFocus());
     expect(posts(calls, `${PROJECT_PATH}/storyboards`)).toHaveLength(0);
     expect(screen.getByTestId('storyboard-total')).toHaveTextContent('Perkiraan durasi: —');
