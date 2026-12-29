@@ -178,7 +178,7 @@ def test_a_picture_that_never_ends_is_left_unfinished() -> None:
     assert painter.drawn == 3
     assert slow.frame_ms == 3000
     assert [picture.size for picture in slow.pictures] == [(1080, 1920)] * 3
-    assert painter.still(0, 0).size == (1080, 1920)  # the next picture is drawn to its end
+    assert painter.picture(0).size == (1080, 1920)  # the next picture is drawn to its end
     assert painter.drawn == 203
 
 

@@ -171,7 +171,7 @@ def settings(**extra: Any) -> WorkerSettings:
 async def test_the_provider_setting_chooses_the_director() -> None:
     simulated = build_director(settings())
     assert isinstance(simulated, ScriptedDirector)
-    assert engine_for(simulated.name, settings()) == Ask(SCRIPTED_DIRECTOR_MODEL_ID, "medium", 600)
+    assert engine_for(simulated.name, settings()) == Ask(SCRIPTED_DIRECTOR_MODEL_ID, "medium", 1200)
     real = settings(
         agent_provider="anthropic", anthropic_api_key="sk-ant-test", video_model="claude-sonnet-5-5"
     )

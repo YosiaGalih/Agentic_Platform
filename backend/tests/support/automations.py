@@ -254,6 +254,12 @@ def scheduler_database(harness: Harness) -> Database:
     return database
 
 
+def _week() -> str:
+    """A week no other test of this process used; the key has room for two digits only."""
+    years, week = divmod(next(_periods), 53)
+    return f"{2032 + years}-W{week + 1:02d}"
+
+
 async def automated_run(
     harness: Harness,
     admin_db: asyncpg.Connection,
@@ -276,7 +282,7 @@ async def automated_run(
             id=firing_id,
             automation_key=key,
             business_unit_id=unit,
-            period_key=f"2032-W{next(_periods):02d}",
+            period_key=_week(),
             stage=stage,
             status="RUNNING",
             task_id=task_id,

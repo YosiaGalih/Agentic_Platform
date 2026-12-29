@@ -461,7 +461,12 @@ async def test_0009_adds_video_objects_and_rolls_back(scratch_database: TestData
     assert _added(extended, before_extended, "constraints") == kinds | {
         ("app.model_usage_ledger", "fk_model_usage_video_same_unit")
     }
-    assert extended["policies"] == before_extended["policies"]
+    assert _removed(extended, before_extended, "policies") == set()
+    new_policies = set(extended["policies"]) - set(before_extended["policies"])
+    assert {row[:3] for row in new_policies} == {
+        ("model_usage_ledger", "model_usage_api_books_no_video_insert", "RESTRICTIVE"),
+        ("model_usage_ledger", "model_usage_api_books_no_video_update", "RESTRICTIVE"),
+    }
     assert _removed(extended, before_extended, "privileges") == set()
     assert {
         (row[0], row[1])

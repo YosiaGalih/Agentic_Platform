@@ -131,7 +131,7 @@ def test_a_correction_shows_the_answer_that_was_refused() -> None:
         told = json.loads(request.messages[-1])
         assert told["your_last_answer"] == '{"title": "Kopi'
         assert told["problems_of_your_last_answer"][0]["code"] == "TOTAL_SECONDS"
-        assert "your_last_answer" in request.system
+        assert "`your_last_answer`" in request.system
         assert '{"title": "Kopi' not in request.system
     without = requests.plan(ASK, BRIEF, correction=Correction(problems=(PROBLEM,)))
     assert "your_last_answer" not in json.loads(without.messages[-1])
