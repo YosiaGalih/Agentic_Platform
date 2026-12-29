@@ -86,6 +86,7 @@ async def test_me_reports_scoped_permissions(
         "stock.read",
         "stock.royalties.import",
         "stock.royalties.read",
+        "stock.videos.generate",
         "tasks.create",
         "tasks.read",
         "tasks.update",
