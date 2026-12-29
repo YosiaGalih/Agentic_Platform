@@ -19,7 +19,7 @@ IMPORT_EVERY_MODULE = """
 import importlib, json, pkgutil, sys
 before = set(sys.modules)
 import app.media_sandbox
-for module in pkgutil.iter_modules(app.media_sandbox.__path__, "app.media_sandbox."):
+for module in pkgutil.walk_packages(app.media_sandbox.__path__, "app.media_sandbox."):
     importlib.import_module(module.name)
 print(json.dumps(sorted(set(sys.modules) - before)))
 """
@@ -48,7 +48,11 @@ def test_the_sandbox_imports_only_the_standard_library_pydantic_and_itself() -> 
         timeout=60,
     )
     imported = json.loads(completed.stdout)
-    assert {"app.media_sandbox.runner", "app.media_sandbox.selfcheck"} <= set(imported)
+    assert {
+        "app.media_sandbox.runner",
+        "app.media_sandbox.selfcheck",
+        "app.media_sandbox.scene.model",
+    } <= set(imported)
     assert [name for name in imported if not _allowed(name)] == []
 
 
