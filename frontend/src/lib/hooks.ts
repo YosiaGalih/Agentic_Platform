@@ -239,7 +239,7 @@ export function usePolledResource<T>(
  * After a failed submit, moves focus to the first field marked invalid, so a screen reader reads the
  * field and its error (the field's `aria-describedby`) instead of nothing.
  */
-export function useFocusFirstInvalid(form: RefObject<HTMLFormElement | null>, error: unknown) {
+export function useFocusFirstInvalid(form: RefObject<HTMLElement | null>, error: unknown) {
   useEffect(() => {
     if (error) {
       form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();

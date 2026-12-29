@@ -5,7 +5,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { ASSET_KIND_LABELS, label } from '@/lib/assetFormat';
 import { formatDateTime } from '@/lib/format';
-import { useApiResource, usePaginatedList } from '@/lib/hooks';
+import { useApiResource, useFocusFirstInvalid, usePaginatedList } from '@/lib/hooks';
 import { visibleText } from '@/lib/safeText';
 import {
   draftFromSpec,
@@ -170,11 +170,13 @@ function EditorBody({
   onSave: (spec: StoryboardSpec) => Promise<void>;
 }) {
   const [draft, setDraft] = useState(initial);
-  const [localErrors, setLocalErrors] = useState<DraftErrors>({});
+  const [localErrors, setLocalErrors] = useState<DraftErrors | undefined>(undefined);
   const [error, setError] = useState<unknown>(undefined);
   const [saving, setSaving] = useState(false);
   const [addVersionId, setAddVersionId] = useState('');
   const formRef = useRef<HTMLDivElement>(null);
+  // Each refused save sets a new object; an edit does not, so typing never moves the focus.
+  useFocusFirstInvalid(formRef, localErrors ?? error);
 
   const byVersion = useMemo(() => new Map(choices.map((choice) => [choice.versionId, choice.asset])), [choices]);
   const visualChoices = choices.filter((choice) => choice.asset.kind === 'VIDEO' || choice.asset.kind === 'IMAGE');
@@ -189,7 +191,7 @@ function EditorBody({
   /** `reorders`: scenes were added, removed or moved, so the API's `scenes.N` errors point elsewhere now. */
   function edit(change: (current: StoryboardDraft) => StoryboardDraft, reorders = false) {
     setDraft(change);
-    setLocalErrors({});
+    setLocalErrors(undefined);
     if (reorders) {
       setError(undefined);
     }
@@ -259,7 +261,6 @@ function EditorBody({
     setError(undefined);
     if ('errors' in result) {
       setLocalErrors(result.errors);
-      window.setTimeout(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(), 0);
       return;
     }
     setSaving(true);
@@ -267,7 +268,6 @@ function EditorBody({
       await onSave(result.spec);
     } catch (caught) {
       setError(caught);
-      window.setTimeout(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(), 0);
     } finally {
       setSaving(false);
     }
