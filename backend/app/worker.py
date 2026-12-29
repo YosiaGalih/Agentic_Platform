@@ -2,8 +2,9 @@
 
 It claims jobs from ``agent_jobs``, plans (one model call) and executes approved steps, works through an
 evaluation while no job is ready, and sweeps expired approvals, deadlines, dead leases and abandoned
-reservations. Only this process ever receives
-the Anthropic API key. SIGTERM stops it after the current job.
+reservations. Beside that it asks the questions of automatic videos (``app.domains.video.lane``). Only this
+process ever receives the Anthropic API key. SIGTERM stops it after the current job; a call for a video that
+takes longer than a moment is left to its lease.
 """
 
 from __future__ import annotations
@@ -35,6 +36,9 @@ from app.domains.agents.runtime import TransientJobError, WorkerContext
 from app.domains.agents.states import FailureCode
 from app.domains.agents.sweeper import Sweeper
 from app.domains.audit.service import AuditWriter
+from app.domains.video.director.factory import build_director
+from app.domains.video.lane import VideoLane
+from app.domains.video.steps import VideoSteps
 from app.infrastructure.db import Database
 
 log = get_logger("kbt.worker")
@@ -42,6 +46,7 @@ log = get_logger("kbt.worker")
 WORKER_VERSION = "0.3.0"
 HEARTBEAT_INTERVAL_SECONDS = 5.0
 SWEEP_INTERVAL_SECONDS = 10.0
+VIDEO_STOP_GRACE_SECONDS = 20.0  # within the time Compose gives the container to stop
 
 
 def build_provider(settings: WorkerSettings) -> ModelProvider:
@@ -60,6 +65,7 @@ class Worker:
         self.executor = Executor(ctx)
         self.sweeper = Sweeper(ctx)
         self.evals = EvalRunner(ctx)
+        self.videos = VideoLane(VideoSteps(ctx), poll_seconds=ctx.settings.worker_poll_interval_seconds)
         self.breaker = CircuitBreaker()
         self._monotonic = time.monotonic
         self._started_at = ctx.clock.now()
@@ -147,6 +153,17 @@ class Worker:
                 await self.sweeper.fail_run_by_id(job.run_id, job.business_unit_id, FailureCode.WORKER_ERROR)
 
     async def run_forever(self, stop: asyncio.Event) -> None:
+        """The agents' jobs and the videos beside each other, until ``stop`` is set."""
+        videos = asyncio.create_task(self.videos.run(stop))
+        try:
+            await self._run_jobs(stop)
+            await asyncio.wait({videos}, timeout=VIDEO_STOP_GRACE_SECONDS)
+        finally:
+            videos.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await videos
+
+    async def _run_jobs(self, stop: asyncio.Event) -> None:
         next_heartbeat = 0.0
         next_sweep = 0.0
         poll = self.ctx.settings.worker_poll_interval_seconds
@@ -183,12 +200,14 @@ async def run(settings: WorkerSettings, *, clock: Clock | None = None) -> None:
         application_name="kbt-worker",
     )
     provider = build_provider(settings)
+    director = build_director(settings)
     ctx = WorkerContext(
         database=database,
         audit=AuditWriter(database, settings.audit_keyring, clock),
         clock=clock,
         settings=settings,
         provider=provider,
+        director=director,
         worker_id=(settings.worker_id or f"{socket.gethostname()}-{os.getpid()}")[:100],
     )
     stop = asyncio.Event()
@@ -199,6 +218,7 @@ async def run(settings: WorkerSettings, *, clock: Clock | None = None) -> None:
         await Worker(ctx).run_forever(stop)
     finally:
         await provider.aclose()
+        await director.aclose()
         await database.dispose()
 
 

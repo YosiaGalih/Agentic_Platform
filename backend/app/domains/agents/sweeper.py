@@ -28,6 +28,7 @@ from app.domains.agents.runtime import WorkerContext
 from app.domains.agents.states import ApprovalStatus, FailureCode, RunStatus
 from app.domains.audit.service import ActorType, AuditEvent, Outcome
 from app.domains.audit.unit_of_work import UnitOfWork
+from app.domains.video.budget import call_lease, settle_abandoned_videos
 from app.infrastructure.db import RlsContext
 from app.infrastructure.models import AgentControl, AgentDefinition, AgentRun, Approval, BusinessUnit
 
@@ -72,11 +73,12 @@ class Sweeper:
                 except Exception as exc:
                     log.exception("sweep_step_failed", step=step.__name__)
                     report.errors.append(f"{step.__name__}:{type(exc).__name__}")
-        try:
-            await self._settle_abandoned_evals(units, report)
-        except Exception as exc:
-            log.exception("sweep_step_failed", step="_settle_abandoned_evals")
-            report.errors.append(f"_settle_abandoned_evals:{type(exc).__name__}")
+        for settle in (self._settle_abandoned_evals, self._settle_abandoned_videos):
+            try:
+                await settle(units, report)
+            except Exception as exc:
+                log.exception("sweep_step_failed", step=settle.__name__)
+                report.errors.append(f"{settle.__name__}:{type(exc).__name__}")
         return report
 
     async def fail_run_by_id(self, run_id: uuid.UUID, unit_id: uuid.UUID, code: FailureCode) -> bool:
@@ -271,5 +273,17 @@ class Sweeper:
         ) as session:
             report.reservations_settled += await budget.settle_abandoned_evals(
                 session, older_than=now - timedelta(seconds=ctx.settings.worker_job_lease_seconds), now=now
+            )
+            await session.commit()
+
+    async def _settle_abandoned_videos(self, units: list[uuid.UUID], report: SweepReport) -> None:
+        """The same for a call of a video that was cancelled or is paused."""
+        ctx = self._ctx
+        now = ctx.clock.now()
+        async with ctx.database.session(
+            RlsContext(user_id=None, business_unit_ids=frozenset(units))
+        ) as session:
+            report.reservations_settled += await settle_abandoned_videos(
+                session, older_than=now - call_lease(ctx.settings), now=now
             )
             await session.commit()

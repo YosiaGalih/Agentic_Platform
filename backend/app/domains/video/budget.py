@@ -5,15 +5,22 @@ own."""
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import BaseAppSettings
 from app.domains.agents.budget import BudgetExceeded, Reservation, book, budget_day, lock
 
 MODEL_ALIAS = "video"
+_AFTER_THE_CALL = timedelta(seconds=60)  # to read an answer and store it
+
+
+def call_lease(settings: BaseAppSettings) -> timedelta:
+    """How long a worker may hold a step and its reservation; after that it is taken for dead."""
+    return timedelta(seconds=settings.video_request_timeout_seconds) + _AFTER_THE_CALL
 
 
 class BudgetBusy(Exception):
@@ -46,6 +53,11 @@ async def _day_usage(session: AsyncSession, *, now: datetime, offset_minutes: in
 async def version_cost(session: AsyncSession, version_id: uuid.UUID) -> Decimal:
     """What a version cost so far, running calls at their full reservation."""
     return sum(await _version_usage(session, version_id), Decimal(0))
+
+
+async def day_cost(session: AsyncSession, *, now: datetime, offset_minutes: int) -> Decimal:
+    """What all videos of the budget day cost so far, running calls at their full reservation."""
+    return sum(await _day_usage(session, now=now, offset_minutes=offset_minutes), Decimal(0))
 
 
 async def reserve_video(

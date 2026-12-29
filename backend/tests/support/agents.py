@@ -18,6 +18,8 @@ from app.domains.agents.providers.base import PlanRequest, PlanResponse, ToolPro
 from app.domains.agents.providers.scripted import ScriptedProvider
 from app.domains.agents.runtime import WorkerContext
 from app.domains.audit.service import AuditWriter
+from app.domains.video.director.base import Director
+from app.domains.video.director.scripted import ScriptedDirector
 from app.infrastructure.db import Database
 from app.worker import Worker
 
@@ -95,11 +97,21 @@ AGENT_SETTINGS = (
     "agent_budget_utc_offset_minutes",
     "agent_approval_ttl_seconds",
     "agent_job_max_attempts",
+    "video_version_budget_usd",
+    "video_daily_budget_usd",
+    "video_model",
+    "video_effort",
+    "video_request_timeout_seconds",
 )
 
 
 def make_worker(
-    harness: Harness, provider: Any | None = None, *, worker_id: str = "test-worker-1", **overrides: Any
+    harness: Harness,
+    provider: Any | None = None,
+    *,
+    worker_id: str = "test-worker-1",
+    director: Director | None = None,
+    **overrides: Any,
 ) -> Worker:
     """A worker connected as the agent worker's own database role (its grants are tested by every agent
     test), sharing the harness clock and audit keys."""
@@ -124,6 +136,7 @@ def make_worker(
         clock=harness.clock,
         settings=settings,
         provider=provider or ScriptedProvider(),
+        director=director or ScriptedDirector(),
         worker_id=worker_id,
     )
     return Worker(ctx)

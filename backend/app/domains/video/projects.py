@@ -1,0 +1,473 @@
+"""What people ask of automatic video (docs/phase-7/DESIGN.md sections 5 to 9): a new video, a revision,
+stopping and trying again, and what they may see. The work itself is done by the workers (``steps`` and the
+media worker).
+
+* Making needs ``stock.videos.generate`` and reading ``stock.read``, both in the Stock Video unit.
+* A request carries an idempotency key: repeating it returns the version it already started.
+* One version of a video is made at a time, and a person starts a limited number an hour.
+* The audit log holds ids, numbers and fingerprints, never the script or what should change."""
+
+from __future__ import annotations
+
+import builtins
+import json
+import uuid
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass
+from decimal import Decimal
+from hashlib import sha256
+from typing import Any, Final
+
+from sqlalchemy import func, select, tuple_, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.clock import Clock
+from app.core.config import BaseAppSettings
+from app.core.errors import (
+    Conflict,
+    FieldError,
+    NotFound,
+    RateLimited,
+    ServiceUnavailable,
+    ValidationFailed,
+)
+from app.core.logging import get_logger
+from app.core.pagination import decode_cursor, encode_cursor
+from app.core.ratelimit import RateLimiter, RateLimiterUnavailable
+from app.domains.agents.engine import current_engine
+from app.domains.agents.guards import all_paused
+from app.domains.assets.uploads import IDEMPOTENCY_KEY
+from app.domains.audit.unit_of_work import UnitOfWork
+from app.domains.identity.authz import Authorizer
+from app.domains.identity.policy import Permission
+from app.domains.identity.principal import Principal
+from app.domains.stock.text import TextRejected, clean_note
+from app.domains.stock.units import require_stock_unit
+from app.domains.video import estimate as costs
+from app.domains.video import limits
+from app.domains.video.budget import day_cost
+from app.domains.video.director.base import Call
+from app.domains.video.director.factory import engine_for
+from app.domains.video.estimate import Basis, CostEstimate
+from app.domains.video.status import RUNNING, ProjectStatus, StepStatus, VersionStatus
+from app.domains.video.units import changeable_project, changeable_version, visible_project
+from app.domains.video.versions import move, new_step, touch, video_event
+from app.domains.video.views import VideoDetail, VideoPage, video_detail, video_items
+from app.infrastructure.models import VideoProject, VideoScene, VideoStep, VideoVersion
+from app.media_sandbox.scene.model import MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS
+
+log = get_logger(__name__)
+
+MAX_PAGE_SIZE: Final = 100
+FORMATS: Final[Mapping[str, tuple[str, ...]]] = {
+    "SOCIAL": ("vertical", "square", "landscape"),
+    "STOCK": ("landscape", "vertical"),  # marketplaces do not sell square clips
+}
+_AN_HOUR: Final = 3600
+
+
+def _fingerprint(**fields: Any) -> str:
+    return sha256(json.dumps(fields, default=str, sort_keys=True).encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class NewVideo:
+    business_unit_id: uuid.UUID
+    script: str
+    purpose: str
+    format: str
+    seconds: int | None  # None: as long as the script needs
+
+    def fingerprint(self) -> str:
+        return _fingerprint(**asdict(self))
+
+
+@dataclass(frozen=True)
+class NewRevision:
+    base_version_id: uuid.UUID
+    text: str
+    scene: int | None  # None: the text says what it is about
+
+    def fingerprint(self, project_id: uuid.UUID) -> str:
+        return _fingerprint(project_id=project_id, **asdict(self))
+
+
+@dataclass(frozen=True)
+class VideoStarted:
+    project_id: uuid.UUID
+    version_id: uuid.UUID
+    replayed: bool
+
+
+def _clean_text(field: str, value: str, *, shortest: int, longest: int) -> str:
+    """As it was written, without what nobody can see."""
+    try:
+        text = clean_note(value, max_length=longest) or ""
+        if len(text) < shortest:
+            raise TextRejected("TOO_SHORT")
+    except TextRejected as exc:
+        raise _refused(field, exc.code) from exc
+    return text
+
+
+def _refused(field: str, code: str) -> ValidationFailed:
+    return ValidationFailed(field_errors=[FieldError(field=field, code=code)])
+
+
+def _check_new(new: NewVideo) -> str:
+    """The script as it is stored."""
+    script = _clean_text("script", new.script, shortest=limits.MIN_SCRIPT, longest=limits.MAX_SCRIPT)
+    if new.purpose not in FORMATS:
+        raise _refused("purpose", "UNKNOWN_PURPOSE")
+    if new.format not in FORMATS[new.purpose]:
+        raise _refused("format", "FORMAT_NOT_FOR_PURPOSE")
+    if new.seconds is not None and not MIN_VIDEO_SECONDS <= new.seconds <= MAX_VIDEO_SECONDS:
+        raise _refused("seconds", "OUT_OF_RANGE")
+    return script
+
+
+def _in_progress() -> Conflict:
+    return Conflict("A version of this video is still being made.", code="VERSION_IN_PROGRESS")
+
+
+class VideoService:
+    def __init__(
+        self, *, authorizer: Authorizer, clock: Clock, settings: BaseAppSettings, limiter: RateLimiter
+    ) -> None:
+        self._authorizer = authorizer
+        self._clock = clock
+        self._settings = settings
+        self._limiter = limiter
+
+    # ------------------------------------------------------------------ asking for a video
+    async def create(self, uow: UnitOfWork, principal: Principal, new: NewVideo, key: str) -> VideoStarted:
+        session = uow.session
+        await self._authorizer.units_for(
+            principal, Permission.STOCK_VIDEOS_GENERATE, new.business_unit_id, action="stock.video.create"
+        )
+        _check_key(key)
+        script = _check_new(new)
+        fingerprint = new.fingerprint()
+        replay = await self._replay(session, principal, key, fingerprint)
+        if replay is not None:
+            return replay
+        await require_stock_unit(session, new.business_unit_id)
+        await self._may_start(session, principal)
+        now = self._clock.now()
+        project = VideoProject(
+            id=uuid.uuid4(),
+            business_unit_id=new.business_unit_id,
+            title=None,
+            script=script,
+            purpose=new.purpose,
+            format=new.format,
+            requested_seconds=new.seconds,
+            status=ProjectStatus.WORKING.value,
+            created_by=principal.user_id,
+            created_at=now,
+            updated_at=now,
+            version=1,
+        )
+        version = self._new_version(project, principal, 1, key, fingerprint)
+        return await self._start(
+            uow,
+            principal,
+            project,
+            version,
+            Call.PLAN,
+            action="stock.video.requested",
+            metadata={
+                "purpose": new.purpose,
+                "format": new.format,
+                "seconds": new.seconds,
+                "script_sha256": sha256(script.encode()).hexdigest(),
+            },
+        )
+
+    async def revise(
+        self, uow: UnitOfWork, principal: Principal, project_id: uuid.UUID, new: NewRevision, key: str
+    ) -> VideoStarted:
+        session = uow.session
+        project = await changeable_project(
+            session, principal, project_id, authorizer=self._authorizer, action="stock.video.revise"
+        )
+        _check_key(key)
+        text = _clean_text("text", new.text, shortest=limits.MIN_INSTRUCTION, longest=limits.MAX_INSTRUCTION)
+        fingerprint = new.fingerprint(project.id)
+        replay = await self._replay(session, principal, key, fingerprint)
+        if replay is not None:
+            return replay
+        base = await session.get(VideoVersion, new.base_version_id)
+        if base is None or base.project_id != project.id:
+            raise NotFound()
+        if base.status != VersionStatus.READY:
+            raise Conflict("Only a finished version can be revised.", code="VERSION_NOT_READY")
+        await self._nothing_runs(session, project)
+        scenes = await session.scalar(
+            select(func.count()).select_from(VideoScene).where(VideoScene.version_id == base.id)
+        )
+        if new.scene is not None and not 1 <= new.scene <= (scenes or 0):
+            raise _refused("scene", "NOT_A_SCENE")
+        await self._same_engine(session, base)
+        await self._may_start(session, principal)
+        latest = await session.scalar(
+            select(func.max(VideoVersion.number)).where(VideoVersion.project_id == project.id)
+        )
+        version = self._new_version(project, principal, (latest or 0) + 1, key, fingerprint)
+        version.base_version_id = base.id
+        version.instruction = text
+        version.instruction_position = new.scene
+        return await self._start(
+            uow,
+            principal,
+            project,
+            version,
+            Call.REVISE,
+            action="stock.video.revised",
+            metadata={
+                "base_version": base.number,
+                "scene": new.scene,
+                "instruction_sha256": sha256(text.encode()).hexdigest(),
+            },
+        )
+
+    def _new_version(
+        self, project: VideoProject, principal: Principal, number: int, key: str, fingerprint: str
+    ) -> VideoVersion:
+        """The agent worker names the engine when it takes the first step."""
+        now = self._clock.now()
+        return VideoVersion(
+            id=uuid.uuid4(),
+            business_unit_id=project.business_unit_id,
+            project_id=project.id,
+            number=number,
+            status=VersionStatus.QUEUED.value,
+            round=1,
+            review_positions=[],
+            requested_by=principal.user_id,
+            idempotency_key=key,
+            request_fingerprint=fingerprint,
+            created_at=now,
+            updated_at=now,
+            version=1,
+        )
+
+    async def _start(
+        self,
+        uow: UnitOfWork,
+        principal: Principal,
+        project: VideoProject,
+        version: VideoVersion,
+        first: Call,
+        *,
+        action: str,
+        metadata: Mapping[str, Any],
+    ) -> VideoStarted:
+        session, now = uow.session, self._clock.now()
+        try:
+            async with uow.savepoint():
+                session.add(project)
+                await session.flush()
+                session.add(version)
+                await session.flush()
+                session.add(new_step(version, first.value, now))
+                if project.status != ProjectStatus.WORKING:
+                    touch(project, ProjectStatus.WORKING, now)
+                await session.flush()
+        except IntegrityError:
+            replay = await self._replay(
+                session, principal, version.idempotency_key, version.request_fingerprint
+            )
+            if replay is None:
+                raise
+            return replay
+        uow.record(video_event(project, version, action, principal=principal, metadata=metadata))
+        return VideoStarted(project.id, version.id, replayed=False)
+
+    async def _replay(
+        self, session: AsyncSession, principal: Principal, key: str, fingerprint: str
+    ) -> VideoStarted | None:
+        row = (
+            await session.execute(
+                select(VideoVersion.project_id, VideoVersion.id, VideoVersion.request_fingerprint).where(
+                    VideoVersion.requested_by == principal.user_id, VideoVersion.idempotency_key == key
+                )
+            )
+        ).one_or_none()
+        if row is None:
+            return None
+        if row.request_fingerprint != fingerprint:
+            raise Conflict(
+                "This Idempotency-Key was used for a different request.", code="IDEMPOTENCY_KEY_REUSED"
+            )
+        return VideoStarted(row.project_id, row.id, replayed=True)
+
+    async def _may_start(self, session: AsyncSession, principal: Principal) -> None:
+        await self._not_paused(session)
+        try:
+            decision = await self._limiter.hit(
+                "video_versions",
+                str(principal.user_id),
+                limit=self._settings.video_versions_per_user_per_hour,
+                window_seconds=_AN_HOUR,
+            )
+        except RateLimiterUnavailable as exc:  # spend control fails closed
+            log.error("video_rate_limiter_unavailable", error=str(exc))
+            raise ServiceUnavailable() from exc
+        if not decision.allowed:
+            raise RateLimited(headers={"Retry-After": str(decision.retry_after_seconds)})
+
+    async def _not_paused(self, session: AsyncSession) -> None:
+        if await all_paused(session):
+            raise Conflict("The AI is paused by the Owner or an Administrator.", code="AGENTS_PAUSED")
+
+    async def _nothing_runs(self, session: AsyncSession, project: VideoProject) -> None:
+        """The caller holds the project's lock."""
+        running = await session.scalar(
+            select(VideoVersion.id).where(
+                VideoVersion.project_id == project.id, VideoVersion.status.in_(tuple(RUNNING))
+            )
+        )
+        if running is not None:
+            raise _in_progress()
+
+    async def _same_engine(self, session: AsyncSession, version: VideoVersion) -> None:
+        """Drawings of the simulator and of a model never share a video. The worker checks it again."""
+        engine = await current_engine(session, self._clock.now())
+        if engine is not None and version.provider not in (None, engine.provider):
+            raise Conflict("The AI engine was changed since this video was made.", code="ENGINE_CHANGED")
+
+    # ------------------------------------------------------------------ stopping and trying again
+    async def cancel(self, uow: UnitOfWork, principal: Principal, version_id: uuid.UUID) -> None:
+        """Always possible, also while the AI is paused. A call that is running is paid but not used."""
+        project, version = await changeable_version(
+            uow.session, principal, version_id, authorizer=self._authorizer, action="stock.video.cancel"
+        )
+        if version.status not in RUNNING:
+            raise Conflict("This version is not being made any more.", code="VERSION_FINISHED")
+        stage, now = version.status, self._clock.now()
+        version.cancelled_by = principal.user_id
+        await move(uow.session, version, VersionStatus.CANCELLED, now)
+        touch(project, ProjectStatus.REVIEW, now)
+        uow.record(
+            video_event(
+                project, version, "stock.video.cancelled", principal=principal, metadata={"stage": stage}
+            )
+        )
+
+    async def retry(self, uow: UnitOfWork, principal: Principal, version_id: uuid.UUID) -> None:
+        """Go on with the steps that are not done; what is done is not paid again."""
+        session, now = uow.session, self._clock.now()
+        project, version = await changeable_version(
+            session, principal, version_id, authorizer=self._authorizer, action="stock.video.retry"
+        )
+        if version.status != VersionStatus.FAILED or version.resume_status is None:
+            raise Conflict("Only a version that stopped can go on.", code="VERSION_NOT_FAILED")
+        await self._nothing_runs(session, project)
+        await self._same_engine(session, version)
+        await self._not_paused(session)
+        stage, failure = version.resume_status, version.failure_code
+        await session.execute(
+            update(VideoStep)
+            .where(VideoStep.version_id == version.id, VideoStep.status == StepStatus.FAILED.value)
+            .values(
+                status=StepStatus.PENDING.value,
+                attempts=0,
+                feedback=None,
+                error_code=None,
+                run_after=now,
+                finished_at=None,
+                updated_at=now,
+            )
+        )
+        version.resume_status = version.failure_code = None
+        await move(session, version, VersionStatus(stage), now)
+        touch(project, ProjectStatus.WORKING, now)
+        uow.record(
+            video_event(
+                project,
+                version,
+                "stock.video.retried",
+                principal=principal,
+                metadata={"stage": stage, "after": failure},
+            )
+        )
+
+    # ------------------------------------------------------------------ reading
+    async def get(self, uow: UnitOfWork, principal: Principal, project_id: uuid.UUID) -> VideoDetail:
+        project = await visible_project(
+            uow.session, principal, project_id, authorizer=self._authorizer, action="stock.video.get"
+        )
+        return await video_detail(uow.session, project)
+
+    async def list(
+        self,
+        uow: UnitOfWork,
+        principal: Principal,
+        *,
+        business_unit_id: uuid.UUID | None,
+        status: str | None,
+        limit: int,
+        cursor: str | None,
+    ) -> VideoPage:
+        """The newest first."""
+        units = await self._authorizer.units_for(
+            principal, Permission.STOCK_READ, business_unit_id, action="stock.video.list"
+        )
+        limit = max(1, min(limit, MAX_PAGE_SIZE))
+        statement = select(VideoProject).where(VideoProject.business_unit_id.in_(units))
+        if status is not None:
+            statement = statement.where(VideoProject.status == status)
+        if cursor:
+            statement = statement.where(
+                tuple_(VideoProject.created_at, VideoProject.id) < tuple_(*decode_cursor(cursor))
+            )
+        statement = statement.order_by(VideoProject.created_at.desc(), VideoProject.id.desc())
+        projects = builtins.list((await uow.session.execute(statement.limit(limit + 1))).scalars())
+        page = projects[:limit]
+        next_cursor = encode_cursor(page[-1].created_at, page[-1].id) if len(projects) > limit else None
+        return VideoPage(items=await video_items(uow.session, page), next_cursor=next_cursor)
+
+    async def estimate(
+        self,
+        uow: UnitOfWork,
+        principal: Principal,
+        business_unit_id: uuid.UUID,
+        *,
+        seconds: int | None,
+        base: uuid.UUID | None,
+    ) -> CostEstimate:
+        """For a new video of ``seconds``, or for a revision of ``base``."""
+        session, settings, now = uow.session, self._settings, self._clock.now()
+        await self._authorizer.units_for(
+            principal, Permission.STOCK_VIDEOS_GENERATE, business_unit_id, action="stock.video.estimate"
+        )
+        if seconds is not None and not MIN_VIDEO_SECONDS <= seconds <= MAX_VIDEO_SECONDS:
+            raise _refused("seconds", "OUT_OF_RANGE")
+        engine = await current_engine(session, now)
+        # Without a worker to ask, the price is that of the real one: it never promises too little.
+        model_id = engine_for("anthropic" if engine is None else engine.provider, settings).model
+        low = high = Decimal(0)
+        basis = Basis.SIMULATED
+        if engine is not None and engine.simulated:
+            pass
+        elif base is None:
+            low, high, basis = await costs.cost_of_new(session, model_id, seconds)
+        else:
+            low, high, basis = await costs.cost_of_revision(session, model_id)
+        return CostEstimate(
+            low_usd=low,
+            high_usd=high,
+            basis=basis,
+            version_limit_usd=settings.video_version_budget_usd,
+            daily_limit_usd=settings.video_daily_budget_usd,
+            spent_today_usd=await day_cost(
+                session, now=now, offset_minutes=settings.agent_budget_utc_offset_minutes
+            ),
+        )
+
+
+def _check_key(key: str) -> None:
+    if not IDEMPOTENCY_KEY.match(key):
+        raise _refused("Idempotency-Key", "invalid")

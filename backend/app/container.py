@@ -85,6 +85,7 @@ from app.domains.stock.reports import ReportService
 from app.domains.stock.royalties.service import RoyaltyService
 from app.domains.stock.submissions import SubmissionService
 from app.domains.tasks.service import TaskService
+from app.domains.video.projects import VideoService
 from app.infrastructure.db import Database
 from app.infrastructure.storage import ObjectStorage
 
@@ -128,6 +129,7 @@ class Services:
     deliveries: DeliveryService
     delivery_redeem: RedeemService
     stock_ideas: IdeaService
+    videos: VideoService
     stock_items: StockItemService
     stock_metadata: MetadataService
     stock_platforms: PlatformService
@@ -307,6 +309,7 @@ class Services:
                 settings=settings,
             ),
             stock_ideas=IdeaService(authorizer=authorizer, clock=clock),
+            videos=VideoService(authorizer=authorizer, clock=clock, settings=settings, limiter=limiter),
             stock_items=stock_items,
             stock_metadata=MetadataService(authorizer=authorizer, clock=clock, items=stock_items),
             stock_platforms=PlatformService(authorizer=authorizer, clock=clock),
