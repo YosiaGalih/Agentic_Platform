@@ -6,6 +6,8 @@
   URL without it) and are audited as ``asset.media_url_issued`` with the version and purpose, never the URL.
 * A client video's watermarked preview (``client_preview_url``) takes the same quota; its caller
   (``app.domains.clients.previews``) checks ``clients.previews.download`` and audits it.
+* So does an automatic video (``made_video_url``); its caller (``app.domains.video.projects``) checks
+  ``stock.read`` and audits it as ``stock.video.watch_url_issued``.
 * Every URL is signed for one GET of one object for ``signed_url_ttl_seconds`` (5 minutes). The response type
   is the MIME type the upload was validated as (or the fixed type of a derivative), and the disposition
   header is built by ``content_disposition`` whatever the stored file name contains.
@@ -196,6 +198,12 @@ class MediaUrlService:
         audits the URL; it takes one unit of the hourly quota like every original file."""
         await self._take_quota(principal)
         return self._sign(key, content_type, "attachment", filename)
+
+    async def made_video_url(self, principal: Principal, *, key: str) -> SignedUrl:
+        """An automatic video (``app.domains.video``), to be watched. The caller has checked ``stock.read``
+        and that the video is there, and audits the URL; it takes one unit of the hourly quota."""
+        await self._take_quota(principal)
+        return self._sign(key, _PREVIEW_TYPE, "inline", None)
 
     async def _take_quota(self, principal: Principal) -> None:
         """Full-resolution URLs per user and hour; without Redis no URL is issued (fails closed)."""

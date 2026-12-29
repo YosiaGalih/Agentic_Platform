@@ -20,6 +20,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
+from app import video_cli
 from app.api.v1.schemas import UserInvite
 from app.core.clock import SystemClock
 from app.core.config import (
@@ -29,6 +30,7 @@ from app.core.config import (
     load_storage_init_settings,
     to_asyncpg_url,
 )
+from app.core.logging import configure_logging
 from app.domains.agents import registry
 from app.domains.audit.service import ActorType, AuditEvent, AuditWriter, Outcome
 from app.domains.audit.unit_of_work import UnitOfWork
@@ -382,7 +384,7 @@ def cmd_storage_init() -> int:
     return 0
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("sync-rbac", help="mirror the role/permission catalog into the database (migrator role)")
@@ -397,6 +399,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     export.add_argument("--output", type=Path, default=Path("../api/openapi.v1.json"))
     sub.add_parser("check-config", help="validate configuration (never prints secret values)")
     sub.add_parser("storage-init", help="create or update storage accounts, buckets and policies (root key)")
+    video = sub.add_parser("video", help="automatic video: create, revise, show, cancel, retry")
+    video_cli.add_arguments(video)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
     args = parser.parse_args(argv)
 
     if args.command == "sync-rbac":
@@ -417,6 +426,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return cmd_check_config()
     if args.command == "storage-init":
         return cmd_storage_init()
+    if args.command == "video":
+        settings = load_settings().ensure_valid()
+        configure_logging("WARNING", json=True)
+        code, report = asyncio.run(video_cli.run(args, settings))
+        _print(report)
+        return code
     parser.error("unknown command")
     return 2
 

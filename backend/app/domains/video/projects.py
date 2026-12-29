@@ -37,13 +37,15 @@ from app.core.pagination import decode_cursor, encode_cursor
 from app.core.ratelimit import RateLimiter, RateLimiterUnavailable
 from app.domains.agents.engine import current_engine
 from app.domains.agents.guards import all_paused
+from app.domains.assets.media_urls import MediaUrlService
 from app.domains.assets.uploads import IDEMPOTENCY_KEY
+from app.domains.assets.views import SignedUrl
 from app.domains.audit.unit_of_work import UnitOfWork
 from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
 from app.domains.stock.text import TextRejected, clean_note
-from app.domains.stock.units import require_stock_unit
+from app.domains.stock.units import require_stock_unit, visible_stock_row
 from app.domains.video import estimate as costs
 from app.domains.video import limits
 from app.domains.video.budget import day_cost
@@ -133,12 +135,19 @@ def _in_progress() -> Conflict:
 
 class VideoService:
     def __init__(
-        self, *, authorizer: Authorizer, clock: Clock, settings: BaseAppSettings, limiter: RateLimiter
+        self,
+        *,
+        authorizer: Authorizer,
+        clock: Clock,
+        settings: BaseAppSettings,
+        limiter: RateLimiter,
+        media_urls: MediaUrlService,
     ) -> None:
         self._authorizer = authorizer
         self._clock = clock
         self._settings = settings
         self._limiter = limiter
+        self._media_urls = media_urls
 
     # ------------------------------------------------------------------ asking for a video
     async def create(self, uow: UnitOfWork, principal: Principal, new: NewVideo, key: str) -> VideoStarted:
@@ -400,6 +409,27 @@ class VideoService:
             uow.session, principal, project_id, authorizer=self._authorizer, action="stock.video.get"
         )
         return await video_detail(uow.session, project)
+
+    async def watch_url(self, uow: UnitOfWork, principal: Principal, version_id: uuid.UUID) -> SignedUrl:
+        """Where the video of a version can be watched for a few minutes."""
+        session, action = uow.session, "stock.video.watch"
+        version = await visible_stock_row(
+            session,
+            principal,
+            VideoVersion,
+            version_id,
+            read=Permission.STOCK_READ,
+            authorizer=self._authorizer,
+            action=action,
+        )
+        if version.storage_key is None:
+            raise Conflict("This version has no video yet.", code="VERSION_NOT_READY")
+        project = await visible_project(
+            session, principal, version.project_id, authorizer=self._authorizer, action=action
+        )
+        url = await self._media_urls.made_video_url(principal, key=version.storage_key)
+        uow.record(video_event(project, version, "stock.video.watch_url_issued", principal=principal))
+        return url
 
     async def list(
         self,
