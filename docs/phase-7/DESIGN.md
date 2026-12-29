@@ -1,6 +1,7 @@
 # Phase 7 — Video Otomatis dari naskah: Design
 
-- **Status:** Menunggu persetujuan pemilik produk. Belum ada kode, biaya, atau akun yang dibuat.
+- **Status:** Disetujui pemilik produk 2026-12-29 ("Setujui, mulai M1"), kecuali M4. M1 sedang dibangun menurut
+  [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md). Belum ada panggilan model berbayar atau akun yang dibuat.
 - **Tanggal:** 2026-12-28
 - **Dasar:**
   - Permintaan pemilik 2026-12-28: "modul stock video business ini bisa melakukan pembuatan video secara otomatis …
@@ -351,8 +352,8 @@ dan evaluasi. Pembuatan butuh tindakan orang setiap kali; otomatisasi tidak bole
   gambar yang aneh: sutradara tidak punya tool, tidak membaca data lain, dan tidak bisa menerbitkan.
 - Yang dikirim ke penyedia AI: naskah, perbaikan, pilihan, data adegan, dan cuplikan gambar. Tidak ada data klien,
   pelanggan, atau keuangan.
-- Skia dan pembaca `path` memproses data dari model, jadi keduanya hanya berjalan di sandbox tanpa jaringan dengan batas
-  memori, proses, dan waktu. File hasilnya tetap dipindai dan diperiksa seperti file lain.
+- Skia memproses data dari model, jadi hanya berjalan di sandbox tanpa jaringan dengan batas memori, proses, dan waktu.
+  Pembaca `path` Python murni tanpa kode native; ia juga berjalan di worker agent untuk memberi tahu model kesalahannya. File hasilnya tetap dipindai dan diperiksa seperti file lain.
 - Teks di layar aplikasi lewat `safeText.ts`. Kunci dan token tidak pernah ada di API, browser, log, atau prompt.
 - Kode menolak menjadikan hasil simulasi sebagai item stock atau publikasi.
 
