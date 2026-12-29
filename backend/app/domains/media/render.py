@@ -522,7 +522,7 @@ def judged_output(result: JobResult, step: QaStep, boxes: Boxes) -> tuple[ProbeR
     ):
         raise SandboxResultInvalid("the QA report does not match its job")
     if (
-        format_failures(qa.format, step.profile)
+        format_failures(qa.format, step.profile, audio=step.audio)
         or box_failures(boxes)
         or duration_failures(duration_ms, step)
     ):

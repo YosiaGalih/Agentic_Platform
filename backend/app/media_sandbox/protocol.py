@@ -22,7 +22,10 @@ A render (``RenderStep``) is a job of its own: its inputs are described from wha
 each file was accepted, and its timeline is in whole milliseconds and percentages, so that the dispatcher's
 ``Decimal`` storyboard and the builder agree on every number. The QA of a render output (``QaStep``) runs in a
 second job, after the probe and the decode of that output.
-"""
+
+A scene document (Phase 7, ``app.media_sandbox.scene``) is drawn in a job of its own, once as a sheet of
+stills (``SceneStillsStep``) and once as a video (``SceneVideoStep``). The document is an input file, never
+part of ``job.json``; the video goes through the same QA as a render, without a sound stream."""
 
 from __future__ import annotations
 
@@ -53,9 +56,13 @@ INPUT_DIR = "in"
 OUTPUT_DIR = "out"
 WORK_DIR = "work"
 RENDER_OUTPUT = "render.mp4"
+STILLS_OUTPUT = "stills.jpg"
 MAX_JOB_FILE_BYTES = 64 * 1024
 MAX_RESULT_FILE_BYTES = 256 * 1024
 MAX_OUTPUT_BYTES = 4 * 1024**3
+MAX_SCENE_DOCUMENT_BYTES = 512 * 1024
+MAX_STILLS_BYTES = 1024 * 1024
+MAX_SCENE_FINDINGS = 30  # per scene; a scene has at most eight texts
 
 # Lower case, starts with a letter or digit, at most 64 characters, no path separator, no "..".
 SAFE_NAME_PATTERN = r"^[a-z0-9][a-z0-9_.-]{0,63}$"
@@ -333,6 +340,25 @@ class PreviewStep(_Message):
     timeout_s: int = Field(ge=60, le=7200)
 
 
+class SceneStillsStep(_Message):
+    """Draw three moments of every scene of ``in/<input>`` onto one sheet, ``out/stills.jpg``, and report what
+    is wrong with them (``app.media_sandbox.scene.measure``)."""
+
+    op: Literal["scene_stills"]
+    input: SafeName
+    timeout_s: int = Field(ge=30, le=1800)
+
+
+class SceneVideoStep(_Message):
+    """Draw every frame of ``in/<input>`` into ``out/render.mp4``, a video without sound of the profile's
+    size."""
+
+    op: Literal["scene_video"]
+    input: SafeName
+    profile: RenderProfileName
+    timeout_s: int = Field(ge=60, le=7200)
+
+
 class QaThresholds(_Message):
     """Section 8: a render fails QA outside these bounds; loudness outside its range is only a warning."""
 
@@ -351,7 +377,8 @@ class QaThresholds(_Message):
 
 class QaStep(_Message):
     """Check a render output against its plan (section 8), after a probe and a decode of the same file in the
-    same job. ``still_ms`` is how long the timeline shows still images: a still is not a frozen video."""
+    same job. ``still_ms`` is how long the timeline shows still images: a still is not a frozen video. Without
+    ``audio`` the file must have no sound stream at all."""
 
     op: Literal["qa"]
     input: SafeName
@@ -359,6 +386,7 @@ class QaStep(_Message):
     profile: RenderProfileName
     expected_duration_ms: int = Field(ge=MIN_SCENE_MS, le=MAX_RENDER_MS)
     still_ms: int = Field(default=0, ge=0, le=MAX_RENDER_MS)
+    audio: bool = True
     thresholds: QaThresholds = Field(default_factory=QaThresholds)
     timeout_s: int = Field(ge=60, le=7200)
 
@@ -370,7 +398,15 @@ class QaStep(_Message):
 
 
 Step = Annotated[
-    ProbeStep | DecodeStep | DerivativesStep | RenderStep | QaStep | PreviewStep, Field(discriminator="op")
+    ProbeStep
+    | DecodeStep
+    | DerivativesStep
+    | RenderStep
+    | QaStep
+    | PreviewStep
+    | SceneStillsStep
+    | SceneVideoStep,
+    Field(discriminator="op"),
 ]
 
 
@@ -384,6 +420,10 @@ class JobEnvelope(_Message):
     def _steps_are_consistent(self) -> JobEnvelope:
         if len(self.steps) > 1 and any(isinstance(step, RenderStep) for step in self.steps):
             raise ValueError("a render is a job of its own")
+        if len(self.steps) > 1 and any(
+            isinstance(step, SceneStillsStep | SceneVideoStep) for step in self.steps
+        ):
+            raise ValueError("a drawing is a job of its own")
         if any(isinstance(step, PreviewStep) for step in self.steps):
             match self.steps:
                 case (ProbeStep() as probe, PreviewStep() as preview) if (
@@ -394,7 +434,9 @@ class JobEnvelope(_Message):
         probed: dict[str, ProbeStep] = {}
         decoded: set[str] = set()
         for step in self.steps:
-            if isinstance(step, RenderStep | PreviewStep):  # a preview's job was checked above
+            if isinstance(
+                step, RenderStep | PreviewStep | SceneStillsStep | SceneVideoStep
+            ):  # their jobs were checked above
                 continue
             earlier = probed.get(step.input)
             if earlier is not None and earlier.demuxer != step.demuxer:
@@ -422,7 +464,7 @@ class OutputFile(_Message):
 
 
 class StepResult(_Message):
-    op: Literal["probe", "decode", "derivatives", "render", "qa", "preview"]
+    op: Literal["probe", "decode", "derivatives", "render", "qa", "preview", "scene_stills", "scene_video"]
     ok: bool
     code: Code  # "OK" or the reason the step failed (or "SKIPPED" after an earlier failure)
     report: dict[str, JsonValue] = Field(default_factory=dict)

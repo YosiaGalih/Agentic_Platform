@@ -20,6 +20,7 @@ from tests.unit.scene.conftest import SKIA_FOLDER
 from tests.unit.scene.samples import document, layer, rect, text
 
 BACKEND = Path(__file__).resolve().parents[3]
+SQUARE = ("--profile", "square_1080")
 MOVE = {"anim": {"x": [[0, 0], [2, 600, "linear"]]}}
 
 
@@ -79,7 +80,7 @@ def test_a_sheet_stays_under_the_size_the_database_takes(
 ) -> None:
     source = write(tmp_path, moving())
     program.main(["stills", "--scene", str(source), "--out", str(tmp_path / "a.jpg")])
-    monkeypatch.setattr(program, "MAX_SHEET_BYTES", (tmp_path / "a.jpg").stat().st_size - 1)
+    monkeypatch.setattr(program, "MAX_STILLS_BYTES", (tmp_path / "a.jpg").stat().st_size - 1)
     program.main(["stills", "--scene", str(source), "--out", str(tmp_path / "b.jpg")])
     assert (tmp_path / "b.jpg").stat().st_size < (tmp_path / "a.jpg").stat().st_size
 
@@ -119,7 +120,7 @@ def test_a_video_gets_every_frame_once_and_in_order(
     ffmpeg: Path, tmp_path: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:
     source, target = write(tmp_path, moving(), format="square"), tmp_path / "out.json"
-    assert program.main(["video", "--scene", str(source), "--out", str(target)]) == 0
+    assert program.main(["video", *SQUARE, "--scene", str(source), "--out", str(target)]) == 0
     assert json.loads(capfd.readouterr().out) == {"renderer": "scene-1", "frames": 150, "seconds": 5}
     got = json.loads(target.read_text())
     painter = program.load(source)
@@ -142,7 +143,7 @@ def test_a_drawing_that_breaks_off_is_a_failure_and_leaves_no_process(
 ) -> None:
     source = write(tmp_path, moving(), format="square")
     monkeypatch.setattr(program, "_drawer", lambda *_: [sys.executable, "-c", "print('three bytes')"])
-    assert program.main(["video", "--scene", str(source), "--out", str(tmp_path / "out")]) == 1
+    assert program.main(["video", *SQUARE, "--scene", str(source), "--out", str(tmp_path / "out")]) == 1
     assert json.loads(capfd.readouterr().out) == {"error": "SCENE_FAILED"}
     with pytest.raises(ChildProcessError):
         os.waitpid(-1, os.WNOHANG)
@@ -153,7 +154,7 @@ def test_an_encoder_that_fails_is_a_failure(
 ) -> None:
     ffmpeg.write_text("#!/bin/sh\necho broken >&2\nexit 3\n")
     source = write(tmp_path, moving(), format="square")
-    assert program.main(["video", "--scene", str(source), "--out", str(tmp_path / "out")]) == 1
+    assert program.main(["video", *SQUARE, "--scene", str(source), "--out", str(tmp_path / "out")]) == 1
     captured = capfd.readouterr()
     assert json.loads(captured.out) == {"error": "SCENE_FAILED"}
     assert "broken" in captured.err
@@ -183,7 +184,7 @@ def test_data_that_breaks_a_rule_is_refused_without_repeating_it(tmp_path: Path,
 
 def test_a_file_over_the_size_cap_is_refused(tmp_path: Path, capfd: pytest.CaptureFixture[str]) -> None:
     source = tmp_path / "scene.json"
-    source.write_bytes(canonical_json(document()) + b" " * program.MAX_DOCUMENT_BYTES)
+    source.write_bytes(canonical_json(document()) + b" " * program.MAX_SCENE_DOCUMENT_BYTES)
     assert program.main(["stills", "--scene", str(source), "--out", str(tmp_path / "out.jpg")]) == 1
     assert json.loads(capfd.readouterr().out) == {"error": "SCENE_DATA_INVALID"}
 
@@ -198,3 +199,27 @@ def test_too_little_memory_is_reported_as_too_complex(
     source = write(tmp_path)
     assert program.main(["stills", "--scene", str(source), "--out", str(tmp_path / "out.jpg")]) == 1
     assert json.loads(capfd.readouterr().out) == {"error": "SCENE_TOO_COMPLEX"}
+
+
+# ---------------------------------------------------------------- how the sandbox uses it
+def test_a_video_of_another_size_than_the_job_asks_for_is_not_drawn(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    source, target = write(tmp_path, moving()), tmp_path / "render.mp4"
+    arguments = ["video", "--profile", "landscape_1080p", "--scene", str(source), "--out", str(target)]
+    assert program.main(arguments) == 1
+    assert json.loads(capfd.readouterr().out) == {"error": "SCENE_DATA_INVALID"}
+    assert not target.exists()
+
+
+def test_a_file_that_is_already_there_is_never_written_over(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    source, target, other = write(tmp_path, moving()), tmp_path / "stills.jpg", tmp_path / "other"
+    other.write_bytes(b"mine")
+    target.symlink_to(other)
+    assert program.main(["stills", "--scene", str(source), "--out", str(target)]) == 1
+    assert json.loads(capfd.readouterr().out) == {"error": "SCENE_FAILED"}
+    assert other.read_bytes() == b"mine"
+    argv = program.encoder_argv((1080, 1920), target)
+    assert argv[-2:] == ["-n", f"file:{target}"]

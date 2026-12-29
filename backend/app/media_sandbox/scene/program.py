@@ -1,7 +1,7 @@
 """Draws a scene document as its own process, so that the sandbox runner can limit and stop it:
 
 - ``program stills --scene FILE --out FILE``: one JPEG with three moments of each scene
-- ``program video --scene FILE --out FILE``: the MP4, without sound
+- ``program video --profile NAME --scene FILE --out FILE``: the MP4, without sound
 - ``program frames --scene FILE --part K --of N``: every N-th frame as raw pixels, on stdout
 
 ``video`` starts two ``frames`` processes and passes their pictures, in turn, to one FFmpeg process through a
@@ -26,6 +26,12 @@ import skia
 from pydantic import ValidationError
 
 from app.media_sandbox.commands import ffmpeg_prefix, file_url
+from app.media_sandbox.protocol import (
+    MAX_SCENE_DOCUMENT_BYTES,
+    MAX_SCENE_FINDINGS,
+    MAX_STILLS_BYTES,
+    PROFILE_SIZES,
+)
 from app.media_sandbox.render import X264
 from app.media_sandbox.scene import RENDERER, lettering
 from app.media_sandbox.scene.draw import SIZES, Painter, Picture
@@ -33,8 +39,6 @@ from app.media_sandbox.scene.measure import Measured, measure
 from app.media_sandbox.scene.model import SceneDocument, Text
 from app.media_sandbox.scene.timeline import FRAMES_PER_SECOND, STILLS_PER_SCENE
 
-MAX_DOCUMENT_BYTES: Final = 512 * 1024
-MAX_SHEET_BYTES: Final = 1024 * 1024
 SHEET_SIDE: Final = 2000  # pixels
 DRAWERS: Final = 2  # the sandbox has two processors
 _LABEL: Final = 30  # pixels above each picture
@@ -52,8 +56,8 @@ class DrawingFailed(Exception):
 
 def load(path: Path) -> Painter:
     with path.open("rb") as file:
-        content = file.read(MAX_DOCUMENT_BYTES + 1)
-    if len(content) > MAX_DOCUMENT_BYTES:
+        content = file.read(MAX_SCENE_DOCUMENT_BYTES + 1)
+    if len(content) > MAX_SCENE_DOCUMENT_BYTES:
         raise DataInvalid
     try:
         return Painter(SceneDocument.model_validate_json(content))
@@ -121,7 +125,7 @@ def _sheet(document: SceneDocument, measured: Sequence[Measured]) -> bytes:
     encoded = b""
     for quality in _QUALITIES:
         encoded = bytes(image.encodeToData(skia.EncodedImageFormat.kJPEG, quality))
-        if len(encoded) <= MAX_SHEET_BYTES:
+        if len(encoded) <= MAX_STILLS_BYTES:
             break
     return encoded
 
@@ -129,14 +133,15 @@ def _sheet(document: SceneDocument, measured: Sequence[Measured]) -> bytes:
 def stills(painter: Painter, out: Path) -> dict[str, object]:
     """Three moments of every scene on one sheet, and what was found while looking at them."""
     measured = [_smaller(measure(painter, index)) for index in range(len(painter.document.scenes))]
-    out.write_bytes(_sheet(painter.document, measured))
+    with out.open("xb") as file:  # never over a file or through a link that is already there
+        file.write(_sheet(painter.document, measured))
     return {
         **_report(painter),
         "scenes": [
             {
                 "index": index,
                 "frame_ms": scene.frame_ms,
-                "findings": [asdict(finding) for finding in scene.findings],
+                "findings": [asdict(finding) for finding in scene.findings[:MAX_SCENE_FINDINGS]],
             }
             for index, scene in enumerate(measured)
         ],
@@ -190,7 +195,7 @@ def encoder_argv(size: tuple[int, int], out: Path) -> list[str]:
         "-map_metadata", "-1",
         "-movflags", "+faststart",
         "-f", "mp4",
-        "-y", file_url(out),
+        "-n", file_url(out),
     ]  # fmt: skip
 
 
@@ -240,6 +245,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
         command = commands.add_parser(name)
         command.add_argument("--scene", type=Path, required=True)
         command.add_argument("--out", type=Path, required=True)
+        if name == "video":
+            command.add_argument("--profile", choices=sorted(PROFILE_SIZES), required=True)
     command = commands.add_parser("frames")
     command.add_argument("--scene", type=Path, required=True)
     command.add_argument("--part", type=int, required=True)
@@ -250,6 +257,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
         if options.command == "frames":
             frames(painter, options.part, options.of, sys.stdout.buffer)
             return 0
+        if options.command == "video" and painter.size != PROFILE_SIZES[options.profile]:
+            raise DataInvalid
         report = (
             stills(painter, options.out)
             if options.command == "stills"

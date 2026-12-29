@@ -66,6 +66,23 @@ jobs:
       - name: Tests (unit + integration, branch coverage)
         run: uv run --frozen pytest --cov --cov-report=term --cov-fail-under=85
 
+  sandbox-arm64:
+    # Local use is on Apple Silicon too: FFmpeg and Skia are native code, so their arm64 builds need a run of their own
+    # (ADR-026). The image build itself draws a picture and fails if it cannot.
+    name: media sandbox on arm64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the sandbox image
+        run: docker build --target sandbox -t kbt-media-sandbox:dev backend
+      - name: The sandbox draws, without a network, a secret or a privilege
+        run: >-
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true
+          kbt-media-sandbox:dev python -m app.media_sandbox.selfcheck
+
   dev-idp:
     name: dev identity provider
     runs-on: ubuntu-24.04

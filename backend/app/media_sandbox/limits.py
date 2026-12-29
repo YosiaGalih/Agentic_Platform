@@ -1,9 +1,10 @@
 """Running one tool process under limits (docs/phase-2/DESIGN.md section 4, "Proses sandbox").
 
-Every ffprobe/FFmpeg process gets: an argv list (no shell), an empty environment, no stdin, its own process
-group, resource limits set in the child before exec (CPU time, address space, file size, processes, open
-files, no core dumps) and a wall-clock timeout. Its stdout is capped (ffprobe JSON); only the tail of stderr
-is kept. When the process ends, times out or overflows, the whole process group is killed.
+Every ffprobe/FFmpeg process gets: an argv list (no shell), an empty environment (the drawing program, which
+is part of this package, gets the three variables of ``ProcessLimits.env``), no stdin, its own process group,
+resource limits set in the child before exec (CPU time, address space, file size, processes, open files, no
+core dumps) and a wall-clock timeout. Its stdout is capped (ffprobe JSON); only the tail of stderr is kept.
+When the process ends, times out or overflows, the whole process group is killed.
 
 The container adds its own limits (no network, read-only root, no capabilities, pids and memory limits); these
 per-process limits still hold if the sandbox ever runs somewhere with weaker container settings.
@@ -20,8 +21,9 @@ import selectors
 import signal
 import subprocess  # nosec B404  # argv lists of the pinned tools, never a shell
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from types import MappingProxyType
 
 KIB = 1024
 MIB = 1024 * KIB
@@ -39,6 +41,7 @@ class ProcessLimits:
     max_open_files: int = 256
     max_stdout_bytes: int = 1 * MIB
     max_stderr_bytes: int = 16 * KIB
+    env: Mapping[str, str] = MappingProxyType({})  # all the process gets; nothing is inherited
 
 
 # The container has two CPUs, so CPU time can grow at most twice as fast as wall time: the CPU limit is a
@@ -139,7 +142,7 @@ def run_process(
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        env={},
+        env=dict(limits.env),
         cwd=cwd,
         close_fds=True,
         start_new_session=True,

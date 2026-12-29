@@ -1130,6 +1130,13 @@ def test_the_tool_gets_limits_an_empty_environment_and_no_input() -> None:
     assert set(child["fds"]) <= {0, 1, 2, 3}  # 3 is the listing itself; nothing is inherited
 
 
+def test_a_program_of_the_sandbox_itself_gets_only_the_variables_it_is_given() -> None:
+    limits = ProcessLimits(timeout_s=20, cpu_seconds=17, env={"PYTHONPATH": "/app"})
+    run = run_process(python(REPORT), limits)
+    assert run.succeeded, run.stderr
+    assert json.loads(run.stdout)["environ"] == "PYTHONPATH=/app\x00"
+
+
 SPAWN_AND_HANG = """
 import subprocess, sys, time
 grandchild = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(60)"])

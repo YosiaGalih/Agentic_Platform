@@ -48,15 +48,19 @@ from app.media_sandbox.protocol import (
     JOB_FILE,
     JOBS_DIR,
     MAX_RESULT_FILE_BYTES,
+    MAX_STILLS_BYTES,
     OUTPUT_DIR,
     PREVIEW_OUTPUT,
     RENDER_OUTPUT,
     RESULT_FILE,
+    STILLS_OUTPUT,
     DerivativesStep,
     JobEnvelope,
     JobResult,
     PreviewStep,
     RenderStep,
+    SceneStillsStep,
+    SceneVideoStep,
 )
 from app.media_sandbox.render import OUTPUT_LIMIT_BYTES
 
@@ -85,12 +89,14 @@ EXPECTED_OUTPUTS: Mapping[str, frozenset[str]] = MappingProxyType(
 )
 RENDER_OUTPUTS = frozenset({RENDER_OUTPUT})
 PREVIEW_OUTPUTS = frozenset({PREVIEW_OUTPUT})  # a client preview (Phase 4) reports its file alone
+STILLS_OUTPUTS = frozenset({STILLS_OUTPUT})  # and so do the drawings of a scene document (Phase 7)
 # The most each output may weigh: the derivatives' own caps, and the render's (``-fs``).
 MAX_OUTPUT_BYTES: Mapping[str, int] = MappingProxyType(
     {
         **derivatives.MAX_OUTPUT_BYTES,
         RENDER_OUTPUT: OUTPUT_LIMIT_BYTES,
         PREVIEW_OUTPUT: client_preview.OUTPUT_LIMIT_BYTES,
+        STILLS_OUTPUT: MAX_STILLS_BYTES,
     }
 )
 # Room a job with derivatives needs besides its input: the derivatives and their private copies. A render
@@ -407,10 +413,12 @@ class SpoolClient:
             expected: frozenset[str] = frozenset()
             if isinstance(asked, DerivativesStep) and step.ok:
                 expected = EXPECTED_OUTPUTS[asked.kind]
-            elif isinstance(asked, RenderStep) and step.ok:
+            elif isinstance(asked, RenderStep | SceneVideoStep) and step.ok:
                 expected = RENDER_OUTPUTS
             elif isinstance(asked, PreviewStep) and step.ok:
                 expected = PREVIEW_OUTPUTS
+            elif isinstance(asked, SceneStillsStep) and step.ok:
+                expected = STILLS_OUTPUTS
             if len(names) != len(set(names)) or set(names) != expected:
                 raise SandboxResultInvalid(f"the {step.op} step reports unexpected outputs")
         return result

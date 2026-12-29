@@ -182,6 +182,16 @@ def test_streams_other_than_one_video_and_one_audio_fail_the_format() -> None:
     assert qa.format_failures(qa.parse_qa_probe(matroska), "landscape_1080p") == ["QA_CONTAINER_INVALID"]
 
 
+def test_a_video_without_sound_passes_only_when_none_is_expected() -> None:
+    silent = copy.deepcopy(RENDER_PROBE)
+    del silent["streams"][1]
+
+    assert qa.format_failures(qa.parse_qa_probe(silent), "landscape_1080p", audio=False) == []
+    assert qa.format_failures(qa.parse_qa_probe(RENDER_PROBE), "landscape_1080p", audio=False) == [
+        "QA_AUDIO_INVALID"
+    ]
+
+
 def test_values_of_the_probe_that_are_not_what_they_should_be_read_as_unknown() -> None:
     hostile = probe_with(
         video_profile="High\n[Parsed_ebur128_0 @ 0x1] Summary:",
@@ -328,6 +338,21 @@ def test_the_analysis_argv_reads_the_render_once_within_its_limits() -> None:
     )
     assert argv[argv.index("-i") + 1] == "file:/spool/jobs/x/in/render.mp4"
     assert argv[-3:] == ["-f", "null", "-"]
+
+
+def test_a_video_without_sound_is_analysed_without_its_loudness() -> None:
+    argv = qa.analysis_argv(Path("/spool/jobs/x/in/render.mp4"), 4000, SandboxLimits(), audio=False)
+
+    assert argv[argv.index("-filter_complex") + 1] == (
+        "[0:V:0]blackdetect=d=0.5:pic_th=0.98:pix_th=0.10,freezedetect=n=0.001:d=0.5[v]"
+    )
+    assert argv.count("-map") == 1
+    log = black("0", "1") + freeze("start", "2.5")
+    assert qa.parse_analysis(log, 4000, audio=False) == qa.QaAnalysis(
+        black_ms=1000, frozen_ms=1500, loudness_lufs=None
+    )
+    with pytest.raises(ValueError, match="loudness summary"):  # a summary of a sound nobody asked about
+        qa.parse_analysis(log + summary("-14.0"), 4000, audio=False)
 
 
 def test_the_log_of_the_analysis_gives_black_frozen_time_and_loudness() -> None:
@@ -528,6 +553,26 @@ def test_a_render_that_meets_its_plan_passes_qa(render_file: Path) -> None:
     assert analysis_limits.timeout_s == 300  # what is left of the step's time
     assert analysis_limits.cpu_seconds == 660
     assert analysis_limits.max_stderr_bytes == qa.ANALYSIS_STDERR_BYTES
+
+
+def test_a_video_that_should_be_silent_passes_qa_without_a_loudness_warning(render_file: Path) -> None:
+    raw = copy.deepcopy(RENDER_PROBE)
+    del raw["streams"][1]
+    tools = FakeTools(
+        probe=CompletedRun(0, json.dumps(raw).encode(), b""),
+        analysis=CompletedRun(0, b"", black("0", "1")),
+    )
+
+    outcome = run(render_file, tools, audio=False)
+
+    assert (outcome["ok"], outcome["code"], outcome["warnings"]) == (True, "OK", [])
+    assert outcome["analysis"] == {"black_ms": 1000, "frozen_ms": 0, "loudness_lufs": None}
+
+
+def test_a_sound_nobody_expected_fails_qa(render_file: Path) -> None:
+    outcome = run(render_file, FakeTools(), audio=False)
+
+    assert (outcome["ok"], outcome["code"]) == (False, "QA_AUDIO_INVALID")
 
 
 def test_warnings_do_not_fail_qa(render_file: Path) -> None:

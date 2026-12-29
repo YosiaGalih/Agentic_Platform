@@ -7,6 +7,9 @@ Exit status 0 only when every property ADR-013 requires holds where the check ru
 - the root file system is read-only;
 - not root, no effective, permitted or ambient capability, ``no_new_privs`` set.
 
+It also draws one picture (``drawing``, ADR-026), so that an image whose drawing library does not load on its
+processor fails here and not in somebody's video.
+
 The checks test properties, not Docker settings, so the same command proves the isolation on another platform.
 It prints one JSON object with the result of each check (names and booleans only).
 """
@@ -14,6 +17,7 @@ It prints one JSON object with the result of each check (names and booleans only
 from __future__ import annotations
 
 import errno
+import importlib
 import json
 import os
 import re
@@ -81,6 +85,28 @@ def unprivileged(status_text: str, uid: int, euid: int) -> bool:
     )
 
 
+# A red square on blue.
+_BLUE_SCENE = """{
+  "version": 1, "format": "square", "purpose": "social", "simulated": false, "symbols": {},
+  "palette": {"blue": "#3366CC", "red": "#CC0000", "black": "#000000", "white": "#FFFFFF"},
+  "scenes": [{"seconds": 5, "data": {"background": "blue", "layers": [
+    {"shapes": [{"type": "rect", "x": 500, "y": 500, "w": 80, "h": 80, "fill": "red"}]}
+  ]}}]
+}"""
+
+
+def draws() -> bool:
+    """True if the drawing library loads without a graphics driver and gives the right colours."""
+    try:
+        # Loaded here only: native code that reads what a model wrote stays out of the runner.
+        draw = importlib.import_module("app.media_sandbox.scene.draw")
+        model = importlib.import_module("app.media_sandbox.scene.model")
+        picture = draw.Painter(model.SceneDocument.model_validate_json(_BLUE_SCENE)).picture(0)
+    except (ImportError, ValueError):
+        return False
+    return (picture.at(10, 10), picture.at(540, 540)) == ((0x33, 0x66, 0xCC), (0xCC, 0, 0))
+
+
 def run_checks(
     *,
     environ: Mapping[str, str],
@@ -91,6 +117,7 @@ def run_checks(
     interfaces: Callable[[], bool] = only_loopback,
     root_read_only: Callable[[], bool] = read_only_root,
     secrets_dir: Path = Path("/run/secrets"),
+    drawing: Callable[[], bool] = draws,
 ) -> dict[str, bool]:
     return {
         "only_loopback": interfaces(),
@@ -98,6 +125,7 @@ def run_checks(
         "no_secrets": no_secrets(environ, secrets_dir),
         "read_only_root": root_read_only(),
         "unprivileged": unprivileged(status_text, uid, euid),
+        "drawing": drawing(),
     }
 
 

@@ -4,7 +4,7 @@ of the same file in the same job.
 1. Format (``qa_probe_argv``, ``parse_qa_probe``, ``top_level_boxes``): an MP4 (``ftyp`` brand ``isom``)
    whose index (``moov``) comes before its media (``mdat``), as ``+faststart`` puts it for players that stream
    the file; one H.264 High ``yuv420p`` video stream at the profile's size, square pixels and 30 fps; one AAC
-   48 kHz stereo audio stream; nothing else.
+   48 kHz stereo audio stream, or none at all when the plan has no sound (``QaStep.audio``); nothing else.
 2. Duration: the decode of the same job (no error at all, ``app.media_sandbox.runner``) and its decoded
    duration within the tolerance of the plan.
 3. Analysis (``analysis_argv``, ``parse_analysis``): one more pass over the file measures black pictures
@@ -123,7 +123,7 @@ class QaFormat(Report):
 class QaAnalysis(Report):
     black_ms: Count
     frozen_ms: Count
-    loudness_lufs: Loudness
+    loudness_lufs: Loudness | None  # None: the file has no sound
 
 
 class QaReport(Report):
@@ -193,7 +193,7 @@ def parse_qa_probe(raw: Mapping[str, Any]) -> QaFormat:
     )
 
 
-def format_failures(found: QaFormat, profile: str) -> list[str]:
+def format_failures(found: QaFormat, profile: str, *, audio: bool = True) -> list[str]:
     failures = []
     if "mp4" not in found.container.split(",") or found.other_streams:
         failures.append("QA_CONTAINER_INVALID")
@@ -209,7 +209,10 @@ def format_failures(found: QaFormat, profile: str) -> list[str]:
         failures.append("QA_RESOLUTION_MISMATCH")
     if found.frame_rate != f"{FPS}/1" or found.nominal_frame_rate != f"{FPS}/1":
         failures.append("QA_FRAME_RATE_MISMATCH")
-    if (
+    if not audio:
+        if found.audio_streams:
+            failures.append("QA_AUDIO_INVALID")
+    elif (
         found.audio_streams != 1
         or found.audio_codec != "aac"
         or found.sample_rate != 48_000
@@ -284,17 +287,19 @@ def box_failures(boxes: Boxes) -> list[str]:
 
 
 # -------------------------------------------------------------------------------------- analysis
-def analysis_argv(source: Path, expected_duration_ms: int, limits: SandboxLimits) -> list[str]:
-    """One pass over the render: black and frozen pictures, integrated loudness. The graph is made of this
-    module's constants. ``-reinit_filter 0``: a change of picture parameters mid-stream must not restart the
-    filters (ebur128 would then report twice); the file is read a second past its planned end at most."""
-    graph = ";".join(
-        (
-            f"[0:V:0]blackdetect=d={BLACK_MIN_SECONDS}:pic_th={BLACK_PICTURE_SHARE}:pix_th={BLACK_PIXEL_LEVEL},"
-            f"freezedetect=n={FREEZE_NOISE}:d={FREEZE_MIN_SECONDS}[v]",
-            "[0:a:0]ebur128=framelog=quiet[a]",
-        )
+def analysis_argv(
+    source: Path, expected_duration_ms: int, limits: SandboxLimits, *, audio: bool = True
+) -> list[str]:
+    """One pass over the render: black and frozen pictures, integrated loudness if it has sound. The graph is
+    made of this module's constants. ``-reinit_filter 0``: a change of picture parameters mid-stream must not
+    restart the filters (ebur128 would then report twice); the file is read a second past its planned end at
+    most."""
+    graph = (
+        f"[0:V:0]blackdetect=d={BLACK_MIN_SECONDS}:pic_th={BLACK_PICTURE_SHARE}:pix_th={BLACK_PIXEL_LEVEL},"
+        f"freezedetect=n={FREEZE_NOISE}:d={FREEZE_MIN_SECONDS}[v]"
     )
+    if audio:
+        graph += ";[0:a:0]ebur128=framelog=quiet[a]"
     return [
         *ffmpeg_prefix("level+info"),
         "-filter_complex_threads",
@@ -312,8 +317,7 @@ def analysis_argv(source: Path, expected_duration_ms: int, limits: SandboxLimits
         graph,
         "-map",
         "[v]",
-        "-map",
-        "[a]",
+        *(("-map", "[a]") if audio else ()),
         "-f",
         "null",
         "-",
@@ -327,7 +331,7 @@ def _milliseconds(value: bytes) -> int:
     return round(seconds * 1000)
 
 
-def parse_analysis(stderr: bytes, duration_ms: int) -> QaAnalysis:
+def parse_analysis(stderr: bytes, duration_ms: int, *, audio: bool = True) -> QaAnalysis:
     """Black and frozen time and the integrated loudness from what the filters logged. A freeze still open at
     the end of the file (freezedetect reports no end for it) lasts until the end. Raises ``ValueError`` when
     the log is not the complete log of one pass (no summary, two summaries, a log that may have been cut)."""
@@ -355,12 +359,14 @@ def parse_analysis(stderr: bytes, duration_ms: int) -> QaAnalysis:
             loudness = float(match[1])
     if freeze_start is not None:
         frozen += max(0, duration_ms - min(freeze_start, duration_ms))
-    if summaries != 1 or loudness is None:
+    if audio and (summaries != 1 or loudness is None):
         raise ValueError("the loudness summary is missing")
+    if not audio and summaries:
+        raise ValueError("a loudness summary nobody asked for")
     return QaAnalysis(
         black_ms=min(black, duration_ms),
         frozen_ms=min(frozen, duration_ms),
-        loudness_lufs=max(MIN_LUFS, min(MAX_LUFS, loudness)),
+        loudness_lufs=None if loudness is None else max(MIN_LUFS, min(MAX_LUFS, loudness)),
     )
 
 
@@ -383,7 +389,10 @@ def qa_verdict(analysis: QaAnalysis, duration_ms: int, step: QaStep) -> tuple[li
     frozen_moving_ms = max(0, analysis.frozen_ms - step.still_ms)
     if moving_ms > 0 and frozen_moving_ms * 100 > thresholds.freeze_max_pct * moving_ms:
         failures.append("QA_TOO_MUCH_FROZEN")
-    if not thresholds.loudness_min_lufs <= analysis.loudness_lufs <= thresholds.loudness_max_lufs:
+    loudness = analysis.loudness_lufs
+    if loudness is not None and not (
+        thresholds.loudness_min_lufs <= loudness <= thresholds.loudness_max_lufs
+    ):
         warnings.append("QA_LOUDNESS_OUT_OF_RANGE")
     return failures, warnings
 
@@ -450,7 +459,7 @@ def run_qa(
         boxes = Boxes((), None, complete=False)
     values["format"] = found
     values["boxes"] = boxes.types
-    values["failures"] = format_failures(found, step.profile) + box_failures(boxes)
+    values["failures"] = format_failures(found, step.profile, audio=step.audio) + box_failures(boxes)
     if values["failures"]:
         return _result(values)
 
@@ -465,12 +474,13 @@ def run_qa(
     analysis_limits = _limits(deadline, clock)
     if analysis_limits is None:
         return _result(values, "QA_TIMEOUT")
-    run = execute(analysis_argv(source, step.expected_duration_ms, limits), analysis_limits)
+    argv = analysis_argv(source, step.expected_duration_ms, limits, audio=step.audio)
+    run = execute(argv, analysis_limits)
     failure = failure_code(run, "QA_ANALYSIS")
     if failure is not None:
         return _result(values, failure, stderr_excerpt(run.stderr))
     try:
-        analysis = parse_analysis(run.stderr, duration_ms)
+        analysis = parse_analysis(run.stderr, duration_ms, audio=step.audio)
     except ValueError as exc:
         return _result(values, "QA_ANALYSIS_FAILED", str(exc))
     values["analysis"] = analysis
