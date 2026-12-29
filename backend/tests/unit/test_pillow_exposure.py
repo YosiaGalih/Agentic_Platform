@@ -12,10 +12,13 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
+
+from tests.support.drawing import SKIA_FOLDER
 
 BACKEND = Path(__file__).resolve().parents[2]
 REPO = BACKEND.parent
@@ -61,6 +64,8 @@ def test_rendering_every_document_never_loads_the_vulnerable_pillow_modules() ->
     result = subprocess.run(  # noqa: S603 - fixed argv: this interpreter and a constant script
         [sys.executable, "-c", _LOAD_EVERYTHING],
         cwd=BACKEND,
+        # Every module includes the drawing program: it gets the library that needs no graphics driver.
+        env={**os.environ, "PYTHONPATH": str(SKIA_FOLDER)},
         capture_output=True,
         text=True,
         timeout=180,
