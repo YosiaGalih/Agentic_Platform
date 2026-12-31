@@ -101,7 +101,8 @@ dicabut dari semua role bersama tool simulasinya.
 
 ## 8. Data (migrasi `0012_marketing`, bisa dibalik)
 
-`campaigns`, `campaign_costs` (`numeric(14,2)` IDR, hanya tambah, pembalikan menunjuk baris asal), `social_posts` (rencana; menunjuk
+`campaigns`, `expenses` (dibuat di sini dengan `campaign_id`, dipakai semua biaya di Phase 9 §4; `numeric(14,2)` IDR, hanya
+tambah, pembalikan menunjuk baris asal), `social_posts` (rencana; menunjuk
 publikasi yang dibuat darinya), `social_post_assets` (urutan), `post_metrics` (hanya tambah), `brand_voices` (berversi);
 `publications` menerima `KOPI_RETAIL` dan daftar file (`publication_files`, termasuk yang sudah ada). Semua ber-`business_unit_id`,
 RLS, tes boleh dan ditolak. Status kiriman **dibaca** dari publikasinya, tidak disalin.
