@@ -2,6 +2,7 @@
 
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 
+import { ApiError } from '@/lib/api';
 import { useApiResource, useFocusFirstInvalid } from '@/lib/hooks';
 import { describePostError, plannedAt, plannedDay, plannedTime, postFieldError, priceTag } from '@/lib/marketingFormat';
 import { canKopi, PERMISSIONS } from '@/lib/permissions';
@@ -66,6 +67,11 @@ function fieldsOf(draft: Draft) {
   };
 }
 
+/** What was typed stays; every other field becomes what somebody else saved meanwhile. */
+function onto(newest: Draft, before: Draft, typed: Draft): Draft {
+  return Object.fromEntries(Object.entries(newest).map(([name, value]) => [name, same(typed[name as keyof Draft], before[name as keyof Draft]) ? value : typed[name as keyof Draft]])) as unknown as Draft;
+}
+
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Only what was changed, so what somebody else wrote meanwhile in another field stays. */
@@ -107,6 +113,7 @@ function ProductField({ unitId, value, onChange, onPrice, error }: { unitId: str
 export function PostForm({
   unitId,
   post,
+  newest,
   day = '',
   children,
   actions,
@@ -115,17 +122,20 @@ export function PostForm({
   unitId: string;
   /** The post that is changed; absent for a new one. */
   post?: Post;
+  /** Reads it again, once somebody else turns out to have changed it. */
+  newest?: () => Promise<Post>;
   /** The day of the calendar it was started from. */
   day?: string;
   /** Before the first field. */
   children?: ReactNode;
   /** Saves; what it throws is shown here. The first one is the main one, and Enter presses it. */
-  actions: readonly { label: string; save: (fields: Partial<PostFields>) => Promise<void> }[];
+  actions: readonly { label: string; save: (fields: Partial<PostFields>, version?: number) => Promise<void> }[];
   onCancel?: () => void;
 }) {
   const me = useMe();
+  // As it was when the form opened: the page may know a newer one, but the person who types does not.
+  const [base, setBase] = useState(post);
   const [draft, setDraft] = useState(() => draftOf(post, day));
-  const [before] = useState(() => (post ? fieldsOf(draftOf(post, day)) : null));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
   const formRef = useRef<HTMLFormElement>(null);
@@ -137,16 +147,30 @@ export function PostForm({
   const fields = fieldsOf(draft);
   const length = postLength(draft.caption, fields.hashtags);
   const tooLong = length > POST_TEXT_MAX;
-  const changes = before === null ? fields : changesOf(before, fields);
+  const changes = base ? changesOf(fieldsOf(draftOf(base, day)), fields) : fields;
   const ready = fields.title !== '' && !isHalf(draft.planned) && !tooLong && Object.keys(changes).length > 0;
 
   async function save(action: (typeof actions)[number]) {
     setBusy(true);
     setError(undefined);
     try {
-      await action.save(changes);
+      await action.save(changes, base?.version);
     } catch (caught) {
       setError(caught);
+      setBusy(false);
+    }
+  }
+
+  async function reload(read: () => Promise<Post>) {
+    setBusy(true);
+    try {
+      const latest = await read();
+      setDraft((typed) => onto(draftOf(latest, day), draftOf(base, day), typed));
+      setBase(latest);
+      setError(undefined);
+    } catch (caught) {
+      setError(caught);
+    } finally {
       setBusy(false);
     }
   }
@@ -221,6 +245,14 @@ export function PostForm({
       />
       <TextField id="post-note" label="Catatan untuk tim (boleh kosong)" multiline value={draft.note} onChange={(value) => set('note', value)} maxLength={NOTE_MAX} error={wrong.note} />
       {error && !Object.values(wrong).some(Boolean) ? <ErrorBanner message={describePostError(error)} /> : null}
+      {newest && error instanceof ApiError && error.code === 'VERSION_CONFLICT' ? (
+        <div className="space-y-2">
+          <p className="text-sm text-slate-300">Yang sudah Anda ketik tetap ada; kolom lainnya mengikuti yang terbaru.</p>
+          <button type="button" className={buttonClass.secondary} disabled={busy} onClick={() => void reload(newest)}>
+            Muat yang terbaru
+          </button>
+        </div>
+      ) : null}
       <div className="flex flex-wrap justify-end gap-2">
         {onCancel ? (
           <button type="button" className={buttonClass.secondary} onClick={onCancel} disabled={busy}>

@@ -8,14 +8,14 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.assets.views import user_names
 from app.domains.publishing import prices
 from app.domains.publishing.files import OutFile, all_blocks, blocks_of, files_of, price_blocks
 from app.domains.publishing.gate import PublishBlock
-from app.domains.publishing.status import PublicationStatus
+from app.domains.publishing.status import OPEN, PublicationStatus
 from app.infrastructure.models import (
     AssetVersion,
     Publication,
@@ -74,6 +74,11 @@ class PublicationView:
     blocks: list[PublishBlock]  # why it may not be published now; empty once it ended
 
     @property
+    def blocked(self) -> bool:
+        """It waits, or was approved, and may not go online as it is."""
+        return self.publication.status in OPEN and bool(self.blocks)
+
+    @property
     def needs_takedown(self) -> bool:
         """An asset put away to tidy up says nothing about the post."""
         lost = [block for block in self.blocks if block is not PublishBlock.ASSET_ARCHIVED]
@@ -93,7 +98,7 @@ class TransitionView:
 @dataclass(frozen=True)
 class PublicationDetail:
     view: PublicationView
-    published_before: bool  # this file already went to this account
+    published_before: bool  # one of its files is online on this account, was, or is on its way there
     transitions: list[TransitionView]
     replayed: bool = False
 
@@ -191,13 +196,17 @@ async def publication_detail(
     # Steps of one moment keep the order of the state machine.
     order = {status.value: position for position, status in enumerate(PublicationStatus)}
     steps.sort(key=lambda step: (step.created_at, step.from_status is not None, order[step.to_status]))
+    own = select(PublicationFile.asset_version_id).where(PublicationFile.publication_id == publication.id)
     before = await session.scalar(
         select(Publication.id)
+        .join(PublicationFile, PublicationFile.publication_id == Publication.id)
         .where(
-            Publication.asset_version_id == publication.asset_version_id,
+            PublicationFile.asset_version_id.in_(own),
             Publication.platform_key == publication.platform_key,
             same_account(publication.account_name),
-            Publication.published_at.is_not(None),
+            or_(
+                Publication.published_at.is_not(None), Publication.status.in_([open_.value for open_ in OPEN])
+            ),
             Publication.id != publication.id,
         )
         .limit(1)

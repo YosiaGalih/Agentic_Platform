@@ -24,6 +24,7 @@ NOTE_MAX: Final = 500
 FILES_MAX: Final = 10
 PLANNED_FROM: Final = datetime(2020, 1, 1, tzinfo=UTC)
 PLANNED_AHEAD: Final = timedelta(days=2 * 366)
+FILES: Final = "asset_ids"
 # The name at the API and the column it is kept in.
 COLUMNS: Final[Mapping[str, str]] = {
     "status": "status",

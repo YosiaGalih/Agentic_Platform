@@ -292,6 +292,81 @@ async def test_the_price_in_the_text_is_the_one_of_the_price_list(
     assert (await file_url(marketer, second)).status_code == 200
 
 
+async def test_a_post_that_was_sent_shows_the_text_that_was_sent(
+    owner: Member, marketer: Member, admin: Member, admin_db: asyncpg.Connection
+) -> None:
+    """Never today's price beside "approved" or "online": nobody approved that text."""
+    product = await create_product(owner.client, owner.unit, "KOPI_SUSU")
+    await publish_price(owner.client, product["id"], "18000")
+    shot = await photo(admin_db, marketer)
+    post = await draft(admin_db, marketer, shot, caption="Cuma {{harga:KOPI_SUSU}}!", hashtags=[])
+    made = await sent(marketer, post)
+
+    async def shown() -> tuple[Any, ...]:
+        page = (await marketer.client.get(f"/api/v1/marketing/posts/{post}")).json()
+        return page["text"], page["text_problem"], page["prices"]
+
+    as_sent = ("Cuma Rp 18.000!", None, [{"code": "KOPI_SUSU", "amount": "18000"}])
+    await publish_price(owner.client, product["id"], "20000")
+    assert await shown() == as_sent
+    await act(marketer, made, "withdraw")
+    assert (await shown())[0] == "Cuma Rp 20.000!"  # a draft again
+
+    second = await sent(marketer, post)
+    await approve(admin, second)
+    await act(marketer, second, "record", outcome="PUBLISHED", post_url=ADDRESS)
+    await owner.client.patch(
+        f"{PRODUCTS}/{product['id']}", json={"expected_version": 1, "status": "ARCHIVED"}
+    )
+    assert (await shown())[:2] == ("Cuma Rp 20.000!", None)
+
+
+async def test_the_calendar_says_what_must_not_go_online_or_stay_there(
+    owner: Member, marketer: Member, admin: Member, admin_db: asyncpg.Connection
+) -> None:
+    product = await create_product(owner.client, owner.unit, "KOPI_SUSU")
+    await publish_price(owner.client, product["id"], "18000")
+    shot, other = await photo(admin_db, marketer), await photo(admin_db, marketer)
+    priced = await draft(admin_db, marketer, other, caption="Cuma {{harga:KOPI_SUSU}}!")
+    online = await draft(admin_db, marketer, shot)
+    unsent = await draft(admin_db, marketer, shot)
+    assert (await approve(admin, await sent(marketer, priced))).status_code == 200
+    made = await sent(marketer, online)
+    await approve(admin, made)
+    await act(marketer, made, "record", outcome="PUBLISHED", post_url=ADDRESS)
+
+    async def marks() -> dict[str, tuple[bool, bool]]:
+        day = DAY.date().isoformat()
+        week = await marketer.client.get("/api/v1/marketing/calendar", params={"from": day, "to": day})
+        listed = await marketer.client.get("/api/v1/marketing/posts")
+        found = [
+            {row["id"]: (row["blocked"], row["needs_takedown"]) for row in answer.json()["items"]}
+            for answer in (week, listed)
+        ]
+        assert found[0] == found[1]
+        return found[0]
+
+    assert await marks() == {priced: (False, False), online: (False, False), unsent: (False, False)}
+    await publish_price(owner.client, product["id"], "20000")
+    await decide_rights(admin_db, shot, admin, "REVOKED")
+    assert await marks() == {priced: (True, False), online: (False, True), unsent: (False, False)}
+
+
+async def test_an_approver_hears_that_any_of_the_photos_went_out_before(
+    marketer: Member, admin: Member, admin_db: asyncpg.Connection
+) -> None:
+    first, second, third = [await photo(admin_db, marketer) for _ in range(3)]
+    made = await sent(marketer, await draft(admin_db, marketer, first, second))
+    assert made["published_before"] is False
+    # Not online yet, but on its way to the same account.
+    twin = await sent(marketer, await draft(admin_db, marketer, third, second, account_name="kopibukatutup"))
+    assert twin["published_before"] is True
+    elsewhere = await sent(marketer, await draft(admin_db, marketer, second, account_name="@lain"))
+    assert elsewhere["published_before"] is False
+    await act(marketer, twin, "withdraw")
+    assert (await marketer.client.get(f"{PUBLICATIONS}/{made['id']}")).json()["published_before"] is False
+
+
 async def test_a_price_nobody_set_is_not_guessed(
     owner: Member, marketer: Member, admin_db: asyncpg.Connection
 ) -> None:

@@ -118,7 +118,9 @@ function Content({ publication, mayPlay }: { publication: PublicationDetail; may
             ) : null}
           </div>
           {publication.published_before ? (
-            <p className="text-sm text-amber-200">{photos ? 'Foto' : 'Video'} ini pernah diunggah ke akun yang sama.</p>
+            <p className="text-sm text-amber-200">
+              {photos ? 'Salah satu fotonya' : 'Video ini'} sudah pernah diunggah ke akun yang sama, atau sedang menunggu diunggah ke sana.
+            </p>
           ) : null}
         </div>
       </div>

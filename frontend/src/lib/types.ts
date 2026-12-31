@@ -1103,6 +1103,10 @@ export interface PostRow {
   kind: 'VIDEO' | 'PHOTO' | string | null;
   publication_id: string | null;
   post_url: string | null;
+  /** It was sent, and may not go online as it is. */
+  blocked: boolean;
+  /** It is online and may not be. */
+  needs_takedown: boolean;
   updated_at: string;
   version: number;
 }
@@ -1129,6 +1133,7 @@ export interface PostPublication {
   requested_at: string;
   published_at: string | null;
   post_url: string | null;
+  blocked: boolean;
   needs_takedown: boolean;
   /** What was written with its last move. */
   note: string | null;

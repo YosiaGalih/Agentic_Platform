@@ -311,6 +311,10 @@ export function publishingUnitsWith(me: Me | null | undefined, action: 'read' | 
   });
 }
 
+export function canReadPublications(me: Me | null | undefined, businessUnitId: string): boolean {
+  return publishingUnitsWith(me, 'read').some((bu) => bu.id === businessUnitId);
+}
+
 /** Planning posts, asking to publish them, uploading what was approved and recording its address. */
 export function canEditPosts(me: Me | null | undefined, businessUnitId: string): boolean {
   return publishingUnitsWith(me, 'edit').some((bu) => bu.id === businessUnitId);

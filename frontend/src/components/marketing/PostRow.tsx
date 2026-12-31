@@ -6,13 +6,15 @@ import { socialPlatformLabel } from '@/lib/publicationFormat';
 import { visibleText } from '@/lib/safeText';
 import type { PostRow as Row } from '@/lib/types';
 
+import { StopChips } from '../publications/StopChips';
 import { Chip } from '../ui';
 
 export const postPath = (id: string) => `/marketing/posts/${id}`;
 
-export function PostChips({ post }: { post: Pick<Row, 'state' | 'missed'> }) {
+export function PostChips({ post }: { post: Pick<Row, 'state' | 'missed' | 'blocked' | 'needs_takedown'> }) {
   return (
     <span className="flex flex-wrap gap-1">
+      <StopChips blocked={post.blocked} needsTakedown={post.needs_takedown} />
       {post.missed ? <Chip tone="danger">Terlewat</Chip> : null}
       <Chip tone={tone(POST_STATE_TONES, post.state)}>
         <span data-testid="post-state">{postStateLabel(post.state)}</span>

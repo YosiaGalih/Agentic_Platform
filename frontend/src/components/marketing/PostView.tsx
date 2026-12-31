@@ -16,6 +16,7 @@ import { isUuid, visibleText } from '@/lib/safeText';
 import { useMe } from '@/lib/session';
 import type { Post, PostFile } from '@/lib/types';
 
+import { StopChips } from '../publications/StopChips';
 import { buttonClass, Chip, ErrorBanner, LoadingState, PageHeader, Panel, SuccessBanner, UntrustedText } from '../ui';
 import { CopyPost } from './CopyPost';
 import { FileThumbnail } from './FilePicker';
@@ -27,6 +28,14 @@ import { SendPost } from './SendPost';
 
 const COPY_POLL_MS = 4_000;
 const waitsForCopy = (post: Post) => post.files.some((file) => file.copy_status === 'QUEUED');
+
+/** What is left to do once it was sent, by its state. */
+const NEXT: Record<string, string> = {
+  WAITING: 'Buka permintaannya',
+  APPROVED: 'Buka langkah mengunggahnya',
+  PUBLISHED: 'Buka catatan tayangnya',
+  REMOVED: 'Buka catatannya',
+};
 
 function Fact({ term, children }: { term: string; children: ReactNode }) {
   return (
@@ -59,6 +68,7 @@ function Files({ files }: { files: readonly PostFile[] }) {
 }
 
 function Content({ post }: { post: Post }) {
+  const sent = Object.hasOwn(NEXT, post.state); // then its text and prices are those of the publication
   return (
     <Panel title="Isi kiriman" titleId="post-content-heading">
       <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
@@ -75,7 +85,7 @@ function Content({ post }: { post: Post }) {
             </Fact>
           </dl>
           <div>
-            <h3 className="mb-1 text-xs uppercase tracking-wide text-slate-500">{post.text === null ? 'Teks yang ditulis' : 'Teks seperti saat tayang'}</h3>
+            <h3 className="mb-1 text-xs uppercase tracking-wide text-slate-500">{post.text === null ? 'Teks yang ditulis' : sent ? 'Teks yang dikirim' : 'Teks seperti saat tayang'}</h3>
             <div className="rounded-lg border border-white/10 bg-slate-950/40 p-3">
               {post.caption === '' && post.hashtags.length === 0 ? (
                 <p className="text-sm text-slate-400">Belum ada teks.</p>
@@ -85,7 +95,7 @@ function Content({ post }: { post: Post }) {
             </div>
             {post.prices.length > 0 ? (
               <p className="mt-1 text-xs text-slate-500">
-                Harga di daftar harga sekarang: {post.prices.map((price) => `${visibleText(price.code)} ${price.amount === null ? 'belum ada' : formatRupiah(price.amount)}`).join(', ')}.
+                {sent ? 'Harga yang dikunci saat dikirim' : 'Harga di daftar harga sekarang'}: {post.prices.map((price) => `${visibleText(price.code)} ${price.amount === null ? 'belum ada' : formatRupiah(price.amount)}`).join(', ')}.
               </p>
             ) : null}
           </div>
@@ -117,7 +127,7 @@ function Sent({ post }: { post: Post }) {
                 {publication.note ? <span className="block text-slate-300">“{visibleText(publication.note)}”</span> : null}
               </span>
               <span className="flex flex-wrap gap-1">
-                {publication.needs_takedown ? <Chip tone="danger">Perlu diturunkan</Chip> : null}
+                <StopChips blocked={publication.blocked} needsTakedown={publication.needs_takedown} />
                 <Chip tone={tone(PUBLICATION_STATUS_TONES, publication.status)}>{label(PUBLICATION_STATUS_LABELS, publication.status)}</Chip>
               </span>
             </Link>
@@ -127,13 +137,6 @@ function Sent({ post }: { post: Post }) {
     </Panel>
   );
 }
-
-const NEXT: Record<string, string> = {
-  WAITING: 'Buka permintaannya',
-  APPROVED: 'Buka langkah mengunggahnya',
-  PUBLISHED: 'Buka catatan tayangnya',
-  REMOVED: 'Buka catatannya',
-};
 
 /** After it was sent, its hour is still a plan. */
 function MoveTime({ post, onSave, busy, error, onCancel }: { post: Post; onSave: (at: string) => void; busy: boolean; error: unknown; onCancel: () => void }) {
@@ -200,7 +203,7 @@ export function PostView({ postId }: { postId: string }) {
     // The same version can still have a new state of its copies, which only a fresh answer has.
     resource.reload();
   };
-  const change = (fields: Record<string, unknown>) => api.patch<Post>(path, { expected_version: post.version, ...fields });
+  const change = (fields: Record<string, unknown>, version = post.version) => api.patch<Post>(path, { expected_version: version, ...fields });
 
   async function run(action: () => Promise<Post>, text: string) {
     setBusy(true);
@@ -222,7 +225,7 @@ export function PostView({ postId }: { postId: string }) {
         description={postPlace(post)}
         actions={
           <div className="flex flex-wrap items-center gap-3">
-            <PostChips post={post} />
+            <PostChips post={{ ...post, blocked: live?.blocked ?? false, needs_takedown: live?.needs_takedown ?? false }} />
             <CalendarLink />
           </div>
         }
@@ -250,7 +253,8 @@ export function PostView({ postId }: { postId: string }) {
           <PostForm
             unitId={post.business_unit_id}
             post={post}
-            actions={[{ label: 'Simpan perubahan', save: async (fields) => show(await change(fields), 'Perubahan tersimpan.') }]}
+            newest={() => api.get<Post>(path)}
+            actions={[{ label: 'Simpan perubahan', save: async (fields, version) => show(await change(fields, version), 'Perubahan tersimpan.') }]}
             onCancel={() => setOpen(null)}
           />
         </Panel>

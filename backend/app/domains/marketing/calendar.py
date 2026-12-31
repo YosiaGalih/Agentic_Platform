@@ -20,6 +20,7 @@ from app.core.pagination import decode_cursor, encode_cursor
 from app.domains.clients.numbering import JAKARTA
 from app.domains.publishing.gate import PHOTO
 from app.domains.publishing.status import FREEZING, OPEN, PublicationStatus
+from app.domains.publishing.views import publication_views
 from app.infrastructure.models import Asset, Publication, SocialPost, SocialPostAsset
 
 MAX_DAYS: Final = 42  # a month's page has six weeks
@@ -57,6 +58,8 @@ class PostRow:
     kind: str | None  # VIDEO or PHOTO
     publication_id: uuid.UUID | None  # the one that says how far it is
     post_url: str | None
+    blocked: bool  # it was sent, and may not go online as it is
+    needs_takedown: bool  # it is online and may not be
 
 
 @dataclass(frozen=True)
@@ -139,9 +142,12 @@ async def _rows(
         .group_by(SocialPostAsset.post_id)
     )
     chosen = {post_id: (count, "PHOTO" if photos else "VIDEO") for post_id, count, photos in files}
+    views = await publication_views(session, [live for _, live in found if live is not None])
+    sent = {view.publication.id: view for view in views}
     rows = []
     for post, live in found:
         count, kind = chosen.get(post.id, (0, None))
+        view = None if live is None else sent[live.id]
         rows.append(
             PostRow(
                 post=post,
@@ -151,6 +157,8 @@ async def _rows(
                 kind=kind,
                 publication_id=None if live is None else live.id,
                 post_url=None if live is None else live.post_url,
+                blocked=view is not None and view.blocked,
+                needs_takedown=view is not None and view.needs_takedown,
             )
         )
     return rows

@@ -10671,7 +10671,7 @@
                 "type": "null"
               }
             ],
-            "description": "Rupiah in the price list now; null when there is none.",
+            "description": "Rupiah in the price list now, or in the text that was sent; null when there is none.",
             "title": "Amount"
           },
           "code": {
@@ -13415,7 +13415,7 @@
                 "type": "null"
               }
             ],
-            "description": "As it would go online now, with the prices of today.",
+            "description": "As it would go online now, with the prices of today; once it was sent, as it was sent.",
             "title": "Text"
           },
           "text_problem": {
@@ -13514,6 +13514,11 @@
       },
       "PostPublicationOut": {
         "properties": {
+          "blocked": {
+            "description": "It waits or was approved, and may not go online as it is.",
+            "title": "Blocked",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -13586,6 +13591,7 @@
           "requested_at",
           "published_at",
           "post_url",
+          "blocked",
           "needs_takedown",
           "note"
         ],
@@ -13604,6 +13610,11 @@
               }
             ],
             "title": "Account Name"
+          },
+          "blocked": {
+            "description": "It was sent, and may not go online as it is.",
+            "title": "Blocked",
+            "type": "boolean"
           },
           "business_unit_id": {
             "format": "uuid",
@@ -13637,6 +13648,11 @@
           "missed": {
             "description": "It should be online by now and is not.",
             "title": "Missed",
+            "type": "boolean"
+          },
+          "needs_takedown": {
+            "description": "It is online although it may not be.",
+            "title": "Needs Takedown",
             "type": "boolean"
           },
           "planned_at": {
@@ -13721,6 +13737,8 @@
           "kind",
           "publication_id",
           "post_url",
+          "blocked",
+          "needs_takedown",
           "updated_at",
           "version"
         ],
@@ -15228,7 +15246,7 @@
             "title": "Published At"
           },
           "published_before": {
-            "description": "This file already went to this account.",
+            "description": "One of its files is online on this account, was, or is on its way there.",
             "title": "Published Before",
             "type": "boolean"
           },

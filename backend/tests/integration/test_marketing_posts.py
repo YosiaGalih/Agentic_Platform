@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any
 
@@ -300,7 +300,7 @@ async def test_a_copy_for_another_platform_is_its_own_post(
     marketer: Member, admin: Member, admin_db: asyncpg.Connection
 ) -> None:
     shot = await photo(admin_db, marketer)
-    id_ = await draft(admin_db, marketer, shot, note="Pagi hari")
+    id_ = await draft(admin_db, marketer, shot, note="Pagi hari", planned_at=datetime(2027, 3, 5, tzinfo=UTC))
     await sent(marketer, id_)
     original = await get(marketer, id_)
     response = await marketer.client.post(
@@ -319,6 +319,18 @@ async def test_a_copy_for_another_platform_is_its_own_post(
     await admin_db.execute("UPDATE app.assets SET archived_at = now() WHERE id = $1", shot.id)
     bare = await marketer.client.post(f"{POSTS}/{id_}/copy", json={"platform": "facebook"})
     assert (bare.json()["files"], bare.json()["account_name"]) == ([], None)
+    # A time that went by is no plan: the copy would be missed from its first moment.
+    old = await draft(admin_db, marketer, planned_at=datetime(2026, 1, 5, tzinfo=UTC))
+    again = await marketer.client.post(f"{POSTS}/{old}/copy", json={"platform": "facebook"})
+    assert (again.json()["planned_at"], again.json()["missed"]) == (None, False)
+
+
+async def test_what_nobody_would_type_is_refused_and_not_an_error(marketer: Member) -> None:
+    post = await created(marketer)
+    assert field_errors(await change(marketer, post, asset_ids=None)) == [("asset_ids", "null_not_allowed")]
+    for day in ("0001-01-01", "9999-12-31"):
+        far = await marketer.client.get(CALENDAR, params={"from": day, "to": day})
+        assert field_errors(far) == [("from", "OUT_OF_RANGE")]
 
 
 async def test_a_post_is_put_away_and_brought_back(marketer: Member) -> None:

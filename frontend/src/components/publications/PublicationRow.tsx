@@ -7,11 +7,15 @@ import { visibleText } from '@/lib/safeText';
 import type { Publication } from '@/lib/types';
 
 import { Chip } from '../ui';
+import { StopChips } from './StopChips';
+
+/** Asked for or approved, and not online yet. */
+const isOpen = (publication: Publication) => publication.status === 'WAITING' || publication.status === 'APPROVED';
 
 export function PublicationStatusChips({ publication }: { publication: Publication }) {
   return (
     <span className="flex flex-wrap gap-1">
-      {publication.needs_takedown ? <Chip tone="danger">Perlu diturunkan</Chip> : null}
+      <StopChips blocked={publication.blocks.length > 0 && isOpen(publication)} needsTakedown={publication.needs_takedown} />
       <Chip tone={tone(PUBLICATION_STATUS_TONES, publication.status)}>
         <span data-testid="publication-status">{label(PUBLICATION_STATUS_LABELS, publication.status)}</span>
       </Chip>

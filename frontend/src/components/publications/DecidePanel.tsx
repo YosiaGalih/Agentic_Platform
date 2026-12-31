@@ -35,7 +35,12 @@ export function DecidePanel({
     <Panel title="Keputusan" titleId="publication-decide-heading" data-testid="publication-decide">
       <div className="space-y-4">
         <p className="text-sm text-slate-300">
-          Tonton videonya dan baca teksnya. Yang disetujui persis yang tampil di halaman ini, dan setelah tayang di internet tidak bisa benar-benar
+          {publication.files[0]?.kind !== 'PHOTO'
+            ? 'Tonton videonya'
+            : publication.files.length === 1
+              ? 'Lihat fotonya'
+              : `Lihat ke-${publication.files.length} fotonya satu per satu`}{' '}
+          dan baca teksnya. Yang disetujui persis yang tampil di halaman ini, dan setelah tayang di internet tidak bisa benar-benar
           ditarik kembali.
         </p>
         {own ? <p className="text-sm text-amber-100">Ini permintaan Anda sendiri, jadi orang lain yang menyetujuinya. Anda tetap bisa menolaknya.</p> : null}

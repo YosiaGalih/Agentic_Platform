@@ -99,6 +99,25 @@ describe('the calendar', () => {
     expect(asked(api, '/api/v1/marketing/calendar')?.toString()).toBe('from=2026-12-28&to=2027-01-03');
   });
 
+  it('warns about what may not go online any more, or has to come down', async () => {
+    open(marketer, <MarketingCalendar />, {
+      [CALENDAR]: () =>
+        jsonResponse({
+          items: [
+            postRow({ title: 'Harga lama', state: 'APPROVED', blocked: true }),
+            postRow({ id: SECOND, title: 'Foto dicabut', state: 'PUBLISHED', needs_takedown: true }),
+            postRow({ id: CLIP, title: 'Baik-baik saja', state: 'APPROVED' }),
+          ],
+          truncated: false,
+          missed: 0,
+          undated: 0,
+        }),
+    });
+    expect(await screen.findByRole('link', { name: /Harga lama/ })).toHaveTextContent('Jangan diunggah');
+    expect(screen.getByRole('link', { name: /Foto dicabut/ })).toHaveTextContent('Perlu diturunkan');
+    expect(screen.getByRole('link', { name: /Baik-baik saja/ })).not.toHaveTextContent(/Jangan diunggah|Perlu diturunkan/);
+  });
+
   it('turns to the next week and back to this one', async () => {
     const user = userEvent.setup();
     const api = open(marketer, <MarketingCalendar />);
@@ -351,11 +370,45 @@ describe('a draft', () => {
   });
 });
 
+describe('two people at one post', () => {
+  it('never writes over what somebody else saved, and keeps what was typed', async () => {
+    const user = userEvent.setup();
+    let post = postFixture({ files: [photoFile({ copy_status: 'QUEUED' })] }); // a page that looks again by itself
+    const theirs = postFixture({ caption: 'Teks orang lain', hashtags: ['baru'], version: 2 });
+    const api = openPost(marketer, () => post, {
+      [`PATCH ${ONE}`]: ({ init }) => {
+        const sent = JSON.parse(String(init?.body)) as { expected_version: number };
+        if (sent.expected_version !== post.version) {
+          return errorResponse(409, 'VERSION_CONFLICT');
+        }
+        post = { ...post, title: 'Judul saya', version: 3 };
+        return jsonResponse(post);
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Ubah' }));
+    await user.clear(screen.getByLabelText('Judul'));
+    await user.type(screen.getByLabelText('Judul'), 'Judul saya');
+    post = theirs;
+    const before = api.calls.length;
+    await waitFor(() => expect(api.calls.length).toBeGreaterThan(before), { timeout: 6_000 }); // it knows version 2 now
+    await user.click(screen.getByRole('button', { name: 'Simpan perubahan' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('diubah orang lain');
+    expect(bodies(api, 'PATCH', ONE)).toEqual([{ expected_version: 1, title: 'Judul saya' }]);
+
+    await user.click(screen.getByRole('button', { name: 'Muat yang terbaru' }));
+    await waitFor(() => expect(screen.getByLabelText('Teks unggahan')).toHaveValue('Teks orang lain'));
+    expect(screen.getByLabelText('Judul')).toHaveValue('Judul saya');
+    await user.click(screen.getByRole('button', { name: 'Simpan perubahan' }));
+    expect(await screen.findByRole('heading', { name: 'Judul saya' })).toBeVisible();
+    expect(bodies(api, 'PATCH', ONE)[1]).toEqual({ expected_version: 2, title: 'Judul saya' });
+  }, 15_000);
+});
+
 describe('a post that was sent', () => {
   const sent = (overrides: Partial<Post> = {}) =>
     postFixture({
       state: 'APPROVED',
-      publications: [{ id: PUBLICATION_ID, status: 'APPROVED', requested_by: { id: 'x', display_name: 'Kopi Marketing Demo' }, requested_at: '2026-12-30T04:00:00Z', published_at: null, post_url: null, needs_takedown: false, note: null }],
+      publications: [{ id: PUBLICATION_ID, status: 'APPROVED', requested_by: { id: 'x', display_name: 'Kopi Marketing Demo' }, requested_at: '2026-12-30T04:00:00Z', published_at: null, post_url: null, blocked: false, needs_takedown: false, note: null }],
       ...overrides,
     });
 
@@ -372,6 +425,13 @@ describe('a post that was sent', () => {
     await user.click(screen.getByRole('button', { name: 'Simpan jamnya' }));
     expect(await screen.findByText('Jumat, 1 Jan 2027, 08.00 WIB')).toBeVisible();
     expect(bodies(api, 'PATCH', ONE)).toEqual([{ expected_version: 1, planned_at: '2027-01-01T01:00:00.000Z' }]);
+  });
+
+  it('says that its text is the one that was sent, and what stands in the way now', async () => {
+    openPost(marketer, sent({ publications: [{ ...sent().publications[0]!, blocked: true }] }));
+    expect(await screen.findByRole('heading', { name: 'Teks yang dikirim' })).toBeVisible();
+    expect(screen.getByText('Harga yang dikunci saat dikirim: KOPI_SUSU Rp 18.000.')).toBeVisible();
+    expect(screen.getAllByText('Jangan diunggah')).toHaveLength(2); // at the top and in the list of what was sent
   });
 
   it('tells why it came back', async () => {

@@ -34,6 +34,8 @@ export const postRow = (overrides: Partial<PostRow> = {}): PostRow => ({
   kind: 'PHOTO',
   publication_id: null,
   post_url: null,
+  blocked: false,
+  needs_takedown: false,
   updated_at: '2026-12-30T03:00:00Z',
   version: 1,
   ...overrides,

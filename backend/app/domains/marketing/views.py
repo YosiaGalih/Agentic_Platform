@@ -1,5 +1,5 @@
-"""One post as its page shows it: the text as it would go online now, its files with what stands in their way,
-and every time it was sent."""
+"""One post as its page shows it: the text as it would go online now or as it was sent, its files with what
+stands in their way, and every time it was sent."""
 
 from __future__ import annotations
 
@@ -55,7 +55,9 @@ class PostDetail:
     missed: bool
     product: Product | None
     files: list[PostFile]
-    text: str | None  # with its hashtags and today's prices; None while it is empty or wrong
+    text: (
+        str | None
+    )  # with its hashtags and today's prices; once sent, as it was sent; None while it is wrong
     text_problem: str | None
     prices: dict[str, Decimal | None]
     publications: list[Sent]  # the newest first
@@ -99,9 +101,13 @@ async def _sent(session: AsyncSession, post: SocialPost) -> list[Sent]:
 async def post_detail(session: AsyncSession, post: SocialPost, now: datetime) -> PostDetail:
     files = (await files_of_posts(session, [post]))[post.id]
     copies = await _copy_statuses(session, [file.version.id for file in files if file.is_photo])
-    text = await prices.filled(session, post.business_unit_id, post.caption, post.hashtags)
     sent = await _sent(session, post)
     live = next((one.view.publication for one in sent if one.view.publication.status in FREEZING), None)
+    text = (
+        await prices.filled(session, post.business_unit_id, post.caption, post.hashtags)
+        if live is None
+        else prices.Filled(live.caption, {**prices.read(live.prices)}, None)
+    )
     names = await user_names(session, {post.created_by, post.updated_by})
     product = None if post.product_id is None else await session.get(KopiProduct, post.product_id)
     return PostDetail(

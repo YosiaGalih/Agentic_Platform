@@ -26,13 +26,16 @@ from app.infrastructure.models import KopiProduct
 
 _PRICE: Final = re.compile(r"\{\{harga:(" + PRODUCT_CODE_PATTERN.pattern + r")\}\}", re.ASCII)
 _FOUND: Final = "\x00"  # no text holds it
+# One brace, a full-width one, a space or capitals: meant as a price all the same.
+_ALMOST: Final = re.compile(r"[{\uff5b]\s*harga\b|\bharga\s*:\s*\w+\s*[}\uff5d]", re.IGNORECASE)
 
 
 def price_codes(caption: str) -> list[str]:
-    """The products whose price the text names, each once. Other double braces are a mistake somebody would
-    read online: ``PLACEHOLDER_INVALID``."""
+    """The products whose price the text names, each once. Other double braces, and what was almost written as
+    a price, are a mistake somebody would read online: ``PLACEHOLDER_INVALID``."""
     rest = _PRICE.sub(_FOUND, caption)
-    if any(part in rest for part in ("{{", "}}", "{" + _FOUND, _FOUND + "}")):
+    doubled = any(part in rest for part in ("{{", "}}", "{" + _FOUND, _FOUND + "}"))
+    if doubled or _ALMOST.search(rest):
         raise TextRejected("PLACEHOLDER_INVALID")
     return list(dict.fromkeys(_PRICE.findall(caption)))
 

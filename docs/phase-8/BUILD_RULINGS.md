@@ -14,8 +14,9 @@ Each says what was decided, why, and what it costs if it is wrong.
    on the assets, prices, blocks, changed file, write. Two people who ask at once get one publication and one 409
    (`POST_ALREADY_REQUESTED`). *If wrong:* another refusal is shown first, never a second publication.
 3. **Asking does not raise the version of the post:** nothing of the post changed. Its state is read from the publication.
-4. **A direct stock request and a post for the same account do not block each other.** They are different texts; the approver sees
-   "was already posted to this account". *If wrong:* the same clip can wait twice, visible to the approver.
+4. **A direct stock request and a post for the same account do not block each other.** They are different texts. The approver is
+   told when any of the files is online on that account, was, or is on its way there (corrected after the review: at first only the first
+   file and only what had been online counted). *If wrong:* the same clip can wait twice, visible to the approver.
 
 ### Posts
 
@@ -25,7 +26,7 @@ Each says what was decided, why, and what it costs if it is wrong.
 7. **Files are named by asset; the post always takes its current clean version.** A newer file in the library is shown as "outdated";
    choosing it again takes the new one. Choosing the same photos again also starts the copies that failed once more, without a new
    version of the post.
-8. **A copy to another platform** leaves behind files that may not be used any more instead of refusing.
+8. **A copy to another platform** leaves behind files that may not be used any more instead of refusing, and a planned time that went by.
 9. **A draft with a wrong or unknown price tag can be saved.** The page says what is wrong (`text_problem`), asking for approval is
    refused. *If wrong:* the save would be refused; people lose text over a typing mistake.
 10. **Limits:** planned time from 2020 to two years ahead; the calendar at most 42 days and 500 posts (`truncated` says so); creating a
@@ -57,3 +58,23 @@ Each says what was decided, why, and what it costs if it is wrong.
 19. **The home page.** Its quick actions were dead buttons with "Phase 2" to "Phase 5" on them, and every department zone said "not
     active", since Phase 1: modules that were finished looked unfinished. Both are links now, shown by the same rules as the menu; a
     module somebody may not open says so.
+
+### After the independent review of milestone 1
+
+20. **A post that was sent shows what was sent.** Its text and prices come from the publication while one is waiting, approved, online or
+    taken down; today's prices are filled in only for a draft. Before, the page of an online post could show a price nobody approved.
+21. **"Jangan diunggah" and "Perlu diturunkan" stand wherever a post or a file is listed:** the calendar, the lists, the publications and
+    the page of the asset, which now also says for a photo and for a file of the coffee shop where it is online. Nobody is notified: a
+    notice when a right is taken back is left to the Owner page.
+22. **A form saves against the version it was opened with.** When somebody else saved meanwhile it is refused, what was typed stays, and
+    "Muat yang terbaru" brings in the other fields.
+23. **What looks like a price tag but is none** (`{harga:X}`, full-width braces) cannot be sent, as with a wrong tag.
+
+Left as it is, with the reason:
+
+- A video goes out byte for byte, so a clip from a phone still carries the place it was taken. Photos do not. *The product owner decides*
+  whether videos are written again without it.
+- Seven posts of ten photos in one hour use up the hourly quota of file addresses (60). The quota is what bounds copying the library.
+- The catalogue of Creative Studio locks assets in the order they were added, publishing by their id. Two people at the same moment can
+  make one of them get a 409 and press again.
+- The API role could add a file row to a waiting publication with SQL of its own. No route does; approval then compares the hash and refuses.

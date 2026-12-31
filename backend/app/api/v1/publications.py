@@ -136,7 +136,9 @@ class PublicationOut(BaseModel):
 
 
 class PublicationDetailOut(PublicationOut):
-    published_before: bool = Field(description="This file already went to this account.")
+    published_before: bool = Field(
+        description="One of its files is online on this account, was, or is on its way there."
+    )
     transitions: list[PublicationTransitionOut]
 
 

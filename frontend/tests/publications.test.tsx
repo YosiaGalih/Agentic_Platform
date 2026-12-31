@@ -475,6 +475,23 @@ describe('a video in the library', () => {
   });
 
   it.each([
+    ['a photo of the coffee shop', BU.kopi, 'IMAGE'],
+    ['a photo of Stock Video', BU.stock, 'IMAGE'],
+    ['a video of the coffee shop', BU.kopi, 'VIDEO'],
+  ] as const)('says where %s is online, and leaves asking to the calendar', async (_, bu, kind) => {
+    const reads = makeMe({ global_permissions: [], business_units: [unit(BU.stock, VIDEO_OPERATOR_PERMISSIONS), unit(BU.kopi, MARKETER_PERMISSIONS)] });
+    const api = open(reads, <AssetDetailView assetId={ASSET_ID} />, {
+      [`GET /api/v1/assets/${ASSET_ID}`]: () => jsonResponse(assetFixture({ business_unit_id: bu.id, kind })),
+      [LIST]: () => jsonResponse({ items: [publicationFixture({ status: 'PUBLISHED', needs_takedown: true })], next_cursor: null }),
+    });
+    const panel = await screen.findByTestId('publish-panel');
+    expect(await within(panel).findByText('Perlu diturunkan')).toBeVisible();
+    expect(within(panel).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(panel).getByRole('link', { name: 'Marketing' })).toHaveAttribute('href', '/marketing');
+    expect(api.calls.some((call) => call.url.pathname === '/api/v1/publications/check')).toBe(false);
+  });
+
+  it.each([
     ['a sound', assetFixture({ business_unit_id: BU.stock.id, kind: 'AUDIO' })],
     ['a video of another unit', assetFixture({ business_unit_id: BU.client.id })],
   ])('is not offered for %s', async (_, asset) => {
@@ -497,6 +514,13 @@ describe('the list', () => {
     expect(asked(api)?.get('status')).toBe('WAITING');
     await user.selectOptions(screen.getByLabelText('Status publikasi'), '');
     await waitFor(() => expect(asked(api)?.get('status')).toBeNull());
+  });
+
+  it('marks what may not be uploaded as it is', async () => {
+    open(operator, <PublicationQueue />, {
+      [LIST]: () => jsonResponse({ items: [publicationFixture({ status: 'APPROVED', blocks: ['PRICE_CHANGED'] })], next_cursor: null }),
+    });
+    expect(await screen.findByText('Jangan diunggah')).toBeVisible();
   });
 
   it('shows an operator every publication and says when there is none', async () => {
@@ -549,6 +573,13 @@ describe('photos of a post', () => {
       { purpose: 'PLAY', position: 1 },
       { purpose: 'PLAY', position: 2 },
     ]);
+  });
+
+  it('are all to be looked at before deciding, and one of them may have been there before', async () => {
+    const owner = makeMe({ global_permissions: [], business_units: [unit(BU.kopi, [...MARKETER_PERMISSIONS, 'social.publications.approve'])] });
+    openOne(owner, photos({ status: 'WAITING', approved_by: null, approved_at: null, published_before: true }));
+    expect(await screen.findByTestId('publication-decide')).toHaveTextContent('Lihat ke-2 fotonya satu per satu dan baca teksnya.');
+    expect(screen.getByText(/^Salah satu fotonya sudah pernah diunggah ke akun yang sama/)).toBeVisible();
   });
 
   it('never load from another place than this application', async () => {

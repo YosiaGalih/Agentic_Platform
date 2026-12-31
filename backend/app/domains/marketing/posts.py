@@ -15,7 +15,7 @@ import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Any, Final
+from typing import Any
 
 from sqlalchemy import delete, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,6 +30,9 @@ from app.domains.identity.principal import Principal
 from app.domains.marketing.calendar import MAX_DAYS, PostList, PostPage, Week, page_of, week
 from app.domains.marketing.fields import (
     COLUMNS,
+    FILES,
+    PLANNED_AHEAD,
+    PLANNED_FROM,
     ChosenFile,
     check_text,
     chosen_files,
@@ -49,8 +52,6 @@ from app.domains.publishing.units import (
     visible_row,
 )
 from app.infrastructure.models import Publication, SocialPost, SocialPostAsset
-
-FILES: Final = "asset_ids"
 
 
 @dataclass(frozen=True)
@@ -102,9 +103,12 @@ class PostService:
             authorizer=self._authorizer,
             action="marketing.calendar.read",
         )
+        now = self._clock.now()
+        if not PLANNED_FROM.date() <= first <= (now + PLANNED_AHEAD).date():
+            raise ValidationFailed(field_errors=[FieldError(field="from", code="OUT_OF_RANGE")])
         if not 0 <= (last - first).days < MAX_DAYS:
             raise ValidationFailed(field_errors=[FieldError(field="to", code="OUT_OF_RANGE")])
-        return await week(uow.session, units, first, last, self._clock.now())
+        return await week(uow.session, units, first, last, now)
 
     async def list(
         self,
@@ -170,6 +174,8 @@ class PostService:
         session, now = uow.session, self._clock.now()
         if not changes:
             raise ValidationFailed(field_errors=[FieldError(field="body", code="no_changes")])
+        if FILES in changes and changes[FILES] is None:
+            raise ValidationFailed(field_errors=[FieldError(field=FILES, code="null_not_allowed")])
         post = await self._changeable(session, principal, post_id, expected_version, "marketing.post.update")
         if post.discarded_at is not None:
             raise Conflict("This post was discarded. Bring it back first.", code="POST_DISCARDED")
@@ -201,7 +207,7 @@ class PostService:
         self, uow: UnitOfWork, principal: Principal, post_id: uuid.UUID, new: NewCopy
     ) -> PostDetail:
         """The same for another platform or account, as a draft of its own. A file that cannot be used any
-        more stays behind."""
+        more stays behind, and so does a time that went by."""
         session, now = uow.session, self._clock.now()
         post = await changeable_row(
             session,
@@ -220,13 +226,19 @@ class PostService:
         )
         asset_ids = chosen.all()
         usable = await usable_files(session, post.business_unit_id, asset_ids)
-        kept = ("title", "note", "planned_at", "product_id", "caption", "hashtags", "visibility")
+        kept = ("title", "note", "product_id", "caption", "hashtags", "visibility")
+        planned = post.planned_at if post.planned_at is not None and post.planned_at > now else None
         return await self._add(
             uow,
             principal,
             post.business_unit_id,
             {name: getattr(post, name) for name in kept}
-            | {"platform_key": new.platform.value, "account_name": account, "copied_from_id": post.id},
+            | {
+                "platform_key": new.platform.value,
+                "account_name": account,
+                "planned_at": planned,
+                "copied_from_id": post.id,
+            },
             [file for id_ in asset_ids if (file := usable.get(id_)) is not None],
             now,
         )

@@ -108,6 +108,8 @@ class PostRowOut(BaseModel):
     kind: Literal["VIDEO", "PHOTO"] | None
     publication_id: uuid.UUID | None
     post_url: str | None
+    blocked: bool = Field(description="It was sent, and may not go online as it is.")
+    needs_takedown: bool = Field(description="It is online although it may not be.")
     updated_at: datetime
     version: int
 
@@ -139,7 +141,9 @@ class ProductOut(BaseModel):
 
 class NamedPriceOut(BaseModel):
     code: str
-    amount: str | None = Field(description="Rupiah in the price list now; null when there is none.")
+    amount: str | None = Field(
+        description="Rupiah in the price list now, or in the text that was sent; null when there is none."
+    )
 
 
 class PostPublicationOut(BaseModel):
@@ -149,6 +153,7 @@ class PostPublicationOut(BaseModel):
     requested_at: datetime
     published_at: datetime | None
     post_url: str | None
+    blocked: bool = Field(description="It waits or was approved, and may not go online as it is.")
     needs_takedown: bool
     note: str | None = Field(description="What was written with its last move.")
 
@@ -167,7 +172,9 @@ class PostOut(BaseModel):
     caption: str = Field(description="As it was written, with its placeholders.")
     hashtags: list[str]
     visibility: Literal["PUBLIC", "PRIVATE"]
-    text: str | None = Field(description="As it would go online now, with the prices of today.")
+    text: str | None = Field(
+        description="As it would go online now, with the prices of today; once it was sent, as it was sent."
+    )
     text_problem: str | None = Field(description="Why it cannot go online as it is.")
     prices: list[NamedPriceOut]
     files: list[PostFileOut]
@@ -196,6 +203,8 @@ def _row(row: PostRow) -> PostRowOut:
             "kind": row.kind,
             "publication_id": row.publication_id,
             "post_url": row.post_url,
+            "blocked": row.blocked,
+            "needs_takedown": row.needs_takedown,
             "updated_at": post.updated_at,
             "version": post.version,
         }
@@ -254,6 +263,7 @@ def _post(detail: PostDetail) -> PostOut:
                         "requested_at": sent.view.publication.created_at,
                         "published_at": sent.view.publication.published_at,
                         "post_url": sent.view.publication.post_url,
+                        "blocked": sent.view.blocked,
                         "needs_takedown": sent.view.needs_takedown,
                         "note": sent.note,
                     }

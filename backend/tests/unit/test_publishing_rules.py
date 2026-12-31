@@ -279,7 +279,7 @@ def test_a_price_is_written_as_the_code_of_its_product() -> None:
     assert with_prices(caption, {"KOPI_SUSU": Decimal("18000.00"), "BOTOL_1L": Decimal(95000)}) == (
         "Kopi susu Rp 18.000, botol Rp 95.000. Ya, Rp 18.000 saja!"
     )
-    assert price_codes("Harga {hemat} mulai Rp 18.000") == []
+    assert price_codes("Harga {hemat} mulai Rp 18.000 (harga: tetap)") == []
 
 
 @pytest.mark.parametrize(
@@ -293,6 +293,10 @@ def test_a_price_is_written_as_the_code_of_its_product() -> None:
         "harga:KOPI_SUSU}}",
         "{{{harga:KOPI_SUSU}}}",
         "{{harga:{{harga:KOPI_SUSU}}}}",
+        "{harga:KOPI_SUSU}",
+        "{ Harga : KOPI_SUSU",
+        "harga:KOPI_SUSU }",
+        "\uff5b\uff5bharga:KOPI_SUSU\uff5d\uff5d",
     ],
 )
 def test_anything_else_in_double_braces_is_named_before_it_goes_online(caption: str) -> None:
