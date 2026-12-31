@@ -90,7 +90,7 @@ Kode ada di `failure_code` hasil `show`, dan di audit `stock.video.failed`.
 | `REVISION_INVALID` | perbaikannya tidak dimengerti | tulis ulang, sebut nomor adegannya |
 | `SCENE_INVALID` | dua kali satu bagian tidak lolos pemeriksaan | `retry`; hanya bagian itu yang diulang |
 | `MODEL_REFUSED` | model menolak isinya | ubah naskah |
-| `MODEL_ERROR` | penyedia menolak permintaan | cek log worker; biasanya kunci atau konfigurasi |
+| `MODEL_ERROR` | penyedia menolak permintaan | cek `status` di log worker. 401: kunci salah atau dicabut. 400: saldo habis, batas belanja tercapai, atau kuncinya untuk seluruh organisasi; buat kunci dengan **Scope** satu workspace |
 | `MODEL_UNAVAILABLE` | penyedia tidak bisa dihubungi, sudah diulang; atau satu jawaban melewati batas waktu (`answer_timeout` di log, tidak diulang sendiri karena dibayar penuh) | tunggu, `retry` |
 | `VIDEO_BUDGET_EXCEEDED` | batas satu versi tercapai | naskah lebih pendek, atau naikkan batas (§5) |
 | `VIDEO_DAILY_BUDGET_EXCEEDED` | batas hari ini tercapai | `retry` besok |

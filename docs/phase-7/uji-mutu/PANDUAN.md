@@ -42,16 +42,25 @@ perintah gagal, berhenti di situ dan salin pesan errornya ke percakapan.
 
 ## B. Kunci
 
-1. Di Claude Console, cabut kunci lama yang pernah ditempel di chat.
-2. Buat *workspace* baru khusus uji ini dan pasang batas belanja **US$15** di workspace itu. Ini penjaga terakhir bila aplikasi
-   salah hitung.
-3. Buat satu kunci di workspace itu, lalu masukkan lewat perintah ini. Ketikannya tidak terlihat; itu memang begitu.
+Langkah 1-4 di Claude Console, sebagai admin organisasinya. Nama tombolnya dari halaman bantuan Anthropic per 2026-12-31; layarnya
+bisa sedikit berbeda.
+
+1. **Cabut kunci lama** yang pernah ditempel di chat: <https://platform.claude.com/settings/keys>, tanda titik tiga di samping
+   kuncinya, **Delete API key**.
+2. **Buat workspace** khusus uji ini: <https://platform.claude.com/settings/workspaces>, **Create workspace**, misalnya bernama
+   `uji-video`.
+3. **Pasang batas US$15** di workspace itu: <https://platform.claude.com/spending/spend-limits>, bagian **Workspace limits**, pilih
+   `uji-video`, lalu **Set limit** di samping **Monthly spend limit**. Ini penjaga terakhir bila aplikasi salah hitung.
+4. **Buat satu kunci**: <https://platform.claude.com/settings/keys>, **Create key**. Isi **Scope** dengan workspace `uji-video`,
+   **bukan** organisasi. Kunci untuk seluruh organisasi ditolak (`MODEL_ERROR`), karena aplikasi tidak menyebut workspace di
+   setiap permintaan, dan batas US$15 tadi tidak menjaganya.
+5. Masukkan kuncinya lewat perintah ini. Ketikannya tidak terlihat; itu memang begitu.
 
    ```bash
    make anthropic-key
    ```
 
-4. Nyalakan ulang dengan Claude asli. Mulai dari sini setiap video memakai uang. Jangan menjalankan agent lain selama uji.
+6. Nyalakan ulang dengan Claude asli. Mulai dari sini setiap video memakai uang. Jangan menjalankan agent lain selama uji.
 
    ```bash
    make up-anthropic
