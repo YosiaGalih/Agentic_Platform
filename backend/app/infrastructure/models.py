@@ -2317,8 +2317,8 @@ class SystemNotice(Base):
     created_at: Mapped[datetime] = _ts()
 
 
-# --- Phase 7: video generation (migrations 0009_video_generation and 0010_video_finals, docs/phase-7/DESIGN.md
-# section 8)
+# --- Phase 7: video generation (migrations 0009_video_generation and 0010_video_finals,
+# docs/phase-7/DESIGN.md section 8)
 
 
 class VideoProject(Base):
@@ -2384,7 +2384,8 @@ class VideoVersion(Base):
 
 
 class VideoFinal(Base):
-    """A person said that a version is final, and what became of it: a file in the library, or a reason why not."""
+    """A person said that a version is final, and what came of it: a file in the library, or why there is
+    none."""
 
     __tablename__ = "video_finals"
 

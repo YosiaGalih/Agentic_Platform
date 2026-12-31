@@ -528,8 +528,8 @@ async def test_0010_adds_finals_and_rolls_back(scratch_database: TestDatabase) -
     assert _added(extended, before_extended, "policies") == set()
     assert _removed(extended, before_extended, "policies") == set()
     assert _removed(extended, before_extended, "privileges") == set()
-    # Whoever reads or writes one of these tables whole does so with the new columns too; the media worker says
-    # when a file was removed.
+    # Whoever reads or writes one of these tables whole does so with the new columns too; the media worker
+    # says when a file was removed.
     added = set(extended["privileges"]) - set(before_extended["privileges"])
     assert {row[2] for row in added} == {"files_removed_at", "video_final_id"}
     assert (MEDIA_ROLE, "video_versions", "files_removed_at", "UPDATE") in added

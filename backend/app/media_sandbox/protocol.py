@@ -25,7 +25,8 @@ second job, after the probe and the decode of that output.
 
 A scene document (Phase 7, ``app.media_sandbox.scene``) is drawn in a job of its own, once as a sheet of
 stills (``SceneStillsStep``) and once as a video (``SceneVideoStep``). The document is an input file, never
-part of ``job.json``; the video goes through the same QA as a render, without a sound stream."""
+part of ``job.json``; the video goes through the same QA as a render, without a sound stream. When a person
+makes it final with music, ``SoundtrackStep`` puts the sound beside the pictures, which stay as they are."""
 
 from __future__ import annotations
 
@@ -359,6 +360,34 @@ class SceneVideoStep(_Message):
     timeout_s: int = Field(ge=60, le=7200)
 
 
+# Shorter than this is a sound effect, not music that can be repeated.
+MIN_MUSIC_MS = 1_000
+
+
+class SoundtrackStep(_Message):
+    """Put music under the silent video ``in/<input>`` and write ``out/render.mp4``: the pictures are copied as
+    they are, the music plays from its start, again from its start when it is shorter than the video, at an even
+    loudness, and fades out at the end. Both lengths are what the dispatcher stored when the files were
+    accepted."""
+
+    op: Literal["soundtrack"]
+    input: SafeName
+    duration_ms: int = Field(ge=MIN_SCENE_MS, le=MAX_RENDER_MS)
+    music: SafeName
+    music_demuxer: Literal["mov", "mp3", "wav"]
+    music_ms: int = Field(ge=MIN_MUSIC_MS, le=MAX_SOURCE_MS)
+    fade_out_ms: int = Field(ge=0, le=MAX_FADE_MS)
+    timeout_s: int = Field(ge=60, le=7200)
+
+    @model_validator(mode="after")
+    def _two_files_and_a_fade_that_fits(self) -> SoundtrackStep:
+        if self.music == self.input:
+            raise ValueError("the music is another file than the video")
+        if self.fade_out_ms > self.duration_ms:
+            raise ValueError("the fade is longer than the video")
+        return self
+
+
 class QaThresholds(_Message):
     """Section 8: a render fails QA outside these bounds; loudness outside its range is only a warning."""
 
@@ -405,7 +434,8 @@ Step = Annotated[
     | QaStep
     | PreviewStep
     | SceneStillsStep
-    | SceneVideoStep,
+    | SceneVideoStep
+    | SoundtrackStep,
     Field(discriminator="op"),
 ]
 
@@ -424,6 +454,8 @@ class JobEnvelope(_Message):
             isinstance(step, SceneStillsStep | SceneVideoStep) for step in self.steps
         ):
             raise ValueError("a drawing is a job of its own")
+        if len(self.steps) > 1 and any(isinstance(step, SoundtrackStep) for step in self.steps):
+            raise ValueError("a soundtrack is a job of its own")
         if any(isinstance(step, PreviewStep) for step in self.steps):
             match self.steps:
                 case (ProbeStep() as probe, PreviewStep() as preview) if (
@@ -435,7 +467,7 @@ class JobEnvelope(_Message):
         decoded: set[str] = set()
         for step in self.steps:
             if isinstance(
-                step, RenderStep | PreviewStep | SceneStillsStep | SceneVideoStep
+                step, RenderStep | PreviewStep | SceneStillsStep | SceneVideoStep | SoundtrackStep
             ):  # their jobs were checked above
                 continue
             earlier = probed.get(step.input)
@@ -464,7 +496,17 @@ class OutputFile(_Message):
 
 
 class StepResult(_Message):
-    op: Literal["probe", "decode", "derivatives", "render", "qa", "preview", "scene_stills", "scene_video"]
+    op: Literal[
+        "probe",
+        "decode",
+        "derivatives",
+        "render",
+        "qa",
+        "preview",
+        "scene_stills",
+        "scene_video",
+        "soundtrack",
+    ]
     ok: bool
     code: Code  # "OK" or the reason the step failed (or "SKIPPED" after an earlier failure)
     report: dict[str, JsonValue] = Field(default_factory=dict)
