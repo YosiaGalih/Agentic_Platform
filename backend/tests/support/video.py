@@ -150,3 +150,20 @@ async def insert_generated_file(
     }
     await insert_row(conn, "asset_versions", row | values)
     return version
+
+
+async def insert_video_spend(
+    conn: asyncpg.Connection, unit: uuid.UUID, person: uuid.UUID, amount: Decimal
+) -> uuid.UUID:
+    """A version with one settled call of this price; returns the version."""
+    version = await insert_version(conn, unit, await insert_project(conn, unit, person), person)
+    await conn.execute(
+        "INSERT INTO app.model_usage_ledger (id, business_unit_id, video_version_id, agent_key, "
+        "requested_by, model_alias, status, reserved_usd, cost_usd, created_at, settled_at) "
+        "VALUES (gen_random_uuid(), $1, $2, 'video.scene', $3, 'planner', 'SETTLED', $4, $4, now(), now())",
+        unit,
+        version,
+        person,
+        amount,
+    )
+    return version

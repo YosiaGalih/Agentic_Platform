@@ -95,6 +95,7 @@ describe('the month over the units', () => {
     expect(ai).toHaveTextContent('Dasar: biaya model AI');
     expect(ai).toHaveTextContent('Menjalankan agentUS$1.2345');
     expect(ai).toHaveTextContent('EvaluasiUS$0.50');
+    expect(ai).toHaveTextContent('Video otomatisUS$7.25');
     expect(ai).toHaveTextContent('60 %');
     expect(ai).toHaveTextContent('6 dari 10 draf yang dinilai, 30 hari terakhir');
     expect(ai).toHaveTextContent('Data s.d. 25 Des 2026');
@@ -196,7 +197,7 @@ describe('the month over the units', () => {
       kopi: { ...kopi!, summary: zero, open_days: 0, previous: { ...kopi!.previous!, net: '0' }, change_percent: null },
       clients: { ...clients!, current: { month: '2026-12', ...none }, previous: { month: '2026-11', ...none }, receivables: '0' },
       stock: { ...stock!, current: [], previous: [], last_posted_at: null },
-      ai: { runs_usd: '0.00000000', evals_usd: '0.00000000', drafts_days: 30, drafts_rated: 0, drafts_used: 0, drafts_used_percent: null },
+      ai: { runs_usd: '0.00000000', evals_usd: '0.00000000', videos_usd: '0.00000000', drafts_days: 30, drafts_rated: 0, drafts_used: 0, drafts_used_percent: null },
     });
     expect(await screen.findByTestId('column-kopi')).toHaveTextContent('Belum ada data penjualan');
     expect(screen.getByTestId('column-kopi')).not.toHaveTextContent('Rp 0');

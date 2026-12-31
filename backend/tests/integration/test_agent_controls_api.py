@@ -22,6 +22,7 @@ from tests.support.agents import (
     signed_in,
     start_run,
 )
+from tests.support.video import insert_video_spend
 
 
 def _error(response: httpx.Response) -> tuple[int, str]:
@@ -252,6 +253,7 @@ async def test_usage_is_reported_to_global_readers_only(
         user_id=kopi_user.id,
         amount=Decimal("0.25"),
     )
+    await insert_video_spend(admin_db, business_units["STOCK_VIDEO"], kopi_user.id, Decimal("1.70"))
 
     for name, role in (("finance", ("finance", None)), ("owner", ("owner", None))):
         _, client = await signed_in(harness, seed_user, name, role)
@@ -261,6 +263,8 @@ async def test_usage_is_reported_to_global_readers_only(
         by_unit = {u["code"]: (u["spent_usd"], u["model_calls"]) for u in usage["by_business_unit"]}
         assert by_unit["KOPI_RETAIL"] == ("0.25000000", 1)
         assert by_unit["STOCK_VIDEO"] == ("0.00000000", 0)
+        videos = (usage["videos_daily_budget_usd"], usage["videos_spent_today_usd"])
+        assert videos == ("8.00000000", "1.70000000")
 
     for name, role in (
         ("unitfinance", ("finance", "KOPI_RETAIL")),

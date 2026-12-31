@@ -147,6 +147,7 @@ class StockMonthOut(BaseModel):
 class AiMonthOut(BaseModel):
     runs_usd: Usd
     evals_usd: Usd
+    videos_usd: Usd = Field(description="Automatic videos, beside the other two and in neither.")
     drafts_days: int = Field(description="The drafts are those of this many days until now.")
     drafts_rated: int
     drafts_used: int

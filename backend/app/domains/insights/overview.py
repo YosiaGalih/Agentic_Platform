@@ -91,6 +91,7 @@ class StockMonth:
 class AiMonth:
     runs_usd: Decimal
     evals_usd: Decimal
+    videos_usd: Decimal
     drafts: DraftUsage  # every kind together, over DRAFTS_DAYS
 
 
@@ -225,11 +226,12 @@ class OverviewService:
         )
 
     async def _ai(self, uow: UnitOfWork, principal: Principal, month: date) -> AiMonth:
-        runs, evaluations = await self._controls.month_spend(uow, principal, month)
+        spent = await self._controls.month_spend(uow, principal, month)
         kinds = [row for row in await self._feedback.usage(uow, principal) if row.days == DRAFTS_DAYS]
         return AiMonth(
-            runs_usd=runs,
-            evals_usd=evaluations,
+            runs_usd=spent.runs,
+            evals_usd=spent.evaluations,
+            videos_usd=spent.videos,
             drafts=DraftUsage(
                 "",
                 DRAFTS_DAYS,

@@ -93,6 +93,8 @@ class UsageReport:
     spent_today_usd: Decimal
     remaining_today_usd: Decimal
     by_business_unit: list[UnitSpend]
+    videos_daily_budget_usd: Decimal  # automatic videos have a budget of their own
+    videos_spent_today_usd: Decimal
 
 
 def _tools(spec: AgentSpec) -> list[ToolInfo]:
@@ -265,10 +267,8 @@ class AgentControlService:
         await uow.session.flush()
         return await self._controls_view(uow)
 
-    async def month_spend(
-        self, uow: UnitOfWork, principal: Principal, month: date
-    ) -> tuple[Decimal, Decimal]:
-        """USD spent by runs and by evaluations in a calendar month."""
+    async def month_spend(self, uow: UnitOfWork, principal: Principal, month: date) -> budget.MonthSpend:
+        """USD spent by runs, by evaluations and by automatic videos in a calendar month."""
         await self._authorizer.require_global(
             principal, Permission.AGENT_USAGE_READ, action="agent.usage.read"
         )
@@ -293,7 +293,7 @@ class AgentControlService:
                 .join(
                     ModelUsage,
                     (ModelUsage.business_unit_id == BusinessUnit.id)
-                    & ModelUsage.run_id.is_not(None)  # evaluations have a budget of their own
+                    & ModelUsage.run_id.is_not(None)  # evaluations and videos have their own budgets
                     & (ModelUsage.created_at >= start)
                     & (ModelUsage.created_at < end),
                     isouter=True,
@@ -315,4 +315,6 @@ class AgentControlService:
                 for r in rows
                 if r[0] in visible
             ],
+            videos_daily_budget_usd=self._settings.video_daily_budget_usd,
+            videos_spent_today_usd=await budget.video_day_spend(uow.session, now=now, offset_minutes=offset),
         )

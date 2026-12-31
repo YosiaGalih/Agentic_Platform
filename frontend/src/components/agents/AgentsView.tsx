@@ -309,6 +309,9 @@ function UsagePanel({ withEvals }: { withEvals: boolean }) {
               ))}
             </ul>
           ) : null}
+          <p className="text-xs text-slate-400" data-testid="video-spend">
+            {`Video otomatis punya batas sendiri dan tidak termasuk angka di atas: hari ini ${formatUsd(usage.data.videos_spent_today_usd)} dari ${formatUsd(usage.data.videos_daily_budget_usd)}.`}
+          </p>
           {withEvals ? <EvalSpend /> : null}
         </div>
       )}

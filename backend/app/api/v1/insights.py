@@ -95,6 +95,7 @@ def _ai(column: AiMonth) -> AiMonthOut:
     return AiMonthOut(
         runs_usd=column.runs_usd,
         evals_usd=column.evals_usd,
+        videos_usd=column.videos_usd,
         drafts_days=column.drafts.days,
         drafts_rated=column.drafts.rated,
         drafts_used=column.drafts.used,

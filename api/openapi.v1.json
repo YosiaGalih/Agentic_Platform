@@ -590,6 +590,15 @@
           "spent_today_usd": {
             "title": "Spent Today Usd",
             "type": "string"
+          },
+          "videos_daily_budget_usd": {
+            "description": "Automatic videos are in none of the figures above.",
+            "title": "Videos Daily Budget Usd",
+            "type": "string"
+          },
+          "videos_spent_today_usd": {
+            "title": "Videos Spent Today Usd",
+            "type": "string"
           }
         },
         "required": [
@@ -599,7 +608,9 @@
           "run_budget_usd",
           "spent_today_usd",
           "remaining_today_usd",
-          "by_business_unit"
+          "by_business_unit",
+          "videos_daily_budget_usd",
+          "videos_spent_today_usd"
         ],
         "title": "AgentUsageOut",
         "type": "object"
@@ -693,11 +704,17 @@
           "runs_usd": {
             "title": "Runs Usd",
             "type": "string"
+          },
+          "videos_usd": {
+            "description": "Automatic videos, beside the other two and in neither.",
+            "title": "Videos Usd",
+            "type": "string"
           }
         },
         "required": [
           "runs_usd",
           "evals_usd",
+          "videos_usd",
           "drafts_days",
           "drafts_rated",
           "drafts_used",

@@ -70,6 +70,8 @@ const USAGE: AgentUsage = {
   spent_today_usd: '0.12345600',
   remaining_today_usd: '4.87654400',
   by_business_unit: [{ business_unit_id: BU.kopi.id, code: 'KOPI_RETAIL', model_calls: 3, spent_usd: '0.12345600' }],
+  videos_daily_budget_usd: '8.00000000',
+  videos_spent_today_usd: '7.25000000',
 };
 
 const OWNER = () =>
@@ -127,6 +129,7 @@ describe('AI Agents Office page', () => {
     );
     const apart = await screen.findByTestId('eval-spend');
     expect(apart).toHaveTextContent('Evaluasi AI punya batas sendiri');
+    expect(screen.getByTestId('video-spend')).toHaveTextContent('Video otomatis punya batas sendiri dan tidak termasuk angka di atas: hari ini US$7.25 dari US$8.00.');
     expect(apart).toHaveTextContent('US$1.50 dari US$10.00');
     expect(screen.getByTestId('spent-today')).toHaveTextContent('US$0.123456');
   });

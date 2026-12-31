@@ -49,6 +49,7 @@ from tests.support.kopi import (
 )
 from tests.support.royalties import IMPORTS, accepted, csv_file, line, posted
 from tests.support.stock import AGENT_IDEA
+from tests.support.video import insert_video_spend
 
 OVERVIEW = "/api/v1/insights/overview"
 # The month after the one the tests run in: every date below exists and only the tests put rows in it.
@@ -347,8 +348,8 @@ async def seed_eval_spend(admin_db: asyncpg.Connection, owner: Member, amount: D
     )
 
 
-async def test_ai_cost_counts_the_month_and_keeps_evaluations_apart(
-    harness: Harness, owner: Member, admin_db: asyncpg.Connection
+async def test_ai_cost_counts_the_month_and_keeps_evaluations_and_videos_apart(
+    harness: Harness, owner: Member, admin_db: asyncpg.Connection, business_units: dict[str, uuid.UUID]
 ) -> None:
     task = await create_task(owner.client, owner.unit, "Ringkasan hari ini")
     run = await start_run(owner.client, task["id"])
@@ -357,9 +358,11 @@ async def test_ai_cost_counts_the_month_and_keeps_evaluations_apart(
     await record_spend(admin_db, amount=Decimal("1.25"), **spend)
     await record_spend(admin_db, amount=Decimal("0.50"), **spend)
     await seed_eval_spend(admin_db, owner, Decimal("0.40"))
+    await insert_video_spend(admin_db, business_units["STOCK_VIDEO"], owner.user.id, Decimal("3.77"))
 
     ai = (await overview(owner))["ai"]
-    assert (ai.pop("runs_usd"), ai.pop("evals_usd")) == ("1.75000000", "0.40000000")
+    spent = [ai.pop(name) for name in ("runs_usd", "evals_usd", "videos_usd")]
+    assert spent == ["1.75000000", "0.40000000", "3.77000000"]
     assert ai == {
         "drafts_days": 30,
         "drafts_rated": 0,
@@ -422,7 +425,8 @@ async def test_an_empty_business_shows_zeros_and_no_total_over_the_units(owner: 
         None,
     )
     # Plain digits, never "0E-8": the page shows what it cannot read as money as "no data".
-    assert (body["ai"]["runs_usd"], body["ai"]["evals_usd"]) == ("0.00000000", "0.00000000")
+    spent = [body["ai"][name] for name in ("runs_usd", "evals_usd", "videos_usd")]
+    assert spent == ["0.00000000"] * 3
 
 
 async def test_a_unit_that_is_switched_off_has_no_column(owner: Member, admin_db: asyncpg.Connection) -> None:

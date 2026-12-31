@@ -520,6 +520,8 @@ class AgentUsageOut(BaseModel):
     spent_today_usd: Usd
     remaining_today_usd: Usd
     by_business_unit: list[UnitSpendOut]
+    videos_daily_budget_usd: Usd = Field(description="Automatic videos are in none of the figures above.")
+    videos_spent_today_usd: Usd
 
 
 class AgentRunCreate(RequestModel):

@@ -373,6 +373,9 @@ export interface AgentUsage {
   spent_today_usd: string;
   remaining_today_usd: string;
   by_business_unit: UnitSpend[];
+  /** Automatic videos have a budget of their own and are in none of the figures above. */
+  videos_daily_budget_usd: string;
+  videos_spent_today_usd: string;
 }
 
 export interface RosterEntry {
@@ -3119,6 +3122,7 @@ export interface InsightStockMonth {
 export interface InsightAiMonth {
   runs_usd: string;
   evals_usd: string;
+  videos_usd: string;
   drafts_days: number;
   drafts_rated: number;
   drafts_used: number;
