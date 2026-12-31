@@ -477,6 +477,7 @@ class AssetVersion(Base):
     provenance: Mapped[str] = mapped_column(String(20))
     upload_intent_id: Mapped[uuid.UUID | None] = _uuid()
     render_job_id: Mapped[uuid.UUID | None] = _uuid()
+    video_final_id: Mapped[uuid.UUID | None] = _uuid()
     sha256: Mapped[str] = mapped_column(CHAR(64))
     size_bytes: Mapped[int] = mapped_column(BigInteger)
     mime_type: Mapped[str] = mapped_column(String(100))
@@ -2316,7 +2317,8 @@ class SystemNotice(Base):
     created_at: Mapped[datetime] = _ts()
 
 
-# --- Phase 7: video generation (migration 0009_video_generation, docs/phase-7/DESIGN.md section 8)
+# --- Phase 7: video generation (migrations 0009_video_generation and 0010_video_finals, docs/phase-7/DESIGN.md
+# section 8)
 
 
 class VideoProject(Base):
@@ -2368,6 +2370,7 @@ class VideoVersion(Base):
     sha256: Mapped[str | None] = mapped_column(CHAR(64))
     size_bytes: Mapped[int | None] = mapped_column(BigInteger)
     duration_seconds: Mapped[Decimal | None] = mapped_column(Numeric(6, 3))
+    files_removed_at: Mapped[datetime | None] = _ts()  # by the retention sweep; it can be drawn again
     qa_report: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     tool_versions: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     requested_by: Mapped[uuid.UUID] = _uuid("app.users.id")
@@ -2378,6 +2381,28 @@ class VideoVersion(Base):
     updated_at: Mapped[datetime] = _ts()
     finished_at: Mapped[datetime | None] = _ts()
     version: Mapped[int] = mapped_column(Integer)
+
+
+class VideoFinal(Base):
+    """A person said that a version is final, and what became of it: a file in the library, or a reason why not."""
+
+    __tablename__ = "video_finals"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    project_id: Mapped[uuid.UUID] = _uuid()
+    version_id: Mapped[uuid.UUID] = _uuid()
+    music_version_id: Mapped[uuid.UUID | None] = _uuid()
+    status: Mapped[str] = mapped_column(String(10))
+    failure_code: Mapped[str | None] = mapped_column(String(60))
+    watched: Mapped[bool] = mapped_column(Boolean)
+    nobody_elses: Mapped[bool] = mapped_column(Boolean)
+    knows_ai: Mapped[bool] = mapped_column(Boolean)
+    no_writing: Mapped[bool | None] = mapped_column(Boolean)
+    requested_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    finished_at: Mapped[datetime | None] = _ts()
 
 
 class VideoScene(Base):

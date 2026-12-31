@@ -492,3 +492,54 @@ async def test_0009_adds_video_objects_and_rolls_back(scratch_database: TestData
     assert await _app_objects(admin) == before_objects
     assert await _schema_of(admin) == before
     assert await _function_source(admin, "model_usage_total") == before_total
+
+
+TABLES_0010_EXTENDS = {
+    "video_projects",
+    "video_versions",
+    "video_stills",
+    "asset_versions",
+    "stock_items",
+    "media_jobs",
+}
+
+
+async def test_0010_adds_finals_and_rolls_back(scratch_database: TestDatabase) -> None:
+    """Final videos leave every other table as it was, and give the media worker and the API only what a final
+    needs; the downgrade leaves the schema and the guards exactly as 0009 left them."""
+    url, admin = scratch_database.migrator_url, scratch_database.admin_url
+    guards = ("guard_video_project", "guard_video_version")
+    await asyncio.to_thread(run_migrations, url, "0009_video_generation")
+    before = await _schema_of(admin)
+    before_objects = await _app_objects(admin)
+    before_guards = [await _function_source(admin, name) for name in guards]
+    untouched = set(before["tables"]) - TABLES_0010_EXTENDS
+    before_untouched = await _schema_of(admin, untouched)
+    before_extended = await _schema_of(admin, TABLES_0010_EXTENDS)
+
+    await asyncio.to_thread(run_migrations, url, "0010_video_finals")
+    assert await _schema_of(admin, untouched) == before_untouched
+    extended = await _schema_of(admin, TABLES_0010_EXTENDS)
+    assert _added(extended, before_extended, "columns") == {
+        ("video_versions", "files_removed_at"),
+        ("asset_versions", "video_final_id"),
+    }
+    assert _removed(extended, before_extended, "columns") == set()
+    assert _added(extended, before_extended, "policies") == set()
+    assert _removed(extended, before_extended, "policies") == set()
+    assert _removed(extended, before_extended, "privileges") == set()
+    # Whoever reads or writes one of these tables whole does so with the new columns too; the media worker says
+    # when a file was removed.
+    added = set(extended["privileges"]) - set(before_extended["privileges"])
+    assert {row[2] for row in added} == {"files_removed_at", "video_final_id"}
+    assert (MEDIA_ROLE, "video_versions", "files_removed_at", "UPDATE") in added
+    assert await _app_objects(admin) - before_objects == {
+        "video_finals",
+        "guard_video_final",
+        "guard_video_still",
+    }
+
+    await asyncio.to_thread(run_migrations, url, "0009_video_generation", downgrade=True)
+    assert await _app_objects(admin) == before_objects
+    assert await _schema_of(admin) == before
+    assert [await _function_source(admin, name) for name in guards] == before_guards

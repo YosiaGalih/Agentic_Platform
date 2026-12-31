@@ -79,3 +79,30 @@ async def insert_version(
     }
     await insert_row(conn, "video_versions", row | version_state(status, owner) | values)
     return version_id
+
+
+async def insert_final(
+    conn: asyncpg.Connection,
+    unit: uuid.UUID,
+    project_id: uuid.UUID,
+    version_id: uuid.UUID,
+    owner: uuid.UUID,
+    **values: Any,
+) -> uuid.UUID:
+    """A person asked for the version to become final."""
+    final_id = uuid.uuid4()
+    row = {
+        "id": final_id,
+        "business_unit_id": unit,
+        "project_id": project_id,
+        "version_id": version_id,
+        "status": "WORKING",
+        "watched": True,
+        "nobody_elses": True,
+        "knows_ai": True,
+        "requested_by": owner,
+        "created_at": DAY,
+        "updated_at": DAY,
+    }
+    await insert_row(conn, "video_finals", row | values)
+    return final_id
