@@ -12,10 +12,10 @@ export const SEARCH_MAX = 100;
 const KINDS: Record<FoundKind, { label: string; path: string; away?: string }> = {
   TASK: { label: 'Task', path: '/tasks' },
   ASSET: { label: 'Aset', path: '/assets' },
-  KOPI_ORDER: { label: 'Pesanan', path: '/kopi/orders' },
+  KOPI_ORDER: { label: 'Pesanan', path: '/kopi/orders', away: 'Dibatalkan' },
   KOPI_CUSTOMER: { label: 'Pelanggan', path: '/kopi/customers' },
   CLIENT: { label: 'Klien', path: '/clients' },
-  CLIENT_PROJECT: { label: 'Proyek klien', path: '/clients/projects' },
+  CLIENT_PROJECT: { label: 'Proyek klien', path: '/clients/projects', away: 'Dibatalkan' },
   CLIENT_INVOICE: { label: 'Invoice', path: '/clients/projects', away: 'Dibatalkan' },
   CREATIVE_PROJECT: { label: 'Proyek studio', path: '/studio' },
   STOCK_ITEM: { label: 'Item stock', path: '/stock/items' },
@@ -43,7 +43,7 @@ export function foundTitle(kind: FoundKind, row: FoundRow): string {
 
 export function foundDetail(me: Me, kind: FoundKind, row: FoundRow): string {
   const away = row.archived ? (KINDS[kind].away ?? 'Diarsipkan') : null;
-  return [row.day === null ? null : formatDate(row.day), knowledgeUnitName(me, row.business_unit_id), away].filter(Boolean).join(' · ');
+  return [row.also === null ? null : visibleText(row.also), row.day === null ? null : formatDate(row.day), knowledgeUnitName(me, row.business_unit_id), away].filter(Boolean).join(' · ');
 }
 
 export const whereLooked = (kinds: readonly FoundKind[]) => kinds.map((kind) => foundLabel(kind).toLowerCase()).join(', ');

@@ -79,7 +79,8 @@ class Found:
     effective_from: date
     heading: str
     text: str
-    words: int  # how many of the asked words it has
+    words: int  # how many of the asked words it has; words with the same stem are one
+    asked: int  # out of how many
     in_title: int  # how many of them stand in its title or heading
 
 
@@ -104,6 +105,14 @@ def words_of(asked: str) -> list[str]:
     found = dict.fromkeys(word.casefold() for word in _WORD.findall(asked))
     asked_for = [word for word in found if word not in SMALL_WORDS and (len(word) > 1 or word.isdigit())]
     return asked_for[:WORDS_MAX]
+
+
+def typed_words(asked: str) -> list[str]:
+    """What a person typed into a search box: also small words, when there is nothing else in it ("tentang
+    kami")."""
+    return (
+        words_of(asked) or list(dict.fromkeys(word.casefold() for word in _WORD.findall(asked)))[:WORDS_MAX]
+    )
 
 
 def excerpt_of(text: str, words: Sequence[str]) -> str:
@@ -235,6 +244,7 @@ async def best_parts(
             KnowledgeSection.heading,
             KnowledgeSection.text,
             parts.c.hits,
+            select(func.count()).select_from(asked).scalar_subquery(),
             parts.c.title_hits,
         )
         .join(parts, parts.c.id == KnowledgeSection.id)
@@ -277,7 +287,7 @@ class KnowledgeSearch:
             where = of_units(unit, units)
         return await best_parts(
             uow.session,
-            words_of(asked),
+            typed_words(asked),
             where,
             today=jakarta_today(self._clock),
             beginnings=True,

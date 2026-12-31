@@ -119,6 +119,7 @@ async def test_every_module_is_asked_and_says_what_opens(office: Office) -> None
         "business_unit_id": kopi,
         "title": "Melati Putri",
         "number": office.order_number,
+        "also": None,
         "day": None,
         "archived": False,
     }
@@ -192,6 +193,63 @@ async def test_a_person_finds_what_they_may_read_and_the_answer_names_where_it_l
     }
     # Nobody tried a closed door: leaving a module out is no denial.
     assert await admin_db.fetchval("SELECT count(*) FROM app.audit_logs") == before
+
+
+async def test_somebody_with_two_roles_finds_in_each_unit_only_what_that_role_reads(
+    office: Office, harness: Harness, seed_user: SeedUser
+) -> None:
+    """Both units are theirs to the database, so only the question itself keeps the assets of Stock out."""
+    roles = (("finance", "STOCK_VIDEO"), ("creative_operator", "CLIENT_SERVICES"))
+    user, http = await signed_in(harness, seed_user, "dua", *roles)
+    body = await answer(Member(user, http, office.units["CLIENT_SERVICES"]), "melati")
+    assert {"ASSET", "CREATIVE_PROJECT"} <= set(body["searched"])
+    assert not {"ASSET", "CREATIVE_PROJECT"} & {group["kind"] for group in body["groups"]}
+
+
+async def test_words_with_one_stem_are_one_word_of_a_document(
+    office: Office, admin_db: asyncpg.Connection
+) -> None:
+    unit, person = office.owner.unit, office.owner.user.id
+    text = "Tehnya dikirim pagi. Setiap kiriman dicatat."
+    document, _ = await insert_approved(
+        admin_db, unit, person, person, title="Tentang kami", sections=[("Antar", text)]
+    )
+    for asked in ("dikirim", "kiriman", "kiriman dikirim", "tentang kami"):
+        assert (await found(office.owner, asked)).get("DOCUMENT") == [str(document)], asked
+
+
+async def test_a_result_says_why_it_was_found(office: Office, admin_db: asyncpg.Connection) -> None:
+    async def also(asked: str) -> dict[str, str | None]:
+        groups = (await answer(office.owner, asked))["groups"]
+        return {group["kind"]: group["items"][0]["also"] for group in groups}
+
+    # The client has the word, the project and its invoice do not.
+    by_client = await also("toko")
+    assert by_client == {"CLIENT": None, "CLIENT_PROJECT": "Toko Melati", "CLIENT_INVOICE": "Toko Melati"}
+    assert (await also("melati"))["CLIENT_PROJECT"] is None  # its own title says it
+    await admin_db.execute(
+        "UPDATE app.assets SET tags = ARRAY['fajar', 'embun'] WHERE id = $1", uuid.UUID(office.ids["ASSET"])
+    )
+    assert await also("embun") == {"ASSET": "fajar, embun"}
+
+
+async def test_what_was_called_off_is_marked(office: Office) -> None:
+    rows = {group["kind"]: group["items"] for group in (await answer(office.owner, "melati"))["groups"]}
+    assert [rows[kind][0]["archived"] for kind in ("KOPI_ORDER", "CLIENT_PROJECT")] == [False, False]
+    order, project = office.ids["KOPI_ORDER"], office.ids["CLIENT_PROJECT"]
+    for path, body in (
+        (f"/api/v1/kopi/orders/{order}/cancel", {"reason": "Salah pesan", "stock": "BELUM_DIBUAT"}),
+        (f"/api/v1/client-projects/{project}/cancel", {"reason": "Klien berhenti"}),
+    ):
+        done = await office.owner.client.post(path, json=body, headers={"Idempotency-Key": "cari-batal-01"})
+        assert done.status_code == 200, done.text
+    rows = {group["kind"]: group["items"] for group in (await answer(office.owner, "melati"))["groups"]}
+    assert [rows[kind][0]["archived"] for kind in ("KOPI_ORDER", "CLIENT_PROJECT")] == [True, True]
+
+
+async def test_letters_nobody_sees_are_not_part_of_the_question(office: Office) -> None:
+    for asked in ("\u202amelati putri\u202c", "mel\u00adati pu\u200btri", "melati\tputri"):
+        assert (await found(office.owner, asked)).get("KOPI_CUSTOMER") == [office.ids["KOPI_CUSTOMER"]]
 
 
 async def test_every_word_has_to_be_there_and_marks_are_only_marks(office: Office) -> None:

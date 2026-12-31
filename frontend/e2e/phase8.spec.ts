@@ -177,7 +177,7 @@ test('the operator puts it in a campaign, writes down how it did and what it cos
   await page.getByRole('button', { name: 'Kampanye baru' }).click();
   await page.getByLabel('Nama kampanye').fill(CAMPAIGN);
   await page.getByLabel('Tujuannya, dalam satu kalimat').fill('Sore hari lebih ramai');
-  await page.getByLabel('Mulai').fill(day(0));
+  await page.getByLabel('Mulai').fill(day(-1)); // its first business day has begun at every hour, also before the day turns at the shop
   await page.getByLabel('Selesai').fill(day(14));
   await page.getByLabel('Rencana biaya (Rp, boleh kosong)').fill('500.000');
   await fits(page);

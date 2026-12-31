@@ -1025,6 +1025,10 @@ def test_the_guidance_about_documents_comes_only_with_a_passage() -> None:
 
 
 def _fitted(snapshot: dict[str, Any]) -> int:
+    return len(_kept(snapshot))
+
+
+def _kept(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
     kept = fitting(
         snapshot,
         ORCHESTRATOR,
@@ -1036,7 +1040,9 @@ def _fitted(snapshot: dict[str, Any]) -> int:
     )
     assert _reservation(kept) <= RUN_BUDGET
     assert kept | {"company_documents": None} == snapshot | {"company_documents": None}
-    return len(kept["company_documents"])
+    passages: list[dict[str, Any]] = kept["company_documents"]
+    assert not any("rank" in passage for passage in passages)  # it is no part of what a run remembers
+    return passages
 
 
 def test_passages_give_way_before_a_run_costs_too_much() -> None:
@@ -1048,3 +1054,21 @@ def test_passages_give_way_before_a_run_costs_too_much() -> None:
     largest = _kopi(full=True) | _marketing(full=True) | none
     assert _fitted(_task(title="a" * 240, description="a" * 3_000) | largest | _passages(3, full=True)) == 0
     assert 0 < _fitted(_task(description="a" * 10) | largest | _passages(3, full=True)) < 3
+
+
+def test_what_is_furthest_from_the_task_gives_way_first() -> None:
+    """The sections of a document are shown in its own order, so the last one shown is not the weakest."""
+    largest = _kopi(full=True) | _marketing(full=True) | {"creative_project": None, "asset_catalog": []}
+
+    def section(document: int, heading: str, rank: int) -> dict[str, Any]:
+        full = {"document_id": f"{document:032x}", "heading": heading, "rank": rank, "text": "c" * 1_200}
+        return PASSAGE | full
+
+    one = [section(1, "Umum", 1), section(1, "Lain", 2), section(1, "Tagar", 0)]
+    kept = _kept(_task(description="a" * 10) | largest | {"company_documents": one})
+    assert [row["heading"] for row in kept][-1] == "Tagar"
+    assert len(kept) < 3
+    # The document about the subject stays whole while there is another one to leave out.
+    two = [section(1, "Aturan", 0), section(1, "Yang dilarang", 2), section(2, "Suhu", 1)]
+    kept = _kept(_task(description="a" * 10) | largest | {"company_documents": two})
+    assert [row["heading"] for row in kept] in (["Aturan", "Yang dilarang"], ["Aturan"])

@@ -9,6 +9,9 @@ import type { Integration } from '@/lib/types';
 
 import { Chip, ErrorBanner, Forbidden, LoadingState, PageHeader } from '../ui';
 
+/** Not yet connected. An AI without an answer or without a worker has its key: something has to be checked. */
+const CONNECTABLE: Integration['state'][] = ['SIMULATED', 'MANUAL'];
+
 function Card({ integration }: { integration: Integration }) {
   const words = integrationWords(integration.key);
   const chip = STATE_CHIPS[integration.state];
@@ -24,12 +27,12 @@ function Card({ integration }: { integration: Integration }) {
       </div>
       <p className="mt-2 text-sm text-slate-300">{words.now}</p>
       {note ? <p className="mt-2 text-sm text-slate-300">{note}</p> : null}
-      {integration.state === 'CONNECTED' ? null : (
+      {CONNECTABLE.includes(integration.state) ? (
         <p className="mt-3 border-t border-white/10 pt-3 text-sm text-slate-400">
           <span className="font-medium text-slate-200">Untuk menyambungkannya: </span>
           {words.needs}
         </p>
-      )}
+      ) : null}
     </article>
   );
 }

@@ -35,9 +35,10 @@ def _fits(part: Part) -> bool:
     return part.title_worth > 0 or part.heading_worth > 0 or part.own_words > 1
 
 
-def chosen(parts: Sequence[Part]) -> list[Part]:
+def chosen(parts: Sequence[Part]) -> list[tuple[Part, int]]:
     """What is shown, the best document first and each in its own order. Every document gives its best section
-    before one of them gives more, the one about the subject first."""
+    before one of them gives more, the one about the subject first; that is the place each has here, counted
+    from nought."""
     found: list[list[Part]] = []
     fitting = sorted((part for part in parts if _fits(part)), key=lambda part: str(part.document_id))
     for _, group in groupby(fitting, key=lambda part: part.document_id):
@@ -50,15 +51,15 @@ def chosen(parts: Sequence[Part]) -> list[Part]:
 
     documents = sorted(found, key=about)[:DOCUMENTS_MAX]
     turns = [sections[0] for sections in documents] + [part for each in documents for part in each[1:]]
-    kept: set[uuid.UUID] = set()
+    kept: dict[uuid.UUID, int] = {}
     room = SHOWN_MAX
     for part in turns:
         size = len(part.title) + len(part.heading) + part.length + _AROUND
         if size <= room:
-            kept.add(part.id)
+            kept[part.id] = len(kept)
             room -= size
     return [
-        part
+        (part, kept[part.id])
         for sections in documents
         for part in sorted(sections, key=lambda one: one.position)
         if part.id in kept
@@ -74,7 +75,10 @@ async def passages_for(
     session: AsyncSession, business_unit_id: uuid.UUID, asked: str, *, today: date
 ) -> list[dict[str, Any]]:
     units = of_units(KnowledgeSection.business_unit_id, frozenset({business_unit_id}))
-    picked = [part.id for part in chosen(await fitting_parts(session, words_of(asked), units, today=today))]
+    picked = {
+        part.id: rank
+        for part, rank in chosen(await fitting_parts(session, words_of(asked), units, today=today))
+    }
     rows = await session.execute(
         select(KnowledgeSection, KnowledgeVersion.version_number)
         .join(KnowledgeVersion, KnowledgeVersion.id == KnowledgeSection.version_id)
@@ -89,6 +93,7 @@ async def passages_for(
             "title": _seen(section.title),
             "heading": _seen(section.heading),
             "text": _seen(section.text, single_line=False),
+            "rank": rank,
         }
-        for section, number in (texts[one] for one in picked)
+        for (section, number), rank in ((texts[one], rank) for one, rank in picked.items())
     ]

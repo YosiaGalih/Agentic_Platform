@@ -49,10 +49,11 @@ async def test_says_what_runs_and_what_people_do_by_hand(harness: Harness, seed_
 def test_every_platform_of_the_code_is_on_the_page() -> None:
     keys = {key.value for key in IntegrationKey}
     assert {platform.value.upper() for platform in (*SocialPlatform, *PlatformKey)} <= keys
-    assert {state.value for state in State} == {"CONNECTED", "SIMULATED", "MANUAL", "UNKNOWN"}
+    states = {"CONNECTED", "UNPROVEN", "SIMULATED", "MANUAL", "UNKNOWN"}
+    assert {state.value for state in State} == states
 
 
-async def test_the_ai_is_simulated_until_a_worker_with_a_key_answers(
+async def test_the_ai_is_connected_only_while_the_newest_call_was_answered(
     harness: Harness, seed_user: SeedUser, admin_db: asyncpg.Connection
 ) -> None:
     person, owner = await signed_in(harness, seed_user, "owner", ("owner", None))
@@ -68,11 +69,11 @@ async def test_the_ai_is_simulated_until_a_worker_with_a_key_answers(
     answered = (harness.clock.now() - timedelta(minutes=5)).replace(microsecond=0)
     run = await insert_run(admin_db, unit, person.id)
 
-    async def call(model: str, stop_reason: str | None, minutes: int) -> None:
+    async def call(model: str, stop_reason: str | None, minutes: int, status: str = "SETTLED") -> None:
         await admin_db.execute(
             "INSERT INTO app.model_usage_ledger (id, business_unit_id, run_id, agent_key, requested_by, "
             "model_alias, model_id, status, reserved_usd, cost_usd, stop_reason, created_at, settled_at) "
-            "VALUES ($1, $2, $3, 'orchestrator', $4, 'planner', $5, 'SETTLED', 0.1, 0.1, $6, $7, $7)",
+            "VALUES ($1, $2, $3, 'orchestrator', $4, 'planner', $5, $8, 0.1, 0.1, $6, $7, $7)",
             uuid.uuid4(),
             unit,
             run,
@@ -80,19 +81,26 @@ async def test_the_ai_is_simulated_until_a_worker_with_a_key_answers(
             model,
             stop_reason,
             answered + timedelta(minutes=minutes),
+            status,
         )
 
     await call(SCRIPTED_MODEL_ID, "end_turn", 4)  # the simulator answers, not Claude
-    await call("claude-example-1", None, 3)  # nothing came back: paid for, not answered
+    await call("claude-example-1", None, -1)  # nothing came back: paid for, not answered
     claude = (await _states(owner))["CLAUDE"]
     assert claude == {
         "key": "CLAUDE",
-        "state": "CONNECTED",
+        "state": "UNPROVEN",
         "model_id": "claude-example-1",
         "last_answer_at": None,
     }
     await call("claude-example-1", "end_turn", 0)
-    assert (await _states(owner))["CLAUDE"]["last_answer_at"] == answered.isoformat().replace("+00:00", "Z")
+    claude = (await _states(owner))["CLAUDE"]
+    last = answered.isoformat().replace("+00:00", "Z")
+    assert (claude["state"], claude["last_answer_at"]) == ("CONNECTED", last)
+    # The key was taken back since: the call was refused and cost nothing.
+    await call("claude-example-1", None, 2, "RELEASED")
+    claude = (await _states(owner))["CLAUDE"]
+    assert (claude["state"], claude["last_answer_at"]) == ("UNPROVEN", last)
 
 
 async def test_shows_no_address_and_no_secret(harness: Harness, seed_user: SeedUser) -> None:

@@ -10,18 +10,18 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
-from typing import Final
+from typing import Any, Final
 
 from sqlalchemy import ColumnElement, and_, case, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import FieldError, ValidationFailed
-from app.core.text import TextRejected, clean_single_line
+from app.core.text import TextRejected, clean_single_line, strip_invisible
 from app.domains.audit.unit_of_work import UnitOfWork
 from app.domains.business_units.service import units_by_id
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
-from app.domains.knowledge.search import KnowledgeSearch, words_of
+from app.domains.knowledge.search import KnowledgeSearch
 from app.domains.search.sources import SOURCES, FoundKind, Source
 
 QUESTION_MIN: Final = 2
@@ -36,6 +36,7 @@ class FoundRow:
     business_unit_id: uuid.UUID | None  # none: a document for every unit
     title: str
     number: str | None = None
+    also: str | None = None  # what else has the words, when title and number do not show them
     day: date | None = None
     archived: bool = False
 
@@ -54,10 +55,17 @@ class Answer:
 
 
 def _asked(question: str) -> str:
+    """Copied names bring characters along that nobody sees; they are dropped, not refused."""
+    seen = strip_invisible(question, max_length=len(question) + 1, single_line=True)
     try:
-        return clean_single_line(question, min_length=QUESTION_MIN, max_length=QUESTION_MAX)
+        return clean_single_line(seen, min_length=QUESTION_MIN, max_length=QUESTION_MAX)
     except TextRejected as rejected:
         raise ValidationFailed(field_errors=[FieldError(field="q", code=rejected.code)]) from rejected
+
+
+def _also(row: Any, question: str) -> str | None:
+    shown = f"{row.title} {row.number or ''}".casefold()
+    return None if all(word.casefold() in shown for word in question.split()) else (row.also or None)
 
 
 async def _rows(
@@ -83,6 +91,7 @@ async def _rows(
             business_unit_id=row.business_unit_id,
             title=row.title,
             number=row.number,
+            also=_also(row, question),
             day=row.day,
             archived=bool(row.archived),
         )
@@ -123,7 +132,6 @@ class SearchService:
     async def _of_documents(self, uow: UnitOfWork, principal: Principal, asked: str) -> list[FoundRow]:
         """Their own search ranks a document with some of the words; here every word has to be in it, as in
         the other modules."""
-        words = len(words_of(asked))
         return [
             FoundRow(
                 id=part.document_id,
@@ -132,5 +140,5 @@ class SearchService:
                 title=part.title,
             )
             for part in await self._documents.find(uow, principal, asked)
-            if part.words == words
+            if part.words == part.asked
         ]

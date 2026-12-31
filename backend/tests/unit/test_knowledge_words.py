@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import uuid
+
 import pytest
-from app.domains.knowledge.search import EXCERPT_MAX, WORDS_MAX, excerpt_of, words_of
+from app.domains.knowledge.passages import chosen
+from app.domains.knowledge.search import EXCERPT_MAX, WORDS_MAX, Part, excerpt_of, typed_words, words_of
 
 
 @pytest.mark.parametrize(
@@ -20,6 +23,24 @@ from app.domains.knowledge.search import EXCERPT_MAX, WORDS_MAX, excerpt_of, wor
 )
 def test_words_are_letters_and_digits_once_each_without_the_small_ones(asked: str, words: list[str]) -> None:
     assert words_of(asked) == words
+
+
+def test_small_words_count_when_somebody_types_nothing_else() -> None:
+    assert typed_words("tentang kami") == ["tentang", "kami"]
+    assert typed_words("tentang kopi") == ["kopi"]
+    assert typed_words(" !?") == []
+
+
+def test_a_part_says_how_near_it_is_to_the_task() -> None:
+    """It is shown where its document has it; when there is no room, the furthest goes first."""
+    document = uuid.uuid4()
+
+    def part(position: int, heading_worth: float) -> Part:
+        worth = {"title_worth": 1.0, "heading_worth": heading_worth, "own_worth": heading_worth}
+        return Part(uuid.uuid4(), document, position, "Gaya", f"Bagian {position}", 100, own_words=1, **worth)
+
+    shown = chosen([part(0, 0.0), part(1, 0.5), part(2, 1.0)])
+    assert [(one.position, rank) for one, rank in shown] == [(0, 2), (1, 1), (2, 0)]
 
 
 def test_a_long_task_is_searched_by_its_first_words() -> None:

@@ -1,8 +1,9 @@
 """One question to every module (docs/phase-9/DESIGN.md section 7).
 
 There is no permission of its own: each module answers with what the caller may read there, and a module they
-may not open is left out. The question is a name or a number; it is compared with titles, names and numbers
-only, never with telephone numbers, notes or amounts, and it is not recorded."""
+may not open is left out. The question is a name or a number; it is compared with titles, names and numbers,
+the tags of assets and the text of documents, never with telephone numbers, notes or amounts, and it is not
+recorded."""
 
 from __future__ import annotations
 
@@ -25,8 +26,11 @@ class SearchRowOut(BaseModel):
     business_unit_id: uuid.UUID | None = Field(description="Null for a document of every unit.")
     title: str = Field(description="As it was written. Empty for an order without a customer.")
     number: str | None
+    also: str | None = Field(
+        description="The client, the tags or the asset, when they have the words and title and number do not."
+    )
     day: date | None
-    archived: bool = Field(description="Put away, or an invoice that was voided.")
+    archived: bool = Field(description="Put away, or an order, a project or an invoice that was called off.")
 
 
 class SearchGroupOut(BaseModel):

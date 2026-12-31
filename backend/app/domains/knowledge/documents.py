@@ -3,7 +3,8 @@ else, replaced, taken out of use.
 
 * One draft at a time. Any editor of the unit may carry on with it, and everybody who did is its author. Every
   step names the ``revision`` that was read (409 ``VERSION_CONFLICT``), so what is approved is what was
-  read.
+  read. The revisions of a document go on counting over all of its versions: a draft that was put away gives
+  its number back, never its revisions.
 * Neither an author nor who sent it in approves it (409 ``SELF_APPROVAL``); the global Owner may, recorded as
   ``own_request``. Who may approve is told that it waits, and its authors what was decided (``notices.py``).
   Approving takes a fresh MFA. The text is cut into its sections in the same transaction.
@@ -19,7 +20,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Final
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
@@ -221,7 +222,7 @@ class KnowledgeService:
         )
         uow.session.add(document)
         await uow.session.flush()
-        uow.session.add(self._draft(document, 1, written, principal, now))
+        uow.session.add(self._draft(document, 1, written, principal, now, revision=1))
         await uow.session.flush()
         self._record(uow, principal, document, "knowledge.document.created", kind=kind.value)
         return await self._view(uow.session, principal, document)
@@ -232,32 +233,25 @@ class KnowledgeService:
         principal: Principal,
         document_id: uuid.UUID,
         *,
-        revision: int | None,
+        revision: int,
         draft: DraftInput,
     ) -> DocumentView:
-        """The draft as it is now, or the first of a new version. ``revision``: the draft the person read;
-        null when there was none."""
+        """The draft as it is now, or the first of a new version. ``revision``: the newest one of the document
+        that the person read, of its draft when there was one."""
         session = uow.session
         document = await self._writable(session, principal, document_id, "knowledge.version.save")
         written = self._clean(draft)
         now = self._clock.now()
         version = await self._open(session, document)
+        if version is not None and version.status != VersionStatus.DRAFT:
+            raise _moved()
+        used, newest = await self._counted(session, document)
+        if revision != newest:
+            raise version_conflict()
         if version is None:
-            if revision is not None:
-                raise version_conflict()
-            numbers = await session.scalars(
-                select(KnowledgeVersion.version_number).where(
-                    KnowledgeVersion.document_id == document.id,
-                    KnowledgeVersion.status != VersionStatus.DISCARDED.value,
-                )
-            )
-            version = self._draft(document, max(numbers, default=0) + 1, written, principal, now)
+            version = self._draft(document, used + 1, written, principal, now, revision=newest + 1)
             session.add(version)
         else:
-            if version.status != VersionStatus.DRAFT:
-                raise _moved()
-            if revision != version.revision:
-                raise version_conflict()
             version.title, version.body = written.title, written.body
             version.source, version.effective_from = written.source, written.effective_from
             version.written_by, version.written_at = principal.user_id, now
@@ -438,6 +432,19 @@ class KnowledgeService:
         )
         return version
 
+    @staticmethod
+    async def _counted(session: AsyncSession, document: KnowledgeDocument) -> tuple[int, int]:
+        """The highest number in use and the newest revision of the document."""
+        kept = KnowledgeVersion.status != VersionStatus.DISCARDED.value
+        row = await session.execute(
+            select(
+                func.coalesce(func.max(KnowledgeVersion.version_number).filter(kept), 0),
+                func.max(KnowledgeVersion.revision),
+            ).where(KnowledgeVersion.document_id == document.id)
+        )
+        used, newest = row.one()
+        return int(used), int(newest)
+
     async def _step(
         self, session: AsyncSession, document: KnowledgeDocument, status: VersionStatus, revision: int
     ) -> KnowledgeVersion:
@@ -502,7 +509,13 @@ class KnowledgeService:
 
     @staticmethod
     def _draft(
-        document: KnowledgeDocument, number: int, written: DraftInput, principal: Principal, now: datetime
+        document: KnowledgeDocument,
+        number: int,
+        written: DraftInput,
+        principal: Principal,
+        now: datetime,
+        *,
+        revision: int,
     ) -> KnowledgeVersion:
         return KnowledgeVersion(
             id=uuid.uuid4(),
@@ -516,7 +529,7 @@ class KnowledgeService:
             effective_from=written.effective_from,
             written_by=principal.user_id,
             written_at=now,
-            revision=1,
+            revision=revision,
             created_at=now,
         )
 

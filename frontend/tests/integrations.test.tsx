@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { IntegrationsView } from '@/components/settings/IntegrationsView';
-import { INTEGRATION_KEYS } from '@/lib/integrationFormat';
+import { INTEGRATION_KEYS, STATE_CHIPS } from '@/lib/integrationFormat';
 import { openPaths } from '@/lib/nav';
 import type { Integration } from '@/lib/types';
 
@@ -27,6 +27,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 it('has words for every service the API can name', () => {
   expect(schemaEnum('IntegrationKey')).toEqual(INTEGRATION_KEYS);
+  expect([...schemaEnum('State')].sort()).toEqual(Object.keys(STATE_CHIPS).sort());
   expect(schemaErrors('IntegrationList', all([]))).toEqual([]);
 });
 
@@ -51,9 +52,15 @@ it('shows a connected AI with its model and its last answer, and what is not kno
   expect(claude.queryByText(/Kunci API Anthropic/)).toBeNull(); // nothing left to do
 });
 
-it('does not call an AI that never answered connected without saying so', async () => {
-  show(all([{ key: 'CLAUDE', state: 'CONNECTED', model_id: 'claude-example-1' }]));
-  expect((await card('AI (Claude)')).getByText(/Belum pernah menjawab, jadi kuncinya belum terbukti berfungsi\./)).toBeInTheDocument();
+it.each([
+  ['never answered', null, /Model claude-example-1 terpasang, tetapi belum pernah menjawab/],
+  ['stopped answering', '2026-12-31T05:00:00Z', /Panggilan terakhir ke model claude-example-1 tidak dijawab\. Terakhir menjawab .*periksa kunci dan saldonya/],
+])('does not call an AI connected that %s', async (_, last_answer_at, said) => {
+  show(all([{ key: 'CLAUDE', state: 'UNPROVEN', model_id: 'claude-example-1', last_answer_at }]));
+  const claude = await card('AI (Claude)');
+  expect(claude.getByText('Belum terbukti')).toBeInTheDocument();
+  expect(claude.getByText(said)).toBeInTheDocument();
+  expect(claude.queryByText('Untuk menyambungkannya:')).toBeNull(); // the key is there; it has to be checked
 });
 
 it('says it does not know when no worker reports', async () => {
@@ -61,6 +68,7 @@ it('says it does not know when no worker reports', async () => {
   const claude = await card('AI (Claude)');
   expect(claude.getByText('Tidak diketahui')).toBeInTheDocument();
   expect(claude.getByText(/Pekerja AI tidak melapor/)).toBeInTheDocument();
+  expect(claude.queryByText('Untuk menyambungkannya:')).toBeNull(); // a worker has to run, not a new connection
 });
 
 it('is in the settings of those who may read it, and nobody else asks the API', () => {

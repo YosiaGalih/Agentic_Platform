@@ -284,6 +284,9 @@ async def test_a_version_starts_as_a_draft_of_its_own_document(
     with pytest.raises(Duplicate):  # one open version at a time
         await insert_version(admin_db, unit, writer, document, version_number=2)
     await move(admin_db, first, "DISCARDED")
+    for used in (1, 2):  # its revisions are not: each names one text of the document
+        with pytest.raises(CheckFailed):
+            await insert_version(admin_db, unit, writer, document, revision=used)
     await insert_version(admin_db, unit, writer, document)  # its number is free again
     for kind in ("sop", "LAIN"):
         with pytest.raises(CheckFailed):

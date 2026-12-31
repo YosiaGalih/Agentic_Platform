@@ -3710,6 +3710,7 @@ export interface KnowledgeVersion {
   title: string;
   source: string | null;
   effective_from: string;
+  /** Counted over all versions of the document: no two of its texts have the same. */
   revision: number;
   /** The last time somebody wrote in it. */
   written: KnowledgeSigned;
@@ -3768,6 +3769,8 @@ export interface FoundRow {
   business_unit_id: string | null;
   title: string;
   number: string | null;
+  /** The client, the tags or the asset, when they have the words and title and number do not. */
+  also: string | null;
   day: string | null;
   archived: boolean;
 }
@@ -3782,7 +3785,7 @@ export type IntegrationKey = 'CLAUDE' | 'LOGIN' | 'FACEBOOK' | 'INSTAGRAM' | 'TI
 
 export interface Integration {
   key: IntegrationKey;
-  state: 'CONNECTED' | 'SIMULATED' | 'MANUAL' | 'UNKNOWN';
+  state: 'CONNECTED' | 'UNPROVEN' | 'SIMULATED' | 'MANUAL' | 'UNKNOWN';
   model_id: string | null;
   last_answer_at: string | null;
 }

@@ -41,20 +41,24 @@ class IntegrationService:
         return [known.get(key) or Integration(key, State.MANUAL) for key in IntegrationKey]
 
     async def _claude(self, uow: UnitOfWork) -> Integration:
-        """What the worker reports. A key that does not work still reports, so the last real answer is shown
-        beside it."""
+        """What the worker reports, and what came of the newest real call. A worker whose key is wrong, taken
+        back or out of credit still reports; it is connected only while its calls are answered."""
         engine = await current_engine(uow.session, self._clock.now())
         if engine is None:
             return Integration(IntegrationKey.CLAUDE, State.UNKNOWN)
         if engine.simulated:
             return Integration(IntegrationKey.CLAUDE, State.SIMULATED)
-        answered = await uow.session.scalar(
-            select(func.max(ModelUsage.settled_at)).where(
-                ModelUsage.status == LedgerStatus.SETTLED,
-                ModelUsage.stop_reason.is_not(None),
+        answer = ModelUsage.settled_at.is_not(None) & ModelUsage.stop_reason.is_not(None)
+        row = await uow.session.execute(
+            select(func.max(ModelUsage.settled_at).filter(answer), func.max(ModelUsage.settled_at)).where(
+                ModelUsage.status != LedgerStatus.RESERVED,
                 ModelUsage.model_id.startswith("claude-"),  # not the simulator
             )
         )
+        answered, newest = row.one()
         return Integration(
-            IntegrationKey.CLAUDE, State.CONNECTED, model_id=engine.model_id, last_answer_at=answered
+            IntegrationKey.CLAUDE,
+            State.CONNECTED if answered is not None and answered == newest else State.UNPROVEN,
+            model_id=engine.model_id,
+            last_answer_at=answered,
         )

@@ -167,4 +167,22 @@ ones, 66 and 67 say what stays as it is.
 73. **The question stands in the address of the page** (so "back" works) and in no log: the edge and the API write paths without the question.
 74. **Who sees Integrasi:** who looks after the office already (`agent_usage.read`: Owner, Administrator, Finance, Auditor). No new permission.
 75. **The list of services is code, the state is read.** Claude is "connected" only when a worker with a real model reports, with the moment of the
-    last real answer beside it, because a wrong key also reports. Nothing can be typed; a place for tokens comes with the first real connection.
+    last real answer beside it, because a wrong key also reports (see 77). Nothing can be typed; a place for tokens comes with the first real connection.
+
+### After the independent review of milestone 3 and of the fixes of milestone 2
+
+2 important and 11 minor findings, all fixed.
+
+76. **The revisions of a document never start again.** A draft that was put away gives its number back and the next one began at revision 1 again, so a
+    page still open on the first could approve, or write over, a text nobody on it had read. They now count over all versions of the document, in
+    the service and in the trigger. Saving names the newest revision that was read, also when a new version begins: who wrote from a version that
+    was replaced meanwhile is told. Changed in `0017_knowledge`, which had not been published yet.
+77. **"Connected" is said of an answer, not of a worker.** A key that was taken back or has no credit still reports. When the newest real call got no
+    answer the page says "Belum terbukti", with the last answer beside it. It heals with the next answer; one busy moment of the service shows too.
+78. **What does not fit a run's budget: the last document first, then the section furthest from the task.** Sections are shown in the order of their
+    document, so the last one shown was not the weakest.
+79. **Words with one stem are one word** in the search for documents, and small words count when nothing else was typed ("tentang kami").
+80. **A result says why it was found:** the client, the tags or the asset when they have the words and the title does not. Cancelled orders and
+    projects are marked like voided invoices. Invisible characters that came along with a copied name are dropped, not refused.
+81. **What somebody types stays out of the error log of the edge as well,** for every route that takes it, not only the new one: names of customers
+    were in reach there before. The status still shows in the access log.

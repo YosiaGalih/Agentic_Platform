@@ -1,7 +1,8 @@
 """The Knowledge Base (docs/phase-9/DESIGN.md section 6): documents in versions, approved before they count.
 
 Reading needs ``knowledge.read`` and shows what is approved. Drafts are for who may write or approve there.
-Every step on a draft names the ``revision`` that was read (409 ``VERSION_CONFLICT``). Approving, sending back
+Every step on a draft names the ``revision`` that was read (409 ``VERSION_CONFLICT``); no two texts of a
+document have the same one. Approving, sending back
 and taking out of use need ``knowledge.approve``; approving takes a fresh MFA and somebody else than the
 author. The text is plain text: ``# `` starts a section, ``- `` a list item, and nothing in it is ever
 rendered as HTML."""
@@ -19,7 +20,7 @@ from app.api.deps import PrincipalDep, ServicesDep, UowDep
 from app.api.v1.publications import user_ref
 from app.api.v1.schemas import RequestModel, UserRef
 from app.domains.knowledge.documents import DocumentView, DraftInput, Text
-from app.domains.knowledge.search import excerpt_of, words_of
+from app.domains.knowledge.search import excerpt_of, typed_words
 from app.domains.knowledge.text import BODY_MAX, SOURCE_MAX, TITLE_MAX
 from app.domains.knowledge.versions import DocumentKind, Standing, VersionView
 from app.domains.kopi.text import REASON_MAX
@@ -50,7 +51,13 @@ class KnowledgeCreate(KnowledgeText):
 
 
 class KnowledgeSave(KnowledgeText):
-    revision: Revision | None = Field(description="Null when there is no draft: a new version begins.")
+    revision: Annotated[
+        int,
+        Field(
+            ge=1,
+            description="The newest of the versions the person read. Without a draft a new version begins.",
+        ),
+    ]
 
 
 class KnowledgeStep(RequestModel):
@@ -239,7 +246,7 @@ async def search_documents(
                 kind=DocumentKind(row.kind),
                 title=row.title,
                 heading=row.heading,
-                excerpt=excerpt_of(row.text, words_of(q)),
+                excerpt=excerpt_of(row.text, typed_words(q)),
             )
             for row in found
         ]

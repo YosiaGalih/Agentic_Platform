@@ -68,6 +68,10 @@ async def start(who: Member, *, company: bool = False, kind: str = "SOP", **valu
 
 
 async def write(who: Member, document: str, revision: int | None = None, **values: Any) -> httpx.Response:
+    """``revision``: the newest of the document that was read; read now when it is not said."""
+    if revision is None:
+        seen = (await read(who, document)).json()
+        revision = max(version["revision"] for version in seen["versions"])
     return await who.client.put(f"{DOCUMENTS}/{document}/draft", json={"revision": revision} | text(**values))
 
 
@@ -166,10 +170,10 @@ async def test_a_document_is_written_approved_by_somebody_else_and_then_read_by_
 async def test_a_change_is_a_new_version_and_the_old_one_stays(owner: Member, writer: Member) -> None:
     document = await approved(writer, owner)
     second = await made(await write(writer, document["id"], body="# Takaran\nTiga takar bubuk."))
-    assert (second["open"]["number"], second["open"]["revision"]) == (2, 1)
+    assert (second["open"]["number"], second["open"]["revision"]) == (2, 4)  # it goes on counting
     assert second["current"]["number"] == 1  # in force until the new one is
-    await made(await step(writer, document["id"], "submit", 1))
-    done = await made(await step(owner, document["id"], "approve", 2))
+    await made(await step(writer, document["id"], "submit", 4))
+    done = await made(await step(owner, document["id"], "approve", 5))
     assert [(row["number"], row["standing"]) for row in done["versions"]] == [
         (2, "IN_FORCE"),
         (1, "REPLACED"),
@@ -185,8 +189,8 @@ async def test_a_version_for_a_later_day_waits_for_that_day(
 ) -> None:
     document = await approved(writer, owner)
     await made(await write(writer, document["id"], title="Cara baru", effective_from=days(harness, 10)))
-    await made(await step(writer, document["id"], "submit", 1))
-    later = await made(await step(owner, document["id"], "approve", 2))
+    await made(await step(writer, document["id"], "submit", 4))
+    later = await made(await step(owner, document["id"], "approve", 5))
     assert (later["current"]["number"], later["current"]["standing"]) == (1, "IN_FORCE")
     assert [(row["number"], row["standing"]) for row in later["versions"]] == [
         (2, "UPCOMING"),
@@ -195,8 +199,8 @@ async def test_a_version_for_a_later_day_waits_for_that_day(
     assert [row["title"] for row in await listed(writer, state="UPCOMING")] == [TITLE]
     # A third one that starts sooner takes the place of both.
     await made(await write(writer, document["id"], title="Cara cepat", effective_from=days(harness, 5)))
-    await made(await step(writer, document["id"], "submit", 1))
-    sooner = await made(await step(owner, document["id"], "approve", 2))
+    await made(await step(writer, document["id"], "submit", 7))
+    sooner = await made(await step(owner, document["id"], "approve", 8))
     assert [(row["number"], row["standing"]) for row in sooner["versions"]] == [
         (3, "UPCOMING"),
         (2, "REPLACED"),
@@ -234,8 +238,8 @@ async def test_everybody_who_wrote_in_a_draft_leaves_it_to_somebody_else(
     await made(await step(owner, document["id"], "approve", 3))
     # A new version has its own writers.
     await made(await write(writer, document["id"]))
-    await made(await step(writer, document["id"], "submit", 1))
-    done = await made(await step(admin, document["id"], "approve", 2))
+    await made(await step(writer, document["id"], "submit", 5))
+    done = await made(await step(admin, document["id"], "approve", 6))
     assert [person["id"] for person in done["current"]["writers"]] == [str(writer.user.id)]
     saved = await admin_db.fetch(
         "SELECT actor_user_id, safe_metadata::jsonb ->> 'version' AS version, "
@@ -243,7 +247,7 @@ async def test_everybody_who_wrote_in_a_draft_leaves_it_to_somebody_else(
         "WHERE action = 'knowledge.version.saved' AND resource_id = $1 ORDER BY seq",
         document["id"],
     )
-    assert [tuple(row) for row in saved] == [(writer.user.id, "1", "2"), (writer.user.id, "2", "1")]
+    assert [tuple(row) for row in saved] == [(writer.user.id, "1", "2"), (writer.user.id, "2", "5")]
 
 
 async def told(admin_db: asyncpg.Connection, document: str) -> list[tuple[uuid.UUID, str]]:
@@ -347,12 +351,41 @@ async def test_a_draft_is_changed_only_by_who_read_the_newest_of_it(owner: Membe
     assert (changed["open"]["title"], changed["open"]["revision"]) == ("Judul baru", 2)
     assert changed["open"]["written"]["by"]["id"] == str(owner.user.id)
     assert error_of(await write(writer, document["id"], 1)) == (409, "VERSION_CONFLICT")
-    assert error_of(await write(writer, document["id"])) == (
-        409,
-        "VERSION_CONFLICT",
-    )  # there is a draft already
     await made(await step(writer, document["id"], "submit", 2))
     assert error_of(await write(writer, document["id"], 3)) == (409, "INVALID_KNOWLEDGE_TRANSITION")
+
+
+async def test_what_was_read_of_a_draft_that_was_put_away_decides_nothing_about_the_next(
+    owner: Member, admin: Member, writer: Member
+) -> None:
+    """The next draft has the number of the one that was put away. A page still open on that one approved, or
+    wrote over, a text nobody on it had read."""
+    document = (await made(await start(writer), 201))["id"]
+    read_by_owner = (await made(await step(writer, document, "submit", 1)))["open"]
+    await made(await step(writer, document, "withdraw", 2))
+    await made(await step(admin, document, "discard", 3))
+    other = await made(await write(admin, document, body="# Takaran\nSembilan takar bubuk."))
+    assert (other["open"]["number"], read_by_owner["number"]) == (1, 1)
+    assert error_of(await write(writer, document, 1, body="# Takaran\nTiga.")) == (409, "VERSION_CONFLICT")
+    await made(await step(admin, document, "submit", other["open"]["revision"]))
+    for name, more in (("approve", {}), ("return", {"reason": "Belum"})):
+        answer = await step(owner, document, name, read_by_owner["revision"], **more)
+        assert error_of(answer) == (409, "VERSION_CONFLICT"), name
+    assert (await made(await read(owner, document)))["current"] is None
+
+
+async def test_a_new_version_is_not_begun_from_a_text_that_was_replaced_meanwhile(
+    owner: Member, admin: Member, writer: Member
+) -> None:
+    document = await approved(writer, owner)
+    seen = max(version["revision"] for version in document["versions"])
+    # Somebody writes the second version while the first is open in the writer's editor.
+    second = await made(await write(admin, document["id"], body="# Takaran\nTiga takar bubuk."))
+    revision = second["open"]["revision"]
+    await made(await step(admin, document["id"], "submit", revision))
+    await made(await step(owner, document["id"], "approve", revision + 1))
+    assert error_of(await write(writer, document["id"], seen)) == (409, "VERSION_CONFLICT")
+    assert (await made(await write(writer, document["id"])))["open"]["number"] == 3
 
 
 async def test_two_people_decide_at_once_and_one_of_them_is_told(
@@ -414,7 +447,7 @@ async def test_a_document_of_another_unit_does_not_exist_here(
     draft = await made(await start(writer), 201)
     for one in (document, draft):
         assert error_of(await read(outsider, one["id"])) == (404, "NOT_FOUND")
-        assert error_of(await write(outsider, one["id"])) == (404, "NOT_FOUND")
+        assert error_of(await write(outsider, one["id"], 3)) == (404, "NOT_FOUND")
         assert error_of(await step(outsider, one["id"], "submit", 1)) == (404, "NOT_FOUND")
     version = document["current"]["id"]
     assert error_of(await outsider.client.get(f"{DOCUMENTS}/{document['id']}/versions/{version}")) == (
@@ -459,7 +492,7 @@ async def test_a_document_is_taken_out_of_use_once_and_for_good(
         409,
         "DOCUMENT_HAS_DRAFT",
     )
-    await made(await step(writer, document["id"], "discard", 1))
+    await made(await step(writer, document["id"], "discard", 4))
     gone = await made(await owner.client.post(url, json={"reason": "Mesin lama sudah dijual"}))
     assert gone["retired"]["reason"] == "Mesin lama sudah dijual"
     assert (gone["current"]["standing"], gone["current"]["body"]) == ("RETIRED", BODY)

@@ -8993,18 +8993,10 @@
             "type": "string"
           },
           "revision": {
-            "anyOf": [
-              {
-                "description": "Of the draft the person read.",
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Null when there is no draft: a new version begins.",
-            "title": "Revision"
+            "description": "The newest of the versions the person read. Without a draft a new version begins.",
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
           },
           "source": {
             "anyOf": [
@@ -25273,8 +25265,20 @@
       },
       "SearchRowOut": {
         "properties": {
+          "also": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The client, the tags or the asset, when they have the words and title and number do not.",
+            "title": "Also"
+          },
           "archived": {
-            "description": "Put away, or an invoice that was voided.",
+            "description": "Put away, or an order, a project or an invoice that was called off.",
             "title": "Archived",
             "type": "boolean"
           },
@@ -25337,6 +25341,7 @@
           "business_unit_id",
           "title",
           "number",
+          "also",
           "day",
           "archived"
         ],
@@ -25659,6 +25664,7 @@
       "State": {
         "enum": [
           "CONNECTED",
+          "UNPROVEN",
           "SIMULATED",
           "MANUAL",
           "UNKNOWN"

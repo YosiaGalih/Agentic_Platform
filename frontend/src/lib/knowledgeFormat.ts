@@ -5,7 +5,7 @@ import type { Tone } from './format';
 import { businessUnitName, busWith, canForUnit, PERMISSIONS } from './permissions';
 import { visibleText } from './safeText';
 import { own } from './studioFormat';
-import type { KnowledgeKind, KnowledgeRow, KnowledgeStanding, KnowledgeVersion, Me } from './types';
+import type { KnowledgeDocument, KnowledgeKind, KnowledgeRow, KnowledgeStanding, KnowledgeVersion, Me } from './types';
 
 /** Indonesian words of the Knowledge Base (docs/phase-9/DESIGN.md section 6). Unknown keys are shown as they came. */
 
@@ -67,6 +67,9 @@ export const droppedBy = (versions: readonly KnowledgeVersion[], from: string) =
 
 /** "Versi 2 dan 3", in their order. */
 export const versionNames = (versions: readonly KnowledgeVersion[]) => `Versi ${versions.map((version) => version.number).join(' dan ')}`;
+
+/** What a new draft is saved against: every text of a document has a revision of its own. */
+export const newestRevision = (document: KnowledgeDocument) => Math.max(...document.versions.map((version) => version.revision));
 
 export const knowledgePath = (id: string) => `/knowledge/${id}`;
 export const knowledgeApi = (id: string) => `/api/v1/knowledge/documents/${id}`;

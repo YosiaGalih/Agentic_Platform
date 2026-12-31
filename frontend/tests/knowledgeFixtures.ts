@@ -39,16 +39,17 @@ export const versionFixture = (overrides: Partial<KnowledgeVersion> = {}): Knowl
 });
 export const textFixture = (overrides: Partial<KnowledgeText> = {}): KnowledgeText => ({ ...versionFixture(), body: BODY, ...overrides });
 export const draftFixture = (overrides: Partial<KnowledgeText> = {}): KnowledgeText =>
-  textFixture({ id: DRAFT_ID, number: 2, standing: 'DRAFT', revision: 1, effective_from: '2027-01-05', written: { by: WRITER, at: '2026-12-30T03:00:00Z' }, submitted: null, decided: null, body: '# Takaran\nEmpat takar kopi.', ...overrides });
+  textFixture({ id: DRAFT_ID, number: 2, standing: 'DRAFT', revision: 4, effective_from: '2027-01-05', written: { by: WRITER, at: '2026-12-30T03:00:00Z' }, submitted: null, decided: null, body: '# Takaran\nEmpat takar kopi.', ...overrides });
 export const waitingFixture = (overrides: Partial<KnowledgeText> = {}): KnowledgeText =>
-  draftFixture({ standing: 'WAITING', revision: 2, submitted: { by: WRITER, at: '2026-12-30T04:00:00Z' }, ...overrides });
+  draftFixture({ standing: 'WAITING', revision: 5, submitted: { by: WRITER, at: '2026-12-30T04:00:00Z' }, ...overrides });
 
 function bare(text: KnowledgeText): KnowledgeVersion {
   const version: KnowledgeVersion & { body?: string } = { ...text };
   delete version.body;
   return version;
 }
-/** The document with this text in force and this draft, as the API lists both. */
+/** The document with this text in force and this draft, as the API lists both. A document counts its revisions over
+ *  all of its versions: 3 is in force, a draft goes on from there. */
 export const documentFixture = ({ current = textFixture(), open = null, ...overrides }: Partial<KnowledgeDocument> = {}): KnowledgeDocument => ({
   id: DOCUMENT_ID,
   business_unit_id: BU.kopi.id,
@@ -74,7 +75,7 @@ export const rowFixture = (overrides: Partial<KnowledgeRow> = {}): KnowledgeRow 
 
 /** Version 1 counts now; version 2 is approved and counts from the fifth of January. */
 export const comingFixture = (overrides: Partial<KnowledgeText> = {}): KnowledgeText =>
-  textFixture({ id: COMING_ID, number: 2, standing: 'UPCOMING', effective_from: '2027-01-05', body: '# Takaran\nLima takar kopi.', ...overrides });
+  textFixture({ id: COMING_ID, number: 2, standing: 'UPCOMING', revision: 6, effective_from: '2027-01-05', body: '# Takaran\nLima takar kopi.', ...overrides });
 export function withComing(open: KnowledgeText | null = null, coming: KnowledgeText = comingFixture()): KnowledgeDocument {
   return documentFixture({ open, versions: [open, coming, textFixture()].filter((version) => version !== null).map(bare) });
 }

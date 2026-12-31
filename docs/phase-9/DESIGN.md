@@ -135,5 +135,7 @@ terkunci, balapan; tool baca: dokumen berisi perintah jahat, dokumen unit lain, 
 | §6: gaya bahasa menjadi dokumen "merek" | tetap di tempatnya, dengan tautan | dibaca di setiap run marketing, bukan hanya yang cocok katanya |
 | §7: pencarian di bilah atas | di layar lebar kotaknya, di layar sempit tombol ke halamannya | bilah atas di ponsel tidak punya ruang |
 | §7: satu halaman Integrasi | sama; tidak ada tempat mengetik kunci | tempat menyimpan token dibangun bersama sambungan pertama |
+| §7: tersambung, simulasi, dengan tangan | ditambah "belum terbukti" dan "tidak diketahui" | kunci yang salah atau habis saldonya tetap terlihat terpasang |
+| §6: draf dibuang, nomornya dipakai lagi | nomornya ya, revisinya tidak pernah | halaman lama bisa menyetujui teks yang belum dibaca |
 
-Keputusan pembangun, nomor 1 sampai 75, ada di `BUILD_RULINGS.md`; ancaman dan buktinya di `security/THREAT_MODEL_PHASE9.md`.
+Keputusan pembangun, nomor 1 sampai 81, ada di `BUILD_RULINGS.md`; ancaman dan buktinya di `security/THREAT_MODEL_PHASE9.md`.

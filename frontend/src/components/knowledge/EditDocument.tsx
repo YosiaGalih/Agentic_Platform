@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { api } from '@/lib/api';
 import { jakartaToday } from '@/lib/clientFormat';
 import { useApiResource } from '@/lib/hooks';
-import { comingVersions, describeKnowledgeError, knowledgeApi, knowledgePath, sinceText } from '@/lib/knowledgeFormat';
+import { comingVersions, describeKnowledgeError, knowledgeApi, knowledgePath, newestRevision, sinceText } from '@/lib/knowledgeFormat';
 import { canForUnit, hasAnyBu, PERMISSIONS } from '@/lib/permissions';
 import { isUuid } from '@/lib/safeText';
 import { useMe } from '@/lib/session';
@@ -29,13 +29,13 @@ function firstWords(opened: KnowledgeDocument, from: KnowledgeText | null): Docu
 }
 
 /**
- * Saves against the draft the person read, or against there being none: a new version then begins, from the last
- * one that was approved. That is not always the one in force, and a version begun from the older text would undo
- * what the newer one says.
+ * Saves against the newest of the document the person read: its draft, or no draft and then a new version begins,
+ * from the last one that was approved. That is not always the one in force, and a version begun from the older text
+ * would undo what the newer one says.
  */
 function Editor({ opened, coming }: { opened: KnowledgeDocument; coming: KnowledgeText | null }) {
   const router = useRouter();
-  const [revision, setRevision] = useState(opened.open?.revision ?? null);
+  const [revision, setRevision] = useState(newestRevision(opened));
   const [base, setBase] = useState<'coming' | 'current'>(coming === null ? 'current' : 'coming');
   const { open, current } = opened;
   return (
@@ -50,7 +50,7 @@ function Editor({ opened, coming }: { opened: KnowledgeDocument; coming: Knowled
       }}
       onReload={async () => {
         const newest = await api.get<KnowledgeDocument>(knowledgeApi(opened.id));
-        setRevision(newest.open?.revision ?? null);
+        setRevision(newestRevision(newest));
         return newest.open ?? newest.current;
       }}
     >

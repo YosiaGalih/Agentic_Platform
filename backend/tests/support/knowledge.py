@@ -33,8 +33,11 @@ async def insert_version(
     document: uuid.UUID,
     **values: Any,
 ) -> uuid.UUID:
-    """A draft, as every version starts."""
+    """A draft, as every version starts. It goes on counting where the document is."""
     version = uuid.uuid4()
+    newest = await conn.fetchval(
+        "SELECT coalesce(max(revision), 0) FROM app.knowledge_versions WHERE document_id = $1", document
+    )
     row = {
         "id": version,
         "document_id": document,
@@ -47,7 +50,7 @@ async def insert_version(
         "effective_from": IN_FORCE_FROM,
         "written_by": person,
         "written_at": DAY,
-        "revision": 1,
+        "revision": newest + 1,
         "created_at": DAY,
     }
     await insert_row(conn, "knowledge_versions", row | values)

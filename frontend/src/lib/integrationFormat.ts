@@ -72,6 +72,7 @@ export const integrationWords = (key: IntegrationKey) => WORDS[key];
 
 export const STATE_CHIPS: Record<Integration['state'], { label: string; tone: Tone }> = {
   CONNECTED: { label: 'Tersambung', tone: 'success' },
+  UNPROVEN: { label: 'Belum terbukti', tone: 'danger' },
   SIMULATED: { label: 'Simulasi', tone: 'warning' },
   MANUAL: { label: 'Dengan tangan', tone: 'neutral' },
   UNKNOWN: { label: 'Tidak diketahui', tone: 'danger' },
@@ -85,9 +86,15 @@ export function integrationNote({ key, state, model_id, last_answer_at }: Integr
   if (key === 'CLAUDE' && state === 'SIMULATED') {
     return 'Jawaban AI dibuat oleh kode, tanpa biaya, untuk mencoba aplikasi.';
   }
-  if (key === 'CLAUDE' && state === 'CONNECTED') {
-    const model = `Model ${visibleText(model_id ?? '')}.`;
-    return last_answer_at === null ? `${model} Belum pernah menjawab, jadi kuncinya belum terbukti berfungsi.` : `${model} Terakhir menjawab ${formatDateTime(last_answer_at)}.`;
+  if (key !== 'CLAUDE' || state === 'MANUAL') {
+    return null;
   }
-  return null;
+  const model = visibleText(model_id ?? '');
+  const last = last_answer_at === null ? null : `Terakhir menjawab ${formatDateTime(last_answer_at)}.`;
+  if (state === 'CONNECTED') {
+    return [`Model ${model}.`, last].filter(Boolean).join(' ');
+  }
+  return last === null
+    ? `Model ${model} terpasang, tetapi belum pernah menjawab, jadi kuncinya belum terbukti berfungsi.`
+    : `Panggilan terakhir ke model ${model} tidak dijawab. ${last} Bila terus begitu, periksa kunci dan saldonya di Anthropic.`;
 }

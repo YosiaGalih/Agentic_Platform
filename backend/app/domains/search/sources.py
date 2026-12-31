@@ -17,6 +17,7 @@ from sqlalchemy import ColumnElement, Select, func, null, select
 
 from app.domains.clients.units import CLIENT_UNIT_CODE
 from app.domains.identity.policy import Permission
+from app.domains.kopi.order_status import OrderStatus
 from app.domains.kopi.units import KOPI_UNIT_CODE
 from app.domains.stock.units import STOCK_UNIT_CODE
 from app.infrastructure.models import (
@@ -60,8 +61,9 @@ class Source:
     newest: Column
     opens: Column | None = None  # the record whose page shows it, when it has none of its own
     number: Column | None = None
+    also: Column | None = None  # one of ``texts`` that is neither title nor number: says why it was found
     day: Column | None = None
-    archived: ColumnElement[bool] | None = None
+    archived: ColumnElement[bool] | None = None  # put away or called off
     home: str | None = None  # the only unit that keeps such records
     narrowed: Callable[[Select[Any]], Select[Any]] = lambda query: query
 
@@ -74,6 +76,7 @@ class Source:
                 self.unit.label("business_unit_id"),
                 self.title.label("title"),
                 (nothing if self.number is None else self.number).label("number"),
+                (nothing if self.also is None else self.also).label("also"),
                 (nothing if self.day is None else self.day).label("day"),
                 (nothing if self.archived is None else self.archived).label("archived"),
             )
@@ -98,6 +101,7 @@ SOURCES: Final[tuple[Source, ...]] = (
         unit=Asset.business_unit_id,
         id=Asset.id,
         title=Asset.title,
+        also=func.array_to_string(Asset.tags, ", "),
         texts=(Asset.title, func.array_to_string(Asset.tags, " ")),
         newest=Asset.updated_at,
         narrowed=lambda query: query.where(Asset.archived_at.is_(None)),
@@ -113,6 +117,7 @@ SOURCES: Final[tuple[Source, ...]] = (
         day=KopiOrder.business_date,
         texts=(KopiOrder.number, KopiCustomer.name),
         newest=KopiOrder.created_at,
+        archived=KopiOrder.status == OrderStatus.DIBATALKAN.value,
         narrowed=lambda query: query.select_from(KopiOrder).outerjoin(
             KopiCustomer, KopiCustomer.id == KopiOrder.customer_id
         ),
@@ -147,8 +152,10 @@ SOURCES: Final[tuple[Source, ...]] = (
         id=ClientProject.id,
         title=ClientProject.title,
         number=ClientProject.code,
+        also=Client.display_name,
         texts=(ClientProject.title, ClientProject.code, Client.display_name),
         newest=ClientProject.updated_at,
+        archived=ClientProject.cancelled_at.is_not(None),
         narrowed=lambda query: query.select_from(ClientProject).join(
             Client, Client.id == ClientProject.client_id
         ),
@@ -163,6 +170,7 @@ SOURCES: Final[tuple[Source, ...]] = (
         title=ClientProject.title,
         number=ClientInvoice.number,
         day=ClientInvoice.issued_on,
+        also=Client.display_name,
         texts=(ClientInvoice.number, ClientProject.title, Client.display_name),
         newest=ClientInvoice.issued_at,
         archived=ClientInvoice.state == "VOID",
@@ -188,6 +196,7 @@ SOURCES: Final[tuple[Source, ...]] = (
         unit=StockItem.business_unit_id,
         id=StockItem.id,
         title=_ITEM_TITLE,
+        also=Asset.title,
         texts=(StockMetadataVersion.title, Asset.title),
         newest=StockItem.updated_at,
         archived=StockItem.status == "ARCHIVED",

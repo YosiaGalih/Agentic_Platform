@@ -10,19 +10,19 @@ import { useMe } from '@/lib/session';
 import type { Me, SearchAnswer } from '@/lib/types';
 
 import { useAddressValue } from '../finance/address';
-import { EmptyState, ErrorBanner, LoadingState, PageHeader, Panel } from '../ui';
+import { EmptyState, ErrorBanner, PageHeader, Panel } from '../ui';
 import { SearchForm } from './SearchForm';
 
-function Nothing({ asked, searched }: { asked: string; searched: SearchAnswer['searched'] }) {
-  if (searched.length === 0) {
-    return <EmptyState>Belum ada bagian kantor yang boleh Anda baca. Minta role kepada Owner atau Administrator.</EmptyState>;
+/** Said aloud as well: whoever does not see the page change has to hear that it did. */
+function outcome(asked: string, answer: SearchAnswer | undefined): string {
+  if (answer === undefined) {
+    return 'Mencari…';
   }
-  return (
-    <EmptyState>
-      <p>{`Tidak ada yang cocok dengan “${visibleText(asked)}”.`}</p>
-      <p className="mt-2">{`Dicari di: ${whereLooked(searched)}. Yang dibandingkan hanya nama, judul, dan nomornya; nomor telepon, catatan, dan jumlah uang tidak.`}</p>
-    </EmptyState>
-  );
+  if (answer.searched.length === 0) {
+    return 'Belum ada bagian kantor yang boleh Anda baca. Minta role kepada Owner atau Administrator.';
+  }
+  const shown = answer.groups.reduce((sum, group) => sum + group.items.length, 0);
+  return shown === 0 ? `Tidak ada yang cocok dengan “${visibleText(asked)}”.` : `${shown} hasil${answer.groups.some((group) => group.more) ? ' atau lebih' : ''}`;
 }
 
 function Found({ me, asked }: { me: Me; asked: string }) {
@@ -30,15 +30,16 @@ function Found({ me, asked }: { me: Me; asked: string }) {
   if (answer.error) {
     return <ErrorBanner message={describeApiError(answer.error)} />;
   }
-  if (!answer.data) {
-    return <LoadingState label="Mencari…" />;
-  }
-  if (answer.data.groups.length === 0) {
-    return <Nothing asked={asked} searched={answer.data.searched} />;
-  }
+  const { groups = [], searched = [] } = answer.data ?? {};
   return (
     <div className="space-y-6">
-      {answer.data.groups.map((group) => (
+      <p role="status" className="text-sm text-slate-300">
+        {outcome(asked, answer.data)}
+      </p>
+      {searched.length > 0 && groups.length === 0 ? (
+        <EmptyState>{`Dicari di: ${whereLooked(searched)}. Yang dibandingkan: nama, judul, nomor, tag aset, dan isi dokumen. Nomor telepon, catatan, dan jumlah uang tidak ikut dicari.`}</EmptyState>
+      ) : null}
+      {groups.map((group) => (
         <Panel key={group.kind} title={foundLabel(group.kind)} titleId={`found-${group.kind.toLowerCase()}`}>
           <ul className="space-y-2">
             {group.items.map((row) => (

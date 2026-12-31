@@ -62,7 +62,8 @@ Mulai dengan yang paling sering salah di draf AI: sapaan dan penutup kiriman, ha
 
 ## 6. Kotak pencarian kantor
 
-- Mencari nama, judul, dan nomor di task, aset, pesanan, pelanggan, klien, proyek, invoice, item stock, dan dokumen. Semua kata harus ada.
+- Mencari nama, judul, dan nomor di task, aset, pesanan, pelanggan, klien, proyek, invoice, dan item stock, juga tag aset dan isi dokumen yang
+  berlaku. Semua kata harus ada. Bila yang cocok nama klien, tag, atau nama asetnya, itu tertulis di baris kedua hasilnya.
 - **"Tidak ada yang cocok" padahal ada:** lihat baris "Dicari di". Modul yang tidak disebut di sana tidak boleh dibuka orang itu; periksa role-nya.
 - Nomor telepon, catatan, jumlah uang, isi kiriman, penawaran, dan produk tidak dicari. Itu disengaja.
 - Hanya lima per bagian. Tulis lebih lengkap, atau buka modulnya.
@@ -72,5 +73,6 @@ Mulai dengan yang paling sering salah di draf AI: sapaan dan penutup kiriman, ha
 - **Simulasi:** jawabannya buatan aplikasi sendiri, tidak ada yang keluar. **Dengan tangan:** orang yang mengerjakannya di situs aslinya, aplikasi mencatat.
   **Tersambung:** aplikasi benar-benar berbicara dengan layanan itu.
 - **Claude "tidak diketahui":** tidak ada worker yang melapor. `make worker-logs`, lalu `AGENT_OPERATIONS.md`.
-- **Claude "tersambung" tetapi tanpa jawaban terakhir:** kuncinya mungkin salah atau belum pernah dipakai. Kunci dipasang lewat `make anthropic-key`,
-  tidak pernah lewat halaman ini.
+- **Claude "belum terbukti":** kuncinya terpasang, tetapi panggilan terakhir tidak dijawab atau belum pernah ada. Sekali bisa berarti Claude sedang
+  sibuk; terus-menerus berarti kunci salah, dicabut, atau saldonya habis: `make worker-logs`, lalu periksa di Anthropic Console. Kunci dipasang
+  lewat `make anthropic-key`, tidak pernah lewat halaman ini. Keadaannya kembali "tersambung" sesudah jawaban berikutnya.

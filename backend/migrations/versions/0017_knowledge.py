@@ -7,7 +7,8 @@
 * ``knowledge_versions``: draft → waiting → approved, or back to a draft with a reason, or put away. The text changes
   only as a draft. ``writers`` is everybody who wrote in it, kept by the guard. Approving is for somebody else than
   them and who sent it in; the Owner's own is said to be so.
-  Which version is in force is not stored: the highest approved one whose day has come.
+  Which version is in force is not stored: the highest approved one whose day has come. ``revision`` counts the
+  steps of the document over all of its versions, so that what somebody read is never mistaken for another text.
 * ``knowledge_sections``: what is searched and shown to the AI, cut from the text while it waits for the approval. The
   words come from the text itself, and none is added or changed afterwards.
 * Only the API reaches them. A run of the agent remembers the passages it was shown.
@@ -230,8 +231,12 @@ def _create_guards() -> None:
             END IF;
             SELECT * INTO document FROM app.knowledge_documents WHERE id = NEW.document_id;
             IF TG_OP = 'INSERT' THEN
-                IF NEW.status <> 'DRAFT' OR NEW.revision <> 1 OR NEW.returned_by IS NOT NULL THEN
+                IF NEW.status <> 'DRAFT' OR NEW.returned_by IS NOT NULL THEN
                     {_refuse("a version starts as a draft", "check_violation")}
+                END IF;
+                IF EXISTS (SELECT 1 FROM app.knowledge_versions
+                    WHERE document_id = NEW.document_id AND revision >= NEW.revision) THEN
+                    {_refuse("a revision names one text of a document", "check_violation")}
                 END IF;
                 IF document.id IS NULL OR document.business_unit_id IS DISTINCT FROM NEW.business_unit_id THEN
                     {_refuse("a version belongs to the unit of its document", "check_violation")}

@@ -219,7 +219,7 @@ describe('a document', () => {
     await user.click(screen.getByRole('button', { name: 'Kirim untuk disetujui…' }));
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Kirim' }));
     expect(await screen.findByText(/Draf dikirim/)).toBeVisible();
-    expect(sent(api, `${ONE}/draft/submit`)).toEqual([{ revision: 1 }]);
+    expect(sent(api, `${ONE}/draft/submit`)).toEqual([{ revision: 4 }]);
     expect(actions()).toEqual(['Tarik kembali…']);
     expect(screen.queryByRole('link', { name: 'Ubah draf' })).not.toBeInTheDocument();
   });
@@ -231,26 +231,26 @@ describe('a document', () => {
     await screen.findByRole('region', { name: 'Draf versi 2' });
     expect(actions()).toEqual(['Setujui…', 'Kembalikan…', 'Tarik kembali…']);
     await user.click(screen.getByRole('button', { name: 'Setujui…' }));
-    expect(window.location.search).toContain('do=approve.2.2'); // the version and the revision that were read
+    expect(window.location.search).toContain('do=approve.2.5'); // the version and the revision that were read
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveTextContent('berlaku mulai 5 Jan 2027');
     expect(dialog).toHaveTextContent('menggantikan versi 1');
     expect(dialog).toHaveTextContent('AI');
     await user.click(within(dialog).getByRole('button', { name: 'Setujui' }));
     expect(await screen.findByText(/Versi 2 disetujui/)).toBeVisible();
-    expect(sent(api, `${ONE}/draft/approve`)).toEqual([{ revision: 2 }]);
-    expect(schemaErrors('KnowledgeStep', { revision: 2 })).toEqual([]);
+    expect(sent(api, `${ONE}/draft/approve`)).toEqual([{ revision: 5 }]);
+    expect(schemaErrors('KnowledgeStep', { revision: 5 })).toEqual([]);
   });
 
   it('does not offer the approval to its own writer, except the Owner', async () => {
     const own = waitingFixture({ writers: [OWNER, WRITER] }); // the first writer, though not the last
-    openOne(ownerMe, documentFixture({ open: own }), {}, 'do=approve.2.2');
+    openOne(ownerMe, documentFixture({ open: own }), {}, 'do=approve.2.5');
     expect(await screen.findByRole('dialog')).toHaveTextContent('Anda sendiri yang menulis atau mengirimnya, dan itu ikut tercatat.');
   });
 
   it('tells an administrator who wrote the draft that somebody else decides', async () => {
     const own = waitingFixture({ writers: [ADMIN, WRITER] });
-    openOne(adminMe, documentFixture({ open: own }), {}, 'do=approve.2.2');
+    openOne(adminMe, documentFixture({ open: own }), {}, 'do=approve.2.5');
     await screen.findByRole('region', { name: 'Draf versi 2' });
     expect(actions()).toEqual(['Kembalikan…', 'Tarik kembali…']);
     expect(screen.getByText(/orang lain yang menyetujuinya/)).toBeVisible();
@@ -267,7 +267,7 @@ describe('a document', () => {
 
   it('returns a draft with a reason, which its writer reads', async () => {
     const user = userEvent.setup();
-    const back = documentFixture({ open: draftFixture({ revision: 3, returned: { by: OWNER, at: '2026-12-31T04:00:00Z', reason: 'Takarannya belum pasti' } }) });
+    const back = documentFixture({ open: draftFixture({ revision: 6, returned: { by: OWNER, at: '2026-12-31T04:00:00Z', reason: 'Takarannya belum pasti' } }) });
     const api = openOne(ownerMe, documentFixture({ open: waitingFixture() }), { [`POST ${ONE}/draft/return`]: () => jsonResponse(back) });
     await user.click(await screen.findByRole('button', { name: 'Kembalikan…' }));
     const dialog = screen.getByRole('dialog');
@@ -275,7 +275,7 @@ describe('a document', () => {
     await user.type(within(dialog).getByLabelText('Alasan'), 'Takarannya belum pasti');
     await user.click(within(dialog).getByRole('button', { name: 'Kembalikan' }));
     expect(await screen.findByText(/Dikembalikan oleh Owner Demo/)).toHaveTextContent('Takarannya belum pasti');
-    expect(sent(api, `${ONE}/draft/return`)).toEqual([{ revision: 2, reason: 'Takarannya belum pasti' }]);
+    expect(sent(api, `${ONE}/draft/return`)).toEqual([{ revision: 5, reason: 'Takarannya belum pasti' }]);
   });
 
   it('is taken out of use with a reason, by who decides, when it has no draft', async () => {
@@ -297,14 +297,14 @@ describe('a document', () => {
     await user.click(await screen.findByRole('button', { name: 'Setujui…' }));
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Setujui' }));
     expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('baru saja diubah');
-    document = documentFixture({ open: waitingFixture({ revision: 5, body: 'Lima takar kopi.' }) });
+    document = documentFixture({ open: waitingFixture({ revision: 8, body: 'Lima takar kopi.' }) });
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Muat yang terbaru' }));
     expect(await screen.findByText('Lima takar kopi.')).toBeVisible();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('does not go on with an approval after the draft was changed during the new sign-in', async () => {
-    openOne(ownerMe, documentFixture({ open: waitingFixture({ revision: 5 }) }), {}, 'do=approve.2.2');
+    openOne(ownerMe, documentFixture({ open: waitingFixture({ revision: 8 }) }), {}, 'do=approve.2.5');
     expect(await screen.findByText(/berubah sejak Anda membacanya/)).toBeVisible();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(actions()).toContain('Setujui…');
@@ -321,7 +321,7 @@ describe('a document', () => {
     const user = userEvent.setup();
     const document = documentFixture({ open: waitingFixture() });
     window.sessionStorage.setItem(`kbt.knowledge.return.${DOCUMENT_ID}`, 'Takarannya belum pasti');
-    openOne(ownerMe, document, {}, 'do=return.2.2');
+    openOne(ownerMe, document, {}, 'do=return.2.5');
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByLabelText('Alasan')).toHaveValue('Takarannya belum pasti');
     await user.type(within(dialog).getByLabelText('Alasan'), ' juga');
@@ -338,14 +338,14 @@ describe('a document', () => {
   });
 
   it('names the approved version an approval would cancel', async () => {
-    openOne(ownerMe, withComing(waitingFixture({ number: 3, effective_from: '2026-12-31' })), {}, 'do=approve.3.2');
+    openOne(ownerMe, withComing(waitingFixture({ number: 3, revision: 8, effective_from: '2026-12-31' })), {}, 'do=approve.3.8');
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Versi 3 langsung berlaku dan menggantikan versi 1.');
     expect(dialog).toHaveTextContent('Versi 2, yang sudah disetujui untuk 5 Jan 2027, tidak akan pernah berlaku.');
   });
 
   it('names the version that is really replaced when the draft counts later still', async () => {
-    openOne(ownerMe, withComing(waitingFixture({ number: 3, effective_from: '2027-01-06' })), {}, 'do=approve.3.2');
+    openOne(ownerMe, withComing(waitingFixture({ number: 3, revision: 8, effective_from: '2027-01-06' })), {}, 'do=approve.3.8');
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Versi 3 berlaku mulai 6 Jan 2027 dan menggantikan versi 2.');
     expect(dialog).not.toHaveTextContent('tidak akan pernah berlaku');
@@ -447,7 +447,7 @@ describe('writing', () => {
     await user.click(screen.getByRole('button', { name: 'Simpan draf' }));
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith(`/knowledge/${DOCUMENT_ID}?saved=1`));
     const [body] = sent(api, `${ONE}/draft`, 'PUT');
-    expect(body).toEqual({ revision: null, title: 'Cara membuat espresso', body: `${BODY} Selesai.`, source: null, effective_from: '2026-12-31' });
+    expect(body).toEqual({ revision: 3, title: 'Cara membuat espresso', body: `${BODY} Selesai.`, source: null, effective_from: '2026-12-31' });
     expect(schemaErrors('KnowledgeSave', body)).toEqual([]);
   });
 
@@ -466,7 +466,7 @@ describe('writing', () => {
     expect(screen.queryByText(dropped)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Simpan draf' }));
     await waitFor(() => expect(sent(api, `${ONE}/draft`, 'PUT')).toHaveLength(1));
-    expect(sent(api, `${ONE}/draft`, 'PUT')[0]).toMatchObject({ revision: null, body: '# Takaran\nLima takar kopi.', effective_from: '2027-01-06' });
+    expect(sent(api, `${ONE}/draft`, 'PUT')[0]).toMatchObject({ revision: 6, body: '# Takaran\nLima takar kopi.', effective_from: '2027-01-06' });
   });
 
   it('can start from the version in force instead, until something was typed', async () => {
@@ -516,13 +516,26 @@ describe('writing', () => {
     await user.type(text, ' Dari saya.');
     await user.click(screen.getByRole('button', { name: 'Simpan draf' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('baru saja diubah orang lain');
-    document = documentFixture({ open: draftFixture({ revision: 4, body: 'Dari orang lain.', written: { by: OWNER, at: '2026-12-31T04:00:00Z' } }) });
+    document = documentFixture({ open: draftFixture({ revision: 7, body: 'Dari orang lain.', written: { by: OWNER, at: '2026-12-31T04:00:00Z' } }) });
     refused = false;
     await user.click(screen.getByRole('button', { name: 'Muat yang terbaru' }));
     expect(await screen.findByText('Dari orang lain.')).toBeVisible();
     expect(screen.getByLabelText('Isi')).toHaveValue('# Takaran\nEmpat takar kopi. Dari saya.');
     await user.click(screen.getByRole('button', { name: 'Simpan draf' }));
-    await waitFor(() => expect(sent(api, `${ONE}/draft`, 'PUT').map((body) => body.revision)).toEqual([1, 4]));
+    await waitFor(() => expect(sent(api, `${ONE}/draft`, 'PUT').map((body) => body.revision)).toEqual([4, 7]));
+  });
+
+  it('counts on from a draft that somebody put away', async () => {
+    const user = userEvent.setup();
+    let document = documentFixture({ open: draftFixture() });
+    const api = editOne(writerMe, document, { [`GET ${ONE}`]: () => jsonResponse(document), [`PUT ${ONE}/draft`]: () => refusal(409, 'VERSION_CONFLICT') });
+    await user.type(await screen.findByLabelText('Isi'), ' Dari saya.');
+    await user.click(screen.getByRole('button', { name: 'Simpan draf' }));
+    document = documentFixture({ versions: [versionFixture({ id: DRAFT_ID, number: 2, standing: 'DISCARDED', revision: 5 }), versionFixture()] });
+    await user.click(await screen.findByRole('button', { name: 'Muat yang terbaru' }));
+    await screen.findByText(/Tulisan Anda tetap ada di atas/);
+    await user.click(screen.getByRole('button', { name: 'Simpan draf' }));
+    await waitFor(() => expect(sent(api, `${ONE}/draft`, 'PUT').map((body) => body.revision)).toEqual([4, 5]));
   });
 
   it('does not change what waits for a decision', async () => {

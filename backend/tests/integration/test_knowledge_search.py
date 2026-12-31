@@ -76,7 +76,9 @@ async def test_what_has_more_of_the_words_comes_first_with_the_part_that_has_the
     assert [row["title"] for row in await found(reader, "resep")] == ["Resep es kopi"]
     assert [row["heading"] for row in await found(reader, "takar")] == ["Takaran"]
     assert [row["title"] for row in await found(reader, "penyimpanan kulk")] == ["Menyimpan bahan"]
-    assert await found(reader, "yang di untuk") == []
+    # Small words are left out beside others; alone they are what was asked for ("tentang kami").
+    assert [row["title"] for row in await found(reader, "di")] == ["Menyimpan bahan"]
+    assert await found(reader, "yang untuk") == []
     assert await found(reader, "' | & !( :* <->") == []
     assert await found(reader, "pajak") == []
 
