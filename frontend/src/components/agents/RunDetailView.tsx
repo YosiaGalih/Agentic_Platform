@@ -30,6 +30,7 @@ import { isUuid, visibleText } from '@/lib/safeText';
 import type { AgentRun, AgentRunDetail, RunEvent, RunStep } from '@/lib/types';
 
 import { ApprovalCard } from '../approvals/ApprovalCard';
+import { DraftedPosts } from './DraftedPosts';
 import { DraftFeedback } from './DraftFeedback';
 import {
   buttonClass,
@@ -127,6 +128,12 @@ function RunFacts({ run }: { run: AgentRun }) {
   );
 }
 
+/** Only these two tools write on the content calendar; what a tool returned is data, so the ids are checked as such. */
+function postsOf(step: RunStep): unknown[] {
+  if (step.tool_name === 'draft_social_post') return [step.output?.post_id];
+  return step.tool_name === 'draft_content_ideas' && Array.isArray(step.output?.post_ids) ? step.output.post_ids : [];
+}
+
 // step_index comes from the API numbered from 1 (database CHECK 1..50): shown as is.
 function StepRow({ runId, step }: { runId: string; step: RunStep }) {
   return (
@@ -165,6 +172,7 @@ function StepRow({ runId, step }: { runId: string; step: RunStep }) {
           </div>
         </details>
       ) : null}
+      <DraftedPosts postIds={postsOf(step)} />
       <DraftFeedback runId={runId} stepId={step.id} feedback={step.feedback} canRate={step.can_rate} />
     </li>
   );

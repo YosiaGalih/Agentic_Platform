@@ -172,6 +172,9 @@ Hanya dengan persetujuan Owner. Angka di bawah dihitung dengan `pricing.py` untu
   masih di bawah budget run. Reservasi diganti biaya aktual saat settle;
 - run ide mingguan otomatis (Phase 6): ±US$0,50. Run stock, klien, dan Kopi dengan isian terbesar yang sah: ±US$0,79,
   ±US$0,81, dan ±US$0,98 (dihitung ulang untuk `orchestrator.v6`, 2026-12-25);
+- run marketing (Phase 8, `orchestrator.v7`, 2026-12-31): ±US$0,73 dengan bahan terbesar. **Owner di unit Kopi melihat bahan
+  marketing dan katalog Kopi sekaligus:** dengan keduanya penuh, uraian sampai 3.000 huruf memberi ±US$0,99; yang lebih panjang
+  ditolak `BUDGET_EXCEEDED` sebelum ada biaya. Pendekkan uraiannya, atau Owner menaikkan `AGENT_RUN_BUDGET_USD`;
 - run pada task berproyek video (Orchestrator v2, Phase 2): ±US$0,56 dengan brief pendek dan 2 aset,
   ±US$0,64 dengan 50 aset, ±US$0,91 bila semua teks proyek dan task maksimum (ASCII), ±US$1,72 bila
   maksimum dengan karakter 4-byte. Dihitung oleh `tests/unit/test_agent_prompts_pricing.py`; akibatnya di §5;

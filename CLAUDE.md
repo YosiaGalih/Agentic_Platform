@@ -208,14 +208,14 @@ For each task:
   `security/THREAT_MODEL_PHASE5.md`.
 
 ## Phase 6 additions to the repository map (the rules above are unchanged)
-- Evaluations: `backend/app/domains/agents/evals/` - `cases/` (11 suites, 80 cases, 110 calls), `graders.py` (pure
+- Evaluations: `backend/app/domains/agents/evals/` - `cases/` (13 suites, 94 cases, 124 calls), `graders.py` (pure
   checks; no model grades a model), `fingerprint.py`, `execution.py`, `runner.py` (one case at a time in the agent
   worker, never a tool), `scoring.py`, `service.py`. A pass holds for one exact provider, model, effort, prompt, tool
   schema and case set, and the newest finished evaluation decides. Real models need `AGENT_EVAL_DAILY_BUDGET_USD`
   (default 0, same value in api and worker) and the product owner's separate word on cost (ADR-023).
 - Ratings of drafts: `agents/ratings.py` + `agents/feedback.py`. An action that already says "used" or "not used"
   records it in its own transaction through `record_action`.
-- Owner page: `backend/app/domains/insights/` - `catalog.py` + `rules.py` (15 rules in code), `facts/`, `overview.py`
+- Owner page: `backend/app/domains/insights/` - `catalog.py` + `rules.py` (17 rules in code), `facts/`, `overview.py`
   (figures only from the units' report functions, never a total over the units), `service.py`; the text of the daily Kopi
   summary is written by code in `kopi/daily_text.py`.
 - Automations: `backend/app/domains/automations/` - `registry.py` (the only list; LOW tools, drafts and in-app notices),
@@ -225,7 +225,7 @@ For each task:
 - A run of an automation is narrowed by `agents/narrowing.py` (its tools, at most three proposals) in planner and
   executor; `create_run` in `agents/run_creation.py` is the one way to make a run.
 - Commands: `make scheduler-logs`, `make loadtest` / `make loadtest-down` (own throwaway database, never in CI,
-  ADR-025). `orchestrator.v6` is the current prompt.
+  ADR-025). `orchestrator.v7` is the current prompt.
 - Operations (evaluations, switching on and off, suspensions, thresholds): `docs/runbooks/AUTOMATION_OPERATIONS.md`.
 - Read first for Phase 6 decisions: `docs/phase-6/DESIGN.md` (section 21 as built), `adr/ADR-023`...`ADR-025`,
   ADR-011 addendum, `security/THREAT_MODEL_PHASE6.md`.
@@ -248,10 +248,10 @@ For each task:
   stock item. Screens `frontend/src/components/stock/video/`, API `api/v1/stock_videos.py`.
 - Publication by hand (migration `0011_publications`, ADR-028): `backend/app/domains/publishing/` - `gate.py` (what may be
   published), `text.py`, `platforms.py` (hosts of post addresses), `status.py` (moves, `payload_hash`), `publications.py`; caption
-  drafts `video/captions.py`; API `api/v1/publications.py`; screens `frontend/src/components/publications/`. Only Stock Video until
-  another unit has an approved design. Nothing asked for can change, another person approves with step-up
+  drafts `video/captions.py`; API `api/v1/publications.py`; screens `frontend/src/components/publications/`. For Stock Video, and
+  since Phase 8 for the coffee shop, which publishes only from a post. Nothing asked for can change, another person approves with step-up
   (`social.publications.approve`), the application uploads nothing and never opens a post address. No agent tool asks for a
-  publication; `publish_social_post` only simulates and is refused in Stock tasks.
+  publication (the simulated `publish_social_post` is gone since Phase 8).
 - The model writes data, never code: a new ability is a new field in `model.py` with its limit in `rules.py`, its drawing, its
   place in `docs/phase-7/SCENE_FORMAT.md` and in the prompt, and tests at the limit. Never pass a script, a scene field or an
   answer into a command line, and never draw outside the sandbox.
@@ -267,3 +267,22 @@ For each task:
 - Operations (commands, failure codes, cost, logs): `docs/runbooks/VIDEO_OPERATIONS.md`.
 - Read first for Phase 7 decisions: `docs/phase-7/DESIGN.md` (section 21 as built), `docs/phase-7/SCENE_FORMAT.md`,
   `adr/ADR-026`...`ADR-028`, ADR-011 addendum, `security/THREAT_MODEL_PHASE7.md`.
+
+## Phase 8 additions to the repository map (the rules above are unchanged)
+- Marketing of KOPI BUKA TUTUP: `backend/app/domains/marketing/` - `posts.py` + `fields.py` + `calendar.py` + `readings.py` (plans; the
+  state of a post is read from its publication, never copied), `campaigns.py`, `costs.py` (table `expenses`, which Phase 9 uses for every unit),
+  `metrics.py`, `voice.py` (brand voice, append-only versions), `drafts.py` + `drafted.py` + `ai_text.py` (the agent's drafts),
+  `cards.py` (office page). API `api/v1/marketing_*.py`, screens `frontend/src/components/marketing/`. Migrations `0012_marketing_posts`,
+  `0013_marketing_campaigns`, `0014_marketing_ai`.
+- `publishing/` serves both units: `post_requests.py` (a post becomes one publication), `prices.py` (`{{harga:CODE}}`, filled from the
+  price list when approval is asked for), `claims.py` (words to prove; named, never refused), `units.py` (which unit, which permission).
+- Photos go out as a copy drawn again in the sandbox (`COPY_PHOTO`, `media/photo_copy.py`, `media_sandbox/photo.py`): never hand out
+  the original for upload, and never strip metadata in place.
+- What was not recorded is `null` and written "belum dicatat", never zero. Costs are added and taken back, never changed.
+- Agent: `draft_social_post` and `draft_content_ideas` (LOW, `orchestrator.v7`), only for tasks of the coffee shop and a requester with
+  `marketing.edit`. Names only in the snapshot, no figure in a draft, prices as codes. `created_by_run_id` is written by the database
+  role of the agent worker only. The lists shown are short because an Owner's run also carries the Kopi catalog and must fit the run
+  budget (`tests/unit/test_agent_prompts_pricing.py`).
+- No HIGH tool is left in the registry; the approval path stays and is tested with `tests/support/agents.py: high_risk_tool`.
+- Operations: `docs/runbooks/MARKETING_OPERATIONS.md`. Read first for Phase 8 decisions: `docs/phase-8/DESIGN.md`,
+  `docs/phase-8/BUILD_RULINGS.md`, `adr/ADR-029`, `security/THREAT_MODEL_PHASE8.md`.

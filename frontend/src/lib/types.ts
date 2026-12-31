@@ -1069,9 +1069,16 @@ export interface PublicationTransition {
   at: string;
 }
 
+/** Words to read twice before it goes online; nothing is refused for them. */
+export interface Claim {
+  kind: 'HEALTH' | 'SUPERLATIVE' | 'CERTIFIED' | 'OFFER' | string;
+  words: string[];
+}
+
 export interface PublicationDetail extends Publication {
   /** This file already went to this account. */
   published_before: boolean;
+  claims: Claim[];
   transitions: PublicationTransition[];
 }
 
@@ -1169,11 +1176,31 @@ export interface Post {
   metrics: Reading[];
   /** Every time it was sent, the newest first. */
   publications: PostPublication[];
+  /** An agent drafted it, for the person who asked for the run. */
+  written_by_ai: boolean;
+  agent_run_id: string | null;
+  claims: Claim[];
   created_by: UserRef;
   updated_by: UserRef;
   created_at: string;
   updated_at: string;
   version: number;
+}
+
+/** How the coffee shop speaks (docs/phase-8/DESIGN.md section 6); an old version never changes. */
+export interface BrandVoiceVersion {
+  id: string;
+  version: number;
+  text: string;
+  written_by: UserRef;
+  written_at: string;
+}
+
+export interface BrandVoice {
+  current: BrandVoiceVersion | null;
+  /** The newest first. */
+  history: BrandVoiceVersion[];
+  truncated: boolean;
 }
 
 /** As the platform showed them; null is unknown, not zero. */
@@ -3179,6 +3206,8 @@ export interface TaskDraft {
   tool_name: string;
   title: string | null;
   draft_id: string | null;
+  /** The posts or ideas it wrote on the content calendar. */
+  post_ids: string[];
   finished_at: string;
   feedback: DraftRating | null;
   can_rate: boolean;

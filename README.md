@@ -17,16 +17,16 @@ per `business_unit_id`. Blueprint lengkapnya ada di `docs/END_TO_END_DESIGN.md`,
 | 5 KOPI BUKA TUTUP | resep dan HPP, stok, kasir, kas, tutup hari, laporan | `docs/phase-5/VALIDATION_REPORT.md` |
 | 6 Optimasi dan otonomi terkendali | evaluasi agent, Ringkasan & Rekomendasi Owner, tiga otomatisasi, uji beban | `docs/phase-6/VALIDATION_REPORT.md` |
 | 7 Video Otomatis (berjalan) | naskah menjadi video (simulator atau Claude), diperbaiki dengan satu kalimat, dijadikan final, diunduh, dan dipublikasikan dengan tangan. Mutu dengan model asli masih diuji | `docs/phase-7/VALIDATION_REPORT_M1.md`, `docs/phase-7/VALIDATION_REPORT_M2_M3.md` |
-| 8 Marketing, 9 Keuangan lintas unit dan Knowledge Base | baru desain, menunggu persetujuan | `docs/phase-8/DESIGN.md`, `docs/phase-9/DESIGN.md` |
+| 8 Marketing Kopi: kalender, kiriman foto dan video, kampanye, gaya bahasa, draf AI | selesai | `docs/phase-8/VALIDATION_REPORT.md` |
+| 9 Keuangan lintas unit dan Knowledge Base | desain disetujui, sedang dibangun | `docs/phase-9/DESIGN.md` |
 
 **Belum bisa dipakai sehari-hari.** Aplikasi baru berjalan di komputer lokal dengan identitas demo. Yang masih harus
 dipilih dan disiapkan: hosting, penyedia login dengan MFA, database terkelola dengan backup, dan alarm
 (`docs/END_TO_END_DESIGN.md` bagian 14).
 
 **Tidak ada yang keluar dari aplikasi dengan sendirinya.** Belum ada koneksi ke marketplace, bank, QRIS, WhatsApp, email,
-atau media sosial; orang mengunggah, mengirim, dan mencatat dengan tangan. `send_client_message` dan
-`publish_social_post` hanya simulasi. Publikasi video ke TikTok atau Facebook dicatat dan disetujui di sini, tetapi orang yang
-mengunggahnya.
+atau media sosial; orang mengunggah, mengirim, dan mencatat dengan tangan. `send_client_message` hanya
+simulasi. Publikasi ke TikTok, Facebook, atau Instagram dicatat dan disetujui di sini, tetapi orang yang mengunggahnya.
 
 **Perilaku AI asli baru diuji sedikit** (dua percobaan di Phase 1). Evaluasi Phase 6 siap dijalankan, tetapi berbayar dan
 menunggu izin pemilik. Mutu video dari model asli sedang diuji (satu dari empat naskah jadi dan dinilai layak); tanpa kunci AI videonya simulasi dan bertanda

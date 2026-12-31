@@ -276,6 +276,7 @@ export const NAV_MODULES: readonly NavModule[] = [
       // Finance records what campaigns cost and has no calendar.
       { key: 'campaigns', label: 'Kampanye', href: '/marketing/campaigns', requires: { kopiUnitAnyOf: [PERMISSIONS.marketingRead, PERMISSIONS.marketingCostsRead] } },
       { key: 'publications', label: 'Publikasi', href: '/publications', requires: { publishingUnit: true } },
+      { key: 'brand-voice', label: 'Gaya bahasa', href: '/marketing/brand-voice', requires: { kopiUnitAnyOf: [PERMISSIONS.marketingRead] } },
     ],
   },
   // docs/phase-5/IMPLEMENTATION_PLAN.md decision 15: orders, finance and reports are shortcuts to the Kopi pages

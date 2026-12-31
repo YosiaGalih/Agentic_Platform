@@ -324,7 +324,7 @@ describe('Drafts for the client', () => {
 
   it('is rated next to the draft itself, by someone who may work with agents there', async () => {
     const STEP_ID = '88888888-8888-4888-8888-888888888888';
-    const ratable = { run_id: RUN_ID, step_id: STEP_ID, tool_name: 'draft_client_message', title: null, draft_id: DRAFT_ID, finished_at: '2026-01-02T00:00:00Z', feedback: null, can_rate: true };
+    const ratable = { run_id: RUN_ID, step_id: STEP_ID, tool_name: 'draft_client_message', title: null, draft_id: DRAFT_ID, post_ids: [], finished_at: '2026-01-02T00:00:00Z', feedback: null, can_rate: true };
     const { calls } = renderTask([...EDITOR, 'agent_runs.read', 'agent_runs.create'], {
       [`GET ${LINK_PATH}`]: () => jsonResponse(LINKED_PROJECT),
       'GET /api/v1/client-drafts': () => jsonResponse({ items: [messageDraft()] }),

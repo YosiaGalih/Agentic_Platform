@@ -10,6 +10,7 @@ import { visibleText } from '@/lib/safeText';
 import type { TaskDraft } from '@/lib/types';
 
 import { ErrorBanner, Panel } from '../ui';
+import { DraftedPosts } from './DraftedPosts';
 import { DraftFeedback } from './DraftFeedback';
 
 /** What agent runs drafted for a task and whether it was used; `taskId = null` for readers who may not see runs. */
@@ -61,6 +62,7 @@ export function TaskDrafts({ drafts }: { drafts: TaskDraftsResource }) {
                   </Link>
                 </p>
               </div>
+              <DraftedPosts postIds={draft.post_ids} />
               <DraftFeedback runId={draft.run_id} stepId={draft.step_id} feedback={draft.feedback} canRate={draft.can_rate} />
             </li>
           ))}

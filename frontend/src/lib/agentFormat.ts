@@ -259,7 +259,9 @@ const TOOL_LABELS: Record<string, string> = {
   request_hpp_preview: 'Pratinjau HPP',
   draft_kopi_daily_summary: 'Draf ringkasan harian Kopi',
   send_client_message: 'Kirim pesan ke klien',
-  publish_social_post: 'Publikasikan posting sosial',
+  draft_social_post: 'Draf kiriman media sosial',
+  draft_content_ideas: 'Draf ide konten',
+  publish_social_post: 'Publikasikan posting sosial (sudah dicabut)', // runs from before Phase 8
 };
 export const toolLabel = (name: string) => TOOL_LABELS[name] ?? name;
 

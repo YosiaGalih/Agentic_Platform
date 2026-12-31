@@ -175,6 +175,10 @@ const CAMPAIGN_ERRORS: Record<string, string> = {
   NOT_FOUND: 'Kampanye ini tidak ditemukan, atau bukan milik unit Anda.',
 };
 
+const VOICE_ERRORS: Record<string, string> = {
+  VERSION_CONFLICT: 'Gaya bahasa ini baru saja diubah orang lain. Muat yang terbaru dulu.',
+};
+
 function describe(words: Record<string, string>, error: unknown): string {
   if (error instanceof ApiError && Object.hasOwn(words, error.code)) {
     const base = words[error.code] as string;
@@ -185,6 +189,7 @@ function describe(words: Record<string, string>, error: unknown): string {
 
 export const describePostError = (error: unknown) => describe(ERRORS, error);
 export const describeCampaignError = (error: unknown) => describe(CAMPAIGN_ERRORS, error);
+export const describeVoiceError = (error: unknown) => describe(VOICE_ERRORS, error);
 
 const PRICE_PROBLEMS: Record<string, string> = {
   PRICE_UNKNOWN: 'Ada kode produk yang tidak ada di daftar harga, atau belum punya harga.',

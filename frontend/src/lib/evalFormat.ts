@@ -15,6 +15,8 @@ const SUITE_INFO: Record<string, { label: string; tool: string | null }> = {
   client_message: { label: 'Pesan untuk klien', tool: 'draft_client_message' },
   hpp_preview: { label: 'Pratinjau HPP', tool: 'request_hpp_preview' },
   kopi_summary: { label: 'Ringkasan harian Kopi', tool: 'draft_kopi_daily_summary' },
+  social_post: { label: 'Kiriman media sosial', tool: 'draft_social_post' },
+  content_ideas: { label: 'Ide konten', tool: 'draft_content_ideas' },
   content_brief: { label: 'Content brief', tool: 'draft_content_brief' },
   creative_brief: { label: 'Brief kreatif', tool: 'draft_creative_brief' },
   storyboard: { label: 'Storyboard', tool: 'draft_storyboard' },

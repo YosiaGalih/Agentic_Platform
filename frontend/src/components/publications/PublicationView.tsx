@@ -16,6 +16,7 @@ import type { PublicationDetail, SignedUrl } from '@/lib/types';
 
 import { VideoPlayer } from '../studio/VideoPlayer';
 import { ErrorBanner, LoadingState, PageHeader, Panel, SuccessBanner, UntrustedText } from '../ui';
+import { Claims } from './Claims';
 import { DecidePanel } from './DecidePanel';
 import { PhotoViewer } from './PhotoViewer';
 import { CorrectAddress, PostAddress, RemovedForm } from './PublishedPost';
@@ -117,6 +118,7 @@ function Content({ publication, mayPlay }: { publication: PublicationDetail; may
               </p>
             ) : null}
           </div>
+          <Claims claims={publication.claims} />
           {publication.published_before ? (
             <p className="text-sm text-amber-200">
               {photos ? 'Salah satu fotonya' : 'Video ini'} sudah pernah diunggah ke akun yang sama, atau sedang menunggu diunggah ke sana.

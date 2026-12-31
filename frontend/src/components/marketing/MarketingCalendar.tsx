@@ -12,6 +12,7 @@ import { useMe } from '@/lib/session';
 import { POST_LISTS, type PostCalendar, type PostListName, type PostRow as Row } from '@/lib/types';
 
 import { buttonClass, EmptyState, ErrorBanner, Forbidden, inputClass, LoadingState, PageHeader, Panel } from '../ui';
+import { AskAi, canAskAi } from './AskAi';
 import { PostRow } from './PostRow';
 import { PublishingUnitSelect, usePublishingUnit } from './PublishingUnit';
 import { WeekCalendar } from './WeekCalendar';
@@ -50,6 +51,7 @@ export function MarketingCalendar({ view: first, unit }: { view?: PostListName; 
   const me = useMe();
   const { units, unitId, setUnitId } = usePublishingUnit(unit);
   const [view, setView] = useState<'WEEK' | PostListName>(first ?? 'WEEK');
+  const [asking, setAsking] = useState(false);
   const [monday, setMonday] = useState(() => mondayOf(jakartaToday()));
   const query = useMemo(() => ({ business_unit_id: unitId ?? undefined, from: monday, to: shiftDate(monday, 6) }), [unitId, monday]);
   const calendar = useApiResource<PostCalendar>(units.length > 0 ? '/api/v1/marketing/calendar' : null, query, { keepPreviousData: true });
@@ -63,6 +65,7 @@ export function MarketingCalendar({ view: first, unit }: { view?: PostListName; 
     );
   }
   const writable = publishingUnitsWith(me, 'edit').filter((unit) => unitId === null || unit.id === unitId);
+  const askUnit = writable.find((unit) => canAskAi(me, unit.id)); // only the coffee shop has `marketing.edit`
   const newPostHref = (day?: string) => {
     const search = new URLSearchParams();
     if (unitId !== null) search.set('unit', unitId);
@@ -79,6 +82,11 @@ export function MarketingCalendar({ view: first, unit }: { view?: PostListName; 
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <PublishingUnitSelect units={units} unitId={unitId} onChange={setUnitId} />
+            {askUnit && !asking ? (
+              <button type="button" className={buttonClass.secondary} onClick={() => setAsking(true)}>
+                Minta AI
+              </button>
+            ) : null}
             {writable.length > 0 ? (
               <Link href={newPostHref()} className={buttonClass.primary}>
                 Kiriman baru
@@ -87,6 +95,7 @@ export function MarketingCalendar({ view: first, unit }: { view?: PostListName; 
           </div>
         }
       />
+      {askUnit && asking ? <AskAi unitId={askUnit.id} onCancel={() => setAsking(false)} /> : null}
       <Panel
         title={view === 'WEEK' ? 'Rencana' : POST_LIST_LABELS[view]}
         titleId="marketing-calendar-heading"

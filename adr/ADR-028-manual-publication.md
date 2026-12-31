@@ -1,6 +1,6 @@
 # ADR-028 - Publikasi ke media sosial: persetujuan yang mengikat isi, unggah dengan tangan
 
-- Status: Accepted (Phase 7, M3)
+- Status: Accepted (Phase 7, M3); keputusan 2, 5, dan 10 diperluas oleh ADR-029 (Phase 8)
 - Date: 2026-12-31
 - Terkait: `docs/phase-7/DESIGN.md` bagian 5.8, 8, 9, 11-14 dan 21.3; `docs/phase-7/IMPLEMENTATION_PLAN_M3.md`;
   `backend/app/domains/publishing/`, `backend/app/domains/video/captions.py`; migrasi `0011_publications`; ADR-010
@@ -38,6 +38,10 @@ developer, aplikasi yang sudah online, dan token rahasia (M4, belum disetujui). 
    memakainya, mengubahnya, atau tidak. Sutradara tetap tidak bisa meminta publikasi.
 10. **Tidak ada agent yang bisa meminta publikasi.** Tool lama `publish_social_post` hanya simulasi dan tidak lagi ditawarkan di
     task Stock Video, supaya persetujuannya tidak dikira persetujuan unggahan sungguhan.
+
+**Perubahan sejak Phase 8 (ADR-029):** keputusan 2 kini juga berlaku untuk unit Kopi, yang menerbitkan hanya dari sebuah kiriman di
+kalender. Selain satu video, satu permintaan bisa memuat 1-10 foto, dan yang disetujui adalah salinannya. Instagram ditambahkan.
+Hash juga mencakup urutan foto dan harga di dalam teks. Tool `publish_social_post` di keputusan 10 sudah dihapus.
 
 ## Alternatives considered
 

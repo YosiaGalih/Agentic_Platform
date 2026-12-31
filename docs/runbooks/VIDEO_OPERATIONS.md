@@ -248,7 +248,7 @@ alamatnya. Tidak ada akun yang disambungkan dan tidak ada kunci yang disimpan.
 
 1. Pengelola Stock Video membuka video final (atau video di Aset), panel **Publikasi**, mengisi akun dan teksnya, lalu
    **Minta persetujuan**.
-2. Owner atau Administrator membuka **Stock Video > Publikasi**, menonton, membaca, lalu **Setujui** atau **Tolak**. Verifikasi
+2. Owner atau Administrator membuka **Marketing & Social Media > Publikasi**, menonton, membaca, lalu **Setujui** atau **Tolak**. Verifikasi
    ulang diminta bila login terakhirnya lebih dari 15 menit. Tidak ada yang menyetujui permintaannya sendiri kecuali Owner.
 3. Pengelola mengikuti lima langkah di halaman itu: unduh, salin teks, buka halaman unggah, label AI, tempel alamat.
 4. Bila alamatnya salah tempel, tekan **Alamatnya salah…** di halaman yang sama dan tempel yang benar. Kedua alamat tetap

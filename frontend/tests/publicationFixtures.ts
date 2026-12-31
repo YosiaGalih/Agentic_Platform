@@ -54,6 +54,7 @@ export const publicationFixture = (overrides: Partial<Publication> = {}): Public
 export const publicationDetail = (overrides: Partial<PublicationDetail> = {}): PublicationDetail => ({
   ...publicationFixture(overrides),
   published_before: false,
+  claims: [],
   transitions: [{ from_status: null, to_status: 'WAITING', by: OPERATOR, note: null, post_url: null, at: '2026-12-31T06:00:00Z' }],
   ...overrides,
 });

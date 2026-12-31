@@ -133,3 +133,54 @@ No finding about money, isolation or permissions. Two were important, ten small;
     versions alone showed "belum dicatat" under "tercatat".
 44. **Amounts of campaign costs stand in the audit log**, as those of Kopi payments do (Phase 5). Who may read the log there sees them
     without `marketing.costs.read`. — If wrong: drop `amount` from the two events in `costs.py`.
+
+## Milestone 3 — brand voice and AI
+
+### What the agent writes
+
+45. **Drafts land on the calendar itself**, as a `DRAFT` or an `IDEA`, not in a table of their own: a person goes on with them where every
+    other post is. The picture is a sentence in the note ("Saran gambar: …"), because the AI picks no file. No planned time, account or
+    file, so nothing can be asked for until a person has added them.
+46. **They stand under the name of the person who asked**, with the run beside it. A copy a person makes is that person's: it names no run.
+47. **The database holds the same.** The agent role may insert only columns of a draft, only for the coffee shop, only for a run of the
+    person named as its author, and it reads no post. The API role cannot say that a run wrote a post. *If wrong:* one policy in `0014`.
+48. **What is refused:** a figure, a number in words or a percentage in any field; a price tag anywhere but in the text; the code of a product
+    that is not sold or was not shown; a campaign that was not shown; invisible characters. A product's own name keeps its figure ("Kopi
+    Botol 1L"). *If wrong:* a good draft is refused and somebody asks again; the money for that call is spent.
+49. **What was put away between planning and writing is left out**, and the text stays. A price of a product that is gone shows as a problem
+    on the page of the post, as for a text a person wrote.
+50. **Claims are named, never refused, whoever wrote them**: health, superlatives, certificates, something given away. They are found when
+    the post is read, so an older post shows them too, and the approver sees them.
+51. **Used or not used** is recorded by what people do anyway: a drafted post sent for approval was used, one put away was not. Of a set of ideas
+    one taken up is enough; only when all are put away was the set of no use.
+
+### What the agent sees
+
+52. **Promos have no name and products no description in this application**, so the model sees product names and the channels with a promo
+    today. DESIGN section 6 promised descriptions and promo names; both would be new fields of the catalog. *If wrong:* the drafts say less
+    about taste; a person adds it to the request or to the brand voice.
+53. **Campaigns that run or start within 14 days**, by a short name (K1, K2, K3) instead of their id.
+54. **The lists are short: 30 products, 5 channels, 3 campaigns, names of 60 and goals of 200 characters.** An Owner's run in the coffee shop
+    carries the Kopi catalog as well, and the most a run can cost must stay under US$1 (ADR-011). A product already in that catalog is sent
+    as its code only. With every list full there is room for a request of 3,000 characters; longer ones are refused before they cost
+    anything. *If wrong:* the Owner raises `AGENT_RUN_BUDGET_USD`.
+55. **Automated runs are not offered the two tools.** The only automation that plans is for Stock ideas, and a new one needs its own approval
+    (ADR-024).
+
+### Removing the simulated publishing
+
+56. **`publish_social_post` and `social_posts.publish` are gone** (DESIGN sections 6 and 7). A run that is asked to publish is refused
+    (`tool_not_allowed`). An approval that still waits from before cannot be decided any more and expires; one that was approved and
+    not yet carried out fails closed.
+57. **No tool of HIGH risk is left.** The approval path for them stays, because the next one will need it, and is tested with a tool that exists
+    only in the tests.
+58. **Every pass of an evaluation from before is void**, because the prompt, the tools and the graders changed. No evaluation with a real
+    model has ever run, so nothing is lost.
+
+### Screens
+
+59. **"Minta AI" makes an ordinary task and runs it at once**, so the request, its cost and its result are where every other run is. The button is
+    there only for who may plan posts, make tasks and start the agent in the coffee shop. A refused run is tried again on the same task.
+60. **On the page of a campaign only while the AI is shown that campaign** (53); otherwise the draft could not be tied to it.
+61. **The brand voice is one text with its history on one page.** Saving the same text again makes no new version. Somebody else's newer text is
+    shown beside what was typed, never merged: two voices do not add up.

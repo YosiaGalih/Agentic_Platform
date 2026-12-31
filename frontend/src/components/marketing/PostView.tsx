@@ -16,6 +16,7 @@ import { isUuid, visibleText } from '@/lib/safeText';
 import { useMe } from '@/lib/session';
 import type { Post, PostFile } from '@/lib/types';
 
+import { Claims } from '../publications/Claims';
 import { StopChips } from '../publications/StopChips';
 import { buttonClass, Chip, ErrorBanner, LoadingState, PageHeader, Panel, SuccessBanner, UntrustedText } from '../ui';
 import { CampaignField } from './CampaignField';
@@ -74,6 +75,16 @@ function Content({ post }: { post: Post }) {
   const sent = Object.hasOwn(NEXT, post.state); // then its text and prices are those of the publication
   return (
     <Panel title="Isi kiriman" titleId="post-content-heading">
+      {post.written_by_ai ? (
+        <p className="mb-4 text-sm text-violet-200" data-testid="written-by-ai">
+          AI yang menulis draf pertamanya. Baca dan betulkan sebelum dikirim.{' '}
+          {post.agent_run_id === null ? null : (
+            <Link href={`/agents/runs/${post.agent_run_id}`} className="underline underline-offset-2 hover:text-white">
+              Lihat permintaannya
+            </Link>
+          )}
+        </p>
+      ) : null}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
         <Files files={post.files} />
         <div className="min-w-0 space-y-4">
@@ -109,6 +120,7 @@ function Content({ post }: { post: Post }) {
               </p>
             ) : null}
           </div>
+          <Claims claims={post.claims} />
           {post.note ? (
             <div>
               <h3 className="mb-1 text-xs uppercase tracking-wide text-slate-500">Catatan untuk tim</h3>

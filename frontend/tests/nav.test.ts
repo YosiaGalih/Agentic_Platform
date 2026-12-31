@@ -210,7 +210,7 @@ describe('navigationFor', () => {
       return entry?.locked ? 'locked' : { href: entry?.href, children: (entry?.children ?? []).map((child) => child.href) };
     };
     const shown = { href: '/marketing', children: ['/publications'] };
-    const kopi = { href: '/marketing', children: ['/marketing/campaigns', '/publications'] };
+    const kopi = { href: '/marketing', children: ['/marketing/campaigns', '/publications', '/marketing/brand-voice'] };
     const of = (...units: Me['business_units']) => makeMe({ global_permissions: [], business_units: units });
     expect(marketing(of(unit(BU.stock, ['stock.read'])))).toEqual(shown);
     expect(marketing(of(unit(BU.kopi, ['marketing.read'])))).toEqual(kopi);

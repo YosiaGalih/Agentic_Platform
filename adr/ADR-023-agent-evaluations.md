@@ -58,3 +58,10 @@ melihat, dan angka yang terlihat meyakinkan bisa berasal dari penyedia simulasi.
 - (-) Suite dengan tujuh panggilan harus benar tujuh dari tujuh untuk mencapai 90 %; satu jawaban sial berarti evaluasi
   diulang.
 - **Belum dijalankan dengan model asli.** Itu butuh izin biaya terpisah dari pemilik (perkiraan US$5-15 [Menebak]).
+
+## Addendum (Phase 8, 2026-12-31)
+
+Dua suite baru, `social_post` dan `content_ideas`, masing-masing tujuh kasus: totalnya 13 suite, 94 kasus, 124 panggilan. Suite Kopi juga
+melihat bahan marketing, karena begitulah run sungguhan. `GRADERS_VERSION` menjadi 3 (placeholder `{{harga:KODE}}` bukan placeholder
+asing). Akibatnya semua kelulusan sebelum Phase 8 tidak berlaku lagi, sesuai keputusan tentang sidik konfigurasi. Belum ada evaluasi
+dengan model asli; biayanya menunggu izin pemilik.

@@ -8,6 +8,7 @@ import { signIn } from './support';
  * marketing operator plans a post of two photos on a phone, with a price that follows the price list; the Owner reads and
  * approves exactly that; the operator saves the cleaned photos, uploads them (outside) and records the address.
  * Milestone 2: the post joins a campaign, its numbers are typed in, Finance corrects a cost, the Owner sees the sales.
+ * Milestone 3: the operator writes down how the shop speaks and asks the AI for a draft, which waits like any other.
  */
 
 test.describe.configure({ mode: 'serial' });
@@ -240,6 +241,46 @@ test('Finance corrects the cost without seeing the posts, the Owner sees the sal
   await expect(owner.getByTestId('campaign-sales')).toContainText('pesanan');
   await expect(owner.getByTestId('campaign-numbers')).toContainText('1.250');
   await office.close();
+});
+
+test('the operator writes the brand voice and asks the AI, which only leaves drafts', async ({ page }) => {
+  test.setTimeout(150_000);
+  await page.setViewportSize({ width: 375, height: 740 });
+  await signIn(page, 'kopi@kbt.test', 'Kopi Marketing Demo');
+  await page.goto('/marketing/brand-voice');
+  const voice = page.getByLabel('Gaya bahasa', { exact: true });
+  await voice.fill(`Santai, sapa dengan “kamu”. (${RUN})`);
+  await fits(page);
+  await page.getByRole('button', { name: 'Simpan gaya bahasa' }).click();
+  await expect(page.getByText('Gaya bahasa tersimpan. Draf berikutnya memakainya.')).toBeVisible();
+  await page.reload();
+  await expect(voice).toHaveValue(`Santai, sapa dengan “kamu”. (${RUN})`);
+
+  await page.goto(campaignPath);
+  await page.getByRole('button', { name: 'Minta AI' }).click();
+  const form = page.getByTestId('ask-ai');
+  await form.getByLabel('Untuk platform').selectOption('tiktok');
+  await form.getByLabel('Tentang apa').fill('Teman lembur sore');
+  await fits(page);
+  await form.getByRole('button', { name: 'Minta sekarang' }).click();
+  await page.waitForURL(/\/agents\/runs\/[0-9a-f-]{36}$/);
+  await expect(page.getByTestId('run-status')).toHaveText('Selesai', { timeout: 60_000 });
+  await page.getByRole('link', { name: 'Buka drafnya di kalender' }).click();
+  await expect(page.getByTestId('written-by-ai')).toContainText('AI yang menulis draf pertamanya');
+  await expect(page.getByTestId('post-state')).toHaveText('Draf');
+  await fits(page);
+
+  await page.goto('/marketing');
+  await page.getByRole('button', { name: 'Minta AI' }).click();
+  await form.getByLabel(/Ide untuk seminggu/).check();
+  await form.getByLabel('Tentang apa').fill('Musim hujan di kedai');
+  await form.getByRole('button', { name: 'Minta sekarang' }).click();
+  await page.waitForURL(/\/agents\/runs\/[0-9a-f-]{36}$/);
+  await expect(page.getByTestId('run-status')).toHaveText('Selesai', { timeout: 60_000 });
+  await page.getByRole('link', { name: /Lihat \d idenya di kalender/ }).click();
+  await expect(page.getByLabel('Tampilkan', { exact: true })).toHaveValue('IDEAS');
+  await expect(page.getByTestId('post-row').first()).toBeVisible();
+  await fits(page);
 });
 
 test('the Stock Video operator does not find the coffee shop’s post', async ({ page }) => {

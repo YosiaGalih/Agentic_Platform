@@ -4,8 +4,8 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
 import { api, ApiError } from '@/lib/api';
-import { formatRupiah } from '@/lib/clientFormat';
-import { formatDateTime } from '@/lib/format';
+import { formatRupiah, jakartaToday } from '@/lib/clientFormat';
+import { formatDateTime, shiftDate } from '@/lib/format';
 import { useApiResource } from '@/lib/hooks';
 import { describeCampaignError, numbersText, periodText, spentText } from '@/lib/marketingFormat';
 import { canKopi, PERMISSIONS } from '@/lib/permissions';
@@ -14,6 +14,7 @@ import { useMe } from '@/lib/session';
 import type { Campaign } from '@/lib/types';
 
 import { buttonClass, EmptyState, ErrorBanner, LoadingState, PageHeader, Panel, SuccessBanner } from '../ui';
+import { AskAi, canAskAi } from './AskAi';
 import { CampaignCosts } from './CampaignCosts';
 import { CampaignForm } from './CampaignForm';
 import { CampaignChips } from './CampaignList';
@@ -25,6 +26,9 @@ const CampaignsLink = () => (
     Semua kampanye
   </Link>
 );
+
+/** The AI is told of the campaigns that run or start within two weeks (marketing/drafts.py), so only for those it can be asked. */
+const isShownToAi = ({ phase, starts_on: starts }: Campaign) => phase === 'RUNNING' || (phase === 'UPCOMING' && starts <= shiftDate(jakartaToday(), 14));
 
 const wasOnline = (state: string) => state === 'PUBLISHED' || state === 'REMOVED';
 
@@ -50,7 +54,7 @@ function Facts({ campaign }: { campaign: Campaign }) {
   );
 }
 
-function Posts({ campaign, writable }: { campaign: Campaign; writable: boolean }) {
+function Posts({ campaign, writable, onAsk }: { campaign: Campaign; writable: boolean; onAsk: (() => void) | null }) {
   const { posts, numbers, posts_truncated: truncated } = campaign;
   if (posts === null || numbers === null) {
     return null;
@@ -61,9 +65,16 @@ function Posts({ campaign, writable }: { campaign: Campaign; writable: boolean }
       titleId="campaign-posts-heading"
       actions={
         writable && !campaign.archived ? (
-          <Link href={`/marketing/posts/new?campaign=${campaign.id}`} className={buttonClass.secondary}>
-            Kiriman baru untuk kampanye ini
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            {onAsk === null ? null : (
+              <button type="button" className={buttonClass.secondary} onClick={onAsk}>
+                Minta AI
+              </button>
+            )}
+            <Link href={`/marketing/posts/new?campaign=${campaign.id}`} className={buttonClass.secondary}>
+              Kiriman baru untuk kampanye ini
+            </Link>
+          </div>
         ) : null
       }
     >
@@ -116,6 +127,7 @@ export function CampaignView({ campaignId }: { campaignId: string }) {
   const valid = isUuid(campaignId);
   const resource = useApiResource<Campaign>(valid ? path : null, undefined, { keepPreviousData: true });
   const [editing, setEditing] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
   const [message, setMessage] = useState<string | null>(null);
@@ -236,7 +248,8 @@ export function CampaignView({ campaignId }: { campaignId: string }) {
           </div>
         )}
       </Panel>
-      <Posts campaign={campaign} writable={mayEdit} />
+      {asking ? <AskAi unitId={unit} campaign={campaign.name} onCancel={() => setAsking(false)} /> : null}
+      <Posts campaign={campaign} writable={mayEdit} onAsk={!asking && isShownToAi(campaign) && canAskAi(me, unit) ? () => setAsking(true) : null} />
       {canKopi(me, PERMISSIONS.kopiReportsRead, unit) ? <Sales campaign={campaign} /> : null}
       {canKopi(me, PERMISSIONS.marketingCostsRead, unit) ? (
         <CampaignCosts campaignId={campaign.id} writable={canKopi(me, PERMISSIONS.marketingCostsRecord, unit)} onChanged={resource.reload} />
