@@ -337,6 +337,12 @@ export const NAV_MODULES: readonly NavModule[] = [
         href: '/settings/users',
         requires: { global: PERMISSIONS.usersRead },
       },
+      {
+        key: 'integrations',
+        label: 'Integrasi',
+        href: '/settings/integrations',
+        requires: { global: PERMISSIONS.agentUsageRead },
+      },
       { key: 'audit', label: 'Audit Log', href: '/audit', requires: { global: PERMISSIONS.auditRead } },
       {
         key: 'stock-platforms',

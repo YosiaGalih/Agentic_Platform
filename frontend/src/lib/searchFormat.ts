@@ -22,6 +22,8 @@ const KINDS: Record<FoundKind, { label: string; path: string; away?: string }> =
   DOCUMENT: { label: 'Dokumen', path: '/knowledge' },
 };
 
+export const FOUND_KINDS = Object.keys(KINDS) as FoundKind[];
+
 /** What is asked, or nothing when it is too short to say anything. */
 export function askedFor(typed: string | null): string {
   const asked = (typed ?? '').trim().replace(/\s+/g, ' ');

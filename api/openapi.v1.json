@@ -7972,6 +7972,82 @@
         "title": "HealthOut",
         "type": "object"
       },
+      "IntegrationKey": {
+        "enum": [
+          "CLAUDE",
+          "LOGIN",
+          "FACEBOOK",
+          "INSTAGRAM",
+          "TIKTOK",
+          "ADOBE_STOCK",
+          "SHUTTERSTOCK",
+          "SALES_CHANNELS",
+          "PAYMENTS",
+          "MESSAGES"
+        ],
+        "title": "IntegrationKey",
+        "type": "string"
+      },
+      "IntegrationList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/IntegrationOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "IntegrationList",
+        "type": "object"
+      },
+      "IntegrationOut": {
+        "properties": {
+          "key": {
+            "$ref": "#/components/schemas/IntegrationKey"
+          },
+          "last_answer_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the connected AI last answered a call.",
+            "title": "Last Answer At"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model that answers, when the AI is connected.",
+            "title": "Model Id"
+          },
+          "state": {
+            "$ref": "#/components/schemas/State",
+            "description": "MANUAL: people do it and record it; nothing leaves the application."
+          }
+        },
+        "required": [
+          "key",
+          "state",
+          "model_id",
+          "last_answer_at"
+        ],
+        "title": "IntegrationOut",
+        "type": "object"
+      },
       "InvoiceCreate": {
         "additionalProperties": false,
         "properties": {
@@ -25560,6 +25636,16 @@
         "title": "Standing",
         "type": "string"
       },
+      "State": {
+        "enum": [
+          "CONNECTED",
+          "SIMULATED",
+          "MANUAL",
+          "UNKNOWN"
+        ],
+        "title": "State",
+        "type": "string"
+      },
       "StatementOut": {
         "properties": {
           "company": {
@@ -42378,6 +42464,27 @@
         "summary": "Set Rule",
         "tags": [
           "insights"
+        ]
+      }
+    },
+    "/api/v1/integrations": {
+      "get": {
+        "operationId": "list_integrations_api_v1_integrations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Integrations",
+        "tags": [
+          "integrations"
         ]
       }
     },

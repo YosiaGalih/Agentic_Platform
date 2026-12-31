@@ -350,13 +350,22 @@ class Settings(BaseAppSettings):
         if self.storage_endpoint_url is not None or self.storage_credentials is not None:
             problems.extend(self.storage_problems())
 
-        issuer_host = (urlsplit(self.oidc_issuer).hostname or "").lower()
-        if _is_dev_host(issuer_host) and not self.app_env.allows_dev_tooling:
+        issuer_host = self._issuer_host
+        if self.uses_dev_login and not self.app_env.allows_dev_tooling:
             problems.append("OIDC_ISSUER points to a local/dev identity provider outside local/test")
 
         if self.app_env.is_hardened:
             problems.extend(self._hardened_problems(base.scheme, issuer_host))
         return problems
+
+    @property
+    def _issuer_host(self) -> str:
+        return (urlsplit(self.oidc_issuer).hostname or "").lower()
+
+    @property
+    def uses_dev_login(self) -> bool:
+        """Whether people sign in through the local provider, which asks for no password."""
+        return _is_dev_host(self._issuer_host)
 
     def _hardened_problems(self, base_scheme: str, issuer_host: str) -> list[str]:
         problems: list[str] = []

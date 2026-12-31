@@ -194,3 +194,8 @@ export function schemaErrors(name: string, value: unknown): string[] {
   check(schema, value, name, errors);
   return errors;
 }
+
+/** The values of an enum of the document, so a list of words can be held against it. */
+export function schemaEnum(name: string): unknown[] {
+  return (document.components.schemas[name]?.enum as unknown[] | undefined) ?? [];
+}

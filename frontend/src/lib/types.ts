@@ -3773,3 +3773,13 @@ export interface SearchAnswer {
   searched: FoundKind[];
   groups: { kind: FoundKind; items: FoundRow[]; more: boolean }[];
 }
+
+// ---------------------------------------------------------------------- services of others (Phase 9, section 7)
+export type IntegrationKey = 'CLAUDE' | 'LOGIN' | 'FACEBOOK' | 'INSTAGRAM' | 'TIKTOK' | 'ADOBE_STOCK' | 'SHUTTERSTOCK' | 'SALES_CHANNELS' | 'PAYMENTS' | 'MESSAGES';
+
+export interface Integration {
+  key: IntegrationKey;
+  state: 'CONNECTED' | 'SIMULATED' | 'MANUAL' | 'UNKNOWN';
+  model_id: string | null;
+  last_answer_at: string | null;
+}

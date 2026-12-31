@@ -4,10 +4,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { SearchBox } from '@/components/search/SearchBox';
 import { SearchPage } from '@/components/search/SearchPage';
+import { FOUND_KINDS } from '@/lib/searchFormat';
 import type { FoundKind, SearchAnswer } from '@/lib/types';
 
 import { BU, jsonResponse, makeMe, stubApi, unit } from './fixtures';
-import { schemaErrors } from './openapiSchema';
+import { schemaEnum, schemaErrors } from './openapiSchema';
 
 const nav = vi.hoisted(() => ({ push: vi.fn(), search: '', path: '/search' }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: nav.push }), usePathname: () => nav.path, useSearchParams: () => new URLSearchParams(nav.search) }));
@@ -61,6 +62,7 @@ it('shows what was found per kind, and each opens its own page', async () => {
     ],
   );
   expect(schemaErrors('SearchOut', body)).toEqual([]);
+  expect(schemaEnum('FoundKind')).toEqual(FOUND_KINDS);
   const api = show('q=melati', body);
   const tasks = within(await screen.findByRole('region', { name: 'Task' }));
   expect(tasks.getByRole('link', { name: /Foto teh <b>melati<\/b>/ })).toHaveAttribute('href', `/tasks/${ID}`);
