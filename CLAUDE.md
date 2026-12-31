@@ -302,7 +302,8 @@ For each task:
   `versions.py` (what is in force is worked out from approvals and days, never stored), `text.py` (plain text cut into sections), `search.py` (PostgreSQL
   `indonesian`), `passages.py`, `access.py`. API `api/v1/knowledge.py`, screens `frontend/src/components/knowledge/`. Migration `0017_knowledge`. The model
   does not search: `agents/knowledge.py` puts passages of at most three documents into the one call, as untrusted text, only of documents in force, of the
-  unit of the task and of all units, for a requester with `knowledge.read`; the weakest go first when the budget of the run is short.
+  unit of the task and of all units, for a requester with `knowledge.read`; when the budget of the run is short the last document
+  is left out first, then the section furthest from the task.
   Documents are drawn as text, never as HTML. Operations: `docs/runbooks/KNOWLEDGE_OPERATIONS.md`; decisions: `adr/ADR-031-knowledge-base.md`.
 - Search: `backend/app/domains/search/` - `sources.py` (per module: its permission, its unit, the columns that hold a name or a number; never a telephone
   number, note or amount) and `service.py`. A new module is a new `Source` with an allowed and a denied test; there is no index over the units.

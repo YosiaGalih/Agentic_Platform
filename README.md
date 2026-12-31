@@ -5,7 +5,7 @@ Satu kantor digital untuk tiga lini bisnis: **Stock Video Business**, **Client V
 per `business_unit_id`. Blueprint lengkapnya ada di `docs/END_TO_END_DESIGN.md`, dan README paket aslinya di
 `docs/ORIGINAL_PACKAGE_README.md`.
 
-## Status: Phase 0-6 selesai dibangun, Phase 7 berjalan, belum siap produksi
+## Status: Phase 0-6, 8, dan 9 selesai dibangun, Phase 7 menunggu hasil uji mutu, belum siap produksi
 
 | Phase | Isi | Laporan |
 |---|---|---|
@@ -17,8 +17,8 @@ per `business_unit_id`. Blueprint lengkapnya ada di `docs/END_TO_END_DESIGN.md`,
 | 5 KOPI BUKA TUTUP | resep dan HPP, stok, kasir, kas, tutup hari, laporan | `docs/phase-5/VALIDATION_REPORT.md` |
 | 6 Optimasi dan otonomi terkendali | evaluasi agent, Ringkasan & Rekomendasi Owner, tiga otomatisasi, uji beban | `docs/phase-6/VALIDATION_REPORT.md` |
 | 7 Video Otomatis (berjalan) | naskah menjadi video (simulator atau Claude), diperbaiki dengan satu kalimat, dijadikan final, diunduh, dan dipublikasikan dengan tangan. Mutu dengan model asli masih diuji | `docs/phase-7/VALIDATION_REPORT_M1.md`, `docs/phase-7/VALIDATION_REPORT_M2_M3.md` |
-| 8 Marketing Kopi: kalender, kiriman foto dan video, kampanye, gaya bahasa, draf AI | selesai | `docs/phase-8/VALIDATION_REPORT.md` |
-| 9 Keuangan lintas unit dan Knowledge Base | desain disetujui, sedang dibangun | `docs/phase-9/DESIGN.md` |
+| 8 Marketing Kopi | kalender, kiriman foto dan video, kampanye, gaya bahasa, draf AI | `docs/phase-8/VALIDATION_REPORT.md` |
+| 9 Keuangan dan Knowledge Base | biaya, hasil per unit, arus kas, piutang, dokumen yang dibaca AI, satu kotak pencarian, halaman Integrasi | `docs/phase-9/VALIDATION_REPORT.md` |
 
 **Belum bisa dipakai sehari-hari.** Aplikasi baru berjalan di komputer lokal dengan identitas demo. Yang masih harus
 dipilih dan disiapkan: hosting, penyedia login dengan MFA, database terkelola dengan backup, dan alarm

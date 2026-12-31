@@ -81,17 +81,17 @@ are numbered here; later ones go to `docs/phase-9/BUILD_RULINGS.md`.
 
 ## Milestone 2 — Knowledge Base
 
-- [ ] **T7 Policy and schema.** `knowledge.read/edit/approve`; `0017_knowledge`.
-- [ ] **T8 Documents.** Draft, waiting, in force, replaced; approval by another person; "Semua unit" only by the Owner; search.
-- [ ] **T9 The AI reads.** Passages in the prompt (`orchestrator.v8`), remembered by the run, budget re-measured; evaluation suite with a document
+- [x] **T7 Policy and schema.** `knowledge.read/edit/approve`; `0017_knowledge`.
+- [x] **T8 Documents.** Draft, waiting, in force, replaced; approval by another person; "Semua unit" only by the Owner; search.
+- [x] **T9 The AI reads.** Passages in the prompt (`orchestrator.v8`), remembered by the run, budget re-measured; evaluation suite with a document
   that gives orders, a document of another unit and a draft.
-- [ ] **T10 Screens, documents, review, fix pass.**
+- [x] **T10 Screens, documents, review, fix pass.**
 
 ## Milestone 3 — search, integrations
 
-- [ ] **T11 Search.** `domains/search/`, one endpoint, box in the top bar.
-- [ ] **T12 Integrations page.**
-- [ ] **T13 Validation report, review, fix pass, user guide.**
+- [x] **T11 Search.** `domains/search/`, one endpoint, box in the top bar.
+- [x] **T12 Integrations page.**
+- [x] **T13 Validation report, review, fix pass, user guide.**
 
 ## Review focus
 
