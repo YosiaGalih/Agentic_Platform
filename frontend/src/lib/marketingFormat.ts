@@ -120,12 +120,13 @@ export const costKindLabel = (kind: string) => own(COST_KIND_LABELS, kind) ?? vi
 
 export const periodText = (from: string, to: string) => (from === to ? formatDate(from) : `${formatDate(from)} – ${formatDate(to)}`);
 
-/** "Rp 150.000 dari rencana Rp 500.000"; null for who may not know what it cost. */
-export function spentText({ spent, planned_cost: planned }: Pick<CampaignRow, 'spent' | 'planned_cost'>): string | null {
+/** "Rp 150.000 dari rencana Rp 500.000", and what waits for the Owner; null for who may not know what it cost. */
+export function spentText({ spent, waiting, planned_cost: planned }: Pick<CampaignRow, 'spent' | 'waiting' | 'planned_cost'>): string | null {
   if (spent === null) {
     return null;
   }
-  return planned === null ? `${formatRupiah(spent)}, tanpa rencana biaya` : `${formatRupiah(spent)} dari rencana ${formatRupiah(planned)}`;
+  const counted = planned === null ? `${formatRupiah(spent)}, tanpa rencana biaya` : `${formatRupiah(spent)} dari rencana ${formatRupiah(planned)}`;
+  return waiting === null || waiting === '0' ? counted : `${counted}, dan ${formatRupiah(waiting)} menunggu persetujuan`;
 }
 
 /** The numbers of a post, in the order they are asked for. */
@@ -171,6 +172,8 @@ const CAMPAIGN_ERRORS: Record<string, string> = {
   CAMPAIGN_ARCHIVED: 'Kampanye ini sudah diarsipkan. Pakai lagi dulu sebelum mengubahnya.',
   CAMPAIGN_NOT_ARCHIVED: 'Kampanye ini tidak sedang diarsipkan. Muat ulang halaman ini.',
   COST_ALREADY_REVERSED: 'Biaya ini sudah dibalik. Muat ulang halaman ini.',
+  INVALID_EXPENSE_TRANSITION: 'Keadaan biaya ini sudah berubah. Muat ulang halaman ini.',
+  MONTH_LOCKED: 'Bulan itu sudah dikunci di Keuangan, jadi tidak menerima biaya baru. Pakai tanggal di bulan yang masih terbuka.',
   VERSION_CONFLICT: 'Kampanye ini baru saja diubah orang lain. Muat ulang untuk melihat yang terbaru.',
   NOT_FOUND: 'Kampanye ini tidak ditemukan, atau bukan milik unit Anda.',
 };

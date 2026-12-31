@@ -120,7 +120,7 @@ class CompanyPaidOut(BaseModel):
     sources: bool
 
 
-class CashFlowOut(BaseModel):
+class MoneyFlowOut(BaseModel):
     month: str
     running: bool
     units: list[UnitFlowOut]
@@ -315,20 +315,20 @@ async def statement_csv(
     return _attachment(exported)
 
 
-@router.get("/cash-flow", response_model=CashFlowOut)
+@router.get("/cash-flow", response_model=MoneyFlowOut)
 async def cash_flow(
     principal: PrincipalDep,
     services: ServicesDep,
     uow: UowDep,
     month: Month = None,
     business_unit_id: Unit = None,
-) -> CashFlowOut:
+) -> MoneyFlowOut:
     """Rupiah that came in and went out, for each unit and together. Royalties are named beside it and are not
     in it, as is money the Owner puts in or takes out of the drawer."""
     page = await services.finance_reports.cash_flow(
         uow, principal, month=month, business_unit_id=business_unit_id
     )
-    return CashFlowOut(
+    return MoneyFlowOut(
         month=month_text(page.month),
         running=page.running,
         units=[

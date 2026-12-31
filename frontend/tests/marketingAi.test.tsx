@@ -260,7 +260,7 @@ describe('asking the AI from the calendar', () => {
     const one = `/api/v1/marketing/campaigns/${CAMPAIGN_ID}`;
     const api = open(marketer, <CampaignView campaignId={CAMPAIGN_ID} />, {
       [`GET ${one}`]: () => jsonResponse(campaignFixture({ phase: 'RUNNING' })),
-      [`GET ${one}/costs`]: () => jsonResponse({ items: [], truncated: false, spent: '0', planned_cost: null }),
+      [`GET ${one}/costs`]: () => jsonResponse({ items: [], truncated: false, spent: '0', waiting: '0', planned_cost: null }),
       [`POST ${tasks}`]: () => jsonResponse({ id: TASK }, { status: 201 }),
       [`POST ${runs}`]: () => jsonResponse({ id: RUN }, { status: 202 }),
     });

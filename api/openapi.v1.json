@@ -2829,6 +2829,47 @@
         "title": "CampaignUpdate",
         "type": "object"
       },
+      "CashFlowOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "from_month": {
+            "description": "YYYY-MM",
+            "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+            "title": "From Month",
+            "type": "string"
+          },
+          "rows": {
+            "description": "Every month of the range, in order.",
+            "items": {
+              "$ref": "#/components/schemas/CashFlowRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "to_month": {
+            "description": "YYYY-MM",
+            "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+            "title": "To Month",
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/CashFlowTotalsOut"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "from_month",
+          "to_month",
+          "rows",
+          "totals"
+        ],
+        "title": "CashFlowOut",
+        "type": "object"
+      },
       "CashFlowRowOut": {
         "properties": {
           "cash_in": {
@@ -12460,6 +12501,62 @@
           "settled_at"
         ],
         "title": "ModelUsageOut",
+        "type": "object"
+      },
+      "MoneyFlowOut": {
+        "properties": {
+          "company": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompanyPaidOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "every_unit": {
+            "description": "False: the sum is only of what the reader sees.",
+            "title": "Every Unit",
+            "type": "boolean"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "royalties_left_out": {
+            "description": "Royalties of posted statements. Nobody records when that money arrives.",
+            "items": {
+              "$ref": "#/components/schemas/CurrencyOut"
+            },
+            "title": "Royalties Left Out",
+            "type": "array"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "total": {
+            "$ref": "#/components/schemas/FlowOut"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/UnitFlowOut"
+            },
+            "title": "Units",
+            "type": "array"
+          }
+        },
+        "required": [
+          "month",
+          "running",
+          "units",
+          "company",
+          "total",
+          "royalties_left_out",
+          "every_unit"
+        ],
+        "title": "MoneyFlowOut",
         "type": "object"
       },
       "MoneyMonthOut": {
@@ -31018,103 +31115,6 @@
         "title": "WorkerStatusOut",
         "type": "object"
       },
-      "app__api__v1__client_schemas__CashFlowOut": {
-        "properties": {
-          "business_unit_id": {
-            "format": "uuid",
-            "title": "Business Unit Id",
-            "type": "string"
-          },
-          "from_month": {
-            "description": "YYYY-MM",
-            "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
-            "title": "From Month",
-            "type": "string"
-          },
-          "rows": {
-            "description": "Every month of the range, in order.",
-            "items": {
-              "$ref": "#/components/schemas/CashFlowRowOut"
-            },
-            "title": "Rows",
-            "type": "array"
-          },
-          "to_month": {
-            "description": "YYYY-MM",
-            "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
-            "title": "To Month",
-            "type": "string"
-          },
-          "totals": {
-            "$ref": "#/components/schemas/CashFlowTotalsOut"
-          }
-        },
-        "required": [
-          "business_unit_id",
-          "from_month",
-          "to_month",
-          "rows",
-          "totals"
-        ],
-        "title": "CashFlowOut",
-        "type": "object"
-      },
-      "app__api__v1__finance_reports__CashFlowOut": {
-        "properties": {
-          "company": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CompanyPaidOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "every_unit": {
-            "description": "False: the sum is only of what the reader sees.",
-            "title": "Every Unit",
-            "type": "boolean"
-          },
-          "month": {
-            "title": "Month",
-            "type": "string"
-          },
-          "royalties_left_out": {
-            "description": "Royalties of posted statements. Nobody records when that money arrives.",
-            "items": {
-              "$ref": "#/components/schemas/CurrencyOut"
-            },
-            "title": "Royalties Left Out",
-            "type": "array"
-          },
-          "running": {
-            "title": "Running",
-            "type": "boolean"
-          },
-          "total": {
-            "$ref": "#/components/schemas/FlowOut"
-          },
-          "units": {
-            "items": {
-              "$ref": "#/components/schemas/UnitFlowOut"
-            },
-            "title": "Units",
-            "type": "array"
-          }
-        },
-        "required": [
-          "month",
-          "running",
-          "units",
-          "company",
-          "total",
-          "royalties_left_out",
-          "every_unit"
-        ],
-        "title": "CashFlowOut",
-        "type": "object"
-      },
       "app__api__v1__kopi_schemas__PriceOut": {
         "properties": {
           "base_price": {
@@ -37639,7 +37639,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__api__v1__client_schemas__CashFlowOut"
+                  "$ref": "#/components/schemas/CashFlowOut"
                 }
               },
               "text/csv": {}
@@ -40097,7 +40097,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__api__v1__finance_reports__CashFlowOut"
+                  "$ref": "#/components/schemas/MoneyFlowOut"
                 }
               }
             },

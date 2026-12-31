@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AppShell } from '@/components/AppShell';
 import { InsightsView } from '@/components/insights/InsightsView';
+import { RecommendationRow } from '@/components/insights/RecommendationList';
 import { OfficeDashboard } from '@/components/office/OfficeDashboard';
 import { setCsrfToken } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
@@ -391,7 +392,19 @@ describe('the rules behind it', () => {
       'STOCK_REVIEW_STALE',
       'STOCK_REJECTED_OPEN',
       'STOCK_BEST_SELLER',
+      'FINANCE_BILL_DUE',
+      'FINANCE_COST_WAITING',
+      'FINANCE_NO_COSTS',
+      'FINANCE_LOSS',
     ]);
+  });
+
+  it('says "Bersama" about what belongs to the whole company', () => {
+    const bill = recommendationFixture({ rule: 'FINANCE_BILL_DUE', business_unit_id: null, business_unit_code: 'COMPANY', link: '/finance/expenses/99999999-9999-4999-8999-999999999991' });
+    expect(schemaErrors('RecommendationOut', bill)).toEqual([]);
+    render(<RecommendationRow item={bill} />);
+    expect(screen.getByTestId('recommendation')).toHaveTextContent('Bersama');
+    expect(screen.getByRole('link')).toHaveAttribute('href', bill.link);
   });
 
   it('loads them only when asked, with their bounds and defaults', async () => {

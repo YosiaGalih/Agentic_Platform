@@ -32,7 +32,7 @@ const ownerMe = () =>
 const everything = () =>
   makeMe({
     business_units: [
-      unit(BU.stock, [...OWNER_BU_PERMISSIONS, 'stock.read', 'stock.edit', 'creative.read']),
+      unit(BU.stock, [...OWNER_BU_PERMISSIONS, 'finance.read', 'stock.read', 'stock.edit', 'creative.read']),
       unit(BU.client, [...OWNER_BU_PERMISSIONS, 'clients.summary.read', 'creative.read']),
       unit(BU.kopi, [...OWNER_BU_PERMISSIONS, 'kopi.catalog.read', 'kopi.orders.read', 'kopi.dayclose.manage', 'marketing.read', 'marketing.edit']),
     ],
@@ -125,7 +125,7 @@ describe('Office dashboard', () => {
       ['Client Projects', '/clients'],
       ['Marketing & Sosial', '/marketing'],
       ['KOPI BUKA TUTUP', '/kopi'],
-      ['Sales & Finance', '/kopi/day-close'],
+      ['Sales & Finance', '/finance'],
     ]);
     expect(panel).not.toHaveTextContent(/Phase|belum aktif/);
   });
@@ -394,7 +394,7 @@ describe('Office dashboard', () => {
       ['Siapkan Stock Submission', '/stock/items'],
       ['Buat Draft Konten Sosial', '/marketing/posts/new'],
       ['Lihat Pesanan', '/kopi/orders'],
-      ['Lihat Keuangan', '/kopi/day-close'],
+      ['Lihat Keuangan', '/finance'],
     ]);
     expect(within(actions).queryByRole('button')).not.toBeInTheDocument();
   });

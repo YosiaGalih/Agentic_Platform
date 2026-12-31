@@ -248,7 +248,7 @@ export function CampaignView({ campaignId }: { campaignId: string }) {
       <Posts campaign={campaign} writable={mayEdit} ask={!ask.asking && isShownToAi(campaign) && canAskAi(me, unit) ? ask.button : null} />
       {canKopi(me, PERMISSIONS.kopiReportsRead, unit) ? <Sales campaign={campaign} /> : null}
       {canKopi(me, PERMISSIONS.marketingCostsRead, unit) ? (
-        <CampaignCosts campaignId={campaign.id} writable={canKopi(me, PERMISSIONS.marketingCostsRecord, unit)} onChanged={resource.reload} />
+        <CampaignCosts campaignId={campaign.id} unitId={unit} writable={canKopi(me, PERMISSIONS.marketingCostsRecord, unit)} onChanged={resource.reload} />
       ) : null}
     </div>
   );

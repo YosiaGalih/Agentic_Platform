@@ -47,7 +47,7 @@ const QUICK_ACTIONS: ReadonlyArray<{ label: string; href: string }> = [
   { label: 'Siapkan Stock Submission', href: '/stock/items' },
   { label: 'Buat Draft Konten Sosial', href: NEW_POST },
   { label: 'Lihat Pesanan', href: '/kopi/orders' },
-  { label: 'Lihat Keuangan', href: '/kopi/day-close' },
+  { label: 'Lihat Keuangan', href: '/finance' },
 ];
 
 // Each count is null when the viewer may not see it (the API decides); a null count is not shown.

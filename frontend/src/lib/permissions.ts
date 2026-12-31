@@ -89,6 +89,11 @@ export const PERMISSIONS = {
   automationsStop: 'automations.stop',
   insightsRead: 'insights.read',
   insightsManage: 'insights.manage',
+  // Phase 9: finance over the units.
+  financeRead: 'finance.read',
+  financeExpensesRecord: 'finance.expenses.record',
+  financeExpensesApprove: 'finance.expenses.approve',
+  financePeriodsClose: 'finance.periods.close',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -120,6 +125,22 @@ export function businessUnitName(me: Me | null | undefined, businessUnitId: stri
     return 'Global';
   }
   return me?.business_units.find((bu) => bu.id === businessUnitId)?.name ?? `Unit ${businessUnitId.slice(0, 8)}`;
+}
+
+/** The roles that act for the whole company when they hold everywhere (policy.py). */
+const COMPANY_ROLES: Readonly<Record<string, readonly string[]>> = {
+  [PERMISSIONS.financeRead]: ['owner', 'finance', 'viewer_auditor'],
+  [PERMISSIONS.financeExpensesRecord]: ['owner', 'finance'],
+  [PERMISSIONS.financeExpensesApprove]: ['owner'],
+};
+
+/** A finance permission for costs of one unit, or for those of the whole company (`null`, "Bersama"). */
+export function canFinance(me: Me | null | undefined, permission: string, businessUnitId: string | null): boolean {
+  if (businessUnitId !== null) {
+    return hasInBu(me, permission, businessUnitId);
+  }
+  const roles = COMPANY_ROLES[permission] ?? [];
+  return (me?.roles ?? []).some((grant) => grant.scope_type === 'GLOBAL' && roles.includes(grant.role));
 }
 
 /** The unit code whose data the stock module holds (docs/phase-3/DESIGN.md section 5). */

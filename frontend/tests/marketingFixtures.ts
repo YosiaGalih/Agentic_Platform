@@ -102,6 +102,7 @@ export const campaignRow = (overrides: Partial<CampaignRow> = {}): CampaignRow =
   post_count: 2,
   planned_cost: '500000',
   spent: '150000',
+  waiting: '0',
   version: 1,
   ...overrides,
 });
@@ -126,6 +127,8 @@ export const costFixture = (overrides: Partial<CampaignCost> = {}): CampaignCost
   kind: 'IKLAN',
   spent_on: '2026-12-29',
   amount: '150000',
+  status: 'BOOKED',
+  approval_required: false,
   note: null,
   recorded_by: MARKETER,
   recorded_at: '2026-12-29T04:00:00Z',

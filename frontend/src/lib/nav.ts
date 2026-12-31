@@ -9,8 +9,8 @@ import type { Me } from './types';
  * hiding a link is presentation only: the API authorizes every request again.
  */
 
-/** The phase this build delivers (docs/phase-8/DESIGN.md). */
-export const CURRENT_PHASE = 8;
+/** The phase this build delivers (docs/phase-9/DESIGN.md). */
+export const CURRENT_PHASE = 9;
 
 export interface NavRequirement {
   /** Permission that must be granted through a GLOBAL grant. */
@@ -279,8 +279,7 @@ export const NAV_MODULES: readonly NavModule[] = [
       { key: 'brand-voice', label: 'Gaya bahasa', href: '/marketing/brand-voice', requires: { kopiUnitAnyOf: [PERMISSIONS.marketingRead] } },
     ],
   },
-  // docs/phase-5/IMPLEMENTATION_PLAN.md decision 15: orders, finance and reports are shortcuts to the Kopi pages
-  // (the orders list, the day close, the reports).
+  // docs/phase-5/IMPLEMENTATION_PLAN.md decision 15: orders and reports are shortcuts to the Kopi pages.
   {
     key: 'orders',
     label: 'Orders & Customers',
@@ -291,9 +290,15 @@ export const NAV_MODULES: readonly NavModule[] = [
   {
     key: 'finance',
     label: 'Sales & Finance',
-    href: '/kopi/day-close',
-    phase: 5,
-    requires: { kopiUnitAnyOf: [PERMISSIONS.kopiDaycloseManage] },
+    href: '/finance',
+    phase: 9,
+    // docs/phase-9/DESIGN.md section 8. Closing the day of the shop stays in its own menu.
+    requires: { anyBusinessUnit: PERMISSIONS.financeRead },
+    children: [
+      { key: 'finance-expenses', label: 'Biaya & Tagihan', href: '/finance/expenses', requires: { anyBusinessUnit: PERMISSIONS.financeRead } },
+      { key: 'finance-receivables', label: 'Piutang', href: '/finance/receivables', requires: { anyBusinessUnit: PERMISSIONS.financeRead } },
+      { key: 'finance-cash-flow', label: 'Arus Kas', href: '/finance/cash-flow', requires: { anyBusinessUnit: PERMISSIONS.financeRead } },
+    ],
   },
   {
     key: 'reports',

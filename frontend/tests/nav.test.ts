@@ -30,7 +30,7 @@ describe('NAV_MODULES', () => {
   });
 
   it('marks the modules that are built as live and the rest as not scheduled', () => {
-    expect(CURRENT_PHASE).toBe(8);
+    expect(CURRENT_PHASE).toBe(9);
     const phases = Object.fromEntries(NAV_MODULES.map((module) => [module.key, module.phase]));
     expect(phases).toEqual({
       office: 0,
@@ -41,7 +41,7 @@ describe('NAV_MODULES', () => {
       kopi: 5,
       marketing: 8,
       orders: 5,
-      finance: 5,
+      finance: 9,
       reports: 5,
       assets: 2,
       // Not scheduled by the roadmap (END_TO_END_DESIGN §13); a non-goal of Phases 1 and 2.
@@ -417,18 +417,19 @@ describe('navigationFor', () => {
     expect(orders(null)).toBe('locked');
   });
 
-  it('makes Sales & Finance a shortcut to the day close and Reports to the Kopi reports', () => {
+  it('opens Sales & Finance for who reads finance in any unit, and makes Reports a shortcut to the Kopi reports', () => {
     const shortcut = (key: string, me: Me | null) => {
       const entry = navigationFor(me).find((module) => module.key === key);
       return entry?.locked ? 'locked' : entry?.href;
     };
-    expect(NAV_MODULES.find((module) => module.key === 'finance')?.href).toBe('/kopi/day-close');
+    expect(NAV_MODULES.find((module) => module.key === 'finance')?.href).toBe('/finance');
     expect(NAV_MODULES.find((module) => module.key === 'reports')?.href).toBe('/kopi/reports');
     const finance = makeMe({
       global_permissions: [],
-      business_units: [unit(BU.kopi, ['kopi.catalog.read', 'kopi.cash.record', 'kopi.dayclose.manage', 'kopi.payouts.record', 'kopi.reports.read'])],
+      business_units: [unit(BU.kopi, ['finance.read', 'kopi.catalog.read', 'kopi.cash.record', 'kopi.dayclose.manage', 'kopi.payouts.record', 'kopi.reports.read'])],
     });
-    expect(shortcut('finance', finance)).toBe('/kopi/day-close');
+    expect(shortcut('finance', finance)).toBe('/finance');
+    expect(shortcut('finance', makeMe({ global_permissions: [], business_units: [unit(BU.client, ['finance.read'])] }))).toBe('/finance');
     expect(shortcut('reports', finance)).toBe('/kopi/reports');
     const entry = navigationFor(finance).find((module) => module.key === 'kopi');
     expect((entry?.children ?? []).map((child) => child.href)).toEqual([
@@ -439,7 +440,7 @@ describe('navigationFor', () => {
       '/kopi/payouts',
       '/kopi/reports',
     ]);
-    // The cashier records the drawer but neither closes the day nor reads the reports.
+    // The cashier records the drawer but reads neither finance nor the reports.
     const kasir = makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['kopi.catalog.read', 'kopi.cash.record'])] });
     expect(shortcut('finance', kasir)).toBe('locked');
     expect(shortcut('reports', kasir)).toBe('locked');

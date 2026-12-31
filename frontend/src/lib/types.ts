@@ -1243,6 +1243,8 @@ export interface CampaignRow {
   planned_cost: string | null;
   /** Rupiah; null for who may not know what campaigns cost. */
   spent: string | null;
+  /** Rupiah that wait for the Owner and are not in `spent`; null like it. */
+  waiting: string | null;
   version: number;
 }
 
@@ -1280,6 +1282,9 @@ export interface CampaignCost {
   spent_on: string;
   /** Rupiah. */
   amount: string;
+  /** Only what is BOOKED counts; WAITING needs the Owner. */
+  status: ExpenseStatus | string;
+  approval_required: boolean;
   note: string | null;
   recorded_by: UserRef;
   recorded_at: string;
@@ -1291,6 +1296,7 @@ export interface CampaignCosts {
   items: CampaignCost[];
   truncated: boolean;
   spent: string;
+  waiting: string;
   planned_cost: string | null;
 }
 
@@ -3384,7 +3390,8 @@ export type RecommendationLevel = 'PENTING' | 'PERIKSA' | 'IDE';
 export interface Recommendation {
   rule: string;
   level: RecommendationLevel;
-  business_unit_id: string;
+  /** Null when it is about the whole company; the code is then `COMPANY`. */
+  business_unit_id: string | null;
   business_unit_code: string;
   subject_id: string;
   /** Title and detail may hold names typed by people. */
@@ -3477,4 +3484,182 @@ export interface InsightOverview {
   clients: InsightClientMonth | null;
   stock: InsightStockMonth | null;
   ai: InsightAiMonth;
+}
+
+// Phase 9: finance over the units (docs/phase-9/DESIGN.md). Every figure is the API's; rupiah are whole and may be below zero.
+export const EXPENSE_KINDS = ['GAJI', 'SEWA', 'UTILITAS', 'LANGGANAN', 'IKLAN', 'PERALATAN', 'TRANSPORT', 'JASA', 'PAJAK_IZIN', 'LAIN_LAIN'] as const;
+/** What can be recorded in Finance; a campaign may also hold `BAHAN`. */
+export type ExpenseKind = (typeof EXPENSE_KINDS)[number];
+export const EXPENSE_METHODS = ['TRANSFER', 'TUNAI', 'QRIS', 'KARTU', 'LAINNYA'] as const;
+export type ExpenseMethod = (typeof EXPENSE_METHODS)[number];
+export type ExpenseStatus = 'WAITING' | 'BOOKED' | 'DECLINED' | 'WITHDRAWN';
+
+export interface ExpenseEvent {
+  kind: 'APPROVED' | 'DECLINED' | 'WITHDRAWN' | 'PAID' | string;
+  by: UserRef;
+  at: string;
+  note: string | null;
+  /** The Owner decided a cost of their own. */
+  own_request: boolean | null;
+}
+
+export interface ExpenseProof {
+  id: string;
+  mime_type: string;
+  size_bytes: number;
+  scan_status: DocumentScanStatus;
+  added_by: UserRef;
+  added_at: string;
+}
+
+export interface Expense {
+  id: string;
+  /** Null for a cost of the whole company ("Bersama"). */
+  business_unit_id: string | null;
+  kind: ExpenseKind | string;
+  amount: string;
+  currency_code: 'IDR';
+  /** The day it belongs to: the month of the result. */
+  spent_on: string;
+  /** A bill, while `paid_on` is null. */
+  due_on: string | null;
+  /** The month of the cash flow. */
+  paid_on: string | null;
+  payment_method: ExpenseMethod | string | null;
+  payee: string | null;
+  note: string | null;
+  /** Only what is BOOKED counts. */
+  status: ExpenseStatus | string;
+  approval_required: boolean;
+  campaign: { id: string; name: string } | null;
+  recorded_by: UserRef;
+  recorded_at: string;
+  /** It was taken back; `spent_on` is the day it is taken out of the result. */
+  reversal: { by: UserRef; at: string; reason: string; spent_on: string; paid_on: string | null } | null;
+  events: ExpenseEvent[];
+  proofs: ExpenseProof[];
+}
+
+export interface ExpenseList {
+  items: Expense[];
+  truncated: boolean;
+  /** Sums of the whole selection: what counts, and what waits for a decision. */
+  booked: string;
+  waiting: string;
+}
+
+export interface FinanceMonth {
+  /** `YYYY-MM`. */
+  month: string;
+  over: boolean;
+  /** Null for who sees only some of the units. */
+  waits: boolean | null;
+  locked_by: UserRef | null;
+  locked_at: string | null;
+}
+
+export interface FinanceLine {
+  key: string;
+  title: string;
+  /** What is counted and by which day. */
+  basis: string;
+  amount: string;
+  /** The whole month before. */
+  previous: string;
+  /** Whether this reader may see the rows behind it. */
+  sources: boolean;
+}
+
+export interface FinanceKindAmount {
+  kind: string;
+  amount: string;
+}
+
+export interface FinanceCurrency {
+  currency: string;
+  amount: string;
+  previous: string;
+}
+
+export interface FinanceWaiting {
+  amount: string;
+  count: number;
+}
+
+export interface UnitStatement {
+  business_unit_id: string;
+  code: string;
+  name: string;
+  lines: FinanceLine[];
+  result: string;
+  previous_result: string;
+  costs_recorded: boolean;
+  previous_costs_recorded: boolean;
+  waiting: FinanceWaiting;
+  costs: FinanceKindAmount[];
+  other_currencies: FinanceCurrency[];
+}
+
+export interface FinanceStatement {
+  month: string;
+  running: boolean;
+  locked: boolean;
+  units: UnitStatement[];
+  company: { amount: string; previous: string; waiting: FinanceWaiting; costs: FinanceKindAmount[]; sources: boolean } | null;
+  every_unit: boolean;
+}
+
+export interface MoneyFlow {
+  money_in: string;
+  money_out: string;
+  net: string;
+  previous_in: string;
+  previous_out: string;
+  previous_net: string;
+}
+
+export interface FinanceCashFlow {
+  month: string;
+  running: boolean;
+  units: (MoneyFlow & { business_unit_id: string; code: string; name: string; lines: FinanceLine[] })[];
+  company: { amount: string; previous: string; sources: boolean } | null;
+  total: MoneyFlow;
+  royalties_left_out: FinanceCurrency[];
+  every_unit: boolean;
+}
+
+export interface FinanceSource {
+  day: string;
+  type: string;
+  id: string;
+  label: string;
+  detail: string | null;
+  amount: string;
+}
+
+export interface FinanceSources {
+  line: string;
+  title: string;
+  basis: string;
+  amount: string;
+  items: FinanceSource[];
+  truncated: boolean;
+}
+
+export interface FinanceReceivables {
+  as_of: string;
+  amount: string;
+  clients: {
+    business_unit_id: string;
+    totals: Record<string, string>;
+    /** Null for who may not read the names in the unit's own pages. */
+    rows: { invoice_id: string; client_name: string; number: string; due_on: string; days_overdue: number; age: string; outstanding: string }[] | null;
+  } | null;
+  kopi: {
+    business_unit_id: string;
+    amount: string;
+    orders: number;
+    rows: { order_id: string; number: string | null; business_date: string; customer_name: string | null; total: string; outstanding: string }[] | null;
+    truncated: boolean;
+  } | null;
 }

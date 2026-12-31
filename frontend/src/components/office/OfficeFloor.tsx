@@ -25,7 +25,7 @@ const ZONES: ReadonlyArray<{ key: string; label: string; href: string }> = [
   { key: 'client', label: 'Client Projects', href: '/clients' },
   { key: 'marketing', label: 'Marketing & Sosial', href: '/marketing' },
   { key: 'kopi', label: 'KOPI BUKA TUTUP', href: '/kopi' },
-  { key: 'finance', label: 'Sales & Finance', href: '/kopi/day-close' },
+  { key: 'finance', label: 'Sales & Finance', href: '/finance' },
 ];
 
 const VIEW_STORAGE_KEY = 'kbt.officeView';

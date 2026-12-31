@@ -10,7 +10,7 @@ import type { RecommendationLevel } from './types';
 
 export const LEVEL_TONES: Record<RecommendationLevel, Tone> = { PENTING: 'danger', PERIKSA: 'warning', IDE: 'info' };
 
-const UNIT_LABELS: Record<string, string> = { KOPI_RETAIL: 'Kopi', CLIENT_SERVICES: 'Klien', STOCK_VIDEO: 'Stock' };
+const UNIT_LABELS: Record<string, string> = { KOPI_RETAIL: 'Kopi', CLIENT_SERVICES: 'Klien', STOCK_VIDEO: 'Stock', COMPANY: 'Bersama' };
 export const insightUnitLabel = (code: string) => UNIT_LABELS[code] ?? code;
 
 /** Each rule by name, and its threshold as a sentence around the number: `[before, after]`. */
@@ -32,6 +32,10 @@ export const RULE_INFO: Record<string, { label: string; threshold: readonly [str
   STOCK_REVIEW_STALE: { label: 'Pengajuan tanpa keputusan', threshold: ['Tampilkan setelah', 'hari'] },
   STOCK_REJECTED_OPEN: { label: 'Ditolak dan belum diajukan ulang', threshold: ['Tampilkan setelah', 'hari'] },
   STOCK_BEST_SELLER: { label: 'Klip paling laku', threshold: ['Tampilkan bila terjual paling sedikit', 'unit dalam 90 hari'] },
+  FINANCE_BILL_DUE: { label: 'Tagihan jatuh tempo', threshold: ['Tampilkan mulai', 'hari sebelum jatuh tempo'] },
+  FINANCE_COST_WAITING: { label: 'Biaya menunggu persetujuan', threshold: ['Tampilkan setelah', 'hari'] },
+  FINANCE_NO_COSTS: { label: 'Bulan lalu belum ada biaya', threshold: null },
+  FINANCE_LOSS: { label: 'Hasil bulan lalu minus', threshold: null },
 };
 export const ruleLabel = (rule: string) => RULE_INFO[rule]?.label ?? rule;
 

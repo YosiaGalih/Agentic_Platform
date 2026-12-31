@@ -32,7 +32,7 @@ const owner = of(...MARKETER_PERMISSIONS, 'kopi.reports.read');
 type Routes = Parameters<typeof stubApi>[0];
 const errorResponse = (status: number, code: string, fields: { field: string; code: string }[] = []) =>
   jsonResponse({ code, message: 'x', request_id: 'r1', field_errors: fields.map((one) => ({ ...one, message: 'x' })) }, { status });
-const costs = (items: CampaignCost[] = [], spent = '0', planned: string | null = null) => jsonResponse({ items, truncated: false, spent, planned_cost: planned });
+const costs = (items: CampaignCost[] = [], spent = '0', planned: string | null = null, waiting = '0') => jsonResponse({ items, truncated: false, spent, waiting, planned_cost: planned });
 
 function open(me: Me, view: React.ReactNode, routes: Routes = {}) {
   const api = stubApi({
@@ -85,7 +85,7 @@ describe('the campaigns', () => {
   });
 
   it('tells a reader without the costs nothing of them, and offers no new one', async () => {
-    open(cashier, <CampaignList />, { [`GET ${ALL}`]: () => jsonResponse({ items: [campaignRow({ planned_cost: null, spent: null })], truncated: false }) });
+    open(cashier, <CampaignList />, { [`GET ${ALL}`]: () => jsonResponse({ items: [campaignRow({ planned_cost: null, spent: null, waiting: null })], truncated: false }) });
     expect(await screen.findByTestId('campaign-row')).not.toHaveTextContent(/Rp|rencana/);
     expect(screen.queryByRole('button', { name: 'Kampanye baru' })).not.toBeInTheDocument();
   });
@@ -225,13 +225,13 @@ describe('one campaign', () => {
   });
 
   it('asks for no costs for who may not know them', async () => {
-    const api = openOne(cashier, campaignFixture({ planned_cost: null, spent: null }));
+    const api = openOne(cashier, campaignFixture({ planned_cost: null, spent: null, waiting: null }));
     await screen.findByTestId('campaign-numbers');
     expect(screen.queryByTestId('campaign-costs')).not.toBeInTheDocument();
     expect(api.calls.some((call) => call.url.pathname === COSTS)).toBe(false);
   });
 
-  it('records a cost once however often the button is pressed, and says it is not in the Kopi profit yet', async () => {
+  it('records a cost once however often the button is pressed, and says which profit it lowers', async () => {
     const user = userEvent.setup();
     let refuse = true;
     let list: CampaignCost[] = [];
@@ -244,7 +244,7 @@ describe('one campaign', () => {
       },
     });
     const panel = await screen.findByTestId('campaign-costs');
-    expect(panel).toHaveTextContent('belum mengurangi laba di Laporan Kopi');
+    expect(panel).toHaveTextContent('mengurangi hasil bulanan di Keuangan, bukan laba kotor di Laporan Kopi');
     expect(await within(panel).findByText(/Belum ada biaya/)).toBeVisible();
     await user.selectOptions(within(panel).getByLabelText('Jenis biaya'), 'Iklan berbayar');
     expect(within(panel).getByLabelText('Tanggal bayar')).toHaveValue('2026-12-31');
@@ -283,6 +283,44 @@ describe('one campaign', () => {
     answer = () => errorResponse(400, 'VALIDATION_FAILED', [{ field: 'spent_on', code: 'OUT_OF_RANGE' }]);
     await user.click(within(panel).getByRole('button', { name: 'Catat biaya' }));
     await waitFor(() => expect(within(panel).getByLabelText('Tanggal bayar')).toHaveFocus());
+  });
+
+  it('says that a large cost waits for the Owner, and lets its writer withdraw it', async () => {
+    const user = userEvent.setup();
+    const WITHDRAW = `/api/v1/marketing/costs/${COST_ID}/withdraw`;
+    const large = costFixture({ amount: '3000000', status: 'WAITING', approval_required: true, recorded_by: { id: marketer.user.id, display_name: 'Kopi Marketing Demo' } });
+    let list: CampaignCost[] = [];
+    const api = openOne(marketer, campaignFixture({ spent: '0' }), {
+      [`GET ${COSTS}`]: () => costs(list, '0', '500000', list[0]?.status === 'WAITING' ? '3000000' : '0'),
+      [`POST ${COSTS}`]: () => {
+        list = [large];
+        return jsonResponse(large, { status: 201 });
+      },
+      [`POST ${WITHDRAW}`]: () => {
+        list = [{ ...large, status: 'WITHDRAWN' }];
+        return jsonResponse(list[0]);
+      },
+    });
+    const panel = await screen.findByTestId('campaign-costs');
+    await user.type(within(panel).getByLabelText('Jumlah (Rp)'), '3.000.000');
+    await user.click(within(panel).getByRole('button', { name: 'Catat biaya' }));
+    expect(await within(panel).findByText('Iklan berbayar Rp 3.000.000 dicatat dan menunggu persetujuan Owner.')).toBeVisible();
+    await waitFor(() => expect(panel).toHaveTextContent('Sudah keluar Rp 0 dari rencana Rp 500.000, dan Rp 3.000.000 menunggu persetujuan.'));
+    expect(within(panel).getByText('Menunggu persetujuan Owner')).toBeVisible();
+    // It does not count yet, so there is nothing to take back.
+    expect(within(panel).queryByRole('button', { name: /^Balik biaya/ })).not.toBeInTheDocument();
+    await user.click(within(panel).getByRole('button', { name: 'Tarik kembali Iklan berbayar Rp 3.000.000' }));
+    expect(await within(panel).findByText('Ditarik kembali')).toBeVisible();
+    expect(within(panel).queryByRole('button', { name: /^Tarik kembali/ })).not.toBeInTheDocument();
+    expect(api.calls.filter((call) => call.url.pathname === WITHDRAW)).toHaveLength(1);
+  });
+
+  it('leaves a cost of somebody else, and one the Owner had to approve, to who may change it', async () => {
+    const approved = costFixture({ amount: '3000000', approval_required: true });
+    openOne(marketer, campaignFixture(), { [`GET ${COSTS}`]: () => costs([costFixture({ id: PROMO, status: 'WAITING' }), approved], '3000000') });
+    const panel = await screen.findByTestId('campaign-costs');
+    await waitFor(() => expect(within(panel).getAllByTestId('campaign-cost')).toHaveLength(2));
+    expect(within(panel).queryByRole('button', { name: /^(Tarik kembali|Balik biaya)/ })).not.toBeInTheDocument();
   });
 
   it('takes a cost back with a reason, and keeps it in the list', async () => {

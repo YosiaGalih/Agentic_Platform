@@ -33,10 +33,13 @@ describe('Sidebar modules in Phase 8', () => {
     expect(disabledEntry('Sales & Finance')).toHaveAttribute('title', 'Anda tidak memiliki akses ke modul ini');
   });
 
-  it('links Sales & Finance to the day close and Reports & Analytics to the Kopi reports for Finance', () => {
-    render(<NavList me={makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['kopi.catalog.read', 'kopi.dayclose.manage', 'kopi.reports.read'])] })} />);
+  it('links Sales & Finance to its own pages and Reports & Analytics to the Kopi reports for Finance', () => {
+    render(<NavList me={makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['finance.read', 'kopi.catalog.read', 'kopi.dayclose.manage', 'kopi.reports.read'])] })} />);
 
-    expect(screen.getByRole('link', { name: 'Sales & Finance' })).toHaveAttribute('href', '/kopi/day-close');
+    expect(screen.getByRole('link', { name: 'Sales & Finance' })).toHaveAttribute('href', '/finance');
+    for (const [name, href] of [['Biaya & Tagihan', '/finance/expenses'], ['Piutang', '/finance/receivables'], ['Arus Kas', '/finance/cash-flow']] as const) {
+      expect(screen.getByRole('link', { name })).toHaveAttribute('href', href);
+    }
     expect(screen.getByRole('link', { name: 'Reports & Analytics' })).toHaveAttribute('href', '/kopi/reports');
     expect(screen.getByRole('link', { name: 'Tutup Hari' })).toHaveAttribute('href', '/kopi/day-close');
     expect(screen.getByRole('link', { name: 'Laporan Kopi' })).toHaveAttribute('href', '/kopi/reports');
