@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { api } from '@/lib/api';
 import { isCalendarDate } from '@/lib/format';
 import { publishingUnitsWith } from '@/lib/permissions';
+import { isUuid } from '@/lib/safeText';
 import { useMe } from '@/lib/session';
 import type { Post } from '@/lib/types';
 
@@ -23,8 +24,8 @@ export function CalendarLink() {
   );
 }
 
-/** An idea or a draft. `unitId` and `day` come from the address of the page and are only a start. */
-export function NewPost({ unitId, day }: { unitId?: string; day?: string }) {
+/** An idea or a draft. `unitId`, `day` and `campaign` come from the address of the page and are only a start. */
+export function NewPost({ unitId, day, campaign }: { unitId?: string; day?: string; campaign?: string }) {
   const me = useMe();
   const router = useRouter();
   const units = publishingUnitsWith(me, 'edit');
@@ -53,6 +54,7 @@ export function NewPost({ unitId, day }: { unitId?: string; day?: string }) {
           key={unit.id}
           unitId={unit.id}
           day={day !== undefined && isCalendarDate(day) ? day : ''}
+          campaignId={campaign !== undefined && isUuid(campaign) && unit.code === 'KOPI_RETAIL' ? campaign : undefined}
           actions={[
             { label: 'Simpan draf', save: saveAs('DRAFT') },
             { label: 'Simpan sebagai ide', save: saveAs('IDEA') },

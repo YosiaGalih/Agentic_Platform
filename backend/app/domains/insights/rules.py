@@ -1,4 +1,5 @@
-"""The fifteen recommendation rules (docs/phase-6/DESIGN.md section 5.3): one pure function each.
+"""The recommendation rules (docs/phase-6/DESIGN.md section 5.3, docs/phase-8/DESIGN.md section 8): one pure
+function each.
 
 A rule reads facts a query prepared and its one threshold, and writes fixed Indonesian sentences filled with
 names, dates and amounts. No model is involved and nothing is changed: a recommendation only links to the page
@@ -101,6 +102,25 @@ class UnpaidPayoutFact:
     business_date: date
     orders: int
     amount: Decimal
+    today: date
+
+
+@dataclass(frozen=True, slots=True)
+class MissedPostFact:
+    business_unit_id: uuid.UUID
+    post_id: uuid.UUID
+    title: str
+    planned_on: date
+    today: date
+
+
+@dataclass(frozen=True, slots=True)
+class CalendarFact:
+    """The content calendar of a unit that has at least one post, put away or not."""
+
+    business_unit_id: uuid.UUID
+    last_planned: date | None  # before today
+    next_planned: date | None  # today or later
     today: date
 
 
@@ -453,6 +473,62 @@ def kopi_payout_late(facts: Sequence[UnpaidPayoutFact], days: int) -> list[Recom
 
 
 # ---------------------------------------------------------------------- client services
+# ---------------------------------------------------------------------- content calendar
+def marketing_post_missed(facts: Sequence[MissedPostFact], days: int) -> list[Recommendation]:
+    """One recommendation per unit: who stopped posting has one problem, not one a day."""
+    by_unit: dict[uuid.UUID, list[MissedPostFact]] = defaultdict(list)
+    for fact in facts:
+        if (fact.today - fact.planned_on).days >= days:
+            by_unit[fact.business_unit_id].append(fact)
+    found = []
+    for unit, missed in by_unit.items():
+        oldest = min(missed, key=lambda fact: fact.planned_on)
+        planned = f"irencanakan {short_date(oldest.planned_on)}. "
+        act = "Unggah, pindahkan tanggalnya, atau singkirkan."
+        single = len(missed) == 1
+        found.append(
+            _found(
+                "MARKETING_POST_MISSED",
+                unit,
+                "missed-posts",
+                f"Kiriman belum tayang: {oldest.title}"
+                if single
+                else f"{len(missed)} kiriman lewat tanggalnya dan belum tayang",
+                (f"D{planned}" if single else f"Paling lama d{planned}") + act,
+                f"/marketing/posts/{oldest.post_id}" if single else "/marketing?view=MISSED",
+                age_days=(oldest.today - oldest.planned_on).days,
+                newest=max(fact.planned_on for fact in missed) + timedelta(days=days),
+            )
+        )
+    return found
+
+
+def marketing_week_empty(facts: Sequence[CalendarFact], days: int) -> list[Recommendation]:
+    """Nothing is planned for today and the days after it, ``days`` in all."""
+    found = []
+    for fact in facts:
+        if fact.next_planned is not None and (fact.next_planned - fact.today).days < days:
+            continue
+        said = []
+        if fact.last_planned is not None:
+            said.append(f"Kiriman terakhir direncanakan {short_date(fact.last_planned)}.")
+        if fact.next_planned is not None:
+            said.append(f"Berikutnya baru {short_date(fact.next_planned)}.")
+        found.append(
+            _found(
+                "MARKETING_WEEK_EMPTY",
+                fact.business_unit_id,
+                "calendar",
+                f"Belum ada kiriman untuk {days} hari ke depan",
+                " ".join(said) or "Ada kiriman di kalender, tetapi belum satu pun diberi tanggal.",
+                "/marketing",
+                age_days=None if fact.last_planned is None else (fact.today - fact.last_planned).days,
+                newest=None if fact.last_planned is None else fact.last_planned + timedelta(days=1),
+            )
+        )
+    return found
+
+
 def client_invoice_overdue(facts: Sequence[InvoiceFact], days: int) -> list[Recommendation]:
     return [
         _found(

@@ -32,6 +32,7 @@ import {
 } from '../ui';
 import { TopRecommendations } from '../insights/TopRecommendations';
 import { KopiCardList } from '../kopi/KopiCards';
+import { MarketingCardList } from '../marketing/MarketingCards';
 import { ActivityFeed } from './ActivityFeed';
 import { OfficeFloor } from './OfficeFloor';
 
@@ -113,6 +114,7 @@ function UnitCard({ unit }: { unit: OfficeOverviewUnit }) {
       )}
       <ClientCardList unit={unit} />
       <KopiCardList name={unit.name} cards={unit.kopi_cards} />
+      <MarketingCardList name={unit.name} cards={unit.marketing_cards} />
     </Panel>
   );
 }

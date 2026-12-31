@@ -11,7 +11,7 @@ import { SessionProvider } from '@/lib/session';
 import type { Me, Post } from '@/lib/types';
 
 import { ASSET_ID, assetFixture, BU, jsonResponse, makeMe, NO_NOTIFICATIONS, signed, stubApi, unit } from './fixtures';
-import { MARKETER_PERMISSIONS, photoFile, POST_ID, postFixture, postRow } from './marketingFixtures';
+import { CAMPAIGN_ID, campaignRow, MARKETER_PERMISSIONS, photoFile, POST_ID, postFixture, postRow, reading } from './marketingFixtures';
 import { schemaErrors } from './openapiSchema';
 import { PUBLICATION_ID, publicationDetail } from './publicationFixtures';
 import { VIDEO_OPERATOR_PERMISSIONS } from './videoFixtures';
@@ -21,6 +21,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push }), usePathname: ()
 
 const NOW = new Date('2026-12-31T05:00:00Z'); // a Thursday, noon in WIB
 const CALENDAR = 'GET /api/v1/marketing/calendar';
+const CAMPAIGNS = 'GET /api/v1/marketing/campaigns';
 const POSTS = '/api/v1/marketing/posts';
 const ONE = `${POSTS}/${POST_ID}`;
 const SECOND = '66666666-6666-4666-8666-666666666662';
@@ -44,6 +45,7 @@ function open(me: Me, view: React.ReactNode, routes: Routes = {}) {
     'GET /api/v1/notifications/summary': () => jsonResponse(NO_NOTIFICATIONS),
     'GET /api/v1/kopi/products': () => jsonResponse({ items: [PRODUCT] }),
     [CALENDAR]: () => jsonResponse({ items: [], truncated: false, missed: 0, undated: 0 }),
+    [CAMPAIGNS]: () => jsonResponse({ items: [campaignRow()], truncated: false }),
     [`GET /api/v1/assets/${ASSET_ID}`]: () => jsonResponse(photo(ASSET_ID, 'Gelas kopi susu')),
     [`GET /api/v1/assets/${SECOND}`]: () => jsonResponse(photo(SECOND, 'Biji kopi')),
     [`GET /api/v1/assets/${CLIP}`]: () => jsonResponse(assetFixture({ id: CLIP, title: 'Klip pendek' })),
@@ -144,6 +146,12 @@ describe('the calendar', () => {
     await waitFor(() => expect(asked(api, POSTS)?.get('view')).toBe('IDEAS'));
   });
 
+  it('opens at the list a link asks for', async () => {
+    const api = open(marketer, <MarketingCalendar view="MISSED" />, { [`GET ${POSTS}`]: () => page([postRow({ missed: true })]) });
+    expect(await screen.findByTestId('post-row')).toBeVisible();
+    expect(asked(api, POSTS)?.get('view')).toBe('MISSED');
+  });
+
   it('offers a new post only to who may write one', async () => {
     open(reader, <MarketingCalendar />);
     expect(await screen.findByText('28 Des 2026 – 3 Jan 2027')).toBeVisible();
@@ -207,8 +215,18 @@ describe('writing a post', () => {
       hashtags: ['#kopi'],
       visibility: 'PUBLIC',
       asset_ids: [SECOND, ASSET_ID],
+      campaign_id: null,
     });
     expect(schemaErrors('PostCreate', sent)).toEqual([]);
+  });
+
+  it('belongs to the campaign it was started from', async () => {
+    const user = userEvent.setup();
+    const api = open(marketer, <NewPost campaign={CAMPAIGN_ID} />, { [`POST ${POSTS}`]: () => jsonResponse(postFixture(), { status: 201 }) });
+    await waitFor(() => expect(screen.getByLabelText('Kampanye (boleh kosong)')).toHaveValue(CAMPAIGN_ID));
+    await user.type(screen.getByLabelText('Judul'), 'Resep baru');
+    await user.click(screen.getByRole('button', { name: 'Simpan draf' }));
+    await waitFor(() => expect(bodies(api, 'POST', POSTS)[0]).toMatchObject({ campaign_id: CAMPAIGN_ID }));
   });
 
   it('keeps an idea with nothing but a title', async () => {
@@ -427,6 +445,19 @@ describe('a post that was sent', () => {
     expect(bodies(api, 'PATCH', ONE)).toEqual([{ expected_version: 1, planned_at: '2027-01-01T01:00:00.000Z' }]);
   });
 
+  it('can still be put into a campaign, and nothing else is sent', async () => {
+    const user = userEvent.setup();
+    const api = openPost(marketer, sent(), { [`PATCH ${ONE}`]: () => jsonResponse(sent({ campaign: { id: CAMPAIGN_ID, name: 'Tahun baru di kedai' }, version: 2 })) });
+    await user.click(await screen.findByRole('button', { name: 'Ganti kampanye…' }));
+    await screen.findByRole('option', { name: 'Tahun baru di kedai' });
+    await user.selectOptions(screen.getByLabelText('Kampanye (boleh kosong)'), 'Tahun baru di kedai');
+    await user.click(screen.getByRole('button', { name: 'Simpan kampanyenya' }));
+    expect(await screen.findByRole('link', { name: 'Tahun baru di kedai' })).toHaveAttribute('href', `/marketing/campaigns/${CAMPAIGN_ID}`);
+    const [change] = bodies(api, 'PATCH', ONE);
+    expect(change).toEqual({ expected_version: 1, campaign_id: CAMPAIGN_ID });
+    expect(schemaErrors('PostUpdate', change)).toEqual([]);
+  });
+
   it('says that its text is the one that was sent, and what stands in the way now', async () => {
     openPost(marketer, sent({ publications: [{ ...sent().publications[0]!, blocked: true }] }));
     expect(await screen.findByRole('heading', { name: 'Teks yang dikirim' })).toBeVisible();
@@ -439,5 +470,51 @@ describe('a post that was sent', () => {
     expect(await screen.findByText(/Fotonya buram\./)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Ubah' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Minta persetujuan' })).toBeVisible();
+  });
+});
+
+describe('how a post did', () => {
+  const online = (overrides: Partial<Post> = {}) => postFixture({ state: 'PUBLISHED', ...overrides });
+
+  it('has no numbers before it is online', async () => {
+    openPost(marketer, postFixture());
+    expect(await screen.findByTestId('post-text')).toBeVisible();
+    expect(screen.queryByTestId('post-numbers')).not.toBeInTheDocument();
+  });
+
+  it('says that nobody wrote them down, and takes those that are known', async () => {
+    const user = userEvent.setup();
+    const METRICS = `${ONE}/metrics`;
+    let post = online();
+    const api = openPost(marketer, () => post, { [`POST ${METRICS}`]: () => jsonResponse((post = online({ metrics: [reading()] })), { status: 201 }) });
+    const panel = await screen.findByTestId('post-numbers');
+    expect(panel).toHaveTextContent('Angkanya belum dicatat');
+    await user.click(within(panel).getByRole('button', { name: 'Catat angka…' }));
+    expect(within(panel).getByLabelText('Dibaca tanggal')).toHaveValue('2026-12-31');
+    const save = within(panel).getByRole('button', { name: 'Simpan angkanya' });
+    expect(save).toBeDisabled();
+    await user.type(within(panel).getByLabelText('Dilihat'), '1.200');
+    await user.type(within(panel).getByLabelText('Suka'), '90');
+    await user.type(within(panel).getByLabelText('Klik'), '0');
+    await user.type(within(panel).getByLabelText('Komentar'), 'banyak');
+    await user.click(save);
+    expect(within(panel).getByLabelText('Komentar')).toHaveAccessibleDescription(/angka bulat/);
+    expect(bodies(api, 'POST', METRICS)).toEqual([]);
+    await user.clear(within(panel).getByLabelText('Komentar'));
+    await user.click(save);
+    await waitFor(() => expect(panel).toHaveTextContent('Dilihat1.200'));
+    expect(panel).toHaveTextContent('Komentarbelum dicatat');
+    expect(panel).toHaveTextContent('Klik0');
+    const [sent] = bodies(api, 'POST', METRICS);
+    expect(sent).toEqual({ read_on: '2026-12-31', views: 1200, likes: 90, comments: null, shares: null, clicks: 0 });
+    expect(schemaErrors('ReadingCreate', sent)).toEqual([]);
+  });
+
+  it('keeps the older readings, and a reader adds none', async () => {
+    openPost(reader, online({ metrics: [reading(), reading({ read_on: '2026-12-30', views: 700, likes: null, clicks: null })] }));
+    const panel = await screen.findByTestId('post-numbers');
+    expect(panel).toHaveTextContent('Dibaca 31 Des 2026 oleh Kopi Marketing Demo');
+    expect(within(panel).getByTestId('older-reading')).toHaveTextContent('30 Des 2026: 700 dilihat; belum dicatat: suka, komentar, dibagikan, klik');
+    expect(within(panel).queryByRole('button', { name: 'Catat angka…' })).not.toBeInTheDocument();
   });
 });

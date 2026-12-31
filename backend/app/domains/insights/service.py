@@ -36,6 +36,7 @@ from app.domains.insights import rules
 from app.domains.insights.catalog import RULES, Level, RuleSetting, checked_threshold, default_setting
 from app.domains.insights.facts import clients as client_facts
 from app.domains.insights.facts import kopi as kopi_facts
+from app.domains.insights.facts import marketing as marketing_facts
 from app.domains.insights.facts import stock as stock_facts
 from app.domains.insights.rules import Recommendation, most_urgent, ranked
 from app.domains.kopi.business_day import business_date, cutoff_hour
@@ -117,6 +118,12 @@ async def _kopi(
     if "KOPI_PAYOUT_LATE" in enabled:
         payouts = await kopi_facts.unpaid_payouts(session, unit, today)
         found += rules.kopi_payout_late(payouts, enabled.at("KOPI_PAYOUT_LATE"))
+    if "MARKETING_POST_MISSED" in enabled:
+        missed = await marketing_facts.missed_posts(session, unit, today)
+        found += rules.marketing_post_missed(missed, enabled.at("MARKETING_POST_MISSED"))
+    if "MARKETING_WEEK_EMPTY" in enabled:
+        planned = await marketing_facts.calendar(session, unit, today)
+        found += rules.marketing_week_empty(planned, enabled.at("MARKETING_WEEK_EMPTY"))
     return found
 
 

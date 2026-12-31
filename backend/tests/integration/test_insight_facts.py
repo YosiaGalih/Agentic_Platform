@@ -48,6 +48,7 @@ from tests.support.kopi import (
     seed_balance,
     susu,
 )
+from tests.support.marketing import insert_post, insert_sent_post
 from tests.support.royalties import accepted, csv_file, line, posted
 from tests.support.stock_submissions import approved, body_for, enable, mark, ready_item, request
 
@@ -426,6 +427,55 @@ async def test_a_full_refund_or_a_cancelled_order_is_not_a_late_payout(
     await create_order(owner.client, order_body(menu.unit, menu.pesan_antar, botol(menu)))  # never confirmed
 
     assert await look.after(30, "KOPI_PAYOUT_LATE") == []
+
+
+# ---------------------------------------------------------------------- the content calendar
+async def test_a_post_that_did_not_go_online_is_missed(
+    harness: Harness, owner: Member, kopi: uuid.UUID, admin_db: asyncpg.Connection, look: Look
+) -> None:
+    now = harness.clock.now()
+
+    async def post(**values: Any) -> uuid.UUID:
+        return await insert_post(admin_db, kopi, owner.user.id, **({"planned_at": now} | values))
+
+    await post(discarded_at=now)
+    await post(planned_at=None)
+    await post(planned_at=now + timedelta(days=60))
+    waiting = await insert_sent_post(
+        admin_db, kopi, owner.user.id, "APPROVED", title="Es kopi susu sore", planned_at=now
+    )
+    for status in ("PUBLISHED", "REMOVED"):
+        await insert_sent_post(admin_db, kopi, owner.user.id, status, planned_at=now)
+    assert await look.after(1, "MARKETING_POST_MISSED") == []
+    [found] = await look.after(2, "MARKETING_POST_MISSED")
+    assert (found.title, found.link) == (
+        "Kiriman belum tayang: Es kopi susu sore",
+        f"/marketing/posts/{waiting}",
+    )
+    await post(status="IDEA")
+    [several] = await look.after(2, "MARKETING_POST_MISSED")
+    assert several.title.startswith("2 kiriman")
+
+
+async def test_an_empty_calendar_is_told_only_to_who_uses_it(
+    harness: Harness, owner: Member, kopi: uuid.UUID, admin_db: asyncpg.Connection, look: Look
+) -> None:
+    now = harness.clock.now()
+    assert await look.after(0, "MARKETING_WEEK_EMPTY") == []  # nobody ever planned anything
+    idea = await insert_post(admin_db, kopi, owner.user.id, status="IDEA", planned_at=None)
+    [found] = await look.after(0, "MARKETING_WEEK_EMPTY")
+    assert found.detail.startswith("Ada kiriman di kalender")
+    await admin_db.execute(
+        "UPDATE app.social_posts SET planned_at = $2 WHERE id = $1", idea, now + timedelta(days=7)
+    )
+    assert len(await look.after(0, "MARKETING_WEEK_EMPTY")) == 1
+    assert await look.after(1, "MARKETING_WEEK_EMPTY") == []  # now it is within seven days
+    assert await look.after(7, "MARKETING_WEEK_EMPTY") == []
+    [after] = await look.after(8, "MARKETING_WEEK_EMPTY")
+    assert (after.link, after.age_days) == ("/marketing", 1)
+    await admin_db.execute("UPDATE app.social_posts SET discarded_at = $2 WHERE id = $1", idea, now)
+    [none_left] = await look.after(1, "MARKETING_WEEK_EMPTY")
+    assert none_left.age_days is None
 
 
 # ---------------------------------------------------------------------- client services

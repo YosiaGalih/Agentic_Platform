@@ -42,7 +42,7 @@ function ModuleEntry({ module, pathname }: { module: NavModule; pathname: string
         >
           {module.label}
         </Link>
-      ) : live && module.locked ? (
+      ) : live && module.locked && !module.children?.length ? (
         <span
           aria-disabled="true"
           title="Anda tidak memiliki akses ke modul ini"

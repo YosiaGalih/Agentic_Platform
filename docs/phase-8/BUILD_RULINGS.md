@@ -102,3 +102,14 @@ Left as it is, with the reason:
     online. The database allows the same column and no other. — If wrong: nothing that was approved changes.
 31. **The scheduler reads** when posts are due (`id`, unit, title, status, planned time) for the Owner's two new rules, not their
     text, account or address. — If wrong: revoke in the next migration.
+32. **Two new rules on the Owner's page, only for the coffee shop.** `MARKETING_POST_MISSED` is one line for the unit however many
+    posts are late, and comes back only for a later post; `MARKETING_WEEK_EMPTY` looks at today and the days after it, seven in all, and is
+    silent for a unit that never planned a post. — A calendar nobody uses is not an advice worth giving every morning. — If wrong: the
+    condition is one line in `facts/marketing.py`.
+33. **The three figures on the office page are the calendar's own lists** (missed, waiting, online): the same SQL conditions, so the
+    number and the page behind it cannot disagree. "Minggu ini" is since Monday 00:00 WIB and counts what is still online.
+34. **Finance reaches campaigns under a menu whose main page is closed to it.** The calendar needs `marketing.read`, which Finance does
+    not hold. — If wrong: one line in `nav.ts`.
+35. **The campaign form saves against the version it was opened with**, like the form of a post (22), also when the page has read a newer
+    one because a cost was recorded meanwhile.
+36. **Numbers are typed as a platform shows them** ("1.200"); anything else, such as "1,2 rb", is refused at the field instead of guessed.

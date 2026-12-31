@@ -49,6 +49,8 @@ _SPECS = (
     RuleSpec("KOPI_DAY_NOT_CLOSED", _KOPI, Level.PENTING, 1, 1, 7),
     RuleSpec("KOPI_CASH_SHORT", _KOPI, Level.PERIKSA, 3, 1, 7),
     RuleSpec("KOPI_PAYOUT_LATE", _KOPI, Level.PERIKSA, 14, 1, 60),
+    RuleSpec("MARKETING_POST_MISSED", _KOPI, Level.PERIKSA, 2, 1, 14),
+    RuleSpec("MARKETING_WEEK_EMPTY", _KOPI, Level.IDE, 7, 1, 30),
     RuleSpec("CLIENT_INVOICE_OVERDUE", _CLIENT, Level.PENTING, 1, 1, 60),
     RuleSpec("CLIENT_QUOTE_EXPIRING", _CLIENT, Level.PERIKSA, 3, 0, 14),
     RuleSpec("CLIENT_MILESTONE_OVERDUE", _CLIENT, Level.PENTING, 1, 1, 30),

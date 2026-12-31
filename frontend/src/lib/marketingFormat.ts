@@ -1,10 +1,10 @@
 import { ApiError, fieldErrorFor } from './api';
-import { formatDate, jakartaToday } from './clientFormat';
+import { formatDate, formatRupiah, jakartaToday } from './clientFormat';
 import { isCalendarDate, shiftDate, type Tone } from './format';
 import { describePublicationError, publicationFieldError } from './publicationFormat';
 import { visibleText } from './safeText';
 import { own } from './studioFormat';
-import type { Post, PostListName, PostState } from './types';
+import type { CampaignCostKind, CampaignRow, Post, PostListName, PostNumbers, PostState } from './types';
 
 /**
  * Indonesian labels, days and messages of the content calendar (docs/phase-8/DESIGN.md section 4). Its days and hours are
@@ -108,6 +108,48 @@ export function missingPieces(post: Post): string[] {
   return missing;
 }
 
+// ------------------------------------------------------------- campaigns and numbers
+const PHASE_LABELS: Record<string, string> = { UPCOMING: 'Akan datang', RUNNING: 'Berjalan', ENDED: 'Selesai' };
+export const phaseLabel = (phase: string) => own(PHASE_LABELS, phase) ?? visibleText(phase);
+export const PHASE_TONES: Record<string, Tone> = { UPCOMING: 'info', RUNNING: 'success', ENDED: 'neutral' };
+
+export const COST_KIND_LABELS: Record<CampaignCostKind, string> = { IKLAN: 'Iklan berbayar', JASA: 'Jasa', BAHAN: 'Bahan', LAIN_LAIN: 'Lain-lain' };
+export const costKindLabel = (kind: string) => own(COST_KIND_LABELS, kind) ?? visibleText(kind);
+
+export const periodText = (from: string, to: string) => (from === to ? formatDate(from) : `${formatDate(from)} – ${formatDate(to)}`);
+
+/** "Rp 150.000 dari rencana Rp 500.000"; null for who may not know what it cost. */
+export function spentText({ spent, planned_cost: planned }: Pick<CampaignRow, 'spent' | 'planned_cost'>): string | null {
+  if (spent === null) {
+    return null;
+  }
+  return planned === null ? `${formatRupiah(spent)}, tanpa rencana biaya` : `${formatRupiah(spent)} dari rencana ${formatRupiah(planned)}`;
+}
+
+/** The numbers of a post, in the order they are asked for. */
+export const NUMBERS: readonly { name: keyof PostNumbers; label: string }[] = [
+  { name: 'views', label: 'Dilihat' },
+  { name: 'likes', label: 'Suka' },
+  { name: 'comments', label: 'Komentar' },
+  { name: 'shares', label: 'Dibagikan' },
+  { name: 'clicks', label: 'Klik' },
+];
+const NOT_KNOWN = 'belum dicatat';
+
+/** Nobody writing a number down does not make it zero. */
+export const numberText = (value: number | null) => (value === null ? NOT_KNOWN : value.toLocaleString('id-ID'));
+
+/** "1.200 dilihat, 90 suka; belum dicatat: komentar, dibagikan, klik" */
+export function numbersText(numbers: PostNumbers | null): string {
+  const known = NUMBERS.filter(({ name }) => numbers !== null && numbers[name] !== null);
+  if (numbers === null || known.length === 0) {
+    return `Angkanya ${NOT_KNOWN}.`;
+  }
+  const missing = NUMBERS.filter(({ name }) => numbers[name] === null).map(({ label }) => label.toLowerCase());
+  const said = known.map(({ name, label }) => `${numberText(numbers[name])} ${label.toLowerCase()}`).join(', ');
+  return missing.length === 0 ? said : `${said}; ${NOT_KNOWN}: ${missing.join(', ')}`;
+}
+
 // --------------------------------------------------------------------- refusals
 const ERRORS: Record<string, string> = {
   POST_IS_FROZEN: 'Kiriman ini sudah dikirim untuk disetujui, jadi isinya tidak bisa diubah. Batalkan dulu permintaannya di halaman publikasi.',
@@ -120,15 +162,27 @@ const ERRORS: Record<string, string> = {
   FILE_CHANGED: 'Salah satu filenya sudah diganti di Aset. Buka “Ubah”, pilih lagi file yang terbaru, lalu kirim.',
   PUBLISHING_BLOCKED: 'Kiriman ini belum boleh dipublikasikan.',
   NOT_FOUND: 'Kiriman ini tidak ditemukan, atau bukan milik unit Anda.',
+  POST_NOT_ONLINE: 'Angkanya baru bisa dicatat setelah kiriman ini tayang.',
 };
 
-export function describePostError(error: unknown): string {
-  if (error instanceof ApiError && Object.hasOwn(ERRORS, error.code)) {
-    const base = ERRORS[error.code] as string;
+const CAMPAIGN_ERRORS: Record<string, string> = {
+  CAMPAIGN_ARCHIVED: 'Kampanye ini sudah diarsipkan. Pakai lagi dulu sebelum mengubahnya.',
+  CAMPAIGN_NOT_ARCHIVED: 'Kampanye ini tidak sedang diarsipkan. Muat ulang halaman ini.',
+  COST_ALREADY_REVERSED: 'Biaya ini sudah dibalik. Muat ulang halaman ini.',
+  VERSION_CONFLICT: 'Kampanye ini baru saja diubah orang lain. Muat ulang untuk melihat yang terbaru.',
+  NOT_FOUND: 'Kampanye ini tidak ditemukan, atau bukan milik unit Anda.',
+};
+
+function describe(words: Record<string, string>, error: unknown): string {
+  if (error instanceof ApiError && Object.hasOwn(words, error.code)) {
+    const base = words[error.code] as string;
     return error.requestId ? `${base} (ID permintaan: ${error.requestId})` : base;
   }
   return describePublicationError(error);
 }
+
+export const describePostError = (error: unknown) => describe(ERRORS, error);
+export const describeCampaignError = (error: unknown) => describe(CAMPAIGN_ERRORS, error);
 
 const PRICE_PROBLEMS: Record<string, string> = {
   PRICE_UNKNOWN: 'Ada kode produk yang tidak ada di daftar harga, atau belum punya harga.',
@@ -152,6 +206,14 @@ const FIELD_ERRORS: Record<string, Record<string, string>> = {
   planned_at: { OUT_OF_RANGE: 'Pilih tanggal paling jauh dua tahun ke depan.' },
   product_id: { NOT_FOUND: 'Produk ini tidak ditemukan, atau sudah diarsipkan.' },
   people_confirmed: { MUST_BE_CONFIRMED: 'Centang dulu pernyataannya.' },
+  campaign_id: { NOT_FOUND: 'Kampanye ini tidak ditemukan, atau sudah diarsipkan.' },
+  read_on: { OUT_OF_RANGE: 'Pilih tanggal sejak kiriman ini tayang sampai hari ini.' },
+  starts_on: { OUT_OF_RANGE: 'Pilih tanggal mulai yang wajar, paling jauh dua tahun ke depan.' },
+  ends_on: { OUT_OF_RANGE: 'Selesai tidak boleh sebelum mulai, dan paling lama satu tahun.' },
+  promo_id: { NOT_FOUND: 'Promo ini tidak ditemukan.' },
+  planned_cost: { OUT_OF_RANGE: 'Paling besar Rp 1.000.000.000.' },
+  amount: { OUT_OF_RANGE: 'Isi antara Rp 1 dan Rp 1.000.000.000.' },
+  spent_on: { OUT_OF_RANGE: 'Pilih tanggal yang sudah lewat, atau hari ini.' },
 };
 
 export function postFieldError(error: unknown, name: string): string | undefined {

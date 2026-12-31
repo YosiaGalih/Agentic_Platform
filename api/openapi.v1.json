@@ -10884,6 +10884,32 @@
         "title": "MarkedCount",
         "type": "object"
       },
+      "MarketingCardsOut": {
+        "properties": {
+          "missed": {
+            "description": "Posts that should be online by now and are not.",
+            "title": "Missed",
+            "type": "integer"
+          },
+          "online_this_week": {
+            "description": "Posts that went online since Monday, WIB, and still are.",
+            "title": "Online This Week",
+            "type": "integer"
+          },
+          "waiting": {
+            "description": "Posts waiting for approval.",
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "missed",
+          "waiting",
+          "online_this_week"
+        ],
+        "title": "MarketingCardsOut",
+        "type": "object"
+      },
       "MeBusinessUnit": {
         "properties": {
           "code": {
@@ -27038,6 +27064,17 @@
               }
             ],
             "description": "KOPI BUKA TUTUP units only, when the reader holds a permission for a card."
+          },
+          "marketing_cards": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MarketingCardsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "KOPI BUKA TUTUP units only, for who reads marketing (marketing.read)."
           },
           "name": {
             "title": "Name",

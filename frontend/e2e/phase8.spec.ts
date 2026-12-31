@@ -7,6 +7,7 @@ import { signIn } from './support';
  * Phase 8 end-to-end scenarios against the real stack (docs/phase-8/DESIGN.md section 14). Milestone 1: the coffee shop's
  * marketing operator plans a post of two photos on a phone, with a price that follows the price list; the Owner reads and
  * approves exactly that; the operator saves the cleaned photos, uploads them (outside) and records the address.
+ * Milestone 2: the post joins a campaign, its numbers are typed in, Finance corrects a cost, the Owner sees the sales.
  */
 
 test.describe.configure({ mode: 'serial' });
@@ -18,15 +19,19 @@ const TITLE = `Promo es kopi ${RUN}`;
 /** Scanning, then the copy that goes out, through the real scanner and sandbox. */
 const COPIED = 120_000;
 
+const CAMPAIGN = `Kampanye sore ${RUN}`;
+
 let postPath = '';
+let campaignPath = '';
 
 async function fits(page: Page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
-/** Tomorrow in WIB, as the date field takes it. */
-const tomorrow = () => new Date(Date.now() + 7 * 3_600_000 + 86_400_000).toISOString().slice(0, 10);
+/** A day in WIB, as the date field takes it. */
+const day = (ahead: number) => new Date(Date.now() + 7 * 3_600_000 + ahead * 86_400_000).toISOString().slice(0, 10);
+const tomorrow = () => day(1);
 
 test('the Owner prepares two photos and a price', async ({ page }) => {
   test.setTimeout(240_000);
@@ -163,6 +168,80 @@ test('the Owner approves what they see, and the operator uploads and records it'
   await expect(page.getByRole('link', { name: 'Buka catatan tayangnya' })).toBeVisible();
 });
 
+test('the operator puts it in a campaign, writes down how it did and what it cost', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 375, height: 740 });
+  await signIn(page, 'kopi@kbt.test', 'Kopi Marketing Demo');
+  await page.goto('/marketing/campaigns');
+  await page.getByRole('button', { name: 'Kampanye baru' }).click();
+  await page.getByLabel('Nama kampanye').fill(CAMPAIGN);
+  await page.getByLabel('Tujuannya, dalam satu kalimat').fill('Sore hari lebih ramai');
+  await page.getByLabel('Mulai').fill(day(0));
+  await page.getByLabel('Selesai').fill(day(14));
+  await page.getByLabel('Rencana biaya (Rp, boleh kosong)').fill('500.000');
+  await fits(page);
+  await page.getByRole('button', { name: 'Simpan kampanye' }).click();
+  await page.waitForURL(/\/marketing\/campaigns\/[0-9a-f-]{36}$/);
+  campaignPath = new URL(page.url()).pathname;
+  await expect(page.getByTestId('campaign-numbers')).toContainText('Belum ada kiriman yang tayang.');
+  await expect(page.getByTestId('campaign-sales')).toHaveCount(0); // the operator reads no sales report
+  await fits(page);
+
+  await page.goto(postPath);
+  await page.getByRole('button', { name: 'Ganti kampanye…' }).click();
+  await page.getByLabel('Kampanye (boleh kosong)').selectOption({ label: CAMPAIGN });
+  await page.getByRole('button', { name: 'Simpan kampanyenya' }).click();
+  await expect(page.getByText('Kampanyenya tersimpan.')).toBeVisible();
+  const numbers = page.getByTestId('post-numbers');
+  await expect(numbers).toContainText('Angkanya belum dicatat');
+  await numbers.getByRole('button', { name: 'Catat angka…' }).click();
+  await numbers.getByLabel('Dilihat').fill('1.250');
+  await numbers.getByLabel('Klik').fill('0');
+  await fits(page);
+  await numbers.getByRole('button', { name: 'Simpan angkanya' }).click();
+  await expect(page.getByText('Angkanya tercatat.')).toBeVisible();
+  await expect(numbers).toContainText('Komentarbelum dicatat');
+
+  await page.getByRole('link', { name: CAMPAIGN }).click();
+  await expect(page.getByTestId('campaign-numbers')).toContainText('1 dari 1 kiriman yang tayang sudah dicatat angkanya.');
+  await expect(page.getByTestId('post-row')).toContainText('1.250 dilihat, 0 klik; belum dicatat: suka, komentar, dibagikan');
+  const costs = page.getByTestId('campaign-costs');
+  await costs.getByLabel('Jumlah (Rp)').fill('150.000');
+  await costs.getByLabel('Catatan (boleh kosong)').fill('Iklan Instagram');
+  await costs.getByRole('button', { name: 'Catat biaya' }).click();
+  await expect(costs.getByTestId('campaign-cost')).toContainText('Iklan berbayar Rp 150.000 · Iklan Instagram');
+  await expect(costs).toContainText('Sudah keluar Rp 150.000 dari rencana Rp 500.000');
+  await fits(page);
+});
+
+test('Finance corrects the cost without seeing the posts, the Owner sees the sales', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  await signIn(page, 'finance@kbt.test', 'Finance Demo');
+  await page.getByRole('navigation').getByRole('link', { name: 'Kampanye' }).click();
+  await page.getByRole('main').getByRole('link', { name: new RegExp(CAMPAIGN) }).click();
+  await expect(page.getByTestId('campaign-numbers')).toHaveCount(0);
+  await expect(page.getByTestId('campaign-sales')).toContainText('bukan bukti bahwa kampanye ini penyebabnya');
+  await page.getByRole('button', { name: 'Balik biaya Iklan berbayar Rp 150.000' }).click();
+  await page.getByLabel('Alasan pembalikan').fill('Tercatat dua kali');
+  await page.getByRole('button', { name: 'Balik biaya', exact: true }).click();
+  await expect(page.getByTestId('campaign-cost')).toContainText('Dibalik: Tercatat dua kali');
+  await expect(page.getByTestId('campaign-costs')).toContainText('Sudah keluar Rp 0 dari rencana Rp 500.000');
+
+  const office = await browser.newContext();
+  const owner = await office.newPage();
+  await signIn(owner, 'owner@kbt.test', 'Owner Demo');
+  await owner.goto('/');
+  const online = owner.getByTestId('marketing-card').filter({ hasText: 'Tayang minggu ini' });
+  await expect(online).toContainText(/[1-9]/);
+  await online.click();
+  await expect(owner.getByLabel('Tampilkan', { exact: true })).toHaveValue('ONLINE');
+  await expect(owner.getByRole('main').getByRole('link', { name: new RegExp(TITLE) })).toBeVisible();
+  await owner.goto(campaignPath);
+  await expect(owner.getByTestId('campaign-sales')).toContainText('pesanan');
+  await expect(owner.getByTestId('campaign-numbers')).toContainText('1.250');
+  await office.close();
+});
+
 test('the Stock Video operator does not find the coffee shop’s post', async ({ page }) => {
   await signIn(page, 'stock@kbt.test', 'Stock Operator Demo');
   await page.goto('/publications');
@@ -171,4 +250,7 @@ test('the Stock Video operator does not find the coffee shop’s post', async ({
   await expect(page.getByRole('main').getByText(TITLE)).toHaveCount(0);
   await page.goto(postPath);
   await expect(page.getByRole('main').getByRole('alert')).toContainText('tidak ditemukan');
+  // No campaign anywhere is theirs to read, so nothing is said about this one.
+  await page.goto(campaignPath);
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('Akses ditolak');
 });

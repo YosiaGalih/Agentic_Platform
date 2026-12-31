@@ -380,6 +380,8 @@ describe('the rules behind it', () => {
       'KOPI_DAY_NOT_CLOSED',
       'KOPI_CASH_SHORT',
       'KOPI_PAYOUT_LATE',
+      'MARKETING_POST_MISSED',
+      'MARKETING_WEEK_EMPTY',
       'CLIENT_INVOICE_OVERDUE',
       'CLIENT_QUOTE_EXPIRING',
       'CLIENT_MILESTONE_OVERDUE',

@@ -90,6 +90,8 @@ export interface OfficeOverviewUnit {
   client_cards?: ClientCards | null;
   /** Only for a KOPI_RETAIL unit where the reader may see at least one card. */
   kopi_cards?: KopiCards | null;
+  /** Only for a KOPI_RETAIL unit whose calendar the reader sees. */
+  marketing_cards?: MarketingCards | null;
 }
 
 export interface OfficeOverview {
@@ -1162,6 +1164,9 @@ export interface Post {
   prices: { code: string; amount: string | null }[];
   files: PostFile[];
   copied_from_id: string | null;
+  campaign: { id: string; name: string } | null;
+  /** How it did, as people read it on the platform; the newest first. */
+  metrics: Reading[];
   /** Every time it was sent, the newest first. */
   publications: PostPublication[];
   created_by: UserRef;
@@ -1169,6 +1174,93 @@ export interface Post {
   created_at: string;
   updated_at: string;
   version: number;
+}
+
+/** As the platform showed them; null is unknown, not zero. */
+export interface PostNumbers {
+  views: number | null;
+  likes: number | null;
+  comments: number | null;
+  shares: number | null;
+  clicks: number | null;
+}
+
+export interface Reading extends PostNumbers {
+  /** The day in WIB. */
+  read_on: string;
+  recorded_by: UserRef;
+  recorded_at: string;
+}
+
+export interface MarketingCards {
+  missed: number;
+  waiting: number;
+  online_this_week: number;
+}
+
+export interface CampaignRow {
+  id: string;
+  business_unit_id: string;
+  name: string;
+  goal: string;
+  starts_on: string;
+  ends_on: string;
+  /** By today's date in WIB. */
+  phase: 'UPCOMING' | 'RUNNING' | 'ENDED' | string;
+  archived: boolean;
+  /** Null for who does not read marketing. */
+  post_count: number | null;
+  /** Rupiah; null when none was planned, or it may not be known. */
+  planned_cost: string | null;
+  /** Rupiah; null for who may not know what campaigns cost. */
+  spent: string | null;
+  version: number;
+}
+
+export interface CampaignPromo {
+  id: string;
+  channel_name: string;
+  promo_percent: number;
+  starts_on: string;
+  ends_on: string;
+  ended: boolean;
+}
+
+export interface Campaign extends CampaignRow {
+  promo: CampaignPromo | null;
+  /** Null for who does not read marketing, as the numbers. */
+  posts: (PostRow & { numbers: PostNumbers | null })[] | null;
+  numbers: (PostNumbers & { posts_online: number; posts_with_numbers: number }) | null;
+  /** All sales of these days; null before the first one and for who reads no sales report. */
+  sales: { from: string; to: string; order_count: number; net: string } | null;
+  created_by: UserRef;
+  updated_by: UserRef;
+  created_at: string;
+  updated_at: string;
+}
+
+export const CAMPAIGN_COST_KINDS = ['IKLAN', 'JASA', 'BAHAN', 'LAIN_LAIN'] as const;
+export type CampaignCostKind = (typeof CAMPAIGN_COST_KINDS)[number];
+
+export interface CampaignCost {
+  id: string;
+  campaign_id: string;
+  kind: CampaignCostKind | string;
+  spent_on: string;
+  /** Rupiah. */
+  amount: string;
+  note: string | null;
+  recorded_by: UserRef;
+  recorded_at: string;
+  /** It was taken back and does not count. */
+  reversal: { by: UserRef; at: string; reason: string } | null;
+}
+
+export interface CampaignCosts {
+  items: CampaignCost[];
+  truncated: boolean;
+  spent: string;
+  planned_cost: string | null;
 }
 
 export interface VideoCaption {

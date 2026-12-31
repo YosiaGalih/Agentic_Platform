@@ -16,6 +16,7 @@ from app.api.v1.schemas import (
     AgentsOverviewOut,
     ClientCardsOut,
     KopiCardsOut,
+    MarketingCardsOut,
     OfficeOverviewOut,
     OverviewTotals,
     RosterEntryOut,
@@ -60,6 +61,9 @@ async def overview(
                 open_task_count=u.open_task_count,
                 client_cards=(None if u.client_cards is None else ClientCardsOut(**asdict(u.client_cards))),
                 kopi_cards=None if u.kopi_cards is None else _kopi_cards(u.kopi_cards),
+                marketing_cards=(
+                    None if u.marketing_cards is None else MarketingCardsOut(**asdict(u.marketing_cards))
+                ),
             )
             for u in result.units
         ],

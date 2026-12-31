@@ -210,14 +210,19 @@ describe('navigationFor', () => {
       return entry?.locked ? 'locked' : { href: entry?.href, children: (entry?.children ?? []).map((child) => child.href) };
     };
     const shown = { href: '/marketing', children: ['/publications'] };
+    const kopi = { href: '/marketing', children: ['/marketing/campaigns', '/publications'] };
     const of = (...units: Me['business_units']) => makeMe({ global_permissions: [], business_units: units });
     expect(marketing(of(unit(BU.stock, ['stock.read'])))).toEqual(shown);
-    expect(marketing(of(unit(BU.kopi, ['marketing.read'])))).toEqual(shown);
+    expect(marketing(of(unit(BU.kopi, ['marketing.read'])))).toEqual(kopi);
     // Each unit has its own permission for it, and client work has no calendar.
     expect(marketing(of(unit(BU.stock, ['marketing.read']), unit(BU.kopi, ['stock.read'])))).toBe('locked');
     expect(marketing(of(unit(BU.client, ['marketing.read', 'stock.read'])))).toBe('locked');
     expect(marketing(makeMe({ global_permissions: ['marketing.read', 'stock.read'], business_units: [] }))).toBe('locked');
     expect(marketing(null)).toBe('locked');
+    // Finance records what campaigns cost and has no calendar.
+    const finance = navigationFor(of(unit(BU.kopi, ['marketing.costs.read']))).find((module) => module.key === 'marketing');
+    expect(finance?.locked).toBe(true);
+    expect(finance?.children?.map((child) => child.href)).toEqual(['/marketing/campaigns']);
   });
 
   it('opens the Kopi menus each role needs in a KOPI_RETAIL unit, and none elsewhere', () => {

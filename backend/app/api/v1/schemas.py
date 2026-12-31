@@ -219,6 +219,12 @@ class KopiCardsOut(BaseModel):
     pending_refunds: int | None = Field(description="Refunds to decide (kopi.refunds.approve).")
 
 
+class MarketingCardsOut(BaseModel):
+    missed: int = Field(description="Posts that should be online by now and are not.")
+    waiting: int = Field(description="Posts waiting for approval.")
+    online_this_week: int = Field(description="Posts that went online since Monday, WIB, and still are.")
+
+
 class UnitOverviewOut(BaseModel):
     id: uuid.UUID
     code: str
@@ -230,6 +236,9 @@ class UnitOverviewOut(BaseModel):
     )
     kopi_cards: KopiCardsOut | None = Field(
         default=None, description="KOPI BUKA TUTUP units only, when the reader holds a permission for a card."
+    )
+    marketing_cards: MarketingCardsOut | None = Field(
+        default=None, description="KOPI BUKA TUTUP units only, for who reads marketing (marketing.read)."
     )
 
 

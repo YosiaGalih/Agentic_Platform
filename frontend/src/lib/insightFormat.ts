@@ -21,6 +21,8 @@ export const RULE_INFO: Record<string, { label: string; threshold: readonly [str
   KOPI_DAY_NOT_CLOSED: { label: 'Hari usaha belum ditutup', threshold: ['Tampilkan setelah', 'hari'] },
   KOPI_CASH_SHORT: { label: 'Kas sering kurang', threshold: ['Tampilkan bila kurang', 'kali dalam 7 tutup hari terakhir'] },
   KOPI_PAYOUT_LATE: { label: 'Pencairan marketplace belum tercatat', threshold: ['Tampilkan setelah', 'hari'] },
+  MARKETING_POST_MISSED: { label: 'Kiriman belum tayang', threshold: ['Tampilkan setelah lewat', 'hari'] },
+  MARKETING_WEEK_EMPTY: { label: 'Kalender konten kosong', threshold: ['Tampilkan bila tidak ada kiriman dalam', 'hari ke depan'] },
   CLIENT_INVOICE_OVERDUE: { label: 'Tagihan lewat jatuh tempo', threshold: ['Tampilkan setelah lewat', 'hari'] },
   CLIENT_QUOTE_EXPIRING: { label: 'Penawaran akan atau sudah berakhir', threshold: ['Tampilkan mulai', 'hari sebelum berakhir'] },
   CLIENT_MILESTONE_OVERDUE: { label: 'Tahap proyek terlambat', threshold: ['Tampilkan setelah lewat', 'hari'] },

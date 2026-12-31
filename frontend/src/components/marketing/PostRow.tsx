@@ -30,8 +30,8 @@ export function postPlace(post: Pick<Row, 'platform' | 'account_name'>): string 
     .join(' · ');
 }
 
-/** One post in a list; in the calendar its day is said already (`PostCard`). */
-export function PostRow({ post }: { post: Row }) {
+/** One post in a list; in the calendar its day is said already (`PostCard`). `detail` is one more line. */
+export function PostRow({ post, detail }: { post: Row; detail?: string }) {
   return (
     <li data-testid="post-row">
       <Link
@@ -43,6 +43,7 @@ export function PostRow({ post }: { post: Row }) {
           <span className="mt-1 block break-words text-xs text-slate-400">
             {plannedText(post.planned_at)} · {postPlace(post)}
           </span>
+          {detail === undefined ? null : <span className="mt-1 block break-words text-xs text-slate-300">{detail}</span>}
         </span>
         <PostChips post={post} />
       </Link>

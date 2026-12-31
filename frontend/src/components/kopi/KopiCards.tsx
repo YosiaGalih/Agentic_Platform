@@ -19,6 +19,20 @@ const CARDS: readonly Card[] = [
   { key: 'pending_refunds', label: 'Refund menunggu persetujuan', href: '/kopi/refunds', value: count('pending_refunds') },
 ];
 
+/** One figure of the office view and the page where something can be done about it. */
+export function CardLink({ href, testId, label, value }: { href: string; testId: string; label: string; value: string }) {
+  return (
+    <Link
+      href={href}
+      data-testid={testId}
+      className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-200 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+    >
+      <span>{label}</span>
+      <span className="text-lg font-semibold text-white">{value}</span>
+    </Link>
+  );
+}
+
 /**
  * The KOPI BUKA TUTUP cards of the office view (DESIGN section 5.9): today's net sales, yesterday's gross profit
  * once the day is closed, low stock and what waits for approval. Every number is the API's; gross profit carries
@@ -33,14 +47,7 @@ export function KopiCardList({ name, cards }: { name: string; cards: KopiCards |
       <ul className="grid gap-2 sm:grid-cols-2" aria-label={`Ringkasan ${name}`}>
         {shown.map((card) => (
           <li key={card.key} className={card.wide ? 'sm:col-span-2' : undefined}>
-            <Link
-              href={card.href}
-              data-testid="kopi-card"
-              className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-200 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
-            >
-              <span>{card.label}</span>
-              <span className="text-lg font-semibold text-white">{card.value(cards)}</span>
-            </Link>
+            <CardLink href={card.href} testId="kopi-card" label={card.label} value={card.value(cards)} />
           </li>
         ))}
       </ul>

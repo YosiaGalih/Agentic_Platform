@@ -1,4 +1,4 @@
-"""The fifteen recommendation rules as pure functions (docs/phase-6/DESIGN.md section 5.3): exactly at its
+"""The recommendation rules as pure functions (docs/phase-6/DESIGN.md section 5.3): exactly at its
 threshold a rule fires, one step beyond it does not, and no facts give no recommendation."""
 
 from __future__ import annotations
@@ -15,10 +15,12 @@ from app.core.errors import ValidationFailed
 from app.domains.insights.catalog import RULES, Level, RuleSetting, checked_threshold, default_setting
 from app.domains.insights.rules import (
     BestSellerFact,
+    CalendarFact,
     CashCloseFact,
     ChannelMarginFact,
     InvoiceFact,
     MilestoneFact,
+    MissedPostFact,
     OpenDayFact,
     PendingPaymentFact,
     QuoteFact,
@@ -41,6 +43,8 @@ from app.domains.insights.rules import (
     kopi_stock_low,
     kopi_stock_negative,
     kopi_thin_margin,
+    marketing_post_missed,
+    marketing_week_empty,
     most_urgent,
     ranked,
     stock_best_seller,
@@ -57,6 +61,7 @@ TODAY = date(2026, 12, 25)
 
 LINKS = re.compile(
     r"/kopi/(items|products)/[0-9a-f-]{36}|/kopi/day-close\?date=\d{4}-\d{2}-\d{2}|/kopi/(cash|payouts)"
+    r"|/marketing(\?view=MISSED)?|/marketing/posts/[0-9a-f-]{36}"
     r"|/clients/(projects|quotes)/[0-9a-f-]{36}|/clients/payments|/stock/items/[0-9a-f-]{36}"
 )
 
@@ -172,6 +177,20 @@ def seller(units: int) -> BestSellerFact:
     return BestSellerFact(UNIT, ONE, "Barista tuang latte", units)
 
 
+def missed(days: int, post: uuid.UUID = ONE) -> MissedPostFact:
+    return MissedPostFact(UNIT, post, "Es kopi susu sore", ago(days), TODAY)
+
+
+def calendar(last: int | None, ahead: int | None) -> CalendarFact:
+    """The last post ``last`` days ago, the next one ``ahead`` days from today."""
+    return CalendarFact(
+        UNIT,
+        last_planned=None if last is None else ago(last),
+        next_planned=None if ahead is None else ago(-ahead),
+        today=TODAY,
+    )
+
+
 def ready_or_unsent(facts: Sequence[ReadyItemFact], days: int) -> list[Recommendation]:
     return stock_ready_not_submitted(facts, [], days)
 
@@ -186,6 +205,8 @@ AT_THRESHOLD: list[
     ("KOPI_DAY_NOT_CLOSED", kopi_day_not_closed, 1, [open_day(1)], [open_day(0)]),
     ("KOPI_CASH_SHORT", kopi_cash_short, 3, closes(-1, 0, -1, 500, -1), closes(-1, 0, -1, 500, 0)),
     ("KOPI_PAYOUT_LATE", kopi_payout_late, 14, [payout(14)], [payout(13)]),
+    ("MARKETING_POST_MISSED", marketing_post_missed, 2, [missed(2)], [missed(1)]),
+    ("MARKETING_WEEK_EMPTY", marketing_week_empty, 7, [calendar(1, 7)], [calendar(1, 6)]),
     ("CLIENT_INVOICE_OVERDUE", client_invoice_overdue, 1, [invoice(1)], [invoice(0)]),
     ("CLIENT_QUOTE_EXPIRING", client_quote_expiring, 3, [quote(3)], [quote(4)]),
     ("CLIENT_MILESTONE_OVERDUE", client_milestone_overdue, 1, [milestone(1)], [milestone(0)]),
@@ -213,6 +234,8 @@ def test_the_catalog_is_the_table_of_the_design() -> None:
         "KOPI_DAY_NOT_CLOSED": ("KOPI_RETAIL", "PENTING", 1, 1, 7),
         "KOPI_CASH_SHORT": ("KOPI_RETAIL", "PERIKSA", 3, 1, 7),
         "KOPI_PAYOUT_LATE": ("KOPI_RETAIL", "PERIKSA", 14, 1, 60),
+        "MARKETING_POST_MISSED": ("KOPI_RETAIL", "PERIKSA", 2, 1, 14),
+        "MARKETING_WEEK_EMPTY": ("KOPI_RETAIL", "IDE", 7, 1, 30),
         "CLIENT_INVOICE_OVERDUE": ("CLIENT_SERVICES", "PENTING", 1, 1, 60),
         "CLIENT_QUOTE_EXPIRING": ("CLIENT_SERVICES", "PERIKSA", 3, 0, 14),
         "CLIENT_MILESTONE_OVERDUE": ("CLIENT_SERVICES", "PENTING", 1, 1, 30),
@@ -514,3 +537,40 @@ def test_a_long_list_of_one_problem_leaves_room_for_the_others() -> None:
     kept = most_urgent([*slips, *invoices], 50)
     assert kept == [*invoices[:47], *slips]
     assert most_urgent([*slips, *invoices[:10]], 50) == [*invoices[:10], *slips]
+
+
+# ---------------------------------------------------------------------- the content calendar
+def test_a_missed_post_is_named_and_several_are_one_line() -> None:
+    """Somebody who stopped posting has one problem, not one a day."""
+    [one] = marketing_post_missed([missed(3)], 2)
+    assert (one.title, one.detail, one.link, one.age_days) == (
+        "Kiriman belum tayang: Es kopi susu sore",
+        "Direncanakan 22 Des 2026. Unggah, pindahkan tanggalnya, atau singkirkan.",
+        f"/marketing/posts/{ONE}",
+        3,
+    )
+    [many] = marketing_post_missed([missed(5), missed(3, TWO), missed(1, TWO)], 2)
+    assert (many.title, many.detail, many.link, many.age_days, many.subject_id) == (
+        "2 kiriman lewat tanggalnya dan belum tayang",
+        "Paling lama direncanakan 20 Des 2026. Unggah, pindahkan tanggalnya, atau singkirkan.",
+        "/marketing?view=MISSED",
+        5,
+        one.subject_id,
+    )
+    assert many.newest == ago(1)  # the later of the two began to count two days after its day
+
+
+def test_an_empty_week_says_what_came_before_and_what_comes_after() -> None:
+    [found] = marketing_week_empty([calendar(3, 9)], 7)
+    assert found.title == "Belum ada kiriman untuk 7 hari ke depan"
+    assert found.detail == "Kiriman terakhir direncanakan 22 Des 2026. Berikutnya baru 3 Jan 2027."
+    assert (found.link, found.age_days, found.newest) == ("/marketing", 3, ago(2))
+    [never] = marketing_week_empty([calendar(None, None)], 7)
+    assert (never.detail, never.age_days, never.newest) == (
+        "Ada kiriman di kalender, tetapi belum satu pun diberi tanggal.",
+        None,
+        None,
+    )
+    [ended] = marketing_week_empty([calendar(1, None)], 7)
+    assert ended.detail == "Kiriman terakhir direncanakan 24 Des 2026."
+    assert marketing_week_empty([calendar(1, 0)], 7) == []  # one goes out today

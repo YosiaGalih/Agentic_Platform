@@ -59,9 +59,9 @@ open are numbered here; later ones go to `docs/phase-8/BUILD_RULINGS.md`.
 
 ## Milestone 2 — campaigns, costs, numbers, Owner
 
-- [ ] **T6 Schema and services.** `0013_marketing_campaigns`: `campaigns`, `expenses`, `post_metrics`; `campaigns.py`, `costs.py`,
+- [x] **T6 Schema and services.** `0013_marketing_campaigns`: `campaigns`, `expenses`, `post_metrics`; `campaigns.py`, `costs.py`,
   `metrics.py`; API. Tests: reversal, append-only, sales beside costs from the Kopi report functions, isolation, denied roles.
-- [ ] **T7 Office card, two Owner rules, screens.** `MARKETING_POST_MISSED`, `MARKETING_WEEK_EMPTY`. Vitest and E2E.
+- [x] **T7 Office card, two Owner rules, screens.** `MARKETING_POST_MISSED`, `MARKETING_WEEK_EMPTY`. Vitest and E2E.
 
 ## Milestone 3 — brand voice and AI
 

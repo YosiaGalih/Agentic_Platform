@@ -27,9 +27,7 @@ from tests.integration.test_video_db_security import (
 )
 from tests.integration.test_video_finals_db_security import owner, roles  # noqa: F401
 from tests.support.campaigns import insert_campaign, insert_expense, insert_metrics
-from tests.support.creative import insert_asset
-from tests.support.marketing import insert_post, insert_post_asset
-from tests.support.publishing import insert_publication
+from tests.support.marketing import insert_post, insert_sent_post
 from tests.support.video import DAY
 
 TABLES = ("campaigns", "expenses", "post_metrics")
@@ -40,26 +38,6 @@ type Roles = dict[str, asyncpg.Connection]
 @pytest.fixture
 def unit(business_units: dict[str, uuid.UUID]) -> uuid.UUID:
     return business_units["KOPI_RETAIL"]
-
-
-async def online(
-    conn: asyncpg.Connection, unit: uuid.UUID, person: uuid.UUID, status: str = "PUBLISHED"
-) -> uuid.UUID:
-    """A post with a publication in ``status``."""
-    photo = (await insert_asset(conn, unit, person, kind="IMAGE", rights="CONFIRMED")).version_id
-    post = await insert_post(conn, unit, person)
-    await insert_post_asset(conn, unit, post, photo)
-    await insert_publication(
-        conn,
-        unit,
-        person,
-        photo,
-        platform_key="instagram",
-        people_confirmed=True,
-        status=status,
-        social_post_id=post,
-    )
-    return post
 
 
 async def test_only_the_api_touches_them_and_only_for_kopi(
@@ -169,9 +147,9 @@ async def test_only_a_post_that_went_online_has_numbers_and_they_stay(
     api = roles["api"]
     for status in ("WAITING", "APPROVED", "DECLINED", "WITHDRAWN"):
         with pytest.raises(CheckFailed):
-            await insert_metrics(api, unit, owner, await online(admin_db, unit, owner, status))
+            await insert_metrics(api, unit, owner, await insert_sent_post(admin_db, unit, owner, status))
     for status in ("PUBLISHED", "REMOVED"):
-        post = await online(admin_db, unit, owner, status)
+        post = await insert_sent_post(admin_db, unit, owner, status)
         reading = await insert_metrics(api, unit, owner, post, likes=0)
         await insert_metrics(api, unit, owner, post)  # the same day again: the later one counts
         for role in ("api", "superuser"):
@@ -193,7 +171,7 @@ async def test_a_sent_post_may_still_join_a_campaign(
     status: str,
 ) -> None:
     campaign = await insert_campaign(admin_db, unit, owner)
-    post = await online(admin_db, unit, owner, status)
+    post = await insert_sent_post(admin_db, unit, owner, status)
     await change(roles["api"], "social_posts", post, campaign_id=campaign, updated_at=DAY, version=2)
     with pytest.raises(Denied):  # nothing else slips in with it
         await change(roles["api"], "social_posts", post, campaign_id=None, caption="Teks lain")
@@ -249,7 +227,7 @@ async def test_the_tables_keep_units_apart(
 ) -> None:
     campaign = await insert_campaign(admin_db, unit, owner)
     await insert_expense(admin_db, unit, owner, campaign)
-    await insert_metrics(admin_db, unit, owner, await online(admin_db, unit, owner))
+    await insert_metrics(admin_db, unit, owner, await insert_sent_post(admin_db, unit, owner))
     async with _connected(test_database.app_url, business_units["STOCK_VIDEO"]) as elsewhere:
         for table in TABLES:
             assert await elsewhere.fetchval(f"SELECT count(*) FROM app.{table}") == 0, table

@@ -91,7 +91,7 @@ def is_missed(post: SocialPost, live: Publication | None, now: datetime) -> bool
     )
 
 
-def _with_live() -> Select[SocialPost, Publication]:
+def with_live() -> Select[SocialPost, Publication]:
     """Each post with the publication that says how far it is; at most one is live at a time."""
     return select(SocialPost, Publication).outerjoin(
         Publication,
@@ -114,7 +114,7 @@ def _undated() -> ColumnElement[bool]:
     return and_(SocialPost.discarded_at.is_(None), SocialPost.planned_at.is_(None))
 
 
-def _in_list(which: PostList, now: datetime) -> ColumnElement[bool]:
+def in_list(which: PostList, now: datetime) -> ColumnElement[bool]:
     kept = SocialPost.discarded_at.is_(None)
     if which is PostList.DISCARDED:
         return SocialPost.discarded_at.is_not(None)
@@ -173,7 +173,7 @@ async def week(
     mine = SocialPost.business_unit_id.in_(units)
     found = (
         await session.execute(
-            _with_live()
+            with_live()
             .where(
                 mine,
                 SocialPost.discarded_at.is_(None),
@@ -186,7 +186,7 @@ async def week(
     ).all()
 
     async def count(condition: ColumnElement[bool]) -> int:
-        counted = _with_live().where(mine, condition).with_only_columns(func.count(SocialPost.id))
+        counted = with_live().where(mine, condition).with_only_columns(func.count(SocialPost.id))
         return int(await session.scalar(counted) or 0)
 
     return Week(
@@ -200,7 +200,7 @@ async def week(
 async def posts_of_campaign(session: AsyncSession, campaign_id: uuid.UUID, now: datetime) -> list[PostRow]:
     """By their planned time; those without one last."""
     found = await session.execute(
-        _with_live()
+        with_live()
         .where(SocialPost.campaign_id == campaign_id, SocialPost.discarded_at.is_(None))
         .order_by(SocialPost.planned_at.asc().nulls_last(), SocialPost.id)
         .limit(MAX_PLANNED)
@@ -219,7 +219,7 @@ async def page_of(
 ) -> PostPage:
     """The last change first; the missed ones the longest forgotten first."""
     limit = max(1, min(limit, MAX_PAGE_SIZE))
-    statement = _with_live().where(SocialPost.business_unit_id.in_(units), _in_list(which, now))
+    statement = with_live().where(SocialPost.business_unit_id.in_(units), in_list(which, now))
     oldest_first = which is PostList.MISSED
     column = SocialPost.planned_at if oldest_first else SocialPost.updated_at
     key = tuple_(column, SocialPost.id)

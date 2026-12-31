@@ -272,7 +272,11 @@ export const NAV_MODULES: readonly NavModule[] = [
     href: '/marketing',
     phase: 8,
     requires: { publishingUnit: true },
-    children: [{ key: 'publications', label: 'Publikasi', href: '/publications', requires: { publishingUnit: true } }],
+    children: [
+      // Finance records what campaigns cost and has no calendar.
+      { key: 'campaigns', label: 'Kampanye', href: '/marketing/campaigns', requires: { kopiUnitAnyOf: [PERMISSIONS.marketingRead, PERMISSIONS.marketingCostsRead] } },
+      { key: 'publications', label: 'Publikasi', href: '/publications', requires: { publishingUnit: true } },
+    ],
   },
   // docs/phase-5/IMPLEMENTATION_PLAN.md decision 15: orders, finance and reports are shortcuts to the Kopi pages
   // (the orders list, the day close, the reports).

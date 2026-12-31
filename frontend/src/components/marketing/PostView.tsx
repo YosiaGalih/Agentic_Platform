@@ -10,7 +10,7 @@ import { formatRupiah } from '@/lib/clientFormat';
 import { formatDateTime } from '@/lib/format';
 import { usePolledResource } from '@/lib/hooks';
 import { describePostError, plannedAt, plannedDay, plannedText, plannedTime, postFieldError } from '@/lib/marketingFormat';
-import { canEditPosts } from '@/lib/permissions';
+import { canEditPosts, canKopi, PERMISSIONS } from '@/lib/permissions';
 import { PUBLICATION_STATUS_LABELS, PUBLICATION_STATUS_TONES, socialPlatformLabel, VISIBILITY_LABELS } from '@/lib/publicationFormat';
 import { isUuid, visibleText } from '@/lib/safeText';
 import { useMe } from '@/lib/session';
@@ -18,11 +18,14 @@ import type { Post, PostFile } from '@/lib/types';
 
 import { StopChips } from '../publications/StopChips';
 import { buttonClass, Chip, ErrorBanner, LoadingState, PageHeader, Panel, SuccessBanner, UntrustedText } from '../ui';
+import { CampaignField } from './CampaignField';
+import { campaignPath } from './CampaignList';
 import { CopyPost } from './CopyPost';
 import { FileThumbnail } from './FilePicker';
 import { CalendarLink } from './NewPost';
 import { isHalf, PlannedTime, type Planned } from './PlannedTime';
 import { PostForm } from './PostForm';
+import { PostNumbers } from './PostNumbers';
 import { PostChips, postPath, postPlace } from './PostRow';
 import { SendPost } from './SendPost';
 
@@ -80,6 +83,13 @@ function Content({ post }: { post: Post }) {
             <Fact term="Akun">{post.account_name === null ? 'Belum diisi' : visibleText(post.account_name)}</Fact>
             <Fact term="Siapa yang bisa melihat">{label(VISIBILITY_LABELS, post.visibility)}</Fact>
             {post.product ? <Fact term="Produk">{visibleText(post.product.name)}</Fact> : null}
+            {post.campaign ? (
+              <Fact term="Kampanye">
+                <Link href={campaignPath(post.campaign.id)} className="underline underline-offset-2 hover:text-white">
+                  {visibleText(post.campaign.name)}
+                </Link>
+              </Fact>
+            ) : null}
             <Fact term="Terakhir diubah">
               {visibleText(post.updated_by.display_name)}, {formatDateTime(post.updated_at)}
             </Fact>
@@ -159,6 +169,24 @@ function MoveTime({ post, onSave, busy, error, onCancel }: { post: Post; onSave:
   );
 }
 
+/** Which campaign it belongs to is a label, so it can still change after it was sent. */
+function MoveCampaign({ post, onSave, busy, error, onCancel }: { post: Post; onSave: (id: string | null) => void; busy: boolean; error: unknown; onCancel: () => void }) {
+  const [id, setId] = useState(post.campaign?.id ?? '');
+  return (
+    <div className="space-y-3 rounded-xl border border-white/10 bg-slate-950/40 p-4">
+      <CampaignField unitId={post.business_unit_id} value={id} current={post.campaign} onChange={setId} error={postFieldError(error, 'campaign_id')} />
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={buttonClass.primary} disabled={busy || id === (post.campaign?.id ?? '')} onClick={() => onSave(id || null)}>
+          Simpan kampanyenya
+        </button>
+        <button type="button" className={buttonClass.secondary} disabled={busy} onClick={onCancel}>
+          Batal
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /**
  * One post: what it is going to be, how far it is, and the next step (docs/phase-8/DESIGN.md section 4). The permissions here
  * only choose what is shown; the API decides every action again.
@@ -169,7 +197,7 @@ export function PostView({ postId }: { postId: string }) {
   const valid = isUuid(postId);
   const resource = usePolledResource<Post>(valid ? `/api/v1/marketing/posts/${postId}` : null, undefined, COPY_POLL_MS, { keepPollingWhile: waitsForCopy });
   const [newer, setNewer] = useState<Post | null>(null);
-  const [open, setOpen] = useState<'edit' | 'copy' | 'time' | null>(null);
+  const [open, setOpen] = useState<'edit' | 'copy' | 'time' | 'campaign' | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
   const [message, setMessage] = useState<string | null>(null);
@@ -302,11 +330,20 @@ export function PostView({ postId }: { postId: string }) {
               Pindahkan jamnya…
             </button>
           ) : null}
+          {mayEdit && open !== 'campaign' && canKopi(me, PERMISSIONS.marketingRead, post.business_unit_id) ? (
+            <button type="button" className={buttonClass.secondary} onClick={() => setOpen('campaign')}>
+              Ganti kampanye…
+            </button>
+          ) : null}
         </div>
       ) : null}
       {open === 'time' ? (
         <MoveTime post={post} busy={busy} error={error} onCancel={() => setOpen(null)} onSave={(at) => void run(() => change({ planned_at: at }), 'Jamnya dipindahkan.')} />
       ) : null}
+      {open === 'campaign' ? (
+        <MoveCampaign post={post} busy={busy} error={error} onCancel={() => setOpen(null)} onSave={(id) => void run(() => change({ campaign_id: id }), 'Kampanyenya tersimpan.')} />
+      ) : null}
+      {post.state === 'PUBLISHED' || post.state === 'REMOVED' ? <PostNumbers post={post} writable={mayEdit} onSaved={(saved) => show(saved, 'Angkanya tercatat.')} /> : null}
       {mayEdit && open !== 'edit' ? (
         open === 'copy' ? (
           <CopyPost post={post} onCancel={() => setOpen(null)} onCopied={(copy) => router.push(postPath(copy.id))} />

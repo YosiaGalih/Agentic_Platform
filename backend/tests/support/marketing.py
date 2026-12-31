@@ -8,6 +8,8 @@ from typing import Any
 
 import asyncpg
 
+from tests.support.creative import insert_asset
+from tests.support.publishing import insert_publication
 from tests.support.video import DAY, insert_row
 
 
@@ -106,3 +108,25 @@ async def insert_publication_file(
         "copy_sha256": copied,
     }
     await insert_row(conn, "publication_files", row | values)
+
+
+async def insert_sent_post(
+    conn: asyncpg.Connection, unit: uuid.UUID, person: uuid.UUID, status: str = "PUBLISHED", **values: Any
+) -> uuid.UUID:
+    """A post with a publication in ``status``; ``values`` are the post's, but for ``published_at``."""
+    published = {name: values.pop(name) for name in ("published_at",) if name in values}
+    photo = (await insert_asset(conn, unit, person, kind="IMAGE", rights="CONFIRMED")).version_id
+    post = await insert_post(conn, unit, person, **values)
+    await insert_post_asset(conn, unit, post, photo)
+    await insert_publication(
+        conn,
+        unit,
+        person,
+        photo,
+        platform_key="instagram",
+        people_confirmed=True,
+        status=status,
+        social_post_id=post,
+        **published,
+    )
+    return post

@@ -13,13 +13,14 @@ import { SOCIAL_PLATFORMS, VISIBILITIES, type KopiProduct, type Post } from '@/l
 
 import { SelectField, TextField } from '../kopi/fields';
 import { buttonClass, ErrorBanner, FieldHint, inputClass, labelClass } from '../ui';
+import { CampaignField } from './CampaignField';
 import { FilePicker, type ChosenFile } from './FilePicker';
 import { isHalf, PlannedTime, type Planned } from './PlannedTime';
 
 const TITLE_MAX = 120;
 const NOTE_MAX = 500;
 /** The fields that show their own refusal; one about another field goes to the banner. */
-const SHOWN = ['title', 'platform', 'account_name', 'planned_at', 'product_id', 'caption', 'hashtags', 'visibility', 'note', 'asset_ids'] as const;
+const SHOWN = ['title', 'platform', 'account_name', 'planned_at', 'product_id', 'caption', 'hashtags', 'visibility', 'note', 'asset_ids', 'campaign_id'] as const;
 
 interface Draft {
   title: string;
@@ -32,9 +33,10 @@ interface Draft {
   visibility: string;
   note: string;
   files: ChosenFile[];
+  campaignId: string;
 }
 
-function draftOf(post: Post | undefined, day: string): Draft {
+function draftOf(post: Post | undefined, day: string, campaignId = ''): Draft {
   return {
     title: post?.title ?? '',
     platform: post?.platform ?? '',
@@ -46,6 +48,7 @@ function draftOf(post: Post | undefined, day: string): Draft {
     visibility: post?.visibility ?? 'PUBLIC',
     note: post?.note ?? '',
     files: (post?.files ?? []).map((file) => ({ assetId: file.asset_id, title: file.title, photo: file.kind === 'PHOTO' })),
+    campaignId: post ? (post.campaign?.id ?? '') : campaignId,
   };
 }
 
@@ -64,6 +67,7 @@ function fieldsOf(draft: Draft) {
     hashtags: splitHashtags(draft.tags),
     visibility: draft.visibility,
     asset_ids: draft.files.map((file) => file.assetId),
+    campaign_id: draft.campaignId || null,
   };
 }
 
@@ -115,6 +119,7 @@ export function PostForm({
   post,
   newest,
   day = '',
+  campaignId,
   children,
   actions,
   onCancel,
@@ -126,6 +131,8 @@ export function PostForm({
   newest?: () => Promise<Post>;
   /** The day of the calendar it was started from. */
   day?: string;
+  /** The campaign it was started from. */
+  campaignId?: string;
   /** Before the first field. */
   children?: ReactNode;
   /** Saves; what it throws is shown here. The first one is the main one, and Enter presses it. */
@@ -135,7 +142,7 @@ export function PostForm({
   const me = useMe();
   // As it was when the form opened: the page may know a newer one, but the person who types does not.
   const [base, setBase] = useState(post);
-  const [draft, setDraft] = useState(() => draftOf(post, day));
+  const [draft, setDraft] = useState(() => draftOf(post, day, campaignId));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
   const formRef = useRef<HTMLFormElement>(null);
@@ -216,6 +223,9 @@ export function PostForm({
       <FilePicker unitId={unitId} files={draft.files} onChange={(files) => set('files', files)} error={wrong.asset_ids} />
       {canKopi(me, PERMISSIONS.kopiCatalogRead, unitId) ? (
         <ProductField unitId={unitId} value={draft.productId} onChange={(id) => set('productId', id)} onPrice={insertPrice} error={wrong.product_id} />
+      ) : null}
+      {canKopi(me, PERMISSIONS.marketingRead, unitId) ? (
+        <CampaignField unitId={unitId} value={draft.campaignId} current={base?.campaign} onChange={(id) => set('campaignId', id)} error={wrong.campaign_id} />
       ) : null}
       <div>
         <label htmlFor="post-caption" className={labelClass}>
