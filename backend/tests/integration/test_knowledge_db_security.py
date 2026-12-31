@@ -50,8 +50,8 @@ def unit(business_units: dict[str, uuid.UUID]) -> uuid.UUID:
 async def writer(admin_db: asyncpg.Connection) -> uuid.UUID:
     person: uuid.UUID = await admin_db.fetchval(
         "INSERT INTO app.users (id, email, display_name, status, identity_issuer, identity_subject, "
-        "created_at, updated_at) VALUES (gen_random_uuid(), 'penulis@example.test', 'Penulis', 'ACTIVE', 'i', "
-        "'penulis', now(), now()) RETURNING id"
+        "created_at, updated_at) VALUES (gen_random_uuid(), 'penulis@example.test', 'Penulis', 'ACTIVE', "
+        "'i', 'penulis', now(), now()) RETURNING id"
     )
     return person
 

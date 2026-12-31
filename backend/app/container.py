@@ -58,6 +58,8 @@ from app.domains.identity.oidc import OidcClient
 from app.domains.identity.sessions import SessionPolicy, SessionService
 from app.domains.insights.overview import OverviewService
 from app.domains.insights.service import InsightService
+from app.domains.knowledge.documents import KnowledgeService
+from app.domains.knowledge.search import KnowledgeSearch
 from app.domains.kopi.adjustments import StockCountService
 from app.domains.kopi.cash import CashService
 from app.domains.kopi.catalog import CatalogService
@@ -161,6 +163,8 @@ class Services:
     finance_expenses: ExpenseService
     finance_proofs: ExpenseProofService
     finance_months: MonthService
+    knowledge: KnowledgeService
+    knowledge_search: KnowledgeSearch
     finance_reports: FinanceReportService
     stock_royalties: RoyaltyService
     stock_reports: ReportService
@@ -382,6 +386,10 @@ class Services:
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
             finance_reports=FinanceReportService(authorizer=authorizer, clock=clock),
+            knowledge=KnowledgeService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            knowledge_search=KnowledgeSearch(authorizer=authorizer, clock=clock),
             stock_royalties=RoyaltyService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),

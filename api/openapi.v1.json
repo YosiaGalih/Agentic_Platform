@@ -5669,6 +5669,18 @@
         "title": "DocumentFileOut",
         "type": "object"
       },
+      "DocumentKind": {
+        "enum": [
+          "SOP",
+          "MEREK",
+          "PRODUK",
+          "EKSPOR_VIDEO",
+          "MARKETPLACE",
+          "LAYANAN"
+        ],
+        "title": "DocumentKind",
+        "type": "string"
+      },
       "DocumentProfileCreate": {
         "additionalProperties": false,
         "properties": {
@@ -8509,6 +8521,648 @@
           "amount"
         ],
         "title": "KindAmountOut",
+        "type": "object"
+      },
+      "KnowledgeCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "maxLength": 40000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for every unit.",
+            "title": "Business Unit Id"
+          },
+          "effective_from": {
+            "description": "The day in WIB it starts to count, once approved.",
+            "format": "date",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DocumentKind"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it comes from, in words. Never opened.",
+            "title": "Source"
+          },
+          "title": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "body",
+          "effective_from",
+          "business_unit_id",
+          "kind"
+        ],
+        "title": "KnowledgeCreate",
+        "type": "object"
+      },
+      "KnowledgeDecidedOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "own_request": {
+            "description": "The Owner approved their own text.",
+            "title": "Own Request",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "by",
+          "at",
+          "own_request"
+        ],
+        "title": "KnowledgeDecidedOut",
+        "type": "object"
+      },
+      "KnowledgeDocumentOut": {
+        "properties": {
+          "business_unit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Business Unit Id"
+          },
+          "created": {
+            "$ref": "#/components/schemas/KnowledgeSignedOut"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KnowledgeTextOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version in force, else the next to come, else the last of a document out of use."
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DocumentKind"
+          },
+          "open": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KnowledgeTextOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The draft; null for who only reads."
+          },
+          "retired": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KnowledgeReasonedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "versions": {
+            "description": "The newest first, without their text.",
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeVersionOut"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "kind",
+          "created",
+          "retired",
+          "current",
+          "open",
+          "versions"
+        ],
+        "title": "KnowledgeDocumentOut",
+        "type": "object"
+      },
+      "KnowledgeFoundOut": {
+        "properties": {
+          "business_unit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Business Unit Id"
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "excerpt": {
+            "description": "Plain text of that part.",
+            "title": "Excerpt",
+            "type": "string"
+          },
+          "heading": {
+            "description": "Of the part that was found; empty before the first heading.",
+            "title": "Heading",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DocumentKind"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "business_unit_id",
+          "kind",
+          "title",
+          "heading",
+          "excerpt"
+        ],
+        "title": "KnowledgeFoundOut",
+        "type": "object"
+      },
+      "KnowledgeListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeRowOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "truncated"
+        ],
+        "title": "KnowledgeListOut",
+        "type": "object"
+      },
+      "KnowledgeReasonedOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "by",
+          "at",
+          "reason"
+        ],
+        "title": "KnowledgeReasonedOut",
+        "type": "object"
+      },
+      "KnowledgeRetire": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "KnowledgeRetire",
+        "type": "object"
+      },
+      "KnowledgeReturn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "revision": {
+            "description": "Of the draft the person read.",
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "reason"
+        ],
+        "title": "KnowledgeReturn",
+        "type": "object"
+      },
+      "KnowledgeRowOut": {
+        "properties": {
+          "business_unit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Business Unit Id"
+          },
+          "effective_from": {
+            "format": "date",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DocumentKind"
+          },
+          "open": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Standing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "DRAFT or WAITING; null for who only reads."
+          },
+          "standing": {
+            "$ref": "#/components/schemas/Standing"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "kind",
+          "title",
+          "standing",
+          "effective_from",
+          "open"
+        ],
+        "title": "KnowledgeRowOut",
+        "type": "object"
+      },
+      "KnowledgeSave": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "maxLength": 40000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "effective_from": {
+            "description": "The day in WIB it starts to count, once approved.",
+            "format": "date",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "description": "Of the draft the person read.",
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when there is no draft: a new version begins.",
+            "title": "Revision"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it comes from, in words. Never opened.",
+            "title": "Source"
+          },
+          "title": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "body",
+          "effective_from",
+          "revision"
+        ],
+        "title": "KnowledgeSave",
+        "type": "object"
+      },
+      "KnowledgeSearchOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeFoundOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "KnowledgeSearchOut",
+        "type": "object"
+      },
+      "KnowledgeSignedOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "$ref": "#/components/schemas/UserRef"
+          }
+        },
+        "required": [
+          "by",
+          "at"
+        ],
+        "title": "KnowledgeSignedOut",
+        "type": "object"
+      },
+      "KnowledgeStep": {
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "description": "Of the draft the person read.",
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "title": "KnowledgeStep",
+        "type": "object"
+      },
+      "KnowledgeTextOut": {
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "decided": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KnowledgeDecidedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "effective_from": {
+            "format": "date",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "returned": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KnowledgeReasonedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "standing": {
+            "$ref": "#/components/schemas/Standing"
+          },
+          "submitted": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KnowledgeSignedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "written": {
+            "$ref": "#/components/schemas/KnowledgeSignedOut"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "standing",
+          "title",
+          "source",
+          "effective_from",
+          "revision",
+          "written",
+          "submitted",
+          "returned",
+          "decided",
+          "body"
+        ],
+        "title": "KnowledgeTextOut",
+        "type": "object"
+      },
+      "KnowledgeVersionOut": {
+        "properties": {
+          "decided": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KnowledgeDecidedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "effective_from": {
+            "format": "date",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "returned": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KnowledgeReasonedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "standing": {
+            "$ref": "#/components/schemas/Standing"
+          },
+          "submitted": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KnowledgeSignedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "written": {
+            "$ref": "#/components/schemas/KnowledgeSignedOut"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "standing",
+          "title",
+          "source",
+          "effective_from",
+          "revision",
+          "written",
+          "submitted",
+          "returned",
+          "decided"
+        ],
+        "title": "KnowledgeVersionOut",
         "type": "object"
       },
       "KopiAmountsOut": {
@@ -24707,6 +25361,20 @@
         ],
         "title": "SourcesOut",
         "type": "object"
+      },
+      "Standing": {
+        "description": "What a version is worth today.",
+        "enum": [
+          "DRAFT",
+          "WAITING",
+          "UPCOMING",
+          "IN_FORCE",
+          "REPLACED",
+          "RETIRED",
+          "DISCARDED"
+        ],
+        "title": "Standing",
+        "type": "string"
       },
       "StatementOut": {
         "properties": {
@@ -41526,6 +42194,688 @@
         "summary": "Set Rule",
         "tags": [
           "insights"
+        ]
+      }
+    },
+    "/api/v1/knowledge/documents": {
+      "get": {
+        "description": "By title. WAITING and DRAFT are the documents with such a draft, also when one version is in force.",
+        "operationId": "list_documents_api_v1_knowledge_documents_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "description": "Only documents for every unit.",
+            "in": "query",
+            "name": "company",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only documents for every unit.",
+              "title": "Company",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/DocumentKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "default": "IN_FORCE",
+              "enum": [
+                "IN_FORCE",
+                "UPCOMING",
+                "WAITING",
+                "DRAFT",
+                "RETIRED"
+              ],
+              "title": "State",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Documents",
+        "tags": [
+          "knowledge"
+        ]
+      },
+      "post": {
+        "operationId": "create_document_api_v1_knowledge_documents_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgeCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeDocumentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Document",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/v1/knowledge/documents/{document_id}": {
+      "get": {
+        "operationId": "read_document_api_v1_knowledge_documents__document_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeDocumentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Document",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/v1/knowledge/documents/{document_id}/draft": {
+      "put": {
+        "description": "While it waits it does not change (409 ``INVALID_KNOWLEDGE_TRANSITION``): take it back first.",
+        "operationId": "save_draft_api_v1_knowledge_documents__document_id__draft_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgeSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeDocumentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Draft",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/v1/knowledge/documents/{document_id}/draft/approve": {
+      "post": {
+        "description": "409 ``SELF_APPROVAL`` for its author and who sent it in, except the Owner; 401 ``STEP_UP_REQUIRED``.",
+        "operationId": "approve_draft_api_v1_knowledge_documents__document_id__draft_approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgeStep"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeDocumentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Draft",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/v1/knowledge/documents/{document_id}/draft/discard": {
+      "post": {
+        "description": "Puts the draft away. It stays in the history of who may write here.",
+        "operationId": "discard_draft_api_v1_knowledge_documents__document_id__draft_discard_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgeStep"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeDocumentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discard Draft",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/v1/knowledge/documents/{document_id}/draft/return": {
+      "post": {
+        "operationId": "return_draft_api_v1_knowledge_documents__document_id__draft_return_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgeReturn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeDocumentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Return Draft",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/v1/knowledge/documents/{document_id}/draft/submit": {
+      "post": {
+        "operationId": "submit_draft_api_v1_knowledge_documents__document_id__draft_submit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgeStep"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeDocumentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submit Draft",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/v1/knowledge/documents/{document_id}/draft/withdraw": {
+      "post": {
+        "description": "Takes it back from waiting, to change it.",
+        "operationId": "withdraw_draft_api_v1_knowledge_documents__document_id__draft_withdraw_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgeStep"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeDocumentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Withdraw Draft",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/v1/knowledge/documents/{document_id}/retire": {
+      "post": {
+        "description": "Out of use for good. 409 ``DOCUMENT_HAS_DRAFT`` while somebody writes on it.",
+        "operationId": "retire_document_api_v1_knowledge_documents__document_id__retire_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgeRetire"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeDocumentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retire Document",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/v1/knowledge/documents/{document_id}/versions/{version_id}": {
+      "get": {
+        "description": "One version with its text, also one that was replaced.",
+        "operationId": "read_version_api_v1_knowledge_documents__document_id__versions__version_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeTextOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Version",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/v1/knowledge/search": {
+      "get": {
+        "description": "The documents in force that have the most of these words, the best part of each.",
+        "operationId": "search_documents_api_v1_knowledge_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 2,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "description": "Only documents for every unit.",
+            "in": "query",
+            "name": "company",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only documents for every unit.",
+              "title": "Company",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeSearchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Documents",
+        "tags": [
+          "knowledge"
         ]
       }
     },
