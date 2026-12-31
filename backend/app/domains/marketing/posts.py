@@ -3,7 +3,8 @@
 * A post is a plan: who may edit in its unit writes it, changes it, copies it to another platform, puts it
   away and brings it back. Nothing here goes online; asking for that is ``publishing/post_requests.py``.
 * Once it was sent, its content stays as it is until the request is declined or withdrawn; only the planned
-  time may still move, until it is online. The database refuses the same.
+  time may still move, until it is online, and the campaign it is counted with, always. The database refuses
+  the same.
 * Its files are chosen from the library: one video or up to ten photos, always the current file of each asset.
   Choosing a photo queues the copy that goes out; choosing it again after a failure queues a new one.
 * Every change locks the post and names the version it was made from. Audit events carry ids and the names of
@@ -37,6 +38,7 @@ from app.domains.marketing.fields import (
     check_text,
     chosen_files,
     clean_fields,
+    require_campaign,
     require_product,
     usable_files,
 )
@@ -156,6 +158,8 @@ class PostService:
         check_text(cleaned.get("caption", ""), cleaned.get("hashtags", []))
         if cleaned.get("product_id") is not None:
             await require_product(uow.session, business_unit_id, cleaned["product_id"])
+        if cleaned.get("campaign_id") is not None:
+            await require_campaign(uow.session, business_unit_id, cleaned["campaign_id"])
         files = await self._choose(uow.session, principal, business_unit_id, fields.get(FILES, []))
         return await self._add(
             uow, principal, business_unit_id, {COLUMNS[name]: cleaned[name] for name in cleaned}, files, now
@@ -180,18 +184,20 @@ class PostService:
         if post.discarded_at is not None:
             raise Conflict("This post was discarded. Bring it back first.", code="POST_DISCARDED")
         live = await self._live(session, post)
-        if live is not None and (
-            PublicationStatus(live.status) not in OPEN
-            or set(changes) != {"planned_at"}
-            or changes["planned_at"] is None
-        ):
-            raise _frozen()
+        if live is not None:
+            free = {"campaign_id"}  # a label of the plan
+            if PublicationStatus(live.status) in OPEN and changes.get("planned_at") is not None:
+                free.add("planned_at")
+            if not set(changes) <= free:
+                raise _frozen()
         cleaned = clean_fields({name: value for name, value in changes.items() if name != FILES}, now)
         if cleaned.get("status", post.status) == "IDEA" and post.status == "DRAFT":
             raise Conflict("A draft does not become an idea again.", code="POST_IS_A_DRAFT")
         check_text(cleaned.get("caption", post.caption), cleaned.get("hashtags", post.hashtags))
         if cleaned.get("product_id") not in (None, post.product_id):
             await require_product(session, post.business_unit_id, cleaned["product_id"])
+        if cleaned.get("campaign_id") not in (None, post.campaign_id):
+            await require_campaign(session, post.business_unit_id, cleaned["campaign_id"])
         changed = [name for name, value in cleaned.items() if getattr(post, COLUMNS[name]) != value]
         for name in changed:
             setattr(post, COLUMNS[name], cleaned[name])
@@ -226,7 +232,7 @@ class PostService:
         )
         asset_ids = chosen.all()
         usable = await usable_files(session, post.business_unit_id, asset_ids)
-        kept = ("title", "note", "product_id", "caption", "hashtags", "visibility")
+        kept = ("title", "note", "product_id", "campaign_id", "caption", "hashtags", "visibility")
         planned = post.planned_at if post.planned_at is not None and post.planned_at > now else None
         return await self._add(
             uow,

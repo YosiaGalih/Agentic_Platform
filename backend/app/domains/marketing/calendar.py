@@ -197,6 +197,17 @@ async def week(
     )
 
 
+async def posts_of_campaign(session: AsyncSession, campaign_id: uuid.UUID, now: datetime) -> list[PostRow]:
+    """By their planned time; those without one last."""
+    found = await session.execute(
+        _with_live()
+        .where(SocialPost.campaign_id == campaign_id, SocialPost.discarded_at.is_(None))
+        .order_by(SocialPost.planned_at.asc().nulls_last(), SocialPost.id)
+        .limit(MAX_PLANNED)
+    )
+    return await _rows(session, [(post, live) for post, live in found], now)
+
+
 async def page_of(
     session: AsyncSession,
     units: Collection[uuid.UUID],

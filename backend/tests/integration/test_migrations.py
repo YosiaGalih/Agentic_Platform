@@ -30,6 +30,7 @@ from tests.conftest import (
     _provision,
     run_migrations,
 )
+from tests.support.campaigns import insert_campaign
 from tests.support.creative import insert_asset
 from tests.support.marketing import insert_post
 from tests.support.publishing import insert_publication
@@ -647,6 +648,50 @@ async def test_0012_adds_posts_and_rolls_back(scratch_database: TestDatabase) ->
         await insert_post(admin, unit, person)
         with pytest.raises(DBAPIError, match="roll forward, or restore from backup"):
             await asyncio.to_thread(run_migrations, url, "0011_publications", downgrade=True)
+    finally:
+        await admin.close()
+
+
+TABLES_0013_EXTENDS = {"social_posts", "publications"}
+
+
+async def test_0013_adds_campaigns_and_rolls_back(scratch_database: TestDatabase) -> None:
+    """Three new tables, a label on a post and what the scheduler may read; everything else stays."""
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0012_marketing_posts")
+    before = await _schema_of(admin_url)
+    before_objects = await _app_objects(admin_url)
+    before_guard = await _function_source(admin_url, "guard_social_post")
+    untouched = set(before["tables"]) - TABLES_0013_EXTENDS
+    before_untouched = await _schema_of(admin_url, untouched)
+
+    await asyncio.to_thread(run_migrations, url, "0013_marketing_campaigns")
+    assert await _schema_of(admin_url, untouched) == before_untouched
+    assert await _app_objects(admin_url) - before_objects == {
+        "campaigns",
+        "expenses",
+        "post_metrics",
+        "guard_campaign",
+        "guard_expense",
+        "guard_post_metrics",
+    }
+
+    await asyncio.to_thread(run_migrations, url, "0012_marketing_posts", downgrade=True)
+    assert await _app_objects(admin_url) == before_objects
+    assert await _function_source(admin_url, "guard_social_post") == before_guard
+    assert await _schema_of(admin_url) == before
+
+
+async def test_0013_keeps_what_campaigns_cost(scratch_database: TestDatabase) -> None:
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0013_marketing_campaigns")
+    admin = await asyncpg.connect(admin_url)
+    try:
+        _, person = await _unit_and_person(admin)
+        unit = await admin.fetchval("SELECT id FROM app.business_units WHERE code = 'KOPI_RETAIL'")
+        await insert_campaign(admin, unit, person)
+        with pytest.raises(DBAPIError, match="roll forward, or restore from backup"):
+            await asyncio.to_thread(run_migrations, url, "0012_marketing_posts", downgrade=True)
     finally:
         await admin.close()
 

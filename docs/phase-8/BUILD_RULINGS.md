@@ -78,3 +78,27 @@ Left as it is, with the reason:
 - The catalogue of Creative Studio locks assets in the order they were added, publishing by their id. Two people at the same moment can
   make one of them get a 409 and press again.
 - The API role could add a file row to a waiting publication with SQL of its own. No route does; approval then compares the hash and refuses.
+
+## Milestone 2 — campaigns, costs, results
+
+24. **Who sees a campaign:** `marketing.read` or `marketing.costs.read` in the unit. Finance records costs and holds no
+    `marketing.read`, so otherwise it could not reach them. — Each part of the page keeps its own permission: planned cost and
+    spent need `marketing.costs.read`, posts and numbers `marketing.read`, sales `kopi.reports.read`; a part the reader may not
+    know is null, never zero. The Marketing Operator therefore sees no sales beside a campaign. — If wrong: one permission more
+    for that role, which is the product owner's decision.
+25. **Sales beside a campaign** are the figures of the Kopi report (`period_summary`) from the first day up to today's business
+    date, never a second query. — If wrong: nothing; the two pages cannot disagree.
+26. **A campaign is put away, never deleted.** While it is away it does not change, but a cost that was forgotten may still be
+    recorded or taken back. — If wrong: a stricter check.
+27. **A cost that is taken back** is a second row with the amount below zero, on the same day as the first, with the reason as its
+    note; once per cost. — So the sum of any period is right without looking for pairs. — If wrong: a report by the day of the
+    correction needs `recorded_at`, which is there.
+28. **A cost may lie outside the period of its campaign** (a banner paid before it starts); only not after today. — If wrong: a
+    warning on the page.
+29. **How a post did:** only for a post that went online, from that day on; readings are added, never changed, and the newest one
+    counts as a whole. A number nobody typed stays unknown even when an older reading had it. — If wrong: show the older one with
+    its day.
+30. **Which campaign a post belongs to is a label**, not content: it may change at any time, also after the post was sent or is
+    online. The database allows the same column and no other. — If wrong: nothing that was approved changes.
+31. **The scheduler reads** when posts are due (`id`, unit, title, status, planned time) for the Owner's two new rules, not their
+    text, account or address. — If wrong: revoke in the next migration.

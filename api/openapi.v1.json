@@ -2042,6 +2042,723 @@
         "title": "CalendarOut",
         "type": "object"
       },
+      "CampaignCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "ends_on": {
+            "description": "Included; at most a year after the first day.",
+            "format": "date",
+            "title": "Ends On",
+            "type": "string"
+          },
+          "goal": {
+            "description": "One sentence.",
+            "maxLength": 600,
+            "minLength": 1,
+            "title": "Goal",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "planned_cost": {
+            "anyOf": [
+              {
+                "description": "Whole rupiah as a string, e.g. \"25000\".",
+                "pattern": "^(0|[1-9][0-9]{0,10})$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Cost"
+          },
+          "promo_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A promo of a sales channel it goes with.",
+            "title": "Promo Id"
+          },
+          "starts_on": {
+            "format": "date",
+            "title": "Starts On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "name",
+          "goal",
+          "starts_on",
+          "ends_on"
+        ],
+        "title": "CampaignCreate",
+        "type": "object"
+      },
+      "CampaignMove": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "description": "The campaign as the person read it.",
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "CampaignMove",
+        "type": "object"
+      },
+      "CampaignNameOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "CampaignNameOut",
+        "type": "object"
+      },
+      "CampaignNumbersOut": {
+        "properties": {
+          "clicks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clicks"
+          },
+          "comments": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comments"
+          },
+          "likes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Likes"
+          },
+          "posts_online": {
+            "description": "That went online, also those taken down since.",
+            "title": "Posts Online",
+            "type": "integer"
+          },
+          "posts_with_numbers": {
+            "title": "Posts With Numbers",
+            "type": "integer"
+          },
+          "shares": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shares"
+          },
+          "views": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views"
+          }
+        },
+        "required": [
+          "views",
+          "likes",
+          "comments",
+          "shares",
+          "clicks",
+          "posts_online",
+          "posts_with_numbers"
+        ],
+        "title": "CampaignNumbersOut",
+        "type": "object"
+      },
+      "CampaignOut": {
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "ends_on": {
+            "format": "date",
+            "title": "Ends On",
+            "type": "string"
+          },
+          "goal": {
+            "title": "Goal",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "numbers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CampaignNumbersOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "phase": {
+            "$ref": "#/components/schemas/Phase",
+            "description": "By today's date in WIB."
+          },
+          "planned_cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rupiah; null when none was planned, or it may not be known.",
+            "title": "Planned Cost"
+          },
+          "post_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for who does not read marketing.",
+            "title": "Post Count"
+          },
+          "posts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CampaignPostOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for who does not read marketing.",
+            "title": "Posts"
+          },
+          "promo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/app__api__v1__marketing_campaigns__PromoOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sales": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SalesOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null before the first day and for who reads no sales report."
+          },
+          "spent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rupiah; null for who may not know what campaigns cost.",
+            "title": "Spent"
+          },
+          "starts_on": {
+            "format": "date",
+            "title": "Starts On",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "updated_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "name",
+          "goal",
+          "starts_on",
+          "ends_on",
+          "phase",
+          "archived",
+          "post_count",
+          "planned_cost",
+          "spent",
+          "version",
+          "promo",
+          "posts",
+          "numbers",
+          "sales",
+          "created_by",
+          "updated_by",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "CampaignOut",
+        "type": "object"
+      },
+      "CampaignPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CampaignRowOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "truncated"
+        ],
+        "title": "CampaignPageOut",
+        "type": "object"
+      },
+      "CampaignPostOut": {
+        "properties": {
+          "account_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Name"
+          },
+          "blocked": {
+            "description": "It was sent, and may not go online as it is.",
+            "title": "Blocked",
+            "type": "boolean"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "file_count": {
+            "title": "File Count",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "VIDEO",
+                  "PHOTO"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "missed": {
+            "description": "It should be online by now and is not.",
+            "title": "Missed",
+            "type": "boolean"
+          },
+          "needs_takedown": {
+            "description": "It is online although it may not be.",
+            "title": "Needs Takedown",
+            "type": "boolean"
+          },
+          "numbers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NumbersOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its newest reading."
+          },
+          "planned_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned At"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "enum": [
+                  "facebook",
+                  "tiktok",
+                  "instagram"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "post_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Post Url"
+          },
+          "publication_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Id"
+          },
+          "state": {
+            "$ref": "#/components/schemas/PostState",
+            "description": "Read from its publication; a declined one is a draft again."
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "state",
+          "missed",
+          "title",
+          "platform",
+          "account_name",
+          "planned_at",
+          "file_count",
+          "kind",
+          "publication_id",
+          "post_url",
+          "blocked",
+          "needs_takedown",
+          "updated_at",
+          "version",
+          "numbers"
+        ],
+        "title": "CampaignPostOut",
+        "type": "object"
+      },
+      "CampaignRowOut": {
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "ends_on": {
+            "format": "date",
+            "title": "Ends On",
+            "type": "string"
+          },
+          "goal": {
+            "title": "Goal",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "phase": {
+            "$ref": "#/components/schemas/Phase",
+            "description": "By today's date in WIB."
+          },
+          "planned_cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rupiah; null when none was planned, or it may not be known.",
+            "title": "Planned Cost"
+          },
+          "post_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for who does not read marketing.",
+            "title": "Post Count"
+          },
+          "spent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rupiah; null for who may not know what campaigns cost.",
+            "title": "Spent"
+          },
+          "starts_on": {
+            "format": "date",
+            "title": "Starts On",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "name",
+          "goal",
+          "starts_on",
+          "ends_on",
+          "phase",
+          "archived",
+          "post_count",
+          "planned_cost",
+          "spent",
+          "version"
+        ],
+        "title": "CampaignRowOut",
+        "type": "object"
+      },
+      "CampaignUpdate": {
+        "additionalProperties": false,
+        "description": "Only the fields that are sent change.",
+        "properties": {
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends On"
+          },
+          "expected_version": {
+            "description": "The campaign as the person read it.",
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "maxLength": 600,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goal"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 240,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "planned_cost": {
+            "anyOf": [
+              {
+                "description": "Whole rupiah as a string, e.g. \"25000\".",
+                "pattern": "^(0|[1-9][0-9]{0,10})$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Cost"
+          },
+          "promo_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Promo Id"
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts On"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "CampaignUpdate",
+        "type": "object"
+      },
       "CashFlowOut": {
         "properties": {
           "business_unit_id": {
@@ -3101,6 +3818,187 @@
           "next_cursor"
         ],
         "title": "CommentPageOut",
+        "type": "object"
+      },
+      "CostCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "description": "Whole rupiah above 0 as a string, e.g. \"25000\".",
+            "pattern": "^[1-9][0-9]{0,10}$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CostKind"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 600,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "spent_on": {
+            "description": "The day in WIB it was paid; not after today.",
+            "format": "date",
+            "title": "Spent On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "spent_on",
+          "amount"
+        ],
+        "title": "CostCreate",
+        "type": "object"
+      },
+      "CostKind": {
+        "enum": [
+          "IKLAN",
+          "JASA",
+          "BAHAN",
+          "LAIN_LAIN"
+        ],
+        "title": "CostKind",
+        "type": "string"
+      },
+      "CostListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CostOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "planned_cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Cost"
+          },
+          "spent": {
+            "description": "Rupiah, without what was taken back.",
+            "title": "Spent",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "truncated",
+          "spent",
+          "planned_cost"
+        ],
+        "title": "CostListOut",
+        "type": "object"
+      },
+      "CostOut": {
+        "properties": {
+          "amount": {
+            "description": "Rupiah.",
+            "title": "Amount",
+            "type": "string"
+          },
+          "campaign_id": {
+            "format": "uuid",
+            "title": "Campaign Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "IKLAN",
+              "JASA",
+              "BAHAN",
+              "LAIN_LAIN"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "recorded_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "reversal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReversalOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "It was taken back and does not count."
+          },
+          "spent_on": {
+            "format": "date",
+            "title": "Spent On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "campaign_id",
+          "kind",
+          "spent_on",
+          "amount",
+          "note",
+          "recorded_by",
+          "recorded_at",
+          "reversal"
+        ],
+        "title": "CostOut",
+        "type": "object"
+      },
+      "CostReverse": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "CostReverse",
         "type": "object"
       },
       "CreativeProjectCreate": {
@@ -10829,6 +11727,75 @@
         "title": "NotificationSummaryOut",
         "type": "object"
       },
+      "NumbersOut": {
+        "description": "As the platform showed them; null is unknown, not zero.",
+        "properties": {
+          "clicks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clicks"
+          },
+          "comments": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comments"
+          },
+          "likes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Likes"
+          },
+          "shares": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shares"
+          },
+          "views": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views"
+          }
+        },
+        "required": [
+          "views",
+          "likes",
+          "comments",
+          "shares",
+          "clicks"
+        ],
+        "title": "NumbersOut",
+        "type": "object"
+      },
       "OfficeOverviewOut": {
         "properties": {
           "agents": {
@@ -12906,6 +13873,15 @@
         "title": "PaymentVerify",
         "type": "object"
       },
+      "Phase": {
+        "enum": [
+          "UPCOMING",
+          "RUNNING",
+          "ENDED"
+        ],
+        "title": "Phase",
+        "type": "string"
+      },
       "PipelineOut": {
         "properties": {
           "business_unit_id": {
@@ -13045,6 +14021,18 @@
             "format": "uuid",
             "title": "Business Unit Id",
             "type": "string"
+          },
+          "campaign_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign Id"
           },
           "caption": {
             "default": "",
@@ -13291,6 +14279,16 @@
             "title": "Business Unit Id",
             "type": "string"
           },
+          "campaign": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CampaignNameOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "caption": {
             "description": "As it was written, with its placeholders.",
             "title": "Caption",
@@ -13334,6 +14332,14 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "metrics": {
+            "description": "How it did, the newest reading first; that one counts.",
+            "items": {
+              "$ref": "#/components/schemas/ReadingOut"
+            },
+            "title": "Metrics",
+            "type": "array"
           },
           "missed": {
             "title": "Missed",
@@ -13466,6 +14472,7 @@
           "account_name",
           "planned_at",
           "product",
+          "campaign",
           "caption",
           "hashtags",
           "visibility",
@@ -13475,6 +14482,7 @@
           "files",
           "copied_from_id",
           "publications",
+          "metrics",
           "created_by",
           "updated_by",
           "created_at",
@@ -13812,6 +14820,18 @@
               }
             ],
             "title": "Asset Ids"
+          },
+          "campaign_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign Id"
           },
           "caption": {
             "anyOf": [
@@ -14814,7 +15834,7 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/PromoOut"
+              "$ref": "#/components/schemas/app__api__v1__kopi_schemas__PromoOut"
             },
             "title": "Items",
             "type": "array"
@@ -14824,77 +15844,6 @@
           "items"
         ],
         "title": "PromoListOut",
-        "type": "object"
-      },
-      "PromoOut": {
-        "properties": {
-          "business_unit_id": {
-            "format": "uuid",
-            "title": "Business Unit Id",
-            "type": "string"
-          },
-          "channel_id": {
-            "format": "uuid",
-            "title": "Channel Id",
-            "type": "string"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "ended_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ended At"
-          },
-          "ends_on": {
-            "format": "date",
-            "title": "Ends On",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "promo_percent": {
-            "title": "Promo Percent",
-            "type": "integer"
-          },
-          "starts_on": {
-            "format": "date",
-            "title": "Starts On",
-            "type": "string"
-          },
-          "status": {
-            "enum": [
-              "ACTIVE",
-              "ENDED"
-            ],
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "business_unit_id",
-          "channel_id",
-          "promo_percent",
-          "starts_on",
-          "ends_on",
-          "status",
-          "created_at",
-          "ended_at"
-        ],
-        "title": "PromoOut",
         "type": "object"
       },
       "ProofRefOut": {
@@ -17696,6 +18645,171 @@
         "title": "ReadinessOut",
         "type": "object"
       },
+      "ReadingCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "clicks": {
+            "anyOf": [
+              {
+                "maximum": 1000000000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clicks"
+          },
+          "comments": {
+            "anyOf": [
+              {
+                "maximum": 1000000000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comments"
+          },
+          "likes": {
+            "anyOf": [
+              {
+                "maximum": 1000000000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Likes"
+          },
+          "read_on": {
+            "description": "The day in WIB on which the numbers were read on the platform.",
+            "format": "date",
+            "title": "Read On",
+            "type": "string"
+          },
+          "shares": {
+            "anyOf": [
+              {
+                "maximum": 1000000000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shares"
+          },
+          "views": {
+            "anyOf": [
+              {
+                "maximum": 1000000000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views"
+          }
+        },
+        "required": [
+          "read_on"
+        ],
+        "title": "ReadingCreate",
+        "type": "object"
+      },
+      "ReadingOut": {
+        "properties": {
+          "clicks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clicks"
+          },
+          "comments": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comments"
+          },
+          "likes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Likes"
+          },
+          "read_on": {
+            "format": "date",
+            "title": "Read On",
+            "type": "string"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "recorded_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "shares": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shares"
+          },
+          "views": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views"
+          }
+        },
+        "required": [
+          "views",
+          "likes",
+          "comments",
+          "shares",
+          "clicks",
+          "read_on",
+          "recorded_by",
+          "recorded_at"
+        ],
+        "title": "ReadingOut",
+        "type": "object"
+      },
       "Reason": {
         "enum": [
           "INACCURATE",
@@ -19924,6 +21038,29 @@
         "title": "RequiredReasonBody",
         "type": "object"
       },
+      "ReversalOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "by",
+          "at",
+          "reason"
+        ],
+        "title": "ReversalOut",
+        "type": "object"
+      },
       "RevisionUsageOut": {
         "properties": {
           "allowance": {
@@ -21620,6 +22757,39 @@
           "created_at"
         ],
         "title": "RunEventOut",
+        "type": "object"
+      },
+      "SalesOut": {
+        "description": "What the Kopi report says about these days. No proof that the campaign brought it.",
+        "properties": {
+          "from": {
+            "format": "date",
+            "title": "From",
+            "type": "string"
+          },
+          "net": {
+            "description": "Rupiah.",
+            "title": "Net",
+            "type": "string"
+          },
+          "order_count": {
+            "title": "Order Count",
+            "type": "integer"
+          },
+          "to": {
+            "description": "Not after today.",
+            "format": "date",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "order_count",
+          "net"
+        ],
+        "title": "SalesOut",
         "type": "object"
       },
       "Scene": {
@@ -28306,6 +29476,118 @@
           "version"
         ],
         "title": "ProductOut",
+        "type": "object"
+      },
+      "app__api__v1__kopi_schemas__PromoOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "channel_id": {
+            "format": "uuid",
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "ends_on": {
+            "format": "date",
+            "title": "Ends On",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "promo_percent": {
+            "title": "Promo Percent",
+            "type": "integer"
+          },
+          "starts_on": {
+            "format": "date",
+            "title": "Starts On",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "ENDED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "channel_id",
+          "promo_percent",
+          "starts_on",
+          "ends_on",
+          "status",
+          "created_at",
+          "ended_at"
+        ],
+        "title": "PromoOut",
+        "type": "object"
+      },
+      "app__api__v1__marketing_campaigns__PromoOut": {
+        "properties": {
+          "channel_name": {
+            "title": "Channel Name",
+            "type": "string"
+          },
+          "ended": {
+            "title": "Ended",
+            "type": "boolean"
+          },
+          "ends_on": {
+            "format": "date",
+            "title": "Ends On",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "promo_percent": {
+            "title": "Promo Percent",
+            "type": "integer"
+          },
+          "starts_on": {
+            "format": "date",
+            "title": "Starts On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "channel_name",
+          "promo_percent",
+          "starts_on",
+          "ends_on",
+          "ended"
+        ],
+        "title": "PromoOut",
         "type": "object"
       },
       "app__api__v1__marketing_posts__ProductOut": {
@@ -37452,7 +38734,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PromoOut"
+                  "$ref": "#/components/schemas/app__api__v1__kopi_schemas__PromoOut"
                 }
               }
             },
@@ -37766,7 +39048,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PromoOut"
+                  "$ref": "#/components/schemas/app__api__v1__kopi_schemas__PromoOut"
                 }
               }
             },
@@ -41711,6 +42993,480 @@
         ]
       }
     },
+    "/api/v1/marketing/campaigns": {
+      "get": {
+        "description": "The last to start first, at most 100.",
+        "operationId": "list_campaigns_api_v1_marketing_campaigns_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Archived",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Campaigns",
+        "tags": [
+          "marketing"
+        ]
+      },
+      "post": {
+        "operationId": "create_campaign_api_v1_marketing_campaigns_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Campaign",
+        "tags": [
+          "marketing"
+        ]
+      }
+    },
+    "/api/v1/marketing/campaigns/{campaign_id}": {
+      "get": {
+        "operationId": "get_campaign_api_v1_marketing_campaigns__campaign_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Campaign Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Campaign",
+        "tags": [
+          "marketing"
+        ]
+      },
+      "patch": {
+        "description": "409 ``VERSION_CONFLICT``, ``CAMPAIGN_ARCHIVED``.",
+        "operationId": "update_campaign_api_v1_marketing_campaigns__campaign_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Campaign Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Campaign",
+        "tags": [
+          "marketing"
+        ]
+      }
+    },
+    "/api/v1/marketing/campaigns/{campaign_id}/archive": {
+      "post": {
+        "description": "Put away, never deleted. Its posts and costs stay.",
+        "operationId": "archive_campaign_api_v1_marketing_campaigns__campaign_id__archive_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Campaign Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive Campaign",
+        "tags": [
+          "marketing"
+        ]
+      }
+    },
+    "/api/v1/marketing/campaigns/{campaign_id}/costs": {
+      "get": {
+        "description": "The last day first. What was taken back is in the list and not in the sum.",
+        "operationId": "list_costs_api_v1_marketing_campaigns__campaign_id__costs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Campaign Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Costs",
+        "tags": [
+          "marketing"
+        ]
+      },
+      "post": {
+        "description": "Says what was paid; the application pays nothing.",
+        "operationId": "record_cost_api_v1_marketing_campaigns__campaign_id__costs_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Campaign Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CostCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Cost",
+        "tags": [
+          "marketing"
+        ]
+      }
+    },
+    "/api/v1/marketing/campaigns/{campaign_id}/restore": {
+      "post": {
+        "operationId": "restore_campaign_api_v1_marketing_campaigns__campaign_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Campaign Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Campaign",
+        "tags": [
+          "marketing"
+        ]
+      }
+    },
+    "/api/v1/marketing/costs/{cost_id}/reverse": {
+      "post": {
+        "description": "Take a wrong cost back, once. It stays in the list with the reason. 409 ``COST_ALREADY_REVERSED``.",
+        "operationId": "reverse_cost_api_v1_marketing_costs__cost_id__reverse_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cost_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Cost Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CostReverse"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reverse Cost",
+        "tags": [
+          "marketing"
+        ]
+      }
+    },
     "/api/v1/marketing/posts": {
       "get": {
         "description": "The last change first; the missed ones the longest forgotten first.",
@@ -41882,7 +43638,7 @@
         ]
       },
       "patch": {
-        "description": "409 ``POST_IS_FROZEN`` once it was sent: then only the planned time may move, until it is online.",
+        "description": "409 ``POST_IS_FROZEN`` once it was sent: then only the planned time may move, until it is online, and\nthe campaign it is counted with, always.",
         "operationId": "update_post_api_v1_marketing_posts__post_id__patch",
         "parameters": [
           {
@@ -42037,6 +43793,60 @@
           }
         },
         "summary": "Discard Post",
+        "tags": [
+          "marketing"
+        ]
+      }
+    },
+    "/api/v1/marketing/posts/{post_id}/metrics": {
+      "post": {
+        "description": "How a post that went online did, as somebody read it there. Readings are added, never changed. 409\n``POST_NOT_ONLINE``.",
+        "operationId": "record_metrics_api_v1_marketing_posts__post_id__metrics_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadingCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Metrics",
         "tags": [
           "marketing"
         ]

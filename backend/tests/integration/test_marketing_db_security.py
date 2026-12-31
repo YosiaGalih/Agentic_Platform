@@ -65,7 +65,7 @@ async def test_only_the_api_plans_posts_and_only_where_there_is_marketing(
     for role in ("agent", "media", "scheduler"):
         for table in ("social_posts", "social_post_assets", "publication_files"):
             with pytest.raises(Denied):
-                await roles[role].execute(f"SELECT count(*) FROM app.{table}")
+                await roles[role].execute(f"SELECT * FROM app.{table}")
     for code in ("STOCK_VIDEO", "KOPI_RETAIL"):
         post = await insert_post(roles["api"], business_units[code], owner)
         for conn in (roles["api"], admin_db):

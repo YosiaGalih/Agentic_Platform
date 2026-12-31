@@ -17,7 +17,7 @@ from app.domains.kopi.catalog import RecordStatus
 from app.domains.publishing import text
 from app.domains.publishing.gate import PHOTO, POST_KINDS
 from app.domains.stock.text import TextRejected, clean_line, clean_note
-from app.infrastructure.models import Asset, AssetVersion, KopiProduct
+from app.infrastructure.models import Asset, AssetVersion, Campaign, KopiProduct
 
 TITLE_MAX: Final = 120
 NOTE_MAX: Final = 500
@@ -34,11 +34,12 @@ COLUMNS: Final[Mapping[str, str]] = {
     "account_name": "account_name",
     "planned_at": "planned_at",
     "product_id": "product_id",
+    "campaign_id": "campaign_id",
     "caption": "caption",
     "hashtags": "hashtags",
     "visibility": "visibility",
 }
-_NULLABLE: Final = frozenset({"note", "platform", "account_name", "planned_at", "product_id"})
+_NULLABLE: Final = frozenset({"note", "platform", "account_name", "planned_at", "product_id", "campaign_id"})
 
 
 @dataclass(frozen=True)
@@ -103,6 +104,16 @@ async def require_product(session: AsyncSession, unit: uuid.UUID, product_id: uu
     )
     if found is None:
         raise ValidationFailed(field_errors=[FieldError(field="product_id", code="NOT_FOUND")])
+
+
+async def require_campaign(session: AsyncSession, unit: uuid.UUID, campaign_id: uuid.UUID) -> None:
+    found = await session.scalar(
+        select(Campaign.id).where(
+            Campaign.id == campaign_id, Campaign.business_unit_id == unit, Campaign.archived_at.is_(None)
+        )
+    )
+    if found is None:
+        raise ValidationFailed(field_errors=[FieldError(field="campaign_id", code="NOT_FOUND")])
 
 
 async def usable_files(

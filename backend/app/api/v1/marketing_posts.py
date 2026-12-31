@@ -25,6 +25,7 @@ from app.domains.clients.pricing import rupiah_text
 from app.domains.marketing.calendar import PostList, PostRow, PostState
 from app.domains.marketing.fields import FILES_MAX, NOTE_MAX, TITLE_MAX
 from app.domains.marketing.posts import NewCopy
+from app.domains.marketing.readings import NUMBER_MAX, NUMBERS
 from app.domains.marketing.views import PostDetail
 from app.domains.publishing.platforms import SocialPlatform
 from app.domains.publishing.post_requests import PostRequest
@@ -39,6 +40,7 @@ Note = Annotated[str, Field(max_length=2 * NOTE_MAX)]
 Account = Annotated[str, Field(max_length=2 * ACCOUNT_MAX)]
 Caption = Annotated[str, Field(max_length=2 * CAPTION_MAX)]
 Hashtags = Annotated[list[Annotated[str, Field(max_length=100)]], Field(max_length=30)]
+Count = Annotated[int, Field(strict=True, ge=0, le=NUMBER_MAX)]
 Files = Annotated[
     list[uuid.UUID],
     Field(max_length=FILES_MAX, description="One video or 1 to 10 photos of the library, in this order."),
@@ -56,6 +58,7 @@ class PostCreate(RequestModel):
         default=None, description="A reminder: nothing starts by itself."
     )
     product_id: uuid.UUID | None = None
+    campaign_id: uuid.UUID | None = None
     caption: Caption = Field(default="", description="A price is written as ``{{harga:CODE}}``.")
     hashtags: Hashtags = Field(default_factory=list)
     visibility: Literal["PUBLIC", "PRIVATE"] = "PUBLIC"
@@ -73,6 +76,7 @@ class PostUpdate(RequestModel):
     account_name: Account | None = None
     planned_at: AwareDatetime | None = None
     product_id: uuid.UUID | None = None
+    campaign_id: uuid.UUID | None = None
     caption: Caption | None = None
     hashtags: Hashtags | None = None
     visibility: Literal["PUBLIC", "PRIVATE"] | None = None
@@ -139,6 +143,36 @@ class ProductOut(BaseModel):
     name: str
 
 
+class CampaignNameOut(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
+class NumbersOut(BaseModel):
+    """As the platform showed them; null is unknown, not zero."""
+
+    views: int | None
+    likes: int | None
+    comments: int | None
+    shares: int | None
+    clicks: int | None
+
+
+class ReadingOut(NumbersOut):
+    read_on: date
+    recorded_by: UserRef
+    recorded_at: datetime
+
+
+class ReadingCreate(RequestModel):
+    read_on: date = Field(description="The day in WIB on which the numbers were read on the platform.")
+    views: Count | None = None
+    likes: Count | None = None
+    comments: Count | None = None
+    shares: Count | None = None
+    clicks: Count | None = None
+
+
 class NamedPriceOut(BaseModel):
     code: str
     amount: str | None = Field(
@@ -169,6 +203,7 @@ class PostOut(BaseModel):
     account_name: str | None
     planned_at: datetime | None
     product: ProductOut | None
+    campaign: CampaignNameOut | None
     caption: str = Field(description="As it was written, with its placeholders.")
     hashtags: list[str]
     visibility: Literal["PUBLIC", "PRIVATE"]
@@ -180,6 +215,7 @@ class PostOut(BaseModel):
     files: list[PostFileOut]
     copied_from_id: uuid.UUID | None
     publications: list[PostPublicationOut] = Field(description="Every time it was sent, the newest first.")
+    metrics: list[ReadingOut] = Field(description="How it did, the newest reading first; that one counts.")
     created_by: UserRef
     updated_by: UserRef
     created_at: datetime
@@ -187,7 +223,7 @@ class PostOut(BaseModel):
     version: int
 
 
-def _row(row: PostRow) -> PostRowOut:
+def row_out(row: PostRow) -> PostRowOut:
     post = row.post
     return PostRowOut.model_validate(
         {
@@ -238,6 +274,20 @@ def _post(detail: PostDetail) -> PostOut:
             "state": detail.state,
             "missed": detail.missed,
             "platform": post.platform_key,
+            "campaign": None
+            if detail.campaign is None
+            else CampaignNameOut(id=detail.campaign.id, name=detail.campaign.name),
+            "metrics": [
+                ReadingOut.model_validate(
+                    {
+                        **reading.numbers,
+                        "read_on": reading.read_on,
+                        "recorded_by": user_ref(reading.recorded_by),
+                        "recorded_at": reading.recorded_at,
+                    }
+                )
+                for reading in detail.readings
+            ],
             "product": None
             if product is None
             else ProductOut(id=product.id, code=product.code, name=product.name),
@@ -290,7 +340,7 @@ async def read_calendar(
         uow, principal, business_unit_id=business_unit_id, first=first, last=last
     )
     return CalendarOut(
-        items=[_row(row) for row in week.items],
+        items=[row_out(row) for row in week.items],
         truncated=week.truncated,
         missed=week.missed,
         undated=week.undated,
@@ -311,7 +361,7 @@ async def list_posts(
     page = await services.posts.list(
         uow, principal, business_unit_id=business_unit_id, which=view, limit=limit, cursor=cursor
     )
-    return PostPageOut(items=[_row(row) for row in page.items], next_cursor=page.next_cursor)
+    return PostPageOut(items=[row_out(row) for row in page.items], next_cursor=page.next_cursor)
 
 
 @router.post("/posts", response_model=PostOut, status_code=201)
@@ -336,7 +386,8 @@ async def get_post(
 async def update_post(
     post_id: uuid.UUID, body: PostUpdate, principal: PrincipalDep, services: ServicesDep, uow: UowDep
 ) -> PostOut:
-    """409 ``POST_IS_FROZEN`` once it was sent: then only the planned time may move, until it is online."""
+    """409 ``POST_IS_FROZEN`` once it was sent: then only the planned time may move, until it is online, and
+    the campaign it is counted with, always."""
     detail = await services.posts.update(
         uow,
         principal,
@@ -375,6 +426,19 @@ async def restore_post(
     post_id: uuid.UUID, body: PostMove, principal: PrincipalDep, services: ServicesDep, uow: UowDep
 ) -> PostOut:
     detail = await services.posts.restore(uow, principal, post_id, expected_version=body.expected_version)
+    await uow.commit()
+    return _post(detail)
+
+
+@router.post("/posts/{post_id}/metrics", response_model=PostOut, status_code=201)
+async def record_metrics(
+    post_id: uuid.UUID, body: ReadingCreate, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+) -> PostOut:
+    """How a post that went online did, as somebody read it there. Readings are added, never changed. 409
+    ``POST_NOT_ONLINE``."""
+    detail = await services.post_metrics.record(
+        uow, principal, post_id, read_on=body.read_on, numbers=body.model_dump(include=set(NUMBERS))
+    )
     await uow.commit()
     return _post(detail)
 

@@ -66,7 +66,7 @@ async def test_only_the_api_asks_to_publish(
 ) -> None:
     for role in ("agent", "media", "scheduler"):
         with pytest.raises(Denied):
-            await roles[role].execute("SELECT count(*) FROM app.publications")
+            await roles[role].execute("SELECT * FROM app.publications")
     with pytest.raises(Denied):  # it starts at the beginning
         await insert_publication(roles["api"], unit, owner, clip, status="APPROVED")
     publication = await insert_publication(roles["api"], unit, owner, clip)

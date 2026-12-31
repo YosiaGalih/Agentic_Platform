@@ -257,6 +257,13 @@ def test_external_side_effect_permissions_are_role_specific() -> None:
     assert senders == {RoleCode.OWNER, RoleCode.ADMINISTRATOR, RoleCode.SALES_CS}
 
 
+def test_who_plans_a_campaign_knows_what_campaigns_cost() -> None:
+    """The planned cost is a field of the campaign: nobody may change it without seeing it."""
+    for definition in ROLES.values():
+        if P.MARKETING_EDIT in definition.permissions:
+            assert P.MARKETING_COSTS_READ in definition.permissions
+
+
 def test_observers_cannot_start_runs_or_decide() -> None:
     for code in (RoleCode.FINANCE, RoleCode.VIEWER_AUDITOR):
         permissions = ROLES[code].permissions

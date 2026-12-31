@@ -14,12 +14,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.assets.views import user_names
 from app.domains.marketing.calendar import PostState, is_missed, state_of
+from app.domains.marketing.readings import Reading, readings_of
 from app.domains.publishing import prices
 from app.domains.publishing.files import blocks_of, files_of_posts
 from app.domains.publishing.status import FREEZING
 from app.domains.publishing.text import post_text
 from app.domains.publishing.views import FileView, Person, PublicationView, file_view, publication_views
 from app.infrastructure.models import (
+    Campaign,
     KopiProduct,
     PhotoCopy,
     Publication,
@@ -43,6 +45,12 @@ class Product:
 
 
 @dataclass(frozen=True)
+class CampaignName:
+    id: uuid.UUID
+    name: str
+
+
+@dataclass(frozen=True)
 class Sent:
     view: PublicationView
     note: str | None  # what was written with its last move: why it was declined
@@ -54,13 +62,14 @@ class PostDetail:
     state: PostState
     missed: bool
     product: Product | None
+    campaign: CampaignName | None
     files: list[PostFile]
-    text: (
-        str | None
-    )  # with its hashtags and today's prices; once sent, as it was sent; None while it is wrong
+    # With its hashtags and today's prices; once sent, as it was sent; None while it is wrong.
+    text: str | None
     text_problem: str | None
     prices: dict[str, Decimal | None]
     publications: list[Sent]  # the newest first
+    readings: list[Reading]  # how it did, the newest first
     created_by: Person
     updated_by: Person
 
@@ -110,11 +119,13 @@ async def post_detail(session: AsyncSession, post: SocialPost, now: datetime) ->
     )
     names = await user_names(session, {post.created_by, post.updated_by})
     product = None if post.product_id is None else await session.get(KopiProduct, post.product_id)
+    campaign = None if post.campaign_id is None else await session.get(Campaign, post.campaign_id)
     return PostDetail(
         post=post,
         state=state_of(post, live),
         missed=is_missed(post, live, now),
         product=None if product is None else Product(product.id, product.code, product.name),
+        campaign=None if campaign is None else CampaignName(campaign.id, campaign.name),
         files=[
             PostFile(
                 file=file_view(file, await blocks_of(session, file)),
@@ -127,6 +138,7 @@ async def post_detail(session: AsyncSession, post: SocialPost, now: datetime) ->
         text_problem=text.problem,
         prices=text.prices,
         publications=sent,
+        readings=await readings_of(session, post.id),
         created_by=Person(post.created_by, names.get(post.created_by, "")),
         updated_by=Person(post.updated_by, names.get(post.updated_by, "")),
     )

@@ -2556,6 +2556,7 @@ class SocialPost(Base):
     account_name: Mapped[str | None] = mapped_column(String(100))
     planned_at: Mapped[datetime | None] = _ts()
     product_id: Mapped[uuid.UUID | None] = _uuid()
+    campaign_id: Mapped[uuid.UUID | None] = _uuid()  # a label: may change at any time
     caption: Mapped[str] = mapped_column(String(2200))
     hashtags: Mapped[list[str]] = mapped_column(ARRAY(Text))
     visibility: Mapped[str] = mapped_column(String(10))
@@ -2576,6 +2577,64 @@ class SocialPostAsset(Base):
     business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
     asset_id: Mapped[uuid.UUID] = _uuid()
     asset_version_id: Mapped[uuid.UUID] = _uuid()
+
+
+class Campaign(Base):
+    __tablename__ = "campaigns"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    name: Mapped[str] = mapped_column(String(120))
+    goal: Mapped[str] = mapped_column(String(300))
+    starts_on: Mapped[date] = mapped_column(Date)
+    ends_on: Mapped[date] = mapped_column(Date)
+    promo_id: Mapped[uuid.UUID | None] = _uuid()
+    planned_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    currency_code: Mapped[str] = mapped_column(CHAR(3))
+    archived_at: Mapped[datetime | None] = _ts()
+    created_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    updated_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class Expense(Base):
+    """What was spent. A wrong one is taken back by a second row with the amount below zero."""
+
+    __tablename__ = "expenses"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    campaign_id: Mapped[uuid.UUID | None] = _uuid()
+    kind: Mapped[str] = mapped_column(String(12))
+    spent_on: Mapped[date] = mapped_column(Date)
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    currency_code: Mapped[str] = mapped_column(CHAR(3))
+    note: Mapped[str | None] = mapped_column(String(300))
+    reverses_id: Mapped[uuid.UUID | None] = _uuid()
+    recorded_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    recorded_at: Mapped[datetime] = _ts()
+    idempotency_key: Mapped[str] = mapped_column(String(100))
+    request_fingerprint: Mapped[str] = mapped_column(CHAR(64))
+
+
+class PostMetric(Base):
+    """What somebody read on the platform on a day. The newest counts."""
+
+    __tablename__ = "post_metrics"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    post_id: Mapped[uuid.UUID] = _uuid()
+    read_on: Mapped[date] = mapped_column(Date)
+    views: Mapped[int | None] = mapped_column(BigInteger)
+    likes: Mapped[int | None] = mapped_column(BigInteger)
+    comments: Mapped[int | None] = mapped_column(BigInteger)
+    shares: Mapped[int | None] = mapped_column(BigInteger)
+    clicks: Mapped[int | None] = mapped_column(BigInteger)
+    recorded_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    recorded_at: Mapped[datetime] = _ts()
 
 
 class PublicationTransition(Base):
