@@ -150,7 +150,9 @@ async def _render_facts(
 
 
 async def ready_items(session: AsyncSession, unit: uuid.UUID, today: date) -> list[ReadyItemFact]:
-    """Clips the rights gate lets through (``stock/rights.py``, read here for all of them at once)."""
+    """Clips the rights gate lets through (``stock/rights.py``, read here for all of them at once). Whether a
+    render shows a final video that is not for sale is not asked again: such a render never becomes an item,
+    and the scheduler, which reads this too, sees nothing of the videos."""
     rows = (await session.execute(_UNSUBMITTED, {"unit": unit})).all()
     renders = [row.asset_version_id for row in rows if row.origin == Origin.RENDER.value]
     decisions, inputs = await _render_facts(session, unit, renders)

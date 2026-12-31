@@ -117,7 +117,28 @@ The seven decisions of `IMPLEMENTATION_PLAN_M2.md` stand as built; DESIGN §21.2
 - the file name of a final is its title and version number, cleaned by the rule of every other download — cost if wrong: a plainer name
 - retention days are constants, not settings — they come from the approved design and a shorter period loses files — cost if wrong: a release to change them
 
+### M2: independent review (2026-12-31)
+
+No critical finding, four important ones, all fixed with a test that failed first:
+
+- I1 a final for social media, or a simulated one, could be sold through a render of Creative Studio: the render is refused, and the rights gate names it too. The rule of the owner's page does not ask again, because that would give the scheduler a right to read videos and no such item can exist — cost if wrong: a clip that is listed as ready and then refused
+- I2 a failed redraw could not go on while the AI was paused or after another engine was set: only a version that still needs the AI is held to these two
+- I3 what the program found in the stills was deleted with the file: now only the picture goes, and the database no longer lets the media worker delete the row (0010 was not released yet, so it was changed in place)
+- I4 a refused action left the page as it was: every 409 now reads the video again and keeps the reason on screen
+
+Small ones fixed on the way: the chip and the text of a removed file, the pause that was blamed while only our own program draws, the running time of a redraw, the quota text of the player, the time of the last look while a final is made, "newest first" in the API text, and a test with four requests at the same moment.
+
 ## Minor yang ditunda
+
+M2 (nomor mengikuti laporan reviewnya):
+
+- M3 "Berjalan … menit" of a version that was tried again counts from its first start
+- M6 a stored file that is lost or changed (`VIDEO_FILE_LOST`) can only be replaced by a revision, although its scenes could be drawn again for nothing
+- M7 a final that failed long ago is still announced as an alert each time the page opens
+- M8 whoever asked for the version is notified, not whoever asked to draw it again or to go on
+- M9 the list of videos does not refresh by itself
+
+M1:
 
 Huruf mengikuti laporan review independen M1. A–E, F dan M diperbaiki (`VALIDATION_REPORT_M1.md` §6).
 

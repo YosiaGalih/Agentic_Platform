@@ -11,7 +11,7 @@ import { hasInBu, PERMISSIONS } from '@/lib/permissions';
 import { visibleText } from '@/lib/safeText';
 import { useMe } from '@/lib/session';
 import type { Asset, StockVideo, StockVideoFinal } from '@/lib/types';
-import { describeVideoError } from '@/lib/videoFormat';
+import { describeVideoError, pageIsBehind } from '@/lib/videoFormat';
 
 import { describeAssetError } from '../../assets/assetErrors';
 import { DownloadOriginal } from '../../assets/DownloadOriginal';
@@ -148,6 +148,9 @@ export function FinalPanel({ video, mayAct, onChanged }: { video: StockVideo; ma
       onChanged();
     } catch (caught) {
       setError(caught);
+      if (pageIsBehind(caught)) {
+        onChanged();
+      }
     } finally {
       setBusy(false);
     }

@@ -160,7 +160,7 @@ async def question(
             numbers = version.review_positions
             return Question(
                 requests.review(
-                    ask, brief, VideoPlan.model_validate(there(version.plan)), numbers, stills.image
+                    ask, brief, VideoPlan.model_validate(there(version.plan)), numbers, there(stills.image)
                 ),
                 partial(answers.notes, numbers=numbers),
             )

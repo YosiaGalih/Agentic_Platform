@@ -44,6 +44,13 @@ export const VERSION_STATUS_LABELS: Record<string, string> = {
   CANCELLED: 'Dibatalkan',
 };
 
+/** The state of one version; the file of a finished one may be gone. */
+export function versionState(version: { status: string; file_removed: boolean }): { text: string; tone: Tone } {
+  return version.status === 'READY' && version.file_removed
+    ? { text: 'File sudah dihapus', tone: 'neutral' }
+    : { text: label(VERSION_STATUS_LABELS, version.status), tone: tone(VERSION_STATUS_TONES, version.status) };
+}
+
 /** What a list says of a video: of a final one that it is final, else where its newest version is. */
 export function videoState(video: { status: string; latest: { status: string } }): { text: string; tone: Tone } {
   if (video.status === 'FINAL') {
@@ -156,6 +163,16 @@ export function describeVideoError(error: unknown): string {
     return error.requestId ? `${base} (ID permintaan: ${error.requestId})` : base;
   }
   return describeStockError(error);
+}
+
+/** Watching counts in its own quota, not in that of the videos somebody starts. */
+export function describeWatchError(error: unknown): string {
+  return error instanceof ApiError && error.code === 'RATE_LIMITED' ? describeStockError(error) : describeVideoError(error);
+}
+
+/** The server knows something the page does not: whoever shows the refusal reads the video again. */
+export function pageIsBehind(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409;
 }
 
 const VIDEO_FIELD_ERRORS: Record<string, string> = {

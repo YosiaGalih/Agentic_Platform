@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { visibleText } from '@/lib/safeText';
 import type { StockVideo, StockVideoVersion } from '@/lib/types';
-import { describeVideoError, elapsedText, progressText } from '@/lib/videoFormat';
+import { describeVideoError, elapsedText, pageIsBehind, progressText } from '@/lib/videoFormat';
 
 import { buttonClass, ErrorBanner } from '../../ui';
 
@@ -38,6 +38,7 @@ export function VersionProgress({
   const failed = version.status === 'FAILED';
   // Only a finished version is drawn again: stopping that leaves it as it was, and nothing was paid.
   const redrawing = version.file_removed;
+  const drawing = version.status === 'STILLS' || version.status === 'DRAWING'; // our own program, not the AI
   const written = version.scenes.filter((scene) => scene.state === 'WRITTEN').length;
 
   // The question replaces its button, so focus goes with it: to the safe answer, and back.
@@ -58,6 +59,9 @@ export function VersionProgress({
       onChanged();
     } catch (caught) {
       setError(caught);
+      if (pageIsBehind(caught)) {
+        onChanged();
+      }
     } finally {
       setBusy(false);
       setAsking(false);
@@ -79,11 +83,11 @@ export function VersionProgress({
         <div data-testid="video-progress" role="status" className="rounded-lg border border-sky-400/30 bg-sky-500/10 px-4 py-3 text-sm text-sky-100">
           <p>{progressText(version)}</p>
           <p className="mt-1 text-xs text-sky-100/80">
-            {asOf !== undefined ? `Berjalan ${elapsedText(version.created_at, asOf)}. ` : ''}Halaman ini memperbarui sendiri dan boleh ditutup; pembuatannya tetap berjalan.
+            {asOf !== undefined && !redrawing ? `Berjalan ${elapsedText(version.created_at, asOf)}. ` : ''}Halaman ini memperbarui sendiri dan boleh ditutup; pembuatannya tetap berjalan.
           </p>
         </div>
       )}
-      {video.ai_paused && video.status === 'WORKING' ? (
+      {video.ai_paused && video.status === 'WORKING' && !drawing ? (
         <p role="alert" className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
           AI sedang dijeda oleh Owner atau Administrator. Video ini berlanjut sendiri setelah AI dinyalakan lagi.
         </p>

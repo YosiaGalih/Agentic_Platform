@@ -260,6 +260,7 @@ async def test_the_file_of_a_version_can_be_removed_and_nothing_else_of_it(
     )
     await _stills(admin_db, unit, version)
     remove = "UPDATE app.video_versions SET storage_key = NULL, files_removed_at = now(){} WHERE id = $1"
+    clear = "UPDATE app.video_stills SET image = NULL WHERE version_id = $1"
     with pytest.raises(CheckFailed):  # a finished version has a file, or says when it was removed
         await admin_db.execute("UPDATE app.video_versions SET storage_key = NULL WHERE id = $1", version)
     for role in ("api", "agent"):
@@ -270,8 +271,10 @@ async def test_the_file_of_a_version_can_be_removed_and_nothing_else_of_it(
     await roles["media"].execute(remove.format(""), version)
     for role in ("api", "agent"):
         with pytest.raises(Denied):
-            await roles[role].execute("DELETE FROM app.video_stills WHERE version_id = $1", version)
-    await roles["media"].execute("DELETE FROM app.video_stills WHERE version_id = $1", version)
+            await roles[role].execute(clear, version)
+    with pytest.raises(Denied):  # what was found in them stays
+        await roles["media"].execute("DELETE FROM app.video_stills WHERE version_id = $1", version)
+    await roles["media"].execute(clear, version)
 
 
 async def test_the_file_behind_a_final_is_never_removed(

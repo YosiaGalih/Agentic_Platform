@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRef, useState } from 'react';
 
 import { apiFetch } from '@/lib/api';
-import { formatDuration, label, tone } from '@/lib/assetFormat';
+import { formatDuration, label } from '@/lib/assetFormat';
 import { formatDateTime } from '@/lib/format';
 import { usePolledResource } from '@/lib/hooks';
 import { canGenerateVideos } from '@/lib/permissions';
@@ -13,6 +13,7 @@ import { useMe } from '@/lib/session';
 import type { SignedUrl, StockVideo, StockVideoScene, StockVideoVersion } from '@/lib/types';
 import {
   describeVideoError,
+  describeWatchError,
   FORMAT_LABELS,
   noteText,
   PURPOSE_LABELS,
@@ -20,8 +21,7 @@ import {
   SCENE_ACTION_LABELS,
   SCENE_STATE_LABELS,
   titleText,
-  VERSION_STATUS_LABELS,
-  VERSION_STATUS_TONES,
+  versionState,
 } from '@/lib/videoFormat';
 
 import { VideoPlayer } from '../../studio/VideoPlayer';
@@ -111,6 +111,7 @@ export function VideoView({ videoId }: { videoId: string }) {
 
   const version = detail.versions.find((one) => one.id === chosen) ?? (detail.versions[0] as StockVideoVersion);
   const making = version.can_cancel;
+  const state = versionState(version);
   const mayAct = canGenerateVideos(me, detail.business_unit_id);
   const mayRevise = mayAct && version.can_revise && detail.status === 'REVIEW';
 
@@ -143,6 +144,7 @@ export function VideoView({ videoId }: { videoId: string }) {
             setFinalizing(null);
             video.reload();
           }}
+          onBehind={video.reload}
         />
       ) : null}
       <Panel
@@ -150,7 +152,7 @@ export function VideoView({ videoId }: { videoId: string }) {
         titleId="video-version-heading"
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Chip tone={tone(VERSION_STATUS_TONES, version.status)}>{label(VERSION_STATUS_LABELS, version.status)}</Chip>
+            <Chip tone={state.tone}>{state.text}</Chip>
             {detail.versions.length > 1 ? (
               <>
                 <label htmlFor="video-version" className="sr-only">
@@ -179,14 +181,14 @@ export function VideoView({ videoId }: { videoId: string }) {
         <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
           <div className="space-y-3">
             {version.status === 'READY' && version.file_removed ? (
-              <RemovedFile version={version} mayAct={mayAct} onChanged={video.reload} />
+              <RemovedFile video={detail} version={version} mayAct={mayAct} onChanged={video.reload} />
             ) : version.status === 'READY' ? (
               <VideoPlayer
                 key={`${version.id}-${version.finished_at}`}
                 playLabel={`Putar versi ${version.number}`}
                 frameClass={FRAMES[detail.format]}
                 fetchUrl={() => apiFetch<SignedUrl>(`/api/v1/stock/video-versions/${version.id}/media-url`)}
-                describeError={describeVideoError}
+                describeError={describeWatchError}
               />
             ) : making || version.status === 'FAILED' ? (
               <VersionProgress
@@ -216,7 +218,7 @@ export function VideoView({ videoId }: { videoId: string }) {
                 Jadikan final
               </button>
             ) : null}
-            {making ? <UpdatedStamp updatedAt={video.updatedAt} error={video.error} /> : null}
+            {making || detail.status === 'FINALIZING' ? <UpdatedStamp updatedAt={video.updatedAt} error={video.error} /> : null}
           </div>
           <div className="space-y-3">
             {version.instruction ? (
@@ -276,7 +278,7 @@ export function VideoView({ videoId }: { videoId: string }) {
       {mayRevise ? (
         <div ref={revision} tabIndex={-1}>
           <Panel title="Perbaiki" titleId="video-revise-heading">
-            <RevisionForm key={`${version.id}-${draft.serial}`} video={detail} base={version} draft={draft} onStarted={started} />
+            <RevisionForm key={`${version.id}-${draft.serial}`} video={detail} base={version} draft={draft} onStarted={started} onBehind={video.reload} />
           </Panel>
         </div>
       ) : null}

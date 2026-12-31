@@ -523,8 +523,9 @@ async def test_0010_adds_finals_and_rolls_back(scratch_database: TestDatabase) -
     assert _added(extended, before_extended, "columns") == {
         ("video_versions", "files_removed_at"),
         ("asset_versions", "video_final_id"),
+        ("video_stills", "image"),  # retention removes the picture and keeps what was found in it
     }
-    assert _removed(extended, before_extended, "columns") == set()
+    assert _removed(extended, before_extended, "columns") == {("video_stills", "image")}
     assert _added(extended, before_extended, "policies") == set()
     assert _removed(extended, before_extended, "policies") == set()
     assert _removed(extended, before_extended, "privileges") == set()

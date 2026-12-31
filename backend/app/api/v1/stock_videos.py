@@ -152,7 +152,7 @@ async def list_videos(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     cursor: Annotated[str | None, Query(max_length=200)] = None,
 ) -> VideoPageOut:
-    """The most recently changed first. A script is only in the detail of its video."""
+    """The newest first. A script is only in the detail of its video."""
     page = await services.videos.list(
         uow, principal, business_unit_id=business_unit_id, status=status, limit=limit, cursor=cursor
     )

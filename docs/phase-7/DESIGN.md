@@ -367,7 +367,7 @@ dan evaluasi. Pembuatan butuh tindakan orang setiap kali; otomatisasi tidak bole
 | `video_versions` | nomor, versi asal, perbaikan, status, rencana (warna, simbol, daftar adegan), mesin/model/prompt/versi program gambar, catatan pemeriksaan, biaya, alamat file, durasi |
 | `video_scenes` | versi, urutan, uraian, durasi, data adegan, sidik, tindakan (`TETAP`/`UBAH`/…), status |
 | `video_steps` | antrean langkah AI: jenis, adegan, status, lease, percobaan, biaya, kode galat |
-| `video_stills` | satu lembar cuplikan per versi (≤ 1 MB), hasil pemeriksaan pasti; dihapus bersama file versi yang bukan final |
+| `video_stills` | satu lembar cuplikan per versi (≤ 1 MB), hasil pemeriksaan pasti; gambarnya dihapus bersama file versi yang bukan final, temuannya tetap |
 | `publications` (M3) | versi aset, platform, akun, teks, tagar, pengaturan, `payload_hash`, status, pemohon, penyetuju, waktu step-up, alamat unggahan |
 | `social_accounts`, `social_credentials` (M4) | akun dan izin; token terenkripsi, hanya terbaca `kbt_publisher` |
 
@@ -618,12 +618,14 @@ Yang tidak disebut di sini dibangun seperti tertulis. ADR-026, ADR-027, dan adde
 - Audio yang terikat pada proyek klien ditolak (`BOUND_TO_PROJECT`), apa pun status haknya.
 
 **Item stock**
-- Hanya dari final berkegunaan Stock yang dibuat mesin asli. Final simulasi ditolak (`SIMULATED_ONLY`), final untuk media sosial
+- Hanya dari final berkegunaan Stock yang dibuat mesin asli, juga bila final itu dipotong dulu menjadi render. Final simulasi ditolak (`SIMULATED_ONLY`), final untuk media sosial
   juga (`NOT_FOR_STOCK`). Tanda "dibuat dengan AI" diturunkan dari asal filenya, bukan dari isian orang.
 
 **Penghapusan (§14)**
 - 30 hari setelah proyek final dan 90 hari setelah perubahan terakhir adalah angka di kode. File di balik final yang jadi atau
   sedang dibuat tidak pernah dihapus, dan database menolaknya.
+- Saat file sebuah versi dihapus, yang hilang hanya videonya dan gambar cuplikannya. Catatan "yang masih terlihat kurang" tetap
+  ada, karena versi itu masih bisa digambar ulang lalu dijadikan final.
 - Cuplikan versi yang gagal tetapi masih bisa dilanjutkan disimpan, karena pemeriksaannya melihat cuplikan itu.
 - Tambahan yang tidak ada di desain: **Gambar ulang**. Versi yang filenya sudah dihapus bisa digambar lagi dari data adegannya,
   tanpa AI. Ia memakai satu jatah dari 10 permintaan per orang per jam, tetap bisa saat AI dijeda, dan bila dihentikan versinya

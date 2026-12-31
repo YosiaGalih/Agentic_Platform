@@ -5,7 +5,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { api, fieldErrorsByName } from '@/lib/api';
 import { useFocusFirstInvalid } from '@/lib/hooks';
 import type { StockVideo, StockVideoVersion } from '@/lib/types';
-import { describeVideoError, videoFieldErrorText } from '@/lib/videoFormat';
+import { describeVideoError, pageIsBehind, videoFieldErrorText } from '@/lib/videoFormat';
 
 import { buttonClass, ErrorBanner, FieldHint, inputClass, labelClass } from '../../ui';
 import { VideoEstimate } from './VideoEstimate';
@@ -25,11 +25,14 @@ export function RevisionForm({
   base,
   draft,
   onStarted,
+  onBehind,
 }: {
   video: StockVideo;
   base: StockVideoVersion;
   draft: RevisionDraft;
   onStarted: (video: StockVideo) => void;
+  /** The refusal says that the page shows an older state. */
+  onBehind: () => void;
 }) {
   const [text, setText] = useState(draft.text);
   const [scene, setScene] = useState<number | null>(draft.scene);
@@ -57,6 +60,9 @@ export function RevisionForm({
     } catch (caught) {
       setError(caught);
       setSubmitting(false);
+      if (pageIsBehind(caught)) {
+        onBehind();
+      }
     }
   }
 

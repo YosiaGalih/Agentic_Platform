@@ -11,6 +11,7 @@ again.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
 
@@ -187,18 +188,34 @@ class FinalOrigin:
     for_stock: bool
     simulated: bool
 
+    @property
+    def for_sale(self) -> bool:
+        return self.for_stock and not self.simulated
 
-async def final_origin(session: AsyncSession, final_id: uuid.UUID) -> FinalOrigin:
-    """What the file of a final was made for and with."""
-    project, version = (
-        await session.execute(
-            select(VideoProject, VideoVersion)
-            .join(VideoVersion, VideoVersion.project_id == VideoProject.id)
-            .join(VideoFinal, VideoFinal.version_id == VideoVersion.id)
-            .where(VideoFinal.id == final_id)
-        )
-    ).one()
-    return FinalOrigin(for_stock=project.purpose == STOCK, simulated=is_simulated(version))
+
+async def final_origins(session: AsyncSession, files: Sequence[uuid.UUID]) -> dict[uuid.UUID, FinalOrigin]:
+    """What was made for what and with what, for those of these file versions that are finals."""
+    if not files:
+        return {}
+    rows = await session.execute(
+        select(AssetVersion.id, VideoProject.purpose, VideoVersion)
+        .join(VideoFinal, VideoFinal.id == AssetVersion.video_final_id)
+        .join(VideoVersion, VideoVersion.id == VideoFinal.version_id)
+        .join(VideoProject, VideoProject.id == VideoVersion.project_id)
+        .where(AssetVersion.id.in_(files))
+    )
+    return {
+        file: FinalOrigin(for_stock=purpose == STOCK, simulated=is_simulated(version))
+        for file, purpose, version in rows
+    }
+
+
+async def finals_not_for_sale(
+    session: AsyncSession, files: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, FinalOrigin]:
+    """The finals among these files that no marketplace may get, nor a render that shows one of them."""
+    origins = await final_origins(session, files)
+    return {file: origin for file, origin in origins.items() if not origin.for_sale}
 
 
 async def lock_final(session: AsyncSession, final_id: uuid.UUID) -> VideoFinal:

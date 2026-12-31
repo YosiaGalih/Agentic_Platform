@@ -2,8 +2,9 @@
 
 The file of a version that never became final goes ``AFTER_FINAL`` after its video became final, or
 ``AFTER_LAST_CHANGE`` after anything last happened to the video; its stills go with it. The scenes stay, so a
-person can have the version drawn again without any AI cost. Never removed: the file behind a final video, the
-finals in the library, and the stills of a version that stopped and can still go on.
+person can have the version drawn again without any AI cost, and so does what the program found in the stills.
+Never removed: the file behind a final video, the finals in the library, and the stills of a version that
+stopped and can still go on.
 
 One version at a time, under the locks of the project and the version: the file is deleted while a person who
 wants to make it final waits, and what they are told then is what is true. A purge that dies in between
@@ -15,7 +16,7 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Final
 
-from sqlalchemy import and_, delete, exists, or_, select
+from sqlalchemy import and_, exists, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -63,8 +64,9 @@ async def remove(
             version.storage_key = None
             version.files_removed_at = version.updated_at = now
         await session.execute(
-            delete(VideoStills)
+            update(VideoStills)
             .where(VideoStills.version_id == version_id)
+            .values(image=None)
             .execution_options(synchronize_session=False)
         )
         await session.flush()
@@ -88,7 +90,7 @@ def _keeps_something() -> ColumnElement[bool]:
     became_final = exists().where(
         VideoFinal.version_id == VideoVersion.id, VideoFinal.status != FinalStatus.FAILED.value
     )
-    has_stills = exists().where(VideoStills.version_id == VideoVersion.id)
+    has_stills = exists().where(VideoStills.version_id == VideoVersion.id, VideoStills.image.is_not(None))
     return and_(
         or_(
             and_(

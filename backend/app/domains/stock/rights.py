@@ -7,7 +7,8 @@ moment of asking (never cached on the item):
   archived;
 * a final video of Video Otomatis: the same, its asset is always ``AI_GENERATED``;
 * a render: the version's last review decision is ``APPROVE``, the output asset is not archived, and every
-  recorded input is an ``OWN`` or ``AI_GENERATED`` asset whose rights are ``CONFIRMED``.
+  recorded input is an ``OWN`` or ``AI_GENERATED`` asset whose rights are ``CONFIRMED``. An input that is a
+  final video of Video Otomatis was made for marketplaces and not by the simulator.
 
 ``LICENSED`` and ``CLIENT_PROVIDED`` material is always refused: a third-party licence rarely allows resale as
 stock, and a client's material is the client's. Anything the gate cannot read counts against it (a render
@@ -24,6 +25,7 @@ from enum import StrEnum
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domains.video.finals import finals_not_for_sale
 from app.infrastructure.models import Asset, AssetVersion, ReviewDecision, StockItem, VersionInput
 
 ALLOWED_SOURCES = frozenset({"OWN", "AI_GENERATED"})
@@ -54,6 +56,7 @@ class AssetRights:
     source: str
     rights_status: str
     archived: bool
+    for_sale: bool = True  # False for a final video that was made for something else
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,18 +82,21 @@ def gate(facts: GateFacts) -> list[RightsBlock]:
         blocks.append(RightsBlock.ASSET_ARCHIVED)
     if facts.decision != APPROVE:
         blocks.append(RightsBlock.VERSION_NOT_APPROVED)
-    if any(item is None or item.source not in ALLOWED_SOURCES for item in facts.inputs):
+    if any(item is None or item.source not in ALLOWED_SOURCES or not item.for_sale for item in facts.inputs):
         blocks.append(RightsBlock.INPUT_SOURCE_NOT_ALLOWED)
     if not facts.inputs or any(item is None or item.rights_status != CONFIRMED for item in facts.inputs):
         blocks.append(RightsBlock.INPUT_RIGHTS_NOT_CONFIRMED)
     return blocks
 
 
-def _rights(asset: Asset | None) -> AssetRights | None:
+def _rights(asset: Asset | None, *, for_sale: bool = True) -> AssetRights | None:
     if asset is None:
         return None
     return AssetRights(
-        source=asset.source, rights_status=asset.rights_status, archived=asset.archived_at is not None
+        source=asset.source,
+        rights_status=asset.rights_status,
+        archived=asset.archived_at is not None,
+        for_sale=for_sale,
     )
 
 
@@ -111,20 +117,31 @@ async def gate_facts(session: AsyncSession, item: StockItem) -> GateFacts:
     origin = Origin(item.origin)
     if origin is not Origin.RENDER:
         return GateFacts(origin=origin, asset=_rights(asset), decision=None, inputs=())
-    rows = await session.execute(
-        select(VersionInput.input_version_id, Asset)
-        .select_from(VersionInput)
-        .outerjoin(Asset, Asset.id == VersionInput.input_asset_id)
-        .where(VersionInput.output_version_id == item.asset_version_id)
-        .order_by(VersionInput.input_version_id)
-        .execution_options(populate_existing=True)
-    )
+    rows = (
+        await session.execute(
+            select(VersionInput.input_version_id, Asset)
+            .select_from(VersionInput)
+            .outerjoin(Asset, Asset.id == VersionInput.input_asset_id)
+            .where(VersionInput.output_version_id == item.asset_version_id)
+            .order_by(VersionInput.input_version_id)
+            .execution_options(populate_existing=True)
+        )
+    ).all()
+    refused = await finals_not_for_sale(session, [file for file, _ in rows])
     return GateFacts(
         origin=origin,
         asset=_rights(asset),
         decision=await last_decision(session, item.asset_version_id),
-        inputs=tuple(_rights(input_asset) for _, input_asset in rows),
+        inputs=tuple(_rights(input_asset, for_sale=file not in refused) for file, input_asset in rows),
     )
+
+
+async def render_inputs(session: AsyncSession, version_id: uuid.UUID) -> list[uuid.UUID]:
+    """The versions of assets a render was made from."""
+    rows = await session.execute(
+        select(VersionInput.input_version_id).where(VersionInput.output_version_id == version_id)
+    )
+    return list(rows.scalars())
 
 
 async def rights_blocks(session: AsyncSession, item: StockItem) -> list[RightsBlock]:

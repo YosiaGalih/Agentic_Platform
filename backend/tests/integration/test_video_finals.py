@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from decimal import Decimal
 from typing import Any
@@ -149,6 +150,16 @@ async def test_only_one_thing_happens_to_a_video_at_a_time(desk: VideoDesk) -> N
     assert len(await finals_of(desk, made.project_id)) == 1
 
 
+async def test_of_two_requests_at_the_same_moment_one_makes_the_final(desk: VideoDesk) -> None:
+    made = await desk.finished()
+    answers = await asyncio.gather(
+        *(desk.finalize(made.version_id, **SEEN) for _ in range(4)), return_exceptions=True
+    )
+    codes = sorted("made" if one is None else getattr(one, "code", repr(one)) for one in answers)
+    assert codes == ["FINAL_IN_PROGRESS"] * 3 + ["made"]
+    assert len(await finals_of(desk, made.project_id)) == 1
+
+
 async def test_a_final_video_stays_as_it_is_until_it_is_opened_again(desk: VideoDesk) -> None:
     made = await desk.finished()
     stopped = await desk.revise(made.project_id, made.version_id, "Lebih cerah")
@@ -257,6 +268,29 @@ async def test_a_removed_file_is_drawn_again_without_the_ai(desk: VideoDesk) -> 
     assert (detail.status, detail.versions[0].can_cancel) == ("WORKING", True)
     assert await desk.ledger(made.version_id) == spent
     assert len(await events_of(desk, made.project_id, "stock.video.redraw_requested")) == 1
+
+
+async def test_a_redraw_that_failed_goes_on_without_the_ai(desk: VideoDesk) -> None:
+    """Only drawing is left, so neither a pause nor another engine locks up a version that was paid for."""
+    made = await desk.finished()
+    await remove_file(desk, made.version_id)
+    await desk.redraw(made.version_id)
+    await desk.admin.execute(
+        "UPDATE app.video_versions SET status = 'FAILED', resume_status = 'DRAWING', "
+        "failure_code = 'DRAWING_UNAVAILABLE', finished_at = now() WHERE id = $1",
+        made.version_id,
+    )
+    await desk.admin.execute("UPDATE app.video_projects SET status = 'REVIEW' WHERE id = $1", made.project_id)
+    await desk.admin.execute(
+        "UPDATE app.media_jobs SET status = 'DEAD' WHERE target_id = $1", made.version_id
+    )
+    await desk.pause()
+    await desk.worker.heartbeat()  # the worker of the test plans with the simulator
+
+    await desk.retry(made.version_id)
+
+    assert (await desk.version(made.version_id))["status"] == "DRAWING"
+    assert await desk.media_jobs(made.version_id) == ["DRAW_VIDEO"]
 
 
 async def test_a_redraw_that_is_stopped_leaves_the_version_as_it_was(desk: VideoDesk) -> None:

@@ -369,8 +369,9 @@ class VideoService:
         if version.status != VersionStatus.FAILED or version.resume_status is None:
             raise Conflict("Only a version that stopped can go on.", code="VERSION_NOT_FAILED")
         await require_free(session, project)
-        await self._same_engine(session, version)
-        await self._not_paused(session)
+        if version.resume_status != VersionStatus.DRAWING:  # else nothing is left to ask the AI
+            await self._same_engine(session, version)
+            await self._not_paused(session)
         stage, failure = version.resume_status, version.failure_code
         await session.execute(
             update(VideoStep)

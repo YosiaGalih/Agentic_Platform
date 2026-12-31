@@ -11,7 +11,7 @@ import { hasInBu, PERMISSIONS } from '@/lib/permissions';
 import { visibleText } from '@/lib/safeText';
 import { useMe } from '@/lib/session';
 import type { Asset, Page, StockVideo, StockVideoVersion } from '@/lib/types';
-import { describeVideoError, videoFieldErrorText } from '@/lib/videoFormat';
+import { describeVideoError, pageIsBehind, videoFieldErrorText } from '@/lib/videoFormat';
 
 import { ModalOverlay } from '../../ModalOverlay';
 import { buttonClass, ErrorBanner, FieldHint, inputClass, labelClass } from '../../ui';
@@ -100,11 +100,14 @@ export function FinalDialog({
   version,
   onCancel,
   onStarted,
+  onBehind,
 }: {
   video: StockVideo;
   version: StockVideoVersion;
   onCancel: () => void;
   onStarted: () => void;
+  /** The refusal says that the page shows an older state. */
+  onBehind: () => void;
 }) {
   const [promised, setPromised] = useState<Partial<Record<PromiseName, boolean>>>({});
   const [music, setMusic] = useState('');
@@ -137,6 +140,9 @@ export function FinalDialog({
     } catch (caught) {
       setError(caught);
       setBusy(false);
+      if (pageIsBehind(caught)) {
+        onBehind();
+      }
     }
   }
 

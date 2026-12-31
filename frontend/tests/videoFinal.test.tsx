@@ -294,6 +294,63 @@ describe('a version whose file was removed', () => {
   });
 });
 
+describe('an action the server refuses because the page is behind', () => {
+  const refusal = (code: string) => () => jsonResponse({ code, message: 'x', request_id: 'r1' }, { status: 409 });
+  const removed = videoFixture({ versions: [videoVersionFixture({ file_removed: true, can_redraw: true, can_finalize: false })] });
+  const stopped = videoFixture({ versions: [videoVersionFixture({ status: 'FAILED', can_retry: true, can_finalize: false, can_revise: false })] });
+  const versions = `/api/v1/stock/video-versions/${VIDEO_VERSION_ID}`;
+
+  it.each([
+    ['final', videoFixture(), 'Jadikan final', `${versions}/finalize`, 'FINAL_IN_PROGRESS'],
+    ['open again', finalVideo(), 'Buka lagi untuk diperbaiki', `/api/v1/stock/videos/${VIDEO_ID}/reopen`, 'VIDEO_NOT_FINAL'],
+    ['draw again', removed, 'Gambar ulang (gratis)', `${versions}/redraw`, 'VERSION_HAS_FILE'],
+    ['go on', stopped, 'Coba lagi', `${versions}/retry`, 'VERSION_NOT_FAILED'],
+  ])('reads the video again and says why: %s', async (_, video, button, path, code) => {
+    const user = userEvent.setup();
+    const api = open(operator, video, { [`POST ${path}`]: refusal(code) });
+    await user.click(await screen.findByRole('button', { name: button }));
+    const dialog = screen.queryByRole('dialog');
+    if (dialog) {
+      for (const promise of within(dialog).getAllByRole('checkbox')) {
+        await user.click(promise);
+      }
+      await user.click(within(dialog).getByRole('button', { name: button }));
+    }
+    const reads = () => api.calls.filter((call) => call.method === 'GET' && call.url.pathname === `/api/v1/stock/videos/${VIDEO_ID}`);
+    await waitFor(() => expect(reads()).toHaveLength(2));
+    expect(screen.getByText(/ID permintaan: r1/)).toBeInTheDocument();
+  });
+});
+
+describe('what the page says while nothing waits for the AI', () => {
+  it('does not blame the pause for a video that is only being drawn', async () => {
+    const drawing = videoVersionFixture({ status: 'DRAWING', file_removed: true, can_cancel: true, can_finalize: false });
+    open(operator, videoFixture({ status: 'WORKING', ai_paused: true, versions: [drawing] }));
+    expect(await screen.findByTestId('video-progress')).not.toHaveTextContent('Berjalan'); // it was made long ago
+    expect(screen.queryByText(/AI sedang dijeda/)).toBeNull();
+  });
+
+  it('says of a removed file of a final video what to do first', async () => {
+    const removed = videoVersionFixture({ file_removed: true, can_redraw: false, can_finalize: false, can_revise: false });
+    open(operator, finalVideo({ versions: [removed] }));
+    expect(await screen.findByText(/Buka lagi videonya dulu/)).toBeInTheDocument();
+    expect(screen.queryByText('Siap ditonton')).toBeNull();
+    expect(screen.getByText('File sudah dihapus')).toBeInTheDocument();
+  });
+
+  it('says when it last looked while the final file is made', async () => {
+    open(
+      operator,
+      videoFixture({
+        status: 'FINALIZING',
+        finals: [finalFixture({ status: 'WORKING', asset_id: null, asset_version_id: null, rights_status: null, finished_at: null })],
+        versions: [videoVersionFixture({ can_finalize: false, can_revise: false })],
+      }),
+    );
+    expect(await screen.findByText(/Terakhir diperbarui/)).toBeInTheDocument();
+  });
+});
+
 describe('elsewhere', () => {
   it('shows in the list that a video is final', async () => {
     stubApi({

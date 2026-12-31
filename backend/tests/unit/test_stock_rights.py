@@ -93,6 +93,11 @@ def test_a_render_without_inputs_fails_closed() -> None:
     assert gate(_render()) == [RightsBlock.INPUT_RIGHTS_NOT_CONFIRMED]
 
 
+def test_a_render_with_a_final_video_that_is_not_for_sale_is_blocked() -> None:
+    final = AssetRights(source="AI_GENERATED", rights_status="CONFIRMED", archived=False, for_sale=False)
+    assert gate(_render(final)) == [RightsBlock.INPUT_SOURCE_NOT_ALLOWED]
+
+
 def test_an_unreadable_render_input_fails_closed() -> None:
     assert gate(_render(_asset(), None)) == [
         RightsBlock.INPUT_SOURCE_NOT_ALLOWED,

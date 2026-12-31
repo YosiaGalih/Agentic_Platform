@@ -42759,7 +42759,7 @@
     },
     "/api/v1/stock/videos": {
       "get": {
-        "description": "The most recently changed first. A script is only in the detail of its video.",
+        "description": "The newest first. A script is only in the detail of its video.",
         "operationId": "list_videos_api_v1_stock_videos_get",
         "parameters": [
           {

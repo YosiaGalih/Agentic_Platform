@@ -10,7 +10,8 @@ asset in the library with a version whose provenance is ``GENERATED``, and only 
 * ``video_versions.files_removed_at``: the file of an old version is removed by the retention sweep of the media worker
   and may be drawn again by a person, without any AI. Nothing else of a finished version ever changes.
 * ``asset_versions.provenance`` and ``stock_items.origin`` accept ``GENERATED``; such a version names its final.
-* ``video_stills`` go with such a file, never while their version is being made.
+* The picture in ``video_stills`` goes with such a file, never while its version is being made. What the program found
+  in it stays: whoever makes the version final later has to be able to read it.
 * ``media_jobs`` learns ``FINALIZE_VIDEO``; the agent worker still queues drawings only.
 
 Revision ID: 0010_video_finals
@@ -260,17 +261,18 @@ def _guard_finals() -> None:
 
 
 def _guard_stills() -> None:
-    """The sheet of pictures goes with the file of a version, never while the version is being made."""
+    """The sheet of pictures goes with the file of a version, never while the version is being made. What was found in
+    it stays."""
     _guard(
         "guard_video_still",
         f"""
-            IF EXISTS (
+            IF NEW.image IS NULL AND EXISTS (
                 SELECT 1 FROM app.video_versions
                 WHERE id = OLD.version_id AND status NOT IN ('READY', 'FAILED', 'CANCELLED')
             ) THEN
                 {_refuse("the stills of a version stay while it is being made")}
             END IF;
-            RETURN OLD;
+            RETURN NEW;
         """,
     )
 
@@ -298,9 +300,10 @@ def upgrade() -> None:
     _guard_projects(with_finals=True)
     _guard_versions(with_finals=True)
     _guard_finals()
+    op.execute("ALTER TABLE app.video_stills ALTER COLUMN image DROP NOT NULL")
     _guard_stills()
     _trigger("video_project", "INSERT OR UPDATE OR DELETE", runtime, agent, media)
-    _trigger("video_still", "DELETE")
+    _trigger("video_still", "UPDATE")
     _trigger("video_final", "INSERT OR UPDATE OR DELETE")
     op.execute("ALTER TABLE app.video_finals ENABLE ROW LEVEL SECURITY")
     op.execute(
@@ -317,7 +320,6 @@ def upgrade() -> None:
         f'GRANT SELECT ON app.video_finals TO "{media}"',
         f'GRANT UPDATE (status, failure_code, finished_at, updated_at) ON app.video_finals TO "{media}"',
         f'GRANT UPDATE (files_removed_at) ON app.video_versions TO "{media}"',
-        f'GRANT DELETE ON app.video_stills TO "{media}"',
     ):
         op.execute(statement)
 
@@ -408,8 +410,6 @@ def _extend_the_library_and_the_catalogue() -> None:
 
 
 def downgrade() -> None:
-    attributes = context.config.attributes
-    media = attributes["media_role"]
     # RLS holds the owner of a table to nothing unless it is forced, so this counts every unit.
     op.execute(
         """
@@ -423,7 +423,6 @@ def downgrade() -> None:
         $$
         """
     )
-    op.execute(f'REVOKE DELETE ON app.video_stills FROM "{media}"')
     _swap_check("stock_items", "stock_items_origin_check", "origin IN ('UPLOAD', 'RENDER')")
     _swap_check(
         "asset_versions",
@@ -438,6 +437,8 @@ def downgrade() -> None:
     _trigger("video_project", "INSERT OR UPDATE OR DELETE")
     op.execute("DROP TRIGGER trg_video_still_guard ON app.video_stills")
     op.execute("DROP FUNCTION app.guard_video_still()")
+    op.execute("DELETE FROM app.video_stills WHERE image IS NULL")  # of versions a person stopped
+    op.execute("ALTER TABLE app.video_stills ALTER COLUMN image SET NOT NULL")
     op.execute("DROP TABLE app.video_finals")
     op.execute("DROP FUNCTION app.guard_video_final()")
     op.execute("UPDATE app.video_projects SET status = 'REVIEW' WHERE status IN ('FINALIZING', 'FINAL')")

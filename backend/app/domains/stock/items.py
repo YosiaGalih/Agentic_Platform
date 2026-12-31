@@ -51,11 +51,19 @@ from app.domains.stock.checklist import clip_facts
 from app.domains.stock.ideas import RESOURCE_TYPE as IDEA_RESOURCE_TYPE
 from app.domains.stock.ideas import IdeaStatus
 from app.domains.stock.reports import ItemRoyalty, RoyaltyStep, item_royalties, item_royalty_steps
-from app.domains.stock.rights import APPROVE, Origin, RightsBlock, derived_ai, last_decision, rights_blocks
+from app.domains.stock.rights import (
+    APPROVE,
+    Origin,
+    RightsBlock,
+    derived_ai,
+    last_decision,
+    render_inputs,
+    rights_blocks,
+)
 from app.domains.stock.submission_status import OPEN_STATUSES, SubmissionStatus
 from app.domains.stock.text import TextRejected, clean_line, clean_note, clean_release_names
 from app.domains.stock.units import changeable_stock_row, require_stock_unit, require_task, visible_stock_row
-from app.domains.video.finals import final_origin
+from app.domains.video.finals import finals_not_for_sale
 from app.infrastructure.models import (
     Asset,
     AssetVersion,
@@ -727,12 +735,13 @@ class StockItemService:
             raise Conflict("Only the asset's current version becomes an item.", code="VERSION_NOT_CURRENT")
         if asset.archived_at is not None:
             raise Conflict("The asset is archived.", code="ASSET_ARCHIVED")
-        if version.video_final_id is not None:
-            made = await final_origin(session, version.video_final_id)
-            if not made.for_stock:
-                raise Conflict("This video was not made for marketplaces.", code="NOT_FOR_STOCK")
-            if made.simulated:
-                raise Conflict("A simulated video is only for trying things out.", code="SIMULATED_ONLY")
+        # The clip itself, or what an approved render was cut from: the way it came here changes nothing.
+        shown = [version.id] if origin is not Origin.RENDER else await render_inputs(session, version.id)
+        refused = (await finals_not_for_sale(session, shown)).values()
+        if any(not made.for_stock for made in refused):
+            raise Conflict("This video was not made for marketplaces.", code="NOT_FOR_STOCK")
+        if refused:
+            raise Conflict("A simulated video is only for trying things out.", code="SIMULATED_ONLY")
         if origin is not Origin.RENDER:
             return origin, None
         if await last_decision(session, version.id) != APPROVE:

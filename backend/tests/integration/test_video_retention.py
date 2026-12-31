@@ -54,7 +54,7 @@ async def stored(desk: VideoDesk, storage: TestStorage, version: uuid.UUID) -> s
 
 async def stills(desk: VideoDesk, version: uuid.UUID) -> int:
     count: int = await desk.admin.fetchval(
-        "SELECT count(*) FROM app.video_stills WHERE version_id = $1", version
+        "SELECT count(image) FROM app.video_stills WHERE version_id = $1", version
     )
     return count
 
@@ -103,6 +103,28 @@ async def test_a_video_nobody_touches_loses_its_files_after_ninety_days(
     assert read_object(test_storage, BUCKETS.media, key) is None
     [version] = (await desk.show(made.project_id)).versions
     assert (version.file_removed, version.can_redraw, version.can_finalize) == (True, True, False)
+
+
+async def test_what_was_wrong_with_the_pictures_is_still_said_after_a_redraw(
+    desk: VideoDesk, make_context: Factory, test_storage: TestStorage, spool: Path
+) -> None:
+    """Whoever makes the version final later promises that they looked at it."""
+    made = await desk.finished()
+    found = {"scene": 1, "code": "TEXT_LOW_CONTRAST", "where": "judul", "detail": "Kontras 1,8"}
+    await desk.admin.execute(
+        "UPDATE app.video_stills SET findings = $2 WHERE version_id = $1", made.version_id, [found]
+    )
+    await stored(desk, test_storage, made.version_id)
+    [before] = (await desk.show(made.project_id)).versions
+    assert [note.code for note in before.notes].count("TEXT_LOW_CONTRAST") == 1
+
+    assert (await sweep(make_context, spool, days=91)).video_files_removed == 1
+    assert await stills(desk, made.version_id) == 0
+    await desk.redraw(made.version_id)
+    await desk.draw_video(made.version_id)
+
+    [after] = (await desk.show(made.project_id)).versions
+    assert after.notes == before.notes
 
 
 async def test_what_can_still_go_on_keeps_what_it_needs(

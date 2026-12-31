@@ -41,4 +41,4 @@ the paid test is still open.
 - [x] **T6 — Retention** (DESIGN §14) in `media/purge.py`. Tests: `test_media_purge.py`.
 - [x] **T7 — Screens:** final dialog, final panel (watch, download, rights, stock item, reopen), redraw. Vitest + E2E.
 - [x] **T8 — What videos cost** on the AI cost page and the owner page, apart from agents.
-- [ ] **T9 — Docs, `make check`, whole E2E, independent review, one fix pass.**
+- [x] **T9 — Docs, `make check`, whole E2E, independent review, one fix pass.**

@@ -300,7 +300,7 @@ class VideoDesk:
         ready = version_state("READY", self.person.user_id)
         await self.admin.execute(
             "UPDATE app.video_versions SET status = 'READY', storage_key = $2, sha256 = $3, size_bytes = $4, "
-            "duration_seconds = $5, finished_at = $6 WHERE id = $1",
+            "duration_seconds = $5, finished_at = $6, files_removed_at = NULL WHERE id = $1",
             version,
             f"videos/{self.unit}/{version}/video.mp4",
             ready["sha256"],

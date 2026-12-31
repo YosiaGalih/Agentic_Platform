@@ -2451,13 +2451,14 @@ class VideoStep(Base):
 
 
 class VideoStills(Base):
-    """The sheet of pictures the review looks at (JPEG, at most 1 MiB) and what the program found in them."""
+    """The sheet of pictures the review looks at (JPEG, at most 1 MiB; retention removes it) and what the
+    program found in them, which stays."""
 
     __tablename__ = "video_stills"
 
     version_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
     business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
     round: Mapped[int] = mapped_column(SmallInteger)
-    image: Mapped[bytes] = mapped_column(LargeBinary)
+    image: Mapped[bytes | None] = mapped_column(LargeBinary)
     findings: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
     created_at: Mapped[datetime] = _ts()
