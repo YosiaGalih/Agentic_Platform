@@ -61,6 +61,7 @@ from app.media_sandbox.protocol import (
     RenderStep,
     SceneStillsStep,
     SceneVideoStep,
+    SoundtrackStep,
 )
 from app.media_sandbox.render import OUTPUT_LIMIT_BYTES
 
@@ -413,7 +414,7 @@ class SpoolClient:
             expected: frozenset[str] = frozenset()
             if isinstance(asked, DerivativesStep) and step.ok:
                 expected = EXPECTED_OUTPUTS[asked.kind]
-            elif isinstance(asked, RenderStep | SceneVideoStep) and step.ok:
+            elif isinstance(asked, RenderStep | SceneVideoStep | SoundtrackStep) and step.ok:
                 expected = RENDER_OUTPUTS
             elif isinstance(asked, PreviewStep) and step.ok:
                 expected = PREVIEW_OUTPUTS

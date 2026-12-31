@@ -1,9 +1,10 @@
 """Music under a finished video (docs/phase-7/DESIGN.md section 5.7), in one FFmpeg process.
 
-The video was drawn and checked before, so its pictures are copied as they are. The music plays from its start;
-when it is shorter than the video it starts again (``-stream_loop``, a count computed from the two lengths the
-dispatcher stored, never "for ever"). ``loudnorm`` brings it to an even loudness that fits what the platforms
-play, it fades out at the end, and the sound is made exactly as long as the video, to the sample.
+The video was drawn and checked before, so its pictures are copied as they are. The music plays from its
+start; when it is shorter than the video it starts again (``-stream_loop``, a count computed from the two
+lengths the dispatcher stored, never "for ever"). ``loudnorm`` brings it to an even loudness that fits what
+the platforms play, it fades out at the end, and the sound is made exactly as long as the video, to the
+sample.
 
 Everything in the argv is a fixed token, a number of the step or a path of this package. The media worker does
 not take the file on trust: it is scanned, probed, decoded and measured in a job of its own."""

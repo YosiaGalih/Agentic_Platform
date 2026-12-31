@@ -5,6 +5,7 @@ moment of asking (never cached on the item):
 
 * an upload: the asset's ``source`` is ``OWN`` or ``AI_GENERATED``, its rights are ``CONFIRMED`` and it is not
   archived;
+* a final video of Video Otomatis: the same, its asset is always ``AI_GENERATED``;
 * a render: the version's last review decision is ``APPROVE``, the output asset is not archived, and every
   recorded input is an ``OWN`` or ``AI_GENERATED`` asset whose rights are ``CONFIRMED``.
 
@@ -34,6 +35,7 @@ APPROVE = "APPROVE"
 class Origin(StrEnum):
     UPLOAD = "UPLOAD"
     RENDER = "RENDER"
+    GENERATED = "GENERATED"  # a final video of Video Otomatis
 
 
 class RightsBlock(StrEnum):
@@ -65,7 +67,7 @@ class GateFacts:
 def gate(facts: GateFacts) -> list[RightsBlock]:
     blocks: list[RightsBlock] = []
     asset = facts.asset
-    if facts.origin is Origin.UPLOAD:
+    if facts.origin is not Origin.RENDER:
         if asset is None or asset.source not in ALLOWED_SOURCES:
             blocks.append(RightsBlock.SOURCE_NOT_ALLOWED)
         if asset is None or asset.rights_status != CONFIRMED:
@@ -107,7 +109,7 @@ async def last_decision(session: AsyncSession, version_id: uuid.UUID) -> str | N
 async def gate_facts(session: AsyncSession, item: StockItem) -> GateFacts:
     asset = await session.get(Asset, item.asset_id, populate_existing=True)
     origin = Origin(item.origin)
-    if origin is Origin.UPLOAD:
+    if origin is not Origin.RENDER:
         return GateFacts(origin=origin, asset=_rights(asset), decision=None, inputs=())
     rows = await session.execute(
         select(VersionInput.input_version_id, Asset)
@@ -131,11 +133,14 @@ async def rights_blocks(session: AsyncSession, item: StockItem) -> list[RightsBl
 
 
 async def derived_ai(session: AsyncSession, asset_version_id: uuid.UUID) -> bool:
-    """True when the version's material is AI-generated: an upload whose asset's source is ``AI_GENERATED``,
-    or a render with any input that was (as recorded at render time, or as the input asset says now)."""
+    """True when the version's material is AI-generated: a final video of Video Otomatis, an upload whose
+    asset's source is ``AI_GENERATED``, or a render with any input that was (as recorded at render time, or as
+    the input asset says now)."""
     version = await session.get(AssetVersion, asset_version_id)
     if version is None:
         return False
+    if version.provenance == Origin.GENERATED.value:
+        return True
     if version.provenance == Origin.UPLOAD.value:
         source = (
             await session.execute(select(Asset.source).where(Asset.id == version.asset_id))

@@ -365,9 +365,9 @@ MIN_MUSIC_MS = 1_000
 
 
 class SoundtrackStep(_Message):
-    """Put music under the silent video ``in/<input>`` and write ``out/render.mp4``: the pictures are copied as
-    they are, the music plays from its start, again from its start when it is shorter than the video, at an even
-    loudness, and fades out at the end. Both lengths are what the dispatcher stored when the files were
+    """Put music under the silent video ``in/<input>`` and write ``out/render.mp4``: the pictures are copied
+    as they are, the music plays from its start, again from its start when it is shorter than the video, at an
+    even loudness, and fades out at the end. Both lengths are what the dispatcher stored when the files were
     accepted."""
 
     op: Literal["soundtrack"]

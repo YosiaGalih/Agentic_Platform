@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
-from typing import Any
 
 import asyncpg
 import pytest
@@ -27,7 +26,13 @@ from tests.integration.test_video_db_security import (
     _undone,
 )
 from tests.support.creative import insert_asset
-from tests.support.video import DAY, HASH, insert_final, insert_project, insert_row, insert_version
+from tests.support.video import (
+    DAY,
+    insert_final,
+    insert_generated_file,
+    insert_project,
+    insert_version,
+)
 
 PROJECT_STATUSES = ("WORKING", "REVIEW", "FINALIZING", "FINAL")
 PROJECT_MOVES = {
@@ -83,50 +88,6 @@ async def ready(admin_db: asyncpg.Connection, unit: uuid.UUID, owner: uuid.UUID)
     return {"project": project, "version": version}
 
 
-async def _generated_file(
-    conn: asyncpg.Connection, unit: uuid.UUID, owner: uuid.UUID, final: uuid.UUID | None, **values: Any
-) -> uuid.UUID:
-    """An asset with the file of an automatic video, as the media worker stores it."""
-    asset, version = uuid.uuid4(), uuid.uuid4()
-    await insert_row(
-        conn,
-        "assets",
-        {
-            "id": asset,
-            "business_unit_id": unit,
-            "kind": "VIDEO",
-            "title": "Es kopi",
-            "tags": [],
-            "status": "READY",
-            "source": "AI_GENERATED",
-            "rights_status": "UNCONFIRMED",
-            "created_by": owner,
-            "created_at": DAY,
-            "updated_at": DAY,
-        },
-    )
-    row = {
-        "id": version,
-        "business_unit_id": unit,
-        "asset_id": asset,
-        "version_number": 1,
-        "provenance": "GENERATED",
-        "video_final_id": final,
-        "sha256": HASH,
-        "size_bytes": 10,
-        "mime_type": "video/mp4",
-        "extension": "mp4",
-        "scan_status": "CLEAN",
-        "probe": {},
-        "storage_key": f"{unit}/{asset}/{version}/video.mp4",
-        "created_at": DAY,
-        "updated_at": DAY,
-        "processed_at": DAY,
-    }
-    await insert_row(conn, "asset_versions", row | values)
-    return version
-
-
 # ------------------------------------------------------------------ who asks and who answers
 async def test_the_api_asks_for_a_final_and_the_media_worker_answers(
     roles: dict[str, asyncpg.Connection], unit: uuid.UUID, owner: uuid.UUID, ready: dict[str, uuid.UUID]
@@ -139,7 +100,7 @@ async def test_the_api_asks_for_a_final_and_the_media_worker_answers(
     for role in ("api", "agent", "scheduler"):
         with pytest.raises(Denied):
             await roles[role].execute(done, final)
-    await _generated_file(roles["media"], unit, owner, final)
+    await insert_generated_file(roles["media"], unit, owner, final)
     await roles["media"].execute(done, final)
     for role in ("media", "superuser"):
         with pytest.raises(Denied):  # it ended
@@ -256,7 +217,7 @@ async def test_a_project_is_final_when_a_final_of_it_was_made(
     become = "UPDATE app.video_projects SET status = 'FINAL' WHERE id = $1"
     with pytest.raises(Denied):
         await roles["media"].execute(become, ready["project"])
-    await _generated_file(roles["media"], unit, owner, final)
+    await insert_generated_file(roles["media"], unit, owner, final)
     await roles["media"].execute(
         "UPDATE app.video_finals SET status = 'DONE', finished_at = now() WHERE id = $1", final
     )
@@ -271,10 +232,10 @@ async def test_only_the_media_worker_stores_the_file_of_a_final(
     for role in ("api", "agent", "scheduler"):
         async with _undone(roles[role]):
             with pytest.raises(Denied):
-                await _generated_file(roles[role], unit, owner, final)
-    await _generated_file(roles["media"], unit, owner, final)
+                await insert_generated_file(roles[role], unit, owner, final)
+    await insert_generated_file(roles["media"], unit, owner, final)
     with pytest.raises(Duplicate):  # one file for a final
-        await _generated_file(roles["media"], unit, owner, final)
+        await insert_generated_file(roles["media"], unit, owner, final)
 
 
 async def test_a_file_says_where_it_comes_from(
@@ -282,9 +243,9 @@ async def test_a_file_says_where_it_comes_from(
 ) -> None:
     final = await insert_final(admin_db, unit, ready["project"], ready["version"], owner)
     with pytest.raises(CheckFailed):  # no final behind it
-        await _generated_file(admin_db, unit, owner, None)
+        await insert_generated_file(admin_db, unit, owner, None)
     with pytest.raises(CheckFailed):  # an upload names its upload
-        await _generated_file(admin_db, unit, owner, final, provenance="UPLOAD")
+        await insert_generated_file(admin_db, unit, owner, final, provenance="UPLOAD")
 
 
 # ------------------------------------------------------------------ files that are removed and drawn again

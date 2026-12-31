@@ -18,9 +18,27 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.domains.agents.guards import all_paused
 from app.domains.assets.views import user_names
 from app.domains.video.director.base import Call
-from app.domains.video.director.scripted import ScriptedDirector
-from app.domains.video.status import FAILURE_TEXT, RUNNING, WRITTEN, StepStatus, VersionStatus
-from app.infrastructure.models import VideoProject, VideoScene, VideoStep, VideoStills, VideoVersion
+from app.domains.video.status import (
+    FAILURE_TEXT,
+    FINAL_FAILURE_TEXT,
+    RUNNING,
+    WRITTEN,
+    ProjectStatus,
+    StepStatus,
+    VersionStatus,
+)
+from app.domains.video.versions import is_simulated
+from app.infrastructure.models import (
+    Asset,
+    AssetVersion,
+    StockItem,
+    VideoFinal,
+    VideoProject,
+    VideoScene,
+    VideoStep,
+    VideoStills,
+    VideoVersion,
+)
 
 
 class SceneState(StrEnum):
@@ -71,6 +89,10 @@ class VersionView:
     can_cancel: bool
     can_retry: bool
     can_revise: bool
+    can_finalize: bool
+    can_redraw: bool
+    file_removed: bool  # by retention; the scenes are kept
+    renderer: str | None  # the drawing program of its video
     simulated: bool
     scenes: tuple[SceneView, ...]
     notes: tuple[NoteView, ...]
@@ -79,6 +101,31 @@ class VersionView:
     cost_usd: Decimal  # running calls at the most they can cost
     duration_seconds: Decimal | None
     size_bytes: int | None
+    requested_by_id: uuid.UUID
+    requested_by_name: str
+    created_at: datetime
+    finished_at: datetime | None
+
+
+@dataclass(frozen=True)
+class FinalView:
+    """A version that a person called final, and the file that came of it."""
+
+    id: uuid.UUID
+    version_id: uuid.UUID
+    version_number: int
+    simulated: bool
+    status: str
+    failure_code: str | None
+    failure_text: str | None
+    asset_id: uuid.UUID | None
+    asset_version_id: uuid.UUID | None
+    asset_row_version: int | None  # what a decision on its rights has to name
+    rights_status: str | None
+    archived: bool
+    stock_item_id: uuid.UUID | None
+    music_asset_id: uuid.UUID | None
+    music_title: str | None
     requested_by_id: uuid.UUID
     requested_by_name: str
     created_at: datetime
@@ -100,6 +147,8 @@ class VideoDetail:
     created_at: datetime
     updated_at: datetime
     ai_paused: bool  # by the Owner or an Administrator: nothing goes on until it is switched on
+    can_reopen: bool
+    finals: tuple[FinalView, ...]  # newest first
     versions: tuple[VersionView, ...]  # newest first
 
 
@@ -143,7 +192,21 @@ async def video_detail(session: AsyncSession, project: VideoProject) -> VideoDet
         ).scalars()
     )
     ids = [version.id for version in versions]
-    names = await user_names(session, {project.created_by, *(version.requested_by for version in versions)})
+    finals = list(
+        (
+            await session.execute(
+                select(VideoFinal)
+                .where(VideoFinal.project_id == project.id)
+                .order_by(VideoFinal.created_at.desc(), VideoFinal.id)
+            )
+        ).scalars()
+    )
+    names = await user_names(
+        session,
+        {project.created_by}
+        | {version.requested_by for version in versions}
+        | {final.requested_by for final in finals},
+    )
     numbers = {version.id: version.number for version in versions}
     scenes = await _scenes(session, ids)
     costs = await _costs(session, ids)
@@ -163,6 +226,9 @@ async def video_detail(session: AsyncSession, project: VideoProject) -> VideoDet
             )
         )
     }
+    # Nothing changes while a final file is made or once the video is final.
+    is_open = project.status in (ProjectStatus.WORKING, ProjectStatus.REVIEW)
+    idle = project.status == ProjectStatus.REVIEW
     return VideoDetail(
         id=project.id,
         business_unit_id=project.business_unit_id,
@@ -177,6 +243,8 @@ async def video_detail(session: AsyncSession, project: VideoProject) -> VideoDet
         created_at=project.created_at,
         updated_at=project.updated_at,
         ai_paused=await all_paused(session),
+        can_reopen=project.status == ProjectStatus.FINAL,
+        finals=await _finals(session, finals, {version.id: version for version in versions}, names),
         versions=tuple(
             VersionView(
                 id=version.id,
@@ -189,9 +257,15 @@ async def video_detail(session: AsyncSession, project: VideoProject) -> VideoDet
                 failure_code=version.failure_code,
                 failure_text=FAILURE_TEXT.get(version.failure_code or ""),
                 can_cancel=version.status in RUNNING,
-                can_retry=version.status == VersionStatus.FAILED and version.resume_status is not None,
-                can_revise=may_be_revised(version),
-                simulated=version.provider == ScriptedDirector.name,
+                can_retry=(
+                    is_open and version.status == VersionStatus.FAILED and version.resume_status is not None
+                ),
+                can_revise=is_open and may_be_revised(version),
+                can_finalize=idle and version.status == VersionStatus.READY and not _file_removed(version),
+                can_redraw=idle and version.status == VersionStatus.READY and _file_removed(version),
+                file_removed=_file_removed(version),
+                renderer=version.renderer,
+                simulated=is_simulated(version),
                 scenes=tuple(scenes[version.id]),
                 notes=_notes(version, findings.get(version.id, ())),
                 review=looked.get(version.id, _not_looked(version)),
@@ -213,6 +287,73 @@ def may_be_revised(version: VideoVersion) -> bool:
     """A finished video, or one that could not be drawn: its scenes are paid for, and only a change of them
     can help."""
     return version.status == VersionStatus.READY or version.resume_status in WRITTEN
+
+
+def _file_removed(version: VideoVersion) -> bool:
+    return version.files_removed_at is not None
+
+
+async def _finals(
+    session: AsyncSession,
+    finals: Sequence[VideoFinal],
+    versions: Mapping[uuid.UUID, VideoVersion],
+    names: Mapping[uuid.UUID, str],
+) -> tuple[FinalView, ...]:
+    if not finals:
+        return ()
+    made = {
+        row.video_final_id: row
+        for row in await session.execute(
+            select(
+                AssetVersion.video_final_id,
+                AssetVersion.id,
+                AssetVersion.asset_id,
+                Asset.version,
+                Asset.rights_status,
+                Asset.archived_at,
+                StockItem.id.label("item_id"),
+            )
+            .join(Asset, Asset.id == AssetVersion.asset_id)
+            .outerjoin(StockItem, StockItem.asset_version_id == AssetVersion.id)
+            .where(AssetVersion.video_final_id.in_([final.id for final in finals]))
+        )
+    }
+    music = {
+        row.id: row
+        for row in await session.execute(
+            select(AssetVersion.id, AssetVersion.asset_id, Asset.title)
+            .join(Asset, Asset.id == AssetVersion.asset_id)
+            .where(AssetVersion.id.in_([final.music_version_id for final in finals]))
+        )
+    }
+    views = []
+    for final in finals:
+        version, file = versions[final.version_id], made.get(final.id)
+        sound = None if final.music_version_id is None else music.get(final.music_version_id)
+        views.append(
+            FinalView(
+                id=final.id,
+                version_id=version.id,
+                version_number=version.number,
+                simulated=is_simulated(version),
+                status=final.status,
+                failure_code=final.failure_code,
+                failure_text=FINAL_FAILURE_TEXT.get(final.failure_code or ""),
+                asset_id=None if file is None else file.asset_id,
+                asset_version_id=None if file is None else file.id,
+                asset_row_version=None if file is None else file.version,
+                rights_status=None if file is None else file.rights_status,
+                archived=file is not None and file.archived_at is not None,
+                stock_item_id=None if file is None else file.item_id,
+                music_asset_id=None if sound is None else sound.asset_id,
+                music_title=None if sound is None else sound.title,
+                requested_by_id=final.requested_by,
+                requested_by_name=names.get(final.requested_by, ""),
+                created_at=final.created_at,
+                finished_at=final.finished_at,
+            )
+        )
+    return tuple(views)
 
 
 def _not_looked(version: VideoVersion) -> Review:

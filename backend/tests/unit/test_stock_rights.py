@@ -14,6 +14,10 @@ def _upload(asset: AssetRights | None) -> GateFacts:
     return GateFacts(origin=Origin.UPLOAD, asset=asset, decision=None, inputs=())
 
 
+def _generated(asset: AssetRights | None) -> GateFacts:
+    return GateFacts(origin=Origin.GENERATED, asset=asset, decision=None, inputs=())
+
+
 def _render(
     *inputs: AssetRights | None, decision: str | None = "APPROVE", output: AssetRights | None = None
 ) -> GateFacts:
@@ -38,6 +42,13 @@ def test_licensed_and_client_material_is_never_sold_as_stock(source: str) -> Non
 @pytest.mark.parametrize("rights", ["UNCONFIRMED", "REVOKED"])
 def test_rights_must_be_confirmed_now(rights: str) -> None:
     assert gate(_upload(_asset(rights=rights))) == [RightsBlock.RIGHTS_NOT_CONFIRMED]
+
+
+def test_a_generated_clip_is_held_to_the_rules_of_an_upload() -> None:
+    assert gate(_generated(_asset("AI_GENERATED"))) == []
+    assert gate(_generated(_asset("AI_GENERATED", "UNCONFIRMED"))) == [RightsBlock.RIGHTS_NOT_CONFIRMED]
+    assert gate(_generated(_asset("AI_GENERATED", archived=True))) == [RightsBlock.ASSET_ARCHIVED]
+    assert gate(_generated(None)) == gate(_upload(None))
 
 
 def test_an_archived_asset_is_blocked() -> None:

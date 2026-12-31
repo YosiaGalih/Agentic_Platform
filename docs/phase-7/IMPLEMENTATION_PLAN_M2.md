@@ -20,22 +20,25 @@ the paid test is still open.
    downloading, hourly quota, rights decision and audit are those of the Asset Library; no second download route.
 4. **Music is recorded as a `version_inputs` row** of the final file, as a render records its inputs, so M3 can ask
    whether the music may still be used.
-5. A version whose file was removed by the retention sweep can be **drawn again** without any AI cost.
+5. A version whose file was removed by the retention sweep can be **drawn again** without any AI cost. Stopping
+   that goes back to READY without a file, not to CANCELLED.
+6. Music that belongs to a creative project (a client's material) is refused, whatever its rights say.
+7. The stills of a version that stopped and can go on are kept: its review looks at them.
 
 ## Tasks
 
 - [x] **T1 — API and pages** (list, create, follow, revise, cancel, retry, watch): commits `84e7305`, `fce62eb`.
-- [ ] **T2 — Schema `0010_video_finals`:** `video_finals` (+RLS, guard, insert policy, grants);
+- [x] **T2 — Schema `0010_video_finals`:** `video_finals` (+RLS, guard, insert policy, grants);
   `video_projects.status` + `FINALIZING`, `FINAL` with a guard of who moves it; `video_versions.files_removed_at` and
   the two moves it allows; `asset_versions.provenance = GENERATED` with `video_final_id`; `stock_items.origin =
   GENERATED`; media job `FINALIZE_VIDEO`; downgrade. Tests: `test_video_db_security.py`, `test_migrations.py`.
-- [ ] **T3 — Sandbox step `soundtrack`:** picture copied, one audio file looped or cut to the length, loudness evened,
+- [x] **T3 — Sandbox step `soundtrack`:** picture copied, one audio file looped or cut to the length, loudness evened,
   fade at the end. Tests: `test_sandbox_soundtrack.py`, one case with the real sandbox.
-- [ ] **T4 — Finalize:** `video/finals.py` (request, reopen, redraw), `media/video_final.py` (job), notices, audit,
+- [x] **T4 — Finalize:** `video/finals.py` (request, reopen, redraw), `media/video_final.py` (job), notices, audit,
   routes, OpenAPI. Tests: `test_video_finals.py` with the real sandbox.
-- [ ] **T5 — Stock item from a final video:** `Origin.GENERATED` in the rights gate, `derived_ai`, item creation
+- [x] **T5 — Stock item from a final video:** `Origin.GENERATED` in the rights gate, `derived_ai`, item creation
   (`SIMULATED_ONLY`, `NOT_FOR_STOCK`). Tests: `test_stock_items.py`, unit table of the gate.
-- [ ] **T6 — Retention** (DESIGN §14) in `media/purge.py`. Tests: `test_media_purge.py`.
+- [x] **T6 — Retention** (DESIGN §14) in `media/purge.py`. Tests: `test_media_purge.py`.
 - [ ] **T7 — Screens:** final dialog, final panel (watch, download, rights, stock item, reopen), redraw. Vitest + E2E.
 - [ ] **T8 — What videos cost** on the AI cost page and the owner page, apart from agents.
 - [ ] **T9 — Docs, `make check`, whole E2E, independent review, one fix pass.**

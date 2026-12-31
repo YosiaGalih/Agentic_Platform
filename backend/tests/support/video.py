@@ -106,3 +106,47 @@ async def insert_final(
     }
     await insert_row(conn, "video_finals", row | values)
     return final_id
+
+
+async def insert_generated_file(
+    conn: asyncpg.Connection, unit: uuid.UUID, owner: uuid.UUID, final: uuid.UUID | None, **values: Any
+) -> uuid.UUID:
+    """An asset with the file of an automatic video, as the media worker stores it."""
+    asset, version = uuid.uuid4(), uuid.uuid4()
+    await insert_row(
+        conn,
+        "assets",
+        {
+            "id": asset,
+            "business_unit_id": unit,
+            "kind": "VIDEO",
+            "title": "Es kopi",
+            "tags": [],
+            "status": "READY",
+            "source": "AI_GENERATED",
+            "rights_status": "UNCONFIRMED",
+            "created_by": owner,
+            "created_at": DAY,
+            "updated_at": DAY,
+        },
+    )
+    row = {
+        "id": version,
+        "business_unit_id": unit,
+        "asset_id": asset,
+        "version_number": 1,
+        "provenance": "GENERATED",
+        "video_final_id": final,
+        "sha256": HASH,
+        "size_bytes": 10,
+        "mime_type": "video/mp4",
+        "extension": "mp4",
+        "scan_status": "CLEAN",
+        "probe": {},
+        "storage_key": f"{unit}/{asset}/{version}/video.mp4",
+        "created_at": DAY,
+        "updated_at": DAY,
+        "processed_at": DAY,
+    }
+    await insert_row(conn, "asset_versions", row | values)
+    return version

@@ -1,5 +1,6 @@
 """The states of a video, its versions and its AI steps (docs/phase-7/DESIGN.md section 5.1). The database
-holds the same table of moves and says which process may make which (migration 0009)."""
+holds the same table of moves and says which process may make which (migrations
+0009 and 0010)."""
 
 from __future__ import annotations
 
@@ -11,6 +12,8 @@ from typing import Final
 class ProjectStatus(StrEnum):
     WORKING = "WORKING"  # a version is being made
     REVIEW = "REVIEW"  # a person looks at what came of it
+    FINALIZING = "FINALIZING"  # the file of a final video is being made
+    FINAL = "FINAL"  # it is in the library; opening the video again goes back to REVIEW
 
 
 class VersionStatus(StrEnum):
@@ -33,6 +36,12 @@ class StepStatus(StrEnum):
     FAILED = "FAILED"
 
 
+class FinalStatus(StrEnum):
+    WORKING = "WORKING"
+    DONE = "DONE"
+    FAILED = "FAILED"
+
+
 _S = VersionStatus
 RUNNING: Final = frozenset(
     {_S.QUEUED, _S.PLANNING, _S.DESIGNING, _S.WRITING, _S.STILLS, _S.REVIEWING, _S.DRAWING}
@@ -49,7 +58,7 @@ TRANSITIONS: Final[Mapping[VersionStatus, frozenset[VersionStatus]]] = {
     _S.STILLS: _STOPS | {_S.REVIEWING, _S.DRAWING},
     _S.REVIEWING: _STOPS | {_S.WRITING, _S.DRAWING},
     _S.DRAWING: _STOPS | {_S.READY},
-    _S.READY: frozenset(),
+    _S.READY: frozenset({_S.DRAWING}),  # when its file was removed: drawn again, without the AI
     _S.FAILED: RUNNING,  # to where it stopped, and only there
     _S.CANCELLED: frozenset(),
 }
@@ -99,4 +108,27 @@ FAILURE_TEXT: Final[Mapping[str, str]] = {
     Failure.DRAWING_UNAVAILABLE: "Bagian yang menggambar video sedang tidak bisa bekerja. Coba lagi nanti "
     "tanpa biaya AI.",
     Failure.WORKER_ERROR: "Ada masalah di aplikasi saat membuat video ini. Coba lagi.",
+}
+
+
+class FinalFailure(StrEnum):
+    MUSIC_RIGHTS_MISSING = "MUSIC_RIGHTS_MISSING"
+    MUSIC_UNAVAILABLE = "MUSIC_UNAVAILABLE"
+    VIDEO_FILE_LOST = "VIDEO_FILE_LOST"
+    FINAL_FAILED = "FINAL_FAILED"
+    FINAL_UNAVAILABLE = "FINAL_UNAVAILABLE"
+    WORKER_ERROR = "WORKER_ERROR"
+
+
+# The version stays as it is: a person can ask again.
+FINAL_FAILURE_TEXT: Final[Mapping[str, str]] = {
+    FinalFailure.MUSIC_RIGHTS_MISSING: "Hak pakai musiknya belum dikonfirmasi atau sudah dicabut. Konfirmasi "
+    "dulu di Aset, atau pilih musik lain.",
+    FinalFailure.MUSIC_UNAVAILABLE: "File musiknya tidak bisa dipakai lagi. Pilih musik lain.",
+    FinalFailure.VIDEO_FILE_LOST: "File video versi ini hilang atau berubah di penyimpanan. Minta satu "
+    "perbaikan kecil supaya versi baru dibuat.",
+    FinalFailure.FINAL_FAILED: "Program gagal menyiapkan file finalnya. Coba lagi; kalau tetap gagal, coba "
+    "tanpa musik atau dengan musik lain.",
+    FinalFailure.FINAL_UNAVAILABLE: "Bagian yang menyiapkan file sedang tidak bisa bekerja. Coba lagi nanti.",
+    FinalFailure.WORKER_ERROR: "Ada masalah di aplikasi saat menyiapkan file final. Coba lagi.",
 }

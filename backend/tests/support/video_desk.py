@@ -18,6 +18,7 @@ from app.domains.identity.principal import Principal
 from app.domains.identity.sessions import SESSION_COOKIE
 from app.domains.video.director.base import Call, DirectorReply, DirectorRequest
 from app.domains.video.director.scripted import ScriptedDirector
+from app.domains.video.finals import NewFinal
 from app.domains.video.projects import NewRevision, NewVideo, VideoService, VideoStarted
 from app.domains.video.steps import VideoSteps
 from app.domains.video.views import VideoDetail
@@ -25,7 +26,7 @@ from app.worker import Worker
 
 from tests.conftest import Harness, SeedUser
 from tests.support.agents import make_worker, signed_in
-from tests.support.video import insert_row, version_state
+from tests.support.video import insert_generated_file, insert_row, version_state
 
 MODEL = "claude-opus-5-5"
 SCRIPT = "Matahari terbit di kebun. Biji kopi jatuh ke cangkir! Es kopi siap diminum."
@@ -150,6 +151,61 @@ class VideoDesk:
     async def retry(self, version: uuid.UUID, person: Principal | None = None) -> None:
         await self.as_person(lambda service, uow, who: service.retry(uow, who, version), person)
 
+    async def finalize(
+        self,
+        version: uuid.UUID,
+        *,
+        watched: bool = True,
+        nobody_elses: bool = True,
+        knows_ai: bool = True,
+        no_writing: bool = False,
+        music_asset_id: uuid.UUID | None = None,
+        person: Principal | None = None,
+    ) -> None:
+        new = NewFinal(
+            watched=watched,
+            nobody_elses=nobody_elses,
+            knows_ai=knows_ai,
+            no_writing=no_writing,
+            music_asset_id=music_asset_id,
+        )
+        finals = self.harness.services.video_finals
+        await self.as_person(lambda _, uow, who: finals.finalize(uow, who, version, new), person)
+
+    async def file_final(self, project: uuid.UUID) -> uuid.UUID:
+        """What the media worker does with FINALIZE_VIDEO. Returns the version of the asset it made."""
+        final = await self.admin.fetchrow(
+            "SELECT id, requested_by FROM app.video_finals WHERE project_id = $1 AND status = 'WORKING'",
+            project,
+        )
+        assert final is not None
+        await self._drawn(final["id"])
+        file = await insert_generated_file(self.admin, self.unit, final["requested_by"], final["id"])
+        await self.admin.execute(
+            "UPDATE app.assets SET current_version_id = $1 WHERE id = "
+            "(SELECT asset_id FROM app.asset_versions WHERE id = $1)",
+            file,
+        )
+        await self.admin.execute(
+            "UPDATE app.video_finals SET status = 'DONE', finished_at = now() WHERE id = $1", final["id"]
+        )
+        await self.admin.execute("UPDATE app.video_projects SET status = 'FINAL' WHERE id = $1", project)
+        return file
+
+    async def reopen(self, project: uuid.UUID, person: Principal | None = None) -> None:
+        finals = self.harness.services.video_finals
+        await self.as_person(lambda _, uow, who: finals.reopen(uow, who, project), person)
+
+    async def redraw(self, version: uuid.UUID, person: Principal | None = None) -> None:
+        await self.as_person(lambda service, uow, who: service.redraw(uow, who, version), person)
+
+    async def watch(self, version: uuid.UUID, person: Principal | None = None) -> None:
+        await self.as_person(lambda service, uow, who: service.watch_url(uow, who, version), person)
+
+    async def pause(self) -> None:
+        """An Owner switches all AI work off."""
+        await self.admin.execute("UPDATE app.agent_controls SET all_runs_paused = true")
+
     async def show(self, project: uuid.UUID, person: Principal | None = None) -> VideoDetail:
         return await self.as_person(lambda service, uow, who: service.get(uow, who, project), person)
 
@@ -246,7 +302,7 @@ class VideoDesk:
             "UPDATE app.video_versions SET status = 'READY', storage_key = $2, sha256 = $3, size_bytes = $4, "
             "duration_seconds = $5, finished_at = $6 WHERE id = $1",
             version,
-            ready["storage_key"],
+            f"videos/{self.unit}/{version}/video.mp4",
             ready["sha256"],
             ready["size_bytes"],
             ready["duration_seconds"],

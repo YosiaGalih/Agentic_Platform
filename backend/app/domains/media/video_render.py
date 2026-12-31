@@ -49,10 +49,9 @@ from app.domains.media.spool import SandboxRun, Workspace
 from app.domains.video.budget import version_cost
 from app.domains.video.content import content_of, document
 from app.domains.video.director.base import Call
-from app.domains.video.director.scripted import ScriptedDirector
-from app.domains.video.status import Failure, ProjectStatus, VersionStatus
+from app.domains.video.status import FINISHED, Failure, ProjectStatus, VersionStatus
 from app.domains.video.units import lock_version
-from app.domains.video.versions import fail, move, new_step, touch, video_event, video_link
+from app.domains.video.versions import fail, is_simulated, move, new_step, touch, video_event, video_link
 from app.infrastructure.models import MediaJob, VideoProject, VideoStills, VideoVersion
 from app.infrastructure.storage import BUCKETS, StorageUnavailable
 from app.media_sandbox.protocol import (
@@ -115,6 +114,7 @@ class DrawingTarget:
     project_id: uuid.UUID
     version_id: uuid.UUID
     status: VersionStatus
+    stored: bool = False  # the version has its video
 
     @property
     def key(self) -> str:
@@ -333,12 +333,20 @@ class VideoRenderProcessor:
         async with self.ctx.database.session(rls=unit_context(business_unit_id)) as session:
             row = (
                 await session.execute(
-                    select(VideoVersion.project_id, VideoVersion.status).where(VideoVersion.id == version_id)
+                    select(VideoVersion.project_id, VideoVersion.status, VideoVersion.storage_key).where(
+                        VideoVersion.id == version_id
+                    )
                 )
             ).one_or_none()
         if row is None:
             return None
-        return DrawingTarget(business_unit_id, row.project_id, version_id, VersionStatus(row.status))
+        return DrawingTarget(
+            business_unit_id,
+            row.project_id,
+            version_id,
+            VersionStatus(row.status),
+            stored=row.storage_key is not None,
+        )
 
     # ---------------------------------------------------------------- drawing
     async def _drawing(self, target: DrawingTarget) -> Drawing:
@@ -349,7 +357,7 @@ class VideoRenderProcessor:
                 await content_of(session, version),
                 format=cast(Format, project.format),
                 purpose=cast(Purpose, project.purpose.lower()),
-                simulated=version.provider == ScriptedDirector.name,
+                simulated=is_simulated(version),
             )
         return drawing_of(scenes)
 
@@ -480,10 +488,10 @@ class VideoRenderProcessor:
             raise StorageUnreachable("STORAGE_UNAVAILABLE") from exc
 
     async def _discard_unless_taken(self, target: DrawingTarget) -> None:
-        """Best effort: a version that ended without a video keeps no file. One that still waits keeps it (the
-        next attempt writes the same key), and a READY one owns it."""
+        """Best effort: a version that ended without a video keeps no file, also one whose removed file was to
+        be drawn again. One that still waits keeps it (the next attempt writes the same key)."""
         current = await self._load(target.business_unit_id, target.version_id)
-        if current is None or current.status not in (VersionStatus.FAILED, VersionStatus.CANCELLED):
+        if current is None or current.stored or current.status not in FINISHED:
             return
         try:
             await self.ctx.storage.delete(BUCKETS.media, target.key)
@@ -546,6 +554,7 @@ async def _keep_video(
 ) -> None:
     version.renderer = video.renderer
     version.storage_key = key
+    version.files_removed_at = None  # it was drawn again
     version.sha256 = video.sha256
     version.size_bytes = video.size_bytes
     version.duration_seconds = Decimal(str(video.seconds))

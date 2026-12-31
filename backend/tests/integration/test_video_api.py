@@ -186,6 +186,69 @@ async def test_whether_the_ai_looked_at_the_pictures_is_said(
 
 
 # ---------------------------------------------------------------- the price
+SEEN = {"watched": True, "nobody_elses": True, "knows_ai": True}
+
+
+async def test_a_watched_video_becomes_final_and_opens_again(
+    desk: VideoDesk, operator: httpx.AsyncClient
+) -> None:
+    ready = await desk.finished()
+    project, version = f"{VIDEOS}/{ready.project_id}", f"{VERSIONS}/{ready.version_id}"
+    [shown] = (await operator.get(project)).json()["versions"]
+    assert (shown["can_finalize"], shown["can_redraw"], shown["file_removed"]) == (True, False, False)
+
+    answer = await operator.post(f"{version}/finalize", json=SEEN | {"knows_ai": False})
+    assert (answer.status_code, answer.json()["field_errors"]) == (
+        400,
+        [{"field": "knows_ai", "code": "MUST_BE_CONFIRMED"}],
+    )
+    answer = await operator.post(f"{version}/finalize", json=SEEN | {"watched": "true"})
+    assert (answer.status_code, answer.json()["code"]) == (400, "VALIDATION_FAILED")
+
+    answer = await operator.post(f"{version}/finalize", json=SEEN)
+    assert answer.status_code == 200, answer.text
+    detail = answer.json()
+    assert (detail["status"], detail["can_reopen"]) == ("FINALIZING", False)
+    [final] = detail["finals"]
+    assert (final["status"], final["version_number"], final["asset_id"]) == ("WORKING", 1, None)
+    again = await operator.post(f"{version}/finalize", json=SEEN)
+    assert (again.status_code, again.json()["code"]) == (409, "FINAL_IN_PROGRESS")
+
+    file = await desk.file_final(ready.project_id)
+    detail = (await operator.get(project)).json()
+    assert (detail["status"], detail["can_reopen"]) == ("FINAL", True)
+    [final] = detail["finals"]
+    assert (final["asset_version_id"], final["rights_status"], final["asset_row_version"]) == (
+        str(file),
+        "UNCONFIRMED",
+        1,
+    )
+    listed = (await operator.get(VIDEOS, params={"status": "FINAL"})).json()["items"]
+    assert [item["id"] for item in listed] == [str(ready.project_id)]
+
+    detail = (await operator.post(f"{project}/reopen")).json()
+    assert (detail["status"], [one["status"] for one in detail["finals"]]) == ("REVIEW", ["DONE"])
+    again = await operator.post(f"{project}/reopen")
+    assert (again.status_code, again.json()["code"]) == (409, "VIDEO_NOT_FINAL")
+
+
+async def test_a_removed_file_is_asked_for_again(desk: VideoDesk, operator: httpx.AsyncClient) -> None:
+    ready = await desk.finished()
+    version = f"{VERSIONS}/{ready.version_id}"
+    refused = await operator.post(f"{version}/redraw")
+    assert (refused.status_code, refused.json()["code"]) == (409, "VERSION_HAS_FILE")
+    await desk.admin.execute(
+        "UPDATE app.video_versions SET storage_key = NULL, files_removed_at = now() WHERE id = $1",
+        ready.version_id,
+    )
+    refused = await operator.get(f"{version}/media-url")
+    assert (refused.status_code, refused.json()["code"]) == (409, "VERSION_FILE_REMOVED")
+
+    detail = (await operator.post(f"{version}/redraw")).json()
+
+    assert (detail["status"], detail["versions"][0]["status"]) == ("WORKING", "DRAWING")
+
+
 async def test_the_price_is_said_before_it_is_spent(desk: VideoDesk, operator: httpx.AsyncClient) -> None:
     asked = {"business_unit_id": str(desk.unit), "seconds": 45}
     answer = await operator.post(f"{VIDEOS}/estimate", json=asked)
@@ -240,11 +303,15 @@ async def test_who_may_read_and_who_may_spend(
     answers = [
         await client.post(f"{version}/cancel"),
         await client.post(f"{version}/retry"),
+        await client.post(f"{version}/redraw"),
+        await client.post(f"{project}/reopen"),
+        await client.post(f"{version}/finalize", json=SEEN),
         await client.post(f"{project}/versions", json=revision, headers=key()),
     ]
     refused = 404 if seen == 404 else 403
-    # A finished version: there is nothing to stop or to go on with.
-    expected = [409, 409, 201] if made == 201 else [refused] * 3
+    # A finished version that has its file: there is nothing to stop, to go on with or to open. The final
+    # file is being made when the revision is asked for.
+    expected = [409, 409, 409, 409, 200, 409] if made == 201 else [refused] * 6
     assert [one.status_code for one in answers] == expected
 
 

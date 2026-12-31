@@ -8,17 +8,21 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import Conflict
 from app.domains.agents.notifications import NotificationKind, notify
 from app.domains.audit.service import ActorType, AuditEvent, Outcome
 from app.domains.audit.unit_of_work import UnitOfWork
 from app.domains.identity.principal import Principal
 from app.domains.media.jobs import MediaJobKind, enqueue_media_job
 from app.domains.video.budget import version_cost
+from app.domains.video.director.scripted import ScriptedDirector
 from app.domains.video.status import (
     FAILURE_TEXT,
     FINISHED,
+    RUNNING,
     Failure,
     ProjectStatus,
     StepStatus,
@@ -29,6 +33,11 @@ from app.domains.video.units import RESOURCE
 from app.infrastructure.models import VideoProject, VideoStep, VideoVersion
 
 
+def is_simulated(version: VideoVersion) -> bool:
+    """Made by the simulator: good for trying the application out, never sold and never published."""
+    return version.provider == ScriptedDirector.name
+
+
 def video_link(project_id: uuid.UUID) -> str:
     return f"/stock/videos/{project_id}"
 
@@ -36,6 +45,23 @@ def video_link(project_id: uuid.UUID) -> str:
 def video_event(
     project: VideoProject,
     version: VideoVersion,
+    action: str,
+    *,
+    principal: Principal | None = None,
+    failure: str | None = None,
+    metadata: Mapping[str, Any] | None = None,
+) -> AuditEvent:
+    return project_event(
+        project,
+        action,
+        principal=principal,
+        failure=failure,
+        metadata={"version_id": str(version.id), "version": version.number, **(metadata or {})},
+    )
+
+
+def project_event(
+    project: VideoProject,
     action: str,
     *,
     principal: Principal | None = None,
@@ -53,8 +79,27 @@ def video_event(
         actor_session_id=None if principal is None else principal.session.id,
         business_unit_id=project.business_unit_id,
         reason_code=failure,
-        metadata={"version_id": str(version.id), "version": version.number, **(metadata or {})},
+        metadata=dict(metadata or {}),
     )
+
+
+def final_in_progress() -> Conflict:
+    return Conflict("The final file of this video is still being made.", code="FINAL_IN_PROGRESS")
+
+
+async def require_free(session: AsyncSession, project: VideoProject) -> None:
+    """Nothing is being made of this video and it is not final. The caller holds the project's lock."""
+    if project.status == ProjectStatus.FINALIZING:
+        raise final_in_progress()
+    if project.status == ProjectStatus.FINAL:
+        raise Conflict("This video is final; open it again first.", code="VIDEO_IS_FINAL")
+    running = await session.scalar(
+        select(VideoVersion.id).where(
+            VideoVersion.project_id == project.id, VideoVersion.status.in_(tuple(RUNNING))
+        )
+    )
+    if running is not None:
+        raise Conflict("A version of this video is still being made.", code="VERSION_IN_PROGRESS")
 
 
 def new_step(

@@ -7,10 +7,12 @@ import re
 import pytest
 from app.domains.video.status import (
     FAILURE_TEXT,
+    FINAL_FAILURE_TEXT,
     FINISHED,
     RUNNING,
     TRANSITIONS,
     Failure,
+    FinalFailure,
     VersionStatus,
     may_move,
 )
@@ -29,6 +31,7 @@ FORWARD = {
     (S.REVIEWING, S.WRITING),
     (S.REVIEWING, S.DRAWING),
     (S.DRAWING, S.READY),
+    (S.READY, S.DRAWING),  # its file was removed and is drawn again
 }
 
 
@@ -52,4 +55,6 @@ def test_failure_codes_fit_their_column() -> None:
 
 def test_every_failure_has_a_sentence_for_people() -> None:
     assert set(FAILURE_TEXT) == set(Failure)
-    assert all(text.endswith(".") and "_" not in text for text in FAILURE_TEXT.values())
+    assert set(FINAL_FAILURE_TEXT) == set(FinalFailure)
+    sentences = [*FAILURE_TEXT.values(), *FINAL_FAILURE_TEXT.values()]
+    assert all(text.endswith(".") and "_" not in text for text in sentences)

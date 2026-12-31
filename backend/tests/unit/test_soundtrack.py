@@ -1,6 +1,6 @@
 """Music under a finished video in the sandbox (docs/phase-7/DESIGN.md section 5.7), with a fake in place of
 FFmpeg: the pictures are copied, the sound is exactly as long as the video, and everything that reaches FFmpeg
-is a fixed token, a number or a path of ours. ``tests/integration/test_sandbox_container.py`` mixes a real one."""
+is a fixed token, a number or a path of ours. ``tests/integration/test_scene_sandbox.py`` mixes a real one."""
 
 from __future__ import annotations
 

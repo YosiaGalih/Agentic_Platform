@@ -6,12 +6,8 @@ Needs the test services (``make test-services``): the ``kbt-test-sandbox`` conta
 
 from __future__ import annotations
 
-import io
 import json
-import math
-import struct
 import time
-import wave
 from collections.abc import Iterator
 from typing import Any
 
@@ -73,19 +69,6 @@ def small_video() -> bytes:
         "transition": {"kind": "fade", "seconds": 0.4},
     }
     return canonical_json(document(first, second, seconds=2.5, format="square"))
-
-
-def tone(seconds: float) -> bytes:
-    """A quiet stereo tone as a WAV file: far below the loudness a video should have."""
-    frames = int(seconds * 48_000)
-    level = [round(900 * math.sin(2 * math.pi * 330 * n / 48_000)) for n in range(frames)]
-    file = io.BytesIO()
-    with wave.open(file, "wb") as sound:
-        sound.setnchannels(2)
-        sound.setsampwidth(2)
-        sound.setframerate(48_000)
-        sound.writeframes(b"".join(struct.pack("<hh", value, value) for value in level))
-    return file.getvalue()
 
 
 def pictures(layout: JobLayout, name: str) -> str:
@@ -205,9 +188,9 @@ def test_music_goes_under_a_drawn_video_and_the_pictures_stay_as_they_are(
     jobs: list[JobLayout], music: str
 ) -> None:
     """The fixture lasts three seconds, the video five: it is played again, and the result passes QA."""
-    drawn, layout = run(jobs, small_video(), video())
+    _, layout = run(jobs, small_video(), video())
     silent = layout.output("render.mp4").read_bytes()
-    track = (sandbox.FIXTURES / "music.mp3").read_bytes() if music.endswith("mp3") else tone(1.5)
+    track = (sandbox.FIXTURES / "music.mp3").read_bytes() if music.endswith("mp3") else sandbox.tone(1.5)
 
     mixed = sandbox.submit(
         {"video.mp4": silent, music: track},

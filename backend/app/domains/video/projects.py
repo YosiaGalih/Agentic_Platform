@@ -1,6 +1,6 @@
 """What people ask of automatic video (docs/phase-7/DESIGN.md sections 5 to 9): a new video, a revision,
-stopping and trying again, and what they may see. The work itself is done by the workers (``steps`` and the
-media worker).
+stopping and trying again, drawing a removed file again, and what they may see. The work itself is done by
+the workers (``steps`` and the media worker). Making a video final is ``finals``.
 
 * Making needs ``stock.videos.generate`` and reading ``stock.read``, both in the Stock Video unit.
 * A request carries an idempotency key: repeating it returns the version it already started.
@@ -54,7 +54,7 @@ from app.domains.video.director.factory import engine_for
 from app.domains.video.estimate import Basis, CostEstimate
 from app.domains.video.status import RUNNING, ProjectStatus, StepStatus, VersionStatus
 from app.domains.video.units import changeable_project, changeable_version, visible_project
-from app.domains.video.versions import move, new_step, touch, video_event
+from app.domains.video.versions import move, new_step, require_free, touch, video_event
 from app.domains.video.views import VideoDetail, VideoPage, may_be_revised, video_detail, video_items
 from app.infrastructure.models import VideoProject, VideoScene, VideoStep, VideoVersion
 from app.media_sandbox.scene.model import MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS
@@ -127,10 +127,6 @@ def _check_new(new: NewVideo) -> str:
     if new.seconds is not None and not MIN_VIDEO_SECONDS <= new.seconds <= MAX_VIDEO_SECONDS:
         raise _refused("seconds", "OUT_OF_RANGE")
     return script
-
-
-def _in_progress() -> Conflict:
-    return Conflict("A version of this video is still being made.", code="VERSION_IN_PROGRESS")
 
 
 class VideoService:
@@ -212,7 +208,7 @@ class VideoService:
             raise NotFound()
         if not may_be_revised(base):
             raise Conflict("Only a finished version can be revised.", code="VERSION_NOT_READY")
-        await self._nothing_runs(session, project)
+        await require_free(session, project)
         scenes = await session.scalar(
             select(func.count()).select_from(VideoScene).where(VideoScene.version_id == base.id)
         )
@@ -314,6 +310,10 @@ class VideoService:
 
     async def _may_start(self, session: AsyncSession, principal: Principal) -> None:
         await self._not_paused(session)
+        await self._take_turn(principal)
+
+    async def _take_turn(self, principal: Principal) -> None:
+        """One of the versions a person may have made an hour."""
         try:
             decision = await self._limiter.hit(
                 "video_versions",
@@ -331,16 +331,6 @@ class VideoService:
         if await all_paused(session):
             raise Conflict("The AI is paused by the Owner or an Administrator.", code="AGENTS_PAUSED")
 
-    async def _nothing_runs(self, session: AsyncSession, project: VideoProject) -> None:
-        """The caller holds the project's lock."""
-        running = await session.scalar(
-            select(VideoVersion.id).where(
-                VideoVersion.project_id == project.id, VideoVersion.status.in_(tuple(RUNNING))
-            )
-        )
-        if running is not None:
-            raise _in_progress()
-
     async def _same_engine(self, session: AsyncSession, version: VideoVersion) -> None:
         """Drawings of the simulator and of a model never share a video. The worker checks it again."""
         engine = await current_engine(session, self._clock.now())
@@ -349,15 +339,19 @@ class VideoService:
 
     # ------------------------------------------------------------------ stopping and trying again
     async def cancel(self, uow: UnitOfWork, principal: Principal, version_id: uuid.UUID) -> uuid.UUID:
-        """Always possible, also while the AI is paused. A call that is running is paid but not used."""
+        """Always possible, also while the AI is paused. A call that is running is paid but not used. A
+        version whose file was being drawn again is finished, as before."""
         project, version = await changeable_version(
             uow.session, principal, version_id, authorizer=self._authorizer, action="stock.video.cancel"
         )
         if version.status not in RUNNING:
             raise Conflict("This version is not being made any more.", code="VERSION_FINISHED")
         stage, now = version.status, self._clock.now()
-        version.cancelled_by = principal.user_id
-        await move(uow.session, version, VersionStatus.CANCELLED, now)
+        if version.files_removed_at is None:
+            version.cancelled_by = principal.user_id
+            await move(uow.session, version, VersionStatus.CANCELLED, now)
+        else:
+            await move(uow.session, version, VersionStatus.READY, now)
         touch(project, ProjectStatus.REVIEW, now)
         uow.record(
             video_event(
@@ -374,7 +368,7 @@ class VideoService:
         )
         if version.status != VersionStatus.FAILED or version.resume_status is None:
             raise Conflict("Only a version that stopped can go on.", code="VERSION_NOT_FAILED")
-        await self._nothing_runs(session, project)
+        await require_free(session, project)
         await self._same_engine(session, version)
         await self._not_paused(session)
         stage, failure = version.resume_status, version.failure_code
@@ -406,6 +400,24 @@ class VideoService:
         )
         return project.id
 
+    async def redraw(self, uow: UnitOfWork, principal: Principal, version_id: uuid.UUID) -> uuid.UUID:
+        """Make the file of a finished version again after retention removed it: its scenes are still there,
+        so the AI has nothing to do and nothing is paid."""
+        session, now = uow.session, self._clock.now()
+        project, version = await changeable_version(
+            session, principal, version_id, authorizer=self._authorizer, action="stock.video.redraw"
+        )
+        if version.status != VersionStatus.READY:
+            raise Conflict("Only a finished version can be drawn again.", code="VERSION_NOT_READY")
+        if version.files_removed_at is None:
+            raise Conflict("The file of this version is still there.", code="VERSION_HAS_FILE")
+        await require_free(session, project)
+        await self._take_turn(principal)
+        await move(session, version, VersionStatus.DRAWING, now)
+        touch(project, ProjectStatus.WORKING, now)
+        uow.record(video_event(project, version, "stock.video.redraw_requested", principal=principal))
+        return project.id
+
     # ------------------------------------------------------------------ reading
     async def get(self, uow: UnitOfWork, principal: Principal, project_id: uuid.UUID) -> VideoDetail:
         project = await visible_project(
@@ -426,6 +438,8 @@ class VideoService:
             action=action,
         )
         if version.storage_key is None:
+            if version.files_removed_at is not None:
+                raise Conflict("The file of this version was removed.", code="VERSION_FILE_REMOVED")
             raise Conflict("This version has no video yet.", code="VERSION_NOT_READY")
         project = await visible_project(
             session, principal, version.project_id, authorizer=self._authorizer, action=action

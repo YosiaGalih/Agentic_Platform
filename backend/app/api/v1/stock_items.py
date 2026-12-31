@@ -152,7 +152,8 @@ async def create_item(
     body: StockItemCreate, principal: PrincipalDep, services: ServicesDep, uow: UowDep
 ) -> StockItemDetailOut:
     """Make an item from a clean video version. 409: ``ITEM_EXISTS``, ``NOT_A_VIDEO``, ``ASSET_NOT_READY``,
-    ``VERSION_NOT_CURRENT``, ``ASSET_ARCHIVED``, ``RENDER_NOT_APPROVED``, ``IDEA_NOT_OPEN``,
+    ``VERSION_NOT_CURRENT``, ``ASSET_ARCHIVED``, ``NOT_FOR_STOCK``, ``SIMULATED_ONLY``,
+    ``RENDER_NOT_APPROVED``, ``IDEA_NOT_OPEN``,
     ``NOT_A_STOCK_UNIT``."""
     detail = await services.stock_items.create(
         uow, principal, asset_version_id=body.asset_version_id, idea_id=body.idea_id, task_id=body.task_id

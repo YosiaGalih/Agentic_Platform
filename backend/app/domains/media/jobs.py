@@ -39,6 +39,7 @@ class MediaJobKind(StrEnum):
     RENDER_PREVIEW = "RENDER_PREVIEW"  # Phase 4: 720p watermarked client preview of an approved render
     DRAW_STILLS = "DRAW_STILLS"  # Phase 7: three pictures of every scene of a video version, and their checks
     DRAW_VIDEO = "DRAW_VIDEO"  # Phase 7: the video of a version whose scenes are settled
+    FINALIZE_VIDEO = "FINALIZE_VIDEO"  # Phase 7: the file of a final video, with its music, in the library
 
 
 class MediaJobStatus(StrEnum):

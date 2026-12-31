@@ -6,7 +6,8 @@ step that fails stops the job: later steps are reported as ``SKIPPED``. Every jo
 invalid one (``JOB_INVALID``) or one that hit an unexpected error (``SANDBOX_ERROR``), so the dispatcher never
 waits for nothing. A client preview (Phase 4) re-encodes a probed version with its watermarks
 (``app.media_sandbox.preview``), a scene document (Phase 7) is drawn by a program of its own
-(``app.media_sandbox.scene_step``), and music is put under a finished video (``app.media_sandbox.soundtrack``). A decode after a probe of the same input gets at most three times the
+(``app.media_sandbox.scene_step``), and music is put under a finished video
+(``app.media_sandbox.soundtrack``). A decode after a probe of the same input gets at most three times the
 probed duration (at least a minute) within the job's own cap: software decoding runs faster than real time, so
 a slower decode is a decoder stuck on hostile input, and it must not hold the sandbox for the whole cap. After
 a decode, the derivatives of a video are timed by the decoded duration, not by the one the headers claim.

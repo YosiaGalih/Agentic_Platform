@@ -16,7 +16,7 @@ from app.api.v1.schemas import RequestModel, Usd, UserRef
 
 PurposeName = Literal["SOCIAL", "STOCK"]
 FormatName = Literal["vertical", "square", "landscape"]
-ProjectStatusName = Literal["WORKING", "REVIEW"]
+ProjectStatusName = Literal["WORKING", "REVIEW", "FINALIZING", "FINAL"]
 VersionStatusName = Literal[
     "QUEUED",
     "PLANNING",
@@ -47,6 +47,22 @@ class VideoRevise(RequestModel):
     text: Annotated[str, Field(max_length=6_000, description="3 to 2000 characters.")]
     scene: Annotated[int, Field(ge=1, strict=True)] | None = Field(
         default=None, description="The scene it is about; null: the text says so."
+    )
+
+
+class VideoFinalize(RequestModel):
+    """What the person who watched it says; each has to be true. The media worker makes the file."""
+
+    watched: bool = Field(strict=True, description="They watched it to the end.")
+    nobody_elses: bool = Field(strict=True, description="No brand, character or face of others is in it.")
+    knows_ai: bool = Field(strict=True, description="They know that it is AI content.")
+    no_writing: bool = Field(
+        default=False,
+        strict=True,
+        description="No writing or logo is in it; needed for a clip for marketplaces.",
+    )
+    music_asset_id: uuid.UUID | None = Field(
+        default=None, description="A sound of the library with confirmed rights; never for marketplaces."
     )
 
 
@@ -86,6 +102,12 @@ class VideoVersionOut(BaseModel):
     can_cancel: bool
     can_retry: bool = Field(description="It goes on where it stopped; what is finished is not paid again.")
     can_revise: bool
+    can_finalize: bool
+    can_redraw: bool = Field(description="Its file was removed to save room; drawing it again costs no AI.")
+    file_removed: bool
+    renderer: str | None = Field(
+        description="The drawing program; another one may draw a little differently."
+    )
     simulated: bool = Field(description="Made without AI, to try the application out.")
     scenes: list[VideoSceneOut]
     notes: list[VideoNoteOut]
@@ -94,6 +116,29 @@ class VideoVersionOut(BaseModel):
     cost_usd: Usd = Field(description="Of the AI; a running call counts with the most it can cost.")
     duration_seconds: float | None
     size_bytes: int | None
+    requested_by: UserRef
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class VideoFinalOut(BaseModel):
+    """A version that became final: the file is an asset of the library (watch, download, rights)."""
+
+    id: uuid.UUID
+    version_id: uuid.UUID
+    version_number: int
+    simulated: bool = Field(description="Never a stock item and never published.")
+    status: Literal["WORKING", "DONE", "FAILED"]
+    failure_code: str | None
+    failure_message: str | None
+    asset_id: uuid.UUID | None
+    asset_version_id: uuid.UUID | None
+    asset_row_version: int | None = Field(description="``expected_version`` of a decision on its rights.")
+    rights_status: Literal["UNCONFIRMED", "CONFIRMED", "REVOKED"] | None
+    archived: bool
+    stock_item_id: uuid.UUID | None
+    music_asset_id: uuid.UUID | None
+    music_title: str | None
     requested_by: UserRef
     created_at: datetime
     finished_at: datetime | None
@@ -112,6 +157,8 @@ class VideoOut(BaseModel):
     created_by: UserRef
     created_at: datetime
     updated_at: datetime
+    can_reopen: bool
+    finals: list[VideoFinalOut] = Field(description="Newest first.")
     versions: list[VideoVersionOut] = Field(description="Newest first.")
 
 

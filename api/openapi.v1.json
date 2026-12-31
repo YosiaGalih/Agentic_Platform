@@ -20760,7 +20760,7 @@
             "title": "Idea Id"
           },
           "origin": {
-            "description": "UPLOAD or RENDER.",
+            "description": "UPLOAD, RENDER or GENERATED (a final video of Video Otomatis).",
             "title": "Origin",
             "type": "string"
           },
@@ -21021,7 +21021,7 @@
             "title": "Idea Id"
           },
           "origin": {
-            "description": "UPLOAD or RENDER.",
+            "description": "UPLOAD, RENDER or GENERATED (a final video of Video Otomatis).",
             "title": "Origin",
             "type": "string"
           },
@@ -24803,6 +24803,241 @@
         "title": "VideoEstimateRequest",
         "type": "object"
       },
+      "VideoFinalOut": {
+        "description": "A version that became final: the file is an asset of the library (watch, download, rights).",
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "asset_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id"
+          },
+          "asset_row_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "``expected_version`` of a decision on its rights.",
+            "title": "Asset Row Version"
+          },
+          "asset_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Version Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "failure_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Message"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "music_asset_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Music Asset Id"
+          },
+          "music_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Music Title"
+          },
+          "requested_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "rights_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "UNCONFIRMED",
+                  "CONFIRMED",
+                  "REVOKED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rights Status"
+          },
+          "simulated": {
+            "description": "Never a stock item and never published.",
+            "title": "Simulated",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "WORKING",
+              "DONE",
+              "FAILED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "stock_item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stock Item Id"
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version_id",
+          "version_number",
+          "simulated",
+          "status",
+          "failure_code",
+          "failure_message",
+          "asset_id",
+          "asset_version_id",
+          "asset_row_version",
+          "rights_status",
+          "archived",
+          "stock_item_id",
+          "music_asset_id",
+          "music_title",
+          "requested_by",
+          "created_at",
+          "finished_at"
+        ],
+        "title": "VideoFinalOut",
+        "type": "object"
+      },
+      "VideoFinalize": {
+        "additionalProperties": false,
+        "description": "What the person who watched it says; each has to be true. The media worker makes the file.",
+        "properties": {
+          "knows_ai": {
+            "description": "They know that it is AI content.",
+            "title": "Knows Ai",
+            "type": "boolean"
+          },
+          "music_asset_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A sound of the library with confirmed rights; never for marketplaces.",
+            "title": "Music Asset Id"
+          },
+          "no_writing": {
+            "default": false,
+            "description": "No writing or logo is in it; needed for a clip for marketplaces.",
+            "title": "No Writing",
+            "type": "boolean"
+          },
+          "nobody_elses": {
+            "description": "No brand, character or face of others is in it.",
+            "title": "Nobody Elses",
+            "type": "boolean"
+          },
+          "watched": {
+            "description": "They watched it to the end.",
+            "title": "Watched",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "watched",
+          "nobody_elses",
+          "knows_ai"
+        ],
+        "title": "VideoFinalize",
+        "type": "object"
+      },
       "VideoItemOut": {
         "properties": {
           "business_unit_id": {
@@ -24846,7 +25081,9 @@
           "status": {
             "enum": [
               "WORKING",
-              "REVIEW"
+              "REVIEW",
+              "FINALIZING",
+              "FINAL"
             ],
             "title": "Status",
             "type": "string"
@@ -24975,6 +25212,10 @@
             "title": "Business Unit Id",
             "type": "string"
           },
+          "can_reopen": {
+            "title": "Can Reopen",
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -24982,6 +25223,14 @@
           },
           "created_by": {
             "$ref": "#/components/schemas/UserRef"
+          },
+          "finals": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/VideoFinalOut"
+            },
+            "title": "Finals",
+            "type": "array"
           },
           "format": {
             "enum": [
@@ -25024,7 +25273,9 @@
           "status": {
             "enum": [
               "WORKING",
-              "REVIEW"
+              "REVIEW",
+              "FINALIZING",
+              "FINAL"
             ],
             "title": "Status",
             "type": "string"
@@ -25068,6 +25319,8 @@
           "created_by",
           "created_at",
           "updated_at",
+          "can_reopen",
+          "finals",
           "versions"
         ],
         "title": "VideoOut",
@@ -25246,6 +25499,15 @@
             "title": "Can Cancel",
             "type": "boolean"
           },
+          "can_finalize": {
+            "title": "Can Finalize",
+            "type": "boolean"
+          },
+          "can_redraw": {
+            "description": "Its file was removed to save room; drawing it again costs no AI.",
+            "title": "Can Redraw",
+            "type": "boolean"
+          },
           "can_retry": {
             "description": "It goes on where it stopped; what is finished is not paid again.",
             "title": "Can Retry",
@@ -25298,6 +25560,10 @@
             ],
             "description": "Why it stopped, for people.",
             "title": "Failure Message"
+          },
+          "file_removed": {
+            "title": "File Removed",
+            "type": "boolean"
           },
           "finished_at": {
             "anyOf": [
@@ -25360,6 +25626,18 @@
             ],
             "description": "What of the script did not fit.",
             "title": "Omitted"
+          },
+          "renderer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The drawing program; another one may draw a little differently.",
+            "title": "Renderer"
           },
           "requested_by": {
             "$ref": "#/components/schemas/UserRef"
@@ -25426,6 +25704,10 @@
           "can_cancel",
           "can_retry",
           "can_revise",
+          "can_finalize",
+          "can_redraw",
+          "file_removed",
+          "renderer",
           "simulated",
           "scenes",
           "notes",
@@ -39821,7 +40103,7 @@
         ]
       },
       "post": {
-        "description": "Make an item from a clean video version. 409: ``ITEM_EXISTS``, ``NOT_A_VIDEO``, ``ASSET_NOT_READY``,\n``VERSION_NOT_CURRENT``, ``ASSET_ARCHIVED``, ``RENDER_NOT_APPROVED``, ``IDEA_NOT_OPEN``,\n``NOT_A_STOCK_UNIT``.",
+        "description": "Make an item from a clean video version. 409: ``ITEM_EXISTS``, ``NOT_A_VIDEO``, ``ASSET_NOT_READY``,\n``VERSION_NOT_CURRENT``, ``ASSET_ARCHIVED``, ``NOT_FOR_STOCK``, ``SIMULATED_ONLY``,\n``RENDER_NOT_APPROVED``, ``IDEA_NOT_OPEN``,\n``NOT_A_STOCK_UNIT``.",
         "operationId": "create_item_api_v1_stock_items_post",
         "requestBody": {
           "content": {
@@ -42272,6 +42554,60 @@
         ]
       }
     },
+    "/api/v1/stock/video-versions/{version_id}/finalize": {
+      "post": {
+        "description": "Make the watched version final: the media worker puts its file, with the chosen music, in the library\nas a new asset whose rights are not confirmed yet. 400 names a promise that is missing\n(``MUST_BE_CONFIRMED``) or why the music is refused; 409: ``VERSION_NOT_READY``,\n``VERSION_FILE_REMOVED``, ``VERSION_IN_PROGRESS``, ``FINAL_IN_PROGRESS``, ``VIDEO_IS_FINAL``,\n``MUSIC_RIGHTS_MISSING``, ``MUSIC_UNAVAILABLE``.",
+        "operationId": "finalize_version_api_v1_stock_video_versions__version_id__finalize_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoFinalize"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Finalize Version",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
     "/api/v1/stock/video-versions/{version_id}/media-url": {
       "get": {
         "description": "A signed URL to watch a version in the page (5 minutes). 409 ``VERSION_NOT_READY``.",
@@ -42311,6 +42647,50 @@
           }
         },
         "summary": "Version Media Url",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/video-versions/{version_id}/redraw": {
+      "post": {
+        "description": "Draw a finished version again whose file was removed to save room; it costs no AI. 409:\n``VERSION_HAS_FILE``, ``VERSION_NOT_READY``, ``VERSION_IN_PROGRESS``, ``FINAL_IN_PROGRESS``,\n``VIDEO_IS_FINAL``; 429 when a person starts too many an hour.",
+        "operationId": "redraw_version_api_v1_stock_video_versions__version_id__redraw_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Redraw Version",
         "tags": [
           "stock"
         ]
@@ -42391,7 +42771,9 @@
                 {
                   "enum": [
                     "WORKING",
-                    "REVIEW"
+                    "REVIEW",
+                    "FINALIZING",
+                    "FINAL"
                   ],
                   "type": "string"
                 },
@@ -42594,6 +42976,50 @@
           }
         },
         "summary": "Get Video",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/videos/{video_id}/reopen": {
+      "post": {
+        "description": "Go on with a final video. The final file and what was made of it stay. 409 ``VIDEO_NOT_FINAL``.",
+        "operationId": "reopen_video_api_v1_stock_videos__video_id__reopen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Video Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reopen Video",
         "tags": [
           "stock"
         ]

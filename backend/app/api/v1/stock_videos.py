@@ -17,6 +17,8 @@ from app.api.v1.stock_video_schemas import (
     VideoCreate,
     VideoEstimateOut,
     VideoEstimateRequest,
+    VideoFinalize,
+    VideoFinalOut,
     VideoItemOut,
     VideoLatestOut,
     VideoNoteOut,
@@ -26,8 +28,9 @@ from app.api.v1.stock_video_schemas import (
     VideoSceneOut,
     VideoVersionOut,
 )
+from app.domains.video.finals import NewFinal
 from app.domains.video.projects import NewRevision, NewVideo
-from app.domains.video.views import VersionView, VideoDetail, VideoItem
+from app.domains.video.views import FinalView, VersionView, VideoDetail, VideoItem
 
 router = APIRouter(prefix="/stock", tags=["stock"])
 
@@ -47,6 +50,10 @@ def _version(version: VersionView) -> VideoVersionOut:
         can_cancel=version.can_cancel,
         can_retry=version.can_retry,
         can_revise=version.can_revise,
+        can_finalize=version.can_finalize,
+        can_redraw=version.can_redraw,
+        file_removed=version.file_removed,
+        renderer=version.renderer,
         simulated=version.simulated,
         scenes=[
             VideoSceneOut(
@@ -71,6 +78,29 @@ def _version(version: VersionView) -> VideoVersionOut:
     )
 
 
+def _final(final: FinalView) -> VideoFinalOut:
+    return VideoFinalOut(
+        id=final.id,
+        version_id=final.version_id,
+        version_number=final.version_number,
+        simulated=final.simulated,
+        status=final.status,
+        failure_code=final.failure_code,
+        failure_message=final.failure_text,
+        asset_id=final.asset_id,
+        asset_version_id=final.asset_version_id,
+        asset_row_version=final.asset_row_version,
+        rights_status=final.rights_status,
+        archived=final.archived,
+        stock_item_id=final.stock_item_id,
+        music_asset_id=final.music_asset_id,
+        music_title=final.music_title,
+        requested_by=UserRef(id=final.requested_by_id, display_name=final.requested_by_name),
+        created_at=final.created_at,
+        finished_at=final.finished_at,
+    )
+
+
 def video_out(detail: VideoDetail) -> VideoOut:
     return VideoOut(
         id=detail.id,
@@ -85,6 +115,8 @@ def video_out(detail: VideoDetail) -> VideoOut:
         created_by=UserRef(id=detail.created_by_id, display_name=detail.created_by_name),
         created_at=detail.created_at,
         updated_at=detail.updated_at,
+        can_reopen=detail.can_reopen,
+        finals=[_final(final) for final in detail.finals],
         versions=[_version(version) for version in detail.versions],
     )
 
@@ -211,6 +243,17 @@ async def revise_video(
     return video_out(detail)
 
 
+@router.post("/videos/{video_id}/reopen", response_model=VideoOut)
+async def reopen_video(
+    video_id: uuid.UUID, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+) -> VideoOut:
+    """Go on with a final video. The final file and what was made of it stay. 409 ``VIDEO_NOT_FINAL``."""
+    project_id = await services.video_finals.reopen(uow, principal, video_id)
+    detail = await services.videos.get(uow, principal, project_id)
+    await uow.commit()
+    return video_out(detail)
+
+
 # ---------------------------------------------------------------------- versions
 @router.post("/video-versions/{version_id}/cancel", response_model=VideoOut)
 async def cancel_version(
@@ -230,6 +273,40 @@ async def retry_version(
     """Go on where a version stopped: what is finished is not made and not paid again. 409:
     ``VERSION_NOT_FAILED``, ``VERSION_IN_PROGRESS``, ``ENGINE_CHANGED``, ``AGENTS_PAUSED``."""
     project_id = await services.videos.retry(uow, principal, version_id)
+    detail = await services.videos.get(uow, principal, project_id)
+    await uow.commit()
+    return video_out(detail)
+
+
+@router.post("/video-versions/{version_id}/finalize", response_model=VideoOut)
+async def finalize_version(
+    version_id: uuid.UUID,
+    body: VideoFinalize,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+) -> VideoOut:
+    """Make the watched version final: the media worker puts its file, with the chosen music, in the library
+    as a new asset whose rights are not confirmed yet. 400 names a promise that is missing
+    (``MUST_BE_CONFIRMED``) or why the music is refused; 409: ``VERSION_NOT_READY``,
+    ``VERSION_FILE_REMOVED``, ``VERSION_IN_PROGRESS``, ``FINAL_IN_PROGRESS``, ``VIDEO_IS_FINAL``,
+    ``MUSIC_RIGHTS_MISSING``, ``MUSIC_UNAVAILABLE``."""
+    project_id = await services.video_finals.finalize(
+        uow, principal, version_id, NewFinal(**body.model_dump())
+    )
+    detail = await services.videos.get(uow, principal, project_id)
+    await uow.commit()
+    return video_out(detail)
+
+
+@router.post("/video-versions/{version_id}/redraw", response_model=VideoOut)
+async def redraw_version(
+    version_id: uuid.UUID, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+) -> VideoOut:
+    """Draw a finished version again whose file was removed to save room; it costs no AI. 409:
+    ``VERSION_HAS_FILE``, ``VERSION_NOT_READY``, ``VERSION_IN_PROGRESS``, ``FINAL_IN_PROGRESS``,
+    ``VIDEO_IS_FINAL``; 429 when a person starts too many an hour."""
+    project_id = await services.videos.redraw(uow, principal, version_id)
     detail = await services.videos.get(uow, principal, project_id)
     await uow.commit()
     return video_out(detail)
