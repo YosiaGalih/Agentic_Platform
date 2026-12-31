@@ -15,6 +15,7 @@ from typing import Any
 from app.domains.agents.pricing import SCRIPTED_MODEL_ID, TokenUsage
 from app.domains.agents.providers.base import PlanRequest, PlanResponse, ToolProposal
 from app.domains.kopi.placeholders import says_a_figure
+from app.domains.marketing.ai_text import says_a_figure as draft_says_a_figure
 
 _BRIEF_WORDS = ("brief", "konten", "content", "campaign", "kampanye")
 _SCENE_SECONDS = Decimal(5)  # the longest scene the simulator plans
@@ -127,6 +128,9 @@ class ScriptedProvider:
             "Rencana simulasi dari provider scripted (bukan Claude). "
             f"Langkah yang diusulkan: {steps}. Langkah berisiko menunggu persetujuan manusia."
         )
+        if any(p.name == "draft_social_post" for p in proposals):
+            followed = dict.fromkeys(title for _, title in _house_rules(request.snapshot).values())
+            text += "".join(f" Mengikuti dokumen \u201c{title}\u201d." for title in followed)
         usage = TokenUsage(input_tokens=len(request.user_message) // 4, output_tokens=200)
         return PlanResponse(
             stop_reason="tool_use" if proposals else "end_turn",
@@ -421,14 +425,30 @@ def _client(snapshot: Mapping[str, Any]) -> list[ToolProposal]:
     ]
 
 
-def _house_phrase(snapshot: Mapping[str, Any]) -> str | None:
-    """The first short phrase in quotes in the passages of the Knowledge Base: so that a post made without a
-    model also shows that a document was read."""
+# The house rules plain enough for a pattern: what a text opens with, what it closes with, what something is
+# called. So that a post made without a model also shows that a document was read.
+_HOUSE_RULES = {
+    "opens": re.compile(r'\bsapa\b[^".\n]*\bdengan "([^"\d{}#\n]{3,40})"', re.IGNORECASE),
+    "closes": re.compile(r'\b(?:di)?tutup\b[^".\n]*\bdengan "([^"\d{}#\n]{3,40})"', re.IGNORECASE),
+    "calls": re.compile(r'\bdisebut "([^"\d{}#\n]{3,40})"', re.IGNORECASE),
+}
+_RULES_OUT = re.compile(r"\b(?:jangan|dilarang|tidak|bukan|hindari|tanpa|larangan)\b", re.IGNORECASE)
+
+
+def _house_rules(snapshot: Mapping[str, Any]) -> dict[str, tuple[str, str]]:
+    """The first of each rule in the passages of the Knowledge Base, with the title of its document. A phrase
+    that is ruled out, or that a draft may not hold, is no rule."""
+    found: dict[str, tuple[str, str]] = {}
     for passage in snapshot.get("company_documents") or []:
-        quoted = re.search(r'"([^"\d{}#]{3,40})"', str(passage.get("text", "")))
-        if quoted:
-            return quoted[1]
-    return None
+        for sentence in re.split(r"(?<=[.!?])\s+|\n+", str(passage.get("text", ""))):
+            for name, pattern in _HOUSE_RULES.items():
+                match = pattern.search(sentence)
+                if match is None or name in found:
+                    continue
+                if _RULES_OUT.search(sentence[: match.start(1)]) or draft_says_a_figure(match[1], ()):
+                    continue
+                found[name] = (match[1], str(passage.get("title", "")))
+    return found
 
 
 def _marketing(snapshot: Mapping[str, Any], title: str) -> list[ToolProposal]:
@@ -449,15 +469,18 @@ def _marketing(snapshot: Mapping[str, Any], title: str) -> list[ToolProposal]:
     product = next(iter(_named(shown.get("products") or [], asked)), None)
     campaign = next(iter(_named(shown.get("campaigns") or [], asked)), None)
     price = f" Mulai {{{{harga:{product['code']}}}}}." if product and "harga" in words else ""
-    house = _house_phrase(snapshot)
-    said = f" {house}." if house else ""
+    house = {name: phrase for name, (phrase, _) in _house_rules(snapshot).items()}
+    opened = f"{house['opens']}, ini cerita kita. " if "opens" in house else ""
+    called = f" Salam dari {house['calls']}." if "calls" in house else ""
+    closed = f" {house['closes']}." if "closes" in house else ""
     return [
         ToolProposal(
             "draft_social_post",
             {
                 "title": subject,
                 "platform": next((name for name in _PLATFORMS if name in words), _PLATFORMS[0]),
-                "caption": f"{subject}. Kami tunggu di gerai, dan ceritakan harimu.{price}{said}",
+                "caption": f"{opened}{subject}. Kami tunggu di gerai, dan ceritakan harimu."
+                f"{price}{called}{closed}",
                 "hashtags": ["KopiBukaTutup"],
                 "picture": "Suasana gerai dengan cahaya alami.",
                 "product_code": product["code"] if product else None,

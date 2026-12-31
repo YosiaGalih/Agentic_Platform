@@ -2731,6 +2731,9 @@ class KnowledgeVersion(Base):
     effective_from: Mapped[date] = mapped_column(Date)
     written_by: Mapped[uuid.UUID] = _uuid("app.users.id")
     written_at: Mapped[datetime] = _ts()
+    writers: Mapped[list[uuid.UUID]] = mapped_column(  # everybody who wrote in it; kept by the database
+        ARRAY(UUID(as_uuid=True)), FetchedValue(), server_onupdate=FetchedValue()
+    )
     submitted_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     returned_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")

@@ -9065,8 +9065,17 @@
             "title": "Title",
             "type": "string"
           },
+          "writers": {
+            "description": "Everybody who wrote in it: none of them approves it.",
+            "items": {
+              "$ref": "#/components/schemas/UserRef"
+            },
+            "title": "Writers",
+            "type": "array"
+          },
           "written": {
-            "$ref": "#/components/schemas/KnowledgeSignedOut"
+            "$ref": "#/components/schemas/KnowledgeSignedOut",
+            "description": "The last time somebody wrote in it."
           }
         },
         "required": [
@@ -9078,6 +9087,7 @@
           "effective_from",
           "revision",
           "written",
+          "writers",
           "submitted",
           "returned",
           "decided",
@@ -9154,8 +9164,17 @@
             "title": "Title",
             "type": "string"
           },
+          "writers": {
+            "description": "Everybody who wrote in it: none of them approves it.",
+            "items": {
+              "$ref": "#/components/schemas/UserRef"
+            },
+            "title": "Writers",
+            "type": "array"
+          },
           "written": {
-            "$ref": "#/components/schemas/KnowledgeSignedOut"
+            "$ref": "#/components/schemas/KnowledgeSignedOut",
+            "description": "The last time somebody wrote in it."
           }
         },
         "required": [
@@ -9167,6 +9186,7 @@
           "effective_from",
           "revision",
           "written",
+          "writers",
           "submitted",
           "returned",
           "decided"
@@ -42244,7 +42264,7 @@
     },
     "/api/v1/knowledge/documents": {
       "get": {
-        "description": "By title. WAITING and DRAFT are the documents with such a draft, also when one version is in force.",
+        "description": "By title. WAITING and DRAFT are the documents with such a draft, also when one version is in force;\nDISCARDED those with nothing left but drafts that were put away.",
         "operationId": "list_documents_api_v1_knowledge_documents_get",
         "parameters": [
           {
@@ -42303,7 +42323,8 @@
                 "UPCOMING",
                 "WAITING",
                 "DRAFT",
-                "RETIRED"
+                "RETIRED",
+                "DISCARDED"
               ],
               "title": "State",
               "type": "string"

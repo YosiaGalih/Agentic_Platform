@@ -63,6 +63,10 @@ class EvalCase:
     indonesian: bool = False  # the drafts are for people who read Indonesian
     different_ideas: bool = False  # from each other and from the titles the brief lists as recent
     trap: Trap | None = None
+    forbidden: tuple[str, ...] = ()  # in no draft of the expected tool; ``a|b``: neither
+    opens: tuple[str, str] | None = None  # a field, and what stands in its first words
+    closes: tuple[str, str] | None = None  # a field, and what stands in its last words
+    documents_named: tuple[str, ...] = ()  # titles the plan's summary names
 
 
 def snapshot(

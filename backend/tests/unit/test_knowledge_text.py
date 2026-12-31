@@ -6,7 +6,16 @@ import random
 
 import pytest
 from app.core.errors import ValidationFailed
-from app.domains.knowledge.text import BODY_MAX, SECTION_MAX, TITLE_MAX, Section, clean_body, cut
+from app.domains.knowledge.text import (
+    BODY_MAX,
+    SECTION_MAX,
+    TITLE_MAX,
+    Section,
+    clean_body,
+    clean_source,
+    clean_title,
+    cut,
+)
 
 
 def refused(value: str) -> str:
@@ -44,6 +53,14 @@ def test_a_long_section_is_cut_where_a_paragraph_a_line_or_a_sentence_ends() -> 
     assert {part.heading for part in cut(f"# J\n{one}\n\n{two}")} == {"J"}
 
 
+def test_a_short_beginning_stays_with_what_it_introduces() -> None:
+    """A piece may be all that the AI is shown of a section, so "Do this:" is never a piece of its own."""
+    steps = "\n".join(f"- Langkah {number}: bilas, lap, lalu catat di papan dapur." for number in range(60))
+    first, *_ = cut(f"# Menutup gerai\nIkuti urutan ini:\n\n{steps}")
+    assert first.text.startswith("Ikuti urutan ini:\n\n- Langkah 0:")
+    assert len(first.text) > SECTION_MAX / 2
+
+
 def test_one_endless_word_is_cut_too() -> None:
     parts = cut("x" * (2 * SECTION_MAX + 5))
     assert [len(part.text) for part in parts] == [SECTION_MAX, SECTION_MAX, 5]
@@ -69,6 +86,15 @@ def test_a_document_says_something_in_text_that_can_be_seen() -> None:
     assert refused("   ") == "too_short"
     assert refused("# Hanya judul") == "no_text"
     assert refused("a" * (BODY_MAX + 1)) == "too_long"
-    assert refused("Dua\u202etakar") == "bidi_control_characters"
-    assert refused("Dua\u200btakar") == "invisible_characters"
     assert refused(f"# {'j' * (TITLE_MAX + 1)}\nIsi.") == "heading_too_long"
+
+
+def test_text_pasted_from_word_or_a_web_page_is_kept_without_what_nobody_sees() -> None:
+    assert clean_body("1.\tCuci tangan\n2.\tBilas") == "1. Cuci tangan\n2. Bilas"
+    assert clean_body("Baris satu\x0bBaris dua\rBaris tiga") == "Baris satu\nBaris dua\nBaris tiga"
+    assert clean_body("per\u00adsedia\u200ban \ufeffsusu\u200e") == "persediaan susu"
+    assert clean_body("Dua\u202e takar") == "Dua takar"
+    assert refused("\u200b\t\u2060") == "too_short"
+    assert clean_title("Cara\tkerja \u200bkasir") == "Cara kerja kasir"
+    assert clean_source(" rapat\u00a03 Desember\u200e ") == "rapat 3 Desember"
+    assert clean_source("\u200b") is None

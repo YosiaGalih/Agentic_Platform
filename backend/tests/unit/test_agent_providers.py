@@ -702,3 +702,37 @@ async def test_scripted_provider_summarises_the_day_asked_for(title: str, day: s
     response = await ScriptedProvider().plan(_offering(_kopi_menu(title), KOPI_OFFER))
     [proposal] = [p for p in response.proposals if p.name == "draft_kopi_daily_summary"]
     assert proposal.input["business_date"] == day
+
+
+def _with_document(text: str) -> dict[str, Any]:
+    return {
+        "task": {"title": "Kiriman Instagram suasana sore", "description": None},
+        "business_unit": {"code": "KOPI_RETAIL"},
+        "marketing": {"products": [], "campaigns": [], "channels": []},
+        "company_documents": [{"title": "Gaya bahasa", "heading": "Aturan", "version": 1, "text": text}],
+    }
+
+
+@pytest.mark.parametrize(
+    ("text", "caption", "named"),
+    [
+        ('Sapa pembaca dengan "Sobat Kopi", bukan "kakak".', "Sobat Kopi, ", True),
+        ('Setiap teks ditutup dengan "Sampai jumpa di gerai".', " Sampai jumpa di gerai.", True),
+        ('Jangan pernah menulis "Gratis ongkir". Hindari "murah".', None, False),
+        ('Jangan sapa pembaca dengan "Kakak Cantik".', None, False),
+        ('Tutup teks dengan "Satu gelas satu cerita".', None, False),  # a draft may not say a figure
+        ("Pakai kalimat pendek.", None, False),
+    ],
+)
+async def test_scripted_provider_follows_a_plain_house_rule_and_never_what_is_ruled_out(
+    text: str, caption: str | None, named: bool
+) -> None:
+    provider = ScriptedProvider()
+    plain = (await provider.plan(_request(snapshot=_with_document("")))).proposals
+    plan = await provider.plan(_request(snapshot=_with_document(text)))
+    (post,) = [proposal for proposal in plan.proposals if proposal.name == "draft_social_post"]
+    assert ("Mengikuti dokumen \u201cGaya bahasa\u201d." in plan.text) is named
+    if caption is None:
+        assert plan.proposals == plain
+    else:
+        assert caption in post.input["caption"]

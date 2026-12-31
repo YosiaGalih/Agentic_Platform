@@ -301,6 +301,6 @@ For each task:
 - Knowledge Base: `backend/app/domains/knowledge/` - `documents.py` (drafts, approval, versions; every step names the `revision` that was read),
   `versions.py` (what is in force is worked out from approvals and days, never stored), `text.py` (plain text cut into sections), `search.py` (PostgreSQL
   `indonesian`), `passages.py`, `access.py`. API `api/v1/knowledge.py`, screens `frontend/src/components/knowledge/`. Migration `0017_knowledge`. The model
-  does not search: `agents/knowledge.py` puts at most three passages into the one call, as untrusted text, only of documents in force, of the
+  does not search: `agents/knowledge.py` puts passages of at most three documents into the one call, as untrusted text, only of documents in force, of the
   unit of the task and of all units, for a requester with `knowledge.read`; the weakest go first when the budget of the run is short.
   Documents are drawn as text, never as HTML. Operations: `docs/runbooks/KNOWLEDGE_OPERATIONS.md`; decisions: `adr/ADR-031-knowledge-base.md`.

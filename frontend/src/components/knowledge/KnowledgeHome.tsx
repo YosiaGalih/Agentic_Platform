@@ -6,7 +6,7 @@ import { useState, type FormEvent } from 'react';
 import { useApiResource } from '@/lib/hooks';
 import { describeKnowledgeError, EVERY_UNIT, EVERY_UNIT_KEY, KNOWLEDGE_KIND_LABELS, knowledgeKindLabel, knowledgePath, knowledgeUnitName, sinceText, standingOf, writingPlaces } from '@/lib/knowledgeFormat';
 import { openPaths } from '@/lib/nav';
-import { busWith, hasAnyBu, PERMISSIONS } from '@/lib/permissions';
+import { busWith, canForUnit, hasAnyBu, PERMISSIONS } from '@/lib/permissions';
 import { isUuid, visibleText } from '@/lib/safeText';
 import { useMe } from '@/lib/session';
 import { KNOWLEDGE_KINDS, type KnowledgeFound, type KnowledgeRow, type Me } from '@/lib/types';
@@ -15,7 +15,7 @@ import { useAddressValue } from '../finance/address';
 import { SelectField } from '../kopi/fields';
 import { buttonClass, Chip, EmptyState, ErrorBanner, Forbidden, inputClass, labelClass, LoadingState, PageHeader, Panel } from '../ui';
 
-type State = 'IN_FORCE' | 'UPCOMING' | 'WAITING' | 'DRAFT' | 'RETIRED';
+type State = 'IN_FORCE' | 'UPCOMING' | 'WAITING' | 'DRAFT' | 'RETIRED' | 'DISCARDED';
 /** Drafts are for who writes or decides; the API answers others with an empty list. */
 const STATES: readonly { value: State; label: string; writers: boolean; empty: string }[] = [
   { value: 'IN_FORCE', label: 'Yang berlaku', writers: false, empty: 'Belum ada dokumen yang berlaku. Dokumen berlaku setelah ditulis, dikirim, dan disetujui.' },
@@ -23,6 +23,7 @@ const STATES: readonly { value: State; label: string; writers: boolean; empty: s
   { value: 'WAITING', label: 'Menunggu persetujuan', writers: true, empty: 'Tidak ada draf yang menunggu persetujuan.' },
   { value: 'DRAFT', label: 'Draf', writers: true, empty: 'Tidak ada draf.' },
   { value: 'RETIRED', label: 'Tidak dipakai lagi', writers: false, empty: 'Belum ada dokumen yang berhenti dipakai.' },
+  { value: 'DISCARDED', label: 'Dibuang sebelum berlaku', writers: true, empty: 'Tidak ada dokumen yang dibuang sebelum berlaku.' },
 ];
 const KINDS = [{ value: '', label: 'Semua jenis' }, ...KNOWLEDGE_KINDS.map((value) => ({ value, label: KNOWLEDGE_KIND_LABELS[value] }))];
 const QUESTION_MIN = 2;
@@ -46,36 +47,63 @@ function Row({ me, row }: { me: Me; row: KnowledgeRow }) {
   );
 }
 
-function Documents({ me }: { me: Me }) {
+interface Listed {
+  items: KnowledgeRow[];
+  truncated: boolean;
+}
+
+/** For who approves: how many drafts wait for them. Documents for every unit send no notification, so this is where they show. */
+function Waiting({ me, onOpen }: { me: Me; onOpen: () => void }) {
+  const page = useApiResource<Listed>('/api/v1/knowledge/documents', { state: 'WAITING' });
+  const mine = page.data?.items.filter((row) => canForUnit(me, PERMISSIONS.knowledgeApprove, row.business_unit_id)).length ?? 0;
+  return mine === 0 ? null : (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-sm text-amber-100">
+      <p>{`${mine}${page.data?.truncated ? ' atau lebih' : ''} draf menunggu persetujuan.`}</p>
+      <button type="button" className={buttonClass.secondary} onClick={onOpen}>
+        Lihat drafnya
+      </button>
+    </div>
+  );
+}
+
+function Documents({ me, unit, setUnit }: { me: Me; unit: string; setUnit: (unit: string) => void }) {
   const drafts = writingPlaces(me).length > 0 || hasAnyBu(me, PERMISSIONS.knowledgeApprove);
   const states = STATES.filter((item) => drafts || !item.writers);
   const [state, setState] = useAddressValue<State>('state', (value) => states.find((item) => item.value === value)?.value ?? 'IN_FORCE');
-  const [unit, setUnit] = useAddressValue('unit', (value) => (value === EVERY_UNIT_KEY || isUuid(value) ? value : ''));
   const [kind, setKind] = useAddressValue('kind', (value) => KINDS.find((item) => item.value === value)?.value ?? '');
-  const page = useApiResource<{ items: KnowledgeRow[]; truncated: boolean }>(
+  const page = useApiResource<Listed>(
     '/api/v1/knowledge/documents',
     { state, kind: kind || undefined, business_unit_id: unit !== '' && unit !== EVERY_UNIT_KEY ? unit : undefined, company: unit === EVERY_UNIT_KEY ? true : undefined },
     { keepPreviousData: true },
   );
   const units = busWith(me, PERMISSIONS.knowledgeRead).map((one) => ({ value: one.id, label: visibleText(one.name) }));
   const shown = states.find((item) => item.value === state);
+  const waiting = () => {
+    setState('WAITING');
+    setUnit('');
+    setKind('');
+  };
   return (
-    <Panel title={shown?.label ?? ''} titleId="knowledge-heading">
-      <div className="mb-4 grid gap-3 sm:grid-cols-3">
-        <SelectField id="knowledge-state" label="Tampilkan" value={state} options={states} onChange={setState} />
-        <SelectField id="knowledge-unit" label="Unit" value={unit} onChange={setUnit} options={[{ value: '', label: 'Unit mana pun' }, ...units, { value: EVERY_UNIT_KEY, label: EVERY_UNIT }]} />
-        <SelectField id="knowledge-kind" label="Jenis" value={kind} options={KINDS} onChange={setKind} />
-      </div>
-      {page.error ? <ErrorBanner message={describeKnowledgeError(page.error)} /> : null}
-      {page.loading && !page.data ? <LoadingState label="Memuat dokumen…" /> : null}
-      {page.data?.items.length === 0 ? <EmptyState>{unit === '' && kind === '' ? shown?.empty : 'Tidak ada dokumen yang cocok dengan pilihan di atas.'}</EmptyState> : null}
-      <ul className="space-y-2">
-        {page.data?.items.map((row) => (
-          <Row key={row.id} me={me} row={row} />
-        ))}
-      </ul>
-      {page.data?.truncated ? <p className="mt-2 text-xs text-slate-500">Tidak semuanya tampil. Persempit dengan unit atau jenis, atau cari dengan kata.</p> : null}
-    </Panel>
+    <>
+      {state !== 'WAITING' && hasAnyBu(me, PERMISSIONS.knowledgeApprove) ? <Waiting me={me} onOpen={waiting} /> : null}
+      <Panel title={shown?.label ?? ''} titleId="knowledge-heading">
+        <div className="mb-4 grid gap-3 sm:grid-cols-3">
+          <SelectField id="knowledge-state" label="Tampilkan" value={state} options={states} onChange={setState} />
+          <SelectField id="knowledge-unit" label="Unit" value={unit} onChange={setUnit} options={[{ value: '', label: 'Unit mana pun' }, ...units, { value: EVERY_UNIT_KEY, label: EVERY_UNIT }]} />
+          <SelectField id="knowledge-kind" label="Jenis" value={kind} options={KINDS} onChange={setKind} />
+        </div>
+        {page.error ? <ErrorBanner message={describeKnowledgeError(page.error)} /> : null}
+        {page.loading && !page.data ? <LoadingState label="Memuat dokumen…" /> : null}
+        {page.data?.items.length === 0 ? <EmptyState>{unit === '' && kind === '' ? shown?.empty : 'Tidak ada dokumen yang cocok dengan pilihan di atas.'}</EmptyState> : null}
+        <ul className="space-y-2">
+          {page.data?.items.map((row) => (
+            <Row key={row.id} me={me} row={row} />
+          ))}
+        </ul>
+        {page.data?.truncated ? <p className="mt-2 text-xs text-slate-500">Tidak semuanya tampil. Persempit dengan unit atau jenis, atau cari dengan kata.</p> : null}
+        {unit !== '' && unit !== EVERY_UNIT_KEY ? <p className="mt-2 text-xs text-slate-500">{`Dokumen “${EVERY_UNIT}” juga berlaku di unit ini; pilih “${EVERY_UNIT}” di atas untuk melihatnya.`}</p> : null}
+      </Panel>
+    </>
   );
 }
 
@@ -116,6 +144,7 @@ export function KnowledgeHome() {
     const asked = value?.trim() ?? '';
     return asked.length >= QUESTION_MIN && asked.length <= QUESTION_MAX ? asked : '';
   });
+  const [unit, setUnit] = useAddressValue('unit', (value) => (value === EVERY_UNIT_KEY || isUuid(value) ? value : ''));
   const [typed, setTyped] = useState(question);
 
   if (!me || !hasAnyBu(me, PERMISSIONS.knowledgeRead)) {
@@ -135,10 +164,10 @@ export function KnowledgeHome() {
     <div className="space-y-6">
       <PageHeader
         title="Knowledge Base"
-        description="Cara kerja, aturan merek, produk, dan syarat layanan. Dokumen yang berlaku juga dibaca AI saat menulis draf untuk unitnya."
+        description="Cara kerja, aturan merek, produk, dan syarat layanan. Bagian yang cocok dari dokumen yang berlaku juga dibaca AI saat menulis draf untuk unitnya."
         actions={
           writingPlaces(me).length > 0 ? (
-            <Link href="/knowledge/new" className={buttonClass.primary}>
+            <Link href={unit === '' ? '/knowledge/new' : `/knowledge/new?unit=${unit}`} className={buttonClass.primary}>
               Tulis dokumen
             </Link>
           ) : null
@@ -156,7 +185,7 @@ export function KnowledgeHome() {
         </button>
       </form>
       {question === '' ? (
-        <Documents me={me} />
+        <Documents me={me} unit={unit} setUnit={setUnit} />
       ) : (
         <Found
           me={me}

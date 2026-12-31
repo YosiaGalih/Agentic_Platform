@@ -229,7 +229,10 @@ test('the operator writes a document on a phone and sends it for approval', asyn
 test('the Owner sends it back once, then approves what was corrected', async ({ page, browser }) => {
   test.setTimeout(120_000);
   await signIn(page, 'owner@kbt.test', 'Owner Demo');
-  await page.goto('/knowledge?state=WAITING');
+  await page.goto('/notifications');
+  await expect(page.getByText(new RegExp(`${GUIDE}.*menunggu|menunggu.*${GUIDE}`)).first()).toBeVisible();
+  await page.goto('/knowledge');
+  await page.getByRole('button', { name: 'Lihat drafnya' }).click();
   await page.getByRole('link', { name: new RegExp(GUIDE) }).click();
   await page.getByRole('button', { name: 'Kembalikan…' }).click();
   await page.getByRole('dialog').getByLabel('Alasan').fill('Sapaannya ditulis lengkap');

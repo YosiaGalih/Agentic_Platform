@@ -18,16 +18,22 @@
 |---|---|
 | Membaca dan mencari yang berlaku | semua role, di unitnya |
 | Menulis, mengirim, menarik, membuang draf | Owner, Administrator, operator (termasuk Sales/CS) di unitnya |
-| Menyetujui, mengembalikan, menghentikan | Owner, Administrator; bukan penulis atau pengirimnya; dengan verifikasi ulang |
+| Menyetujui, mengembalikan, menghentikan | Owner, Administrator; bukan salah satu penulis atau pengirimnya; dengan verifikasi ulang |
 | Dokumen "Semua unit" | ditulis Owner dan Administrator, disetujui Owner |
+
+Yang boleh memutuskan mendapat pemberitahuan saat draf dikirim, para penulisnya saat diputuskan. Dokumen "Semua unit" tidak mengirim pemberitahuan: lihat
+jumlah "draf menunggu persetujuan" di halaman depan Knowledge Base.
 
 ## 3. Dokumen pertama
 
 1. **Knowledge Base > Tulis dokumen.** Satu dokumen untuk satu hal: "Cara membalas keluhan", bukan "Semua SOP".
 2. Judulnya memakai kata yang orang ketik di task. Judul menentukan apakah AI menemukannya.
-3. Bagi dengan judul bagian (`# Takaran`). AI menerima bagian, bukan seluruh dokumen; setiap bagian harus bisa dimengerti sendiri.
+3. Bagi dengan judul bagian (`# Takaran`). Dokumen pendek (kira-kira satu halaman) dibaca AI seutuhnya; dari yang panjang hanya bagian yang cocok, jadi
+   setiap bagiannya harus bisa dimengerti sendiri.
 4. **Simpan draf**, baca lagi, **Kirim untuk disetujui**. Orang lain menyetujuinya.
 5. Mengubah: **Tulis versi baru**. Yang lama tetap berlaku sampai versi baru disetujui dan tanggalnya tiba.
+6. Ada versi yang sudah disetujui tetapi belum tiba tanggalnya? Versi baru dimulai dari teks itu. Bila Anda memilih tanggal yang lebih awal, versi yang
+   menunggu itu tidak akan pernah berlaku; halaman mengatakannya sebelum disimpan dan sebelum disetujui.
 
 Mulai dengan yang paling sering salah di draf AI: sapaan dan penutup kiriman, hal yang tidak boleh dijanjikan ke klien, aturan judul video stock.
 
@@ -36,8 +42,8 @@ Mulai dengan yang paling sering salah di draf AI: sapaan dan penutup kiriman, ha
 | Kode | Arti | Tindakan |
 |---|---|---|
 | `VERSION_CONFLICT` | orang lain mengubah drafnya sesudah Anda membukanya | **Muat yang terbaru**, bandingkan, simpan lagi; tulisan Anda tetap ada |
-| `INVALID_KNOWLEDGE_TRANSITION` | drafnya sudah dikirim, ditarik, atau diputuskan | muat ulang |
-| `SELF_APPROVAL` | Anda penulis atau pengirimnya | minta Owner atau Administrator lain |
+| `INVALID_KNOWLEDGE_TRANSITION` | drafnya sudah dikirim, ditarik, atau diputuskan | **Muat yang terbaru**; bila Anda sedang menulis, salin dulu tulisannya |
+| `SELF_APPROVAL` | Anda pernah menulis di draf ini atau mengirimnya | minta Owner atau Administrator lain |
 | `DOCUMENT_HAS_DRAFT` | dokumen yang mau dihentikan masih punya draf | buang drafnya dulu |
 | `DOCUMENT_RETIRED` | dokumennya sudah dihentikan | tulis dokumen baru |
 
@@ -48,8 +54,8 @@ Mulai dengan yang paling sering salah di draf AI: sapaan dan penutup kiriman, ha
 
 1. Buka run-nya: **Dokumen yang dibaca AI**. Bila dokumennya tidak ada di sana, AI tidak pernah melihatnya.
 2. Tidak ada di sana? Periksa: berlaku hari itu; unitnya sama dengan task atau "Semua unit"; pemohonnya boleh membaca Knowledge Base di unit itu; ada satu
-   kata task di judulnya, atau dua kata task di bagian yang sama.
-3. Paling banyak tiga bagian yang ikut. Bila permintaannya sangat panjang, bagian yang paling lemah dilepas agar biayanya tetap di bawah
+   kata task di judulnya atau di judul bagiannya, atau dua kata task di bagian yang sama.
+3. Paling banyak tiga dokumen yang ikut, bersama-sama sepanjang tiga bagian penuh (kira-kira 3.600 huruf). Bila permintaannya sangat panjang, bagian yang paling lemah dilepas agar biayanya tetap di bawah
    `AGENT_RUN_BUDGET_USD`; Owner di unit Kopi dengan semua daftar penuh paling cepat mengalaminya. Pendekkan uraian task-nya.
 4. Otomasi mingguan dan harian tidak membaca dokumen.
 5. Ada di sana, tetapi tidak diikuti? Tulis aturannya lebih pendek dan tegas, atau perbaiki drafnya dan beri nilai "tidak dipakai".

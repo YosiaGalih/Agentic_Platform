@@ -1,11 +1,11 @@
 import { ApiError, describeApiError, fieldErrorFor } from './api';
-import { formatDate } from './clientFormat';
+import { formatDate, jakartaToday } from './clientFormat';
 import { fieldErrorText } from './fieldErrors';
 import type { Tone } from './format';
 import { businessUnitName, busWith, canForUnit, PERMISSIONS } from './permissions';
 import { visibleText } from './safeText';
 import { own } from './studioFormat';
-import type { KnowledgeKind, KnowledgeRow, KnowledgeStanding, Me } from './types';
+import type { KnowledgeKind, KnowledgeRow, KnowledgeStanding, KnowledgeVersion, Me } from './types';
 
 /** Indonesian words of the Knowledge Base (docs/phase-9/DESIGN.md section 6). Unknown keys are shown as they came. */
 
@@ -42,21 +42,31 @@ export function writingPlaces(me: Me | null): { value: string; label: string }[]
   return canForUnit(me, PERMISSIONS.knowledgeEdit, null) ? [...units, { value: EVERY_UNIT_KEY, label: EVERY_UNIT }] : units;
 }
 
-/** "berlaku sejak 1 Januari 2027", for the version a row or a page is about. */
+/** The day a row or a page speaks of. It counts from its approval on when that came later, so no "sejak" here. */
 export function sinceText({ standing, effective_from }: Pick<KnowledgeRow, 'standing' | 'effective_from'>): string {
   const day = formatDate(effective_from);
   switch (standing) {
-    case 'IN_FORCE':
-      return `berlaku sejak ${day}`;
     case 'UPCOMING':
       return `berlaku mulai ${day}`;
     case 'DRAFT':
     case 'WAITING':
+    case 'DISCARDED':
       return `rencana berlaku ${day}`;
     default:
-      return `dulu berlaku mulai ${day}`;
+      return `tanggal berlaku ${day}`;
   }
 }
+
+/** Approved versions whose day is still to come, the next first. */
+export const comingVersions = (versions: readonly KnowledgeVersion[]) =>
+  versions.filter((version) => version.standing === 'UPCOMING').sort((one, other) => one.effective_from.localeCompare(other.effective_from));
+
+/** Those that would never count once a newer version is approved that counts from this day. */
+export const droppedBy = (versions: readonly KnowledgeVersion[], from: string) =>
+  comingVersions(versions).filter((version) => version.effective_from >= from || from <= jakartaToday());
+
+/** "Versi 2 dan 3", in their order. */
+export const versionNames = (versions: readonly KnowledgeVersion[]) => `Versi ${versions.map((version) => version.number).join(' dan ')}`;
 
 export const knowledgePath = (id: string) => `/knowledge/${id}`;
 export const knowledgeApi = (id: string) => `/api/v1/knowledge/documents/${id}`;

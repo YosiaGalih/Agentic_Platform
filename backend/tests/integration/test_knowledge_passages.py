@@ -10,14 +10,18 @@ from typing import Any
 
 import asyncpg
 import pytest
+from app.domains.agents.knowledge import knowledge_snapshot
 from app.domains.clients.numbering import jakarta_today
+from app.domains.knowledge.passages import SHOWN_MAX
 from app.domains.knowledge.text import cut
+from app.infrastructure.models import Task
 
 from tests.conftest import Harness, SeedUser
 from tests.support.agents import create_task, run_detail, signed_in, start_run
 from tests.support.creative import Member
 from tests.support.eval_shapes import cases_unlike
 from tests.support.knowledge import insert_approved, insert_document, insert_version, submit
+from tests.support.video_desk import principal_of
 
 
 @pytest.fixture
@@ -77,28 +81,94 @@ async def test_the_fitting_parts_are_shown_and_the_run_names_their_documents(
     )
     await publish(admin_db, marketer.unit, author, "Membersihkan mesin", "Mesin dibilas setiap malam.")
     passages, detail = await shown(admin_db, marketer, "Tulis caption untuk cokelat panas")
-    assert passages == [
-        {
-            "document_id": str(document),
-            "version_id": str(version),
-            "version": 1,
-            "title": "Gaya tulisan media sosial",
-            "heading": "Caption",
-            "text": "Caption paling panjang tiga kalimat.",
-        }
+    # "Tulis" stands in the title of the short document, so all of it is shown.
+    assert [(passage["heading"], passage["text"]) for passage in passages] == [
+        ("", "Umum."),
+        ("Caption", "Caption paling panjang tiga kalimat."),
+        ("Foto", "Foto memakai cahaya pagi."),
     ]
+    assert passages[1] == {
+        "document_id": str(document),
+        "version_id": str(version),
+        "version": 1,
+        "title": "Gaya tulisan media sosial",
+        "heading": "Caption",
+        "text": "Caption paling panjang tiga kalimat.",
+    }
     assert detail["documents"] == [
         {
             "document_id": str(document),
             "version_id": str(version),
             "version": 1,
             "title": "Gaya tulisan media sosial",
-            "heading": "Caption",
+            "heading": heading,
         }
+        for heading in ("", "Caption", "Foto")
     ]
 
 
-async def test_at_most_three_and_a_single_common_word_is_not_enough(
+HOUSE = {
+    "Gaya tulisan Instagram": "# Tujuan\nSupaya semua kiriman terdengar dari satu gerai.\n\n"
+    "# Sapaan\nPembaca disapa kamu.\n\n# Yang dilarang\nMenyebut gerai lain atau kata murah.",
+    "Gaya caption": "# Panjang\nPaling banyak tiga kalimat.\n\n# Nada\nHangat dan tenang.",
+    "Jadwal kebersihan": "# Sore\nMeja dibersihkan sore hari dengan air panas.",
+    "Penerimaan barang": "# Bubuk\nBubuk cokelat disimpan jauh dari tempat panas.",
+    "Membuka gerai": "# Lampu\nLampu dan musik dinyalakan untuk suasana sore, minuman contoh disiapkan.",
+}
+
+
+@pytest.mark.parametrize(
+    ("title", "description", "first", "sections"),
+    [
+        # The subject stands in the title: the whole of a short document, not its introduction.
+        (
+            "Buat kiriman Instagram untuk Cokelat Panas",
+            None,
+            "Gaya tulisan Instagram",
+            ["Tujuan", "Sapaan", "Yang dilarang"],
+        ),
+        # Words of the mood stand in many texts; they do not push the subject out.
+        ("Tulis caption", "Untuk minuman cokelat panas, suasana sore.", "Gaya caption", ["Panjang", "Nada"]),
+        # Only one section of a document is about it.
+        ("Simpan bubuk cokelat yang baru datang", None, "Penerimaan barang", ["Bubuk"]),
+    ],
+)
+async def test_the_document_about_the_subject_comes_first_and_as_a_whole_when_it_is_short(
+    marketer: Member,
+    admin_db: asyncpg.Connection,
+    author: uuid.UUID,
+    title: str,
+    description: str | None,
+    first: str,
+    sections: list[str],
+) -> None:
+    for name, body in HOUSE.items():
+        await publish(admin_db, marketer.unit, author, name, body)
+    passages, detail = await shown(admin_db, marketer, title, description)
+    assert passages[0]["title"] == first
+    assert [passage["heading"] for passage in passages if passage["title"] == first] == sections
+    assert [(row["title"], row["heading"]) for row in detail["documents"]] == [
+        (passage["title"], passage["heading"]) for passage in passages
+    ]
+
+
+async def test_a_long_document_gives_the_sections_about_the_task_and_no_more_than_fits(
+    marketer: Member, admin_db: asyncpg.Connection, author: uuid.UUID
+) -> None:
+    filler = "Kalimat tentang hal lain. " * 40
+    body = "\n\n".join(
+        [f"# Bagian {number}\n{filler}" for number in range(8)] + ["# Tagar\nPaling banyak lima tagar."]
+    )
+    await publish(admin_db, marketer.unit, author, "Buku gaya kiriman", body)
+    await publish(admin_db, marketer.unit, author, "Kiriman promo", f"# Aturan\n{filler}")
+    passages, _ = await shown(admin_db, marketer, "Kiriman dengan tagar baru")
+    assert "Tagar" in [passage["heading"] for passage in passages]
+    assert {passage["title"] for passage in passages} == {"Buku gaya kiriman", "Kiriman promo"}
+    assert sum(len(p["title"] + p["heading"] + p["text"]) for p in passages) <= SHOWN_MAX
+    assert len(passages) > 2
+
+
+async def test_at_most_three_documents_and_a_single_common_word_is_not_enough(
     marketer: Member, admin_db: asyncpg.Connection, author: uuid.UUID
 ) -> None:
     for number in range(4):
@@ -138,6 +208,27 @@ async def test_a_draft_a_replaced_version_and_another_unit_never_reach_the_model
     await publish(admin_db, None, author, "Caption bersama", "Caption untuk semua unit.")
     passages, _ = await shown(admin_db, marketer, "Tulis caption")
     assert {passage["title"] for passage in passages} == {"Caption baru", "Caption bersama"}
+
+
+async def test_nothing_is_read_out_to_a_requester_who_may_not_read_it(
+    harness: Harness,
+    seed_user: SeedUser,
+    marketer: Member,
+    admin_db: asyncpg.Connection,
+    author: uuid.UUID,
+) -> None:
+    """The permission itself, with the rows of the unit in reach: not only the row security behind it."""
+    await publish(admin_db, marketer.unit, author, "Gaya caption", "Caption ditulis singkat.")
+    await publish(admin_db, None, author, "Caption bersama", "Caption untuk semua unit.")
+    _, elsewhere = await signed_in(harness, seed_user, "klip", ("stock_operator", "STOCK_VIDEO"))
+    may, may_not = [await principal_of(harness, client) for client in (marketer.client, elsewhere)]
+    task = Task(title="Tulis caption", description=None, business_unit_id=marketer.unit)
+    async with harness.services.database.session(may.rls_context()) as session:
+        found = [
+            await knowledge_snapshot(session, person, task, jakarta_today(harness.clock))
+            for person in (may, may_not)
+        ]
+    assert [len(one["company_documents"]) for one in found] == [2, 0]
 
 
 async def test_a_task_that_matches_nothing_has_no_passages(

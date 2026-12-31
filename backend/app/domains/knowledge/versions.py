@@ -122,14 +122,20 @@ class VersionView:
     source: str | None
     effective_from: date
     revision: int
-    written: Signed
+    written: Signed  # the last time
+    writers: Sequence[Person]  # everybody who wrote in it, the first one first
     submitted: Signed | None
     returned: Returned | None
     decided: Decided | None
 
 
+def hands_in(version: KnowledgeVersion) -> set[uuid.UUID]:
+    """Whose text it is: everybody who wrote in it, and who sent it in."""
+    return {*version.writers, *(() if version.submitted_by is None else (version.submitted_by,))}
+
+
 def people_in(version: KnowledgeVersion) -> set[uuid.UUID]:
-    named = (version.written_by, version.submitted_by, version.returned_by, version.decided_by)
+    named = (*version.writers, version.submitted_by, version.returned_by, version.decided_by)
     return {one for one in named if one is not None}
 
 
@@ -153,6 +159,7 @@ def view_of(version: KnowledgeVersion, standing: Standing, names: Mapping[uuid.U
         effective_from=version.effective_from,
         revision=version.revision,
         written=Signed(person(version.written_by), version.written_at),
+        writers=[person(who) for who in version.writers],
         submitted=submitted,
         returned=returned,
         decided=decided,

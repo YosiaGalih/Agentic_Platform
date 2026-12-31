@@ -87,7 +87,8 @@ class KnowledgeVersionOut(BaseModel):
     source: str | None
     effective_from: date
     revision: int
-    written: KnowledgeSignedOut
+    written: KnowledgeSignedOut = Field(description="The last time somebody wrote in it.")
+    writers: list[UserRef] = Field(description="Everybody who wrote in it: none of them approves it.")
     submitted: KnowledgeSignedOut | None
     returned: KnowledgeReasonedOut | None
     decided: KnowledgeDecidedOut | None
@@ -149,6 +150,7 @@ def _version(view: VersionView) -> KnowledgeVersionOut:
         effective_from=view.effective_from,
         revision=view.revision,
         written=KnowledgeSignedOut(by=user_ref(view.written.by), at=view.written.at),
+        writers=[user_ref(writer) for writer in view.writers],
         submitted=submitted and KnowledgeSignedOut(by=user_ref(submitted.by), at=submitted.at),
         returned=returned
         and KnowledgeReasonedOut(by=user_ref(returned.by), at=returned.at, reason=returned.reason),
@@ -185,9 +187,12 @@ async def list_documents(
     business_unit_id: Annotated[uuid.UUID | None, Query()] = None,
     company: Annotated[bool, Query(description="Only documents for every unit.")] = False,
     kind: Annotated[DocumentKind | None, Query()] = None,
-    state: Annotated[Literal["IN_FORCE", "UPCOMING", "WAITING", "DRAFT", "RETIRED"], Query()] = "IN_FORCE",
+    state: Annotated[
+        Literal["IN_FORCE", "UPCOMING", "WAITING", "DRAFT", "RETIRED", "DISCARDED"], Query()
+    ] = "IN_FORCE",
 ) -> KnowledgeListOut:
-    """By title. WAITING and DRAFT are the documents with such a draft, also when one version is in force."""
+    """By title. WAITING and DRAFT are the documents with such a draft, also when one version is in force;
+    DISCARDED those with nothing left but drafts that were put away."""
     found = await services.knowledge.list_documents(
         uow,
         principal,
