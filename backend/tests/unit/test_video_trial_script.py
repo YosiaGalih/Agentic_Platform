@@ -9,7 +9,9 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Iterator
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -71,9 +73,9 @@ class World:
     def provider(self, name: str) -> None:
         (self.folder / "provider").write_text(name)
 
-    def video(self, project: str, *versions: dict[str, Any]) -> None:
+    def video(self, project: str, *versions: dict[str, Any], watch: dict[str, Any] | None = None) -> None:
         """Newest version first, as the command prints them."""
-        shown = {"ok": True, "versions": list(versions), "watch": None}
+        shown = {"ok": True, "versions": list(versions), "watch": watch}
         (self.folder / project).write_text(json.dumps(shown))
 
     def made(self, script: int, *versions: dict[str, Any]) -> None:
@@ -121,6 +123,66 @@ def run(tmp_path: Path) -> Run:
         )
 
     return run
+
+
+class Storage:
+    """The store behind the signed address of a finished video."""
+
+    def __init__(self, address: str) -> None:
+        self.url = f"{address}/video.mp4?response-content-type=video%2Fmp4&X-Amz-Signature=secret"
+        self.asked: list[str] = []
+        self.status = 200
+
+
+@pytest.fixture
+def storage() -> Iterator[Storage]:
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            there.asked.append(self.path)
+            self.send_response(there.status)
+            self.end_headers()
+            self.wfile.write(b"the video" if there.status == 200 else b"<Error/>")
+
+        def log_message(self, *_: object) -> None: ...
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    there = Storage(f"http://127.0.0.1:{server.server_port}")
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    yield there
+    server.shutdown()
+    thread.join()
+    server.server_close()
+
+
+def test_a_finished_video_is_kept_as_a_file(world: World, run: Run, storage: Storage) -> None:
+    """Its address does not play: the edge makes every stored file inert when it is opened as a page."""
+    world.video("new", version(2), version(1), watch={"version": 2, "url": storage.url})
+    done = run("buat", "3")
+    assert done.returncode == 0, done.stderr
+    kept = world.folder / "notes" / "asli" / "naskah-3-versi-2.mp4"
+    assert kept.read_bytes() == b"the video"
+    assert str(kept) in done.stdout
+    assert "Signature" not in done.stdout + done.stderr
+    assert storage.asked == ["/video.mp4?response-content-type=video%2Fmp4&X-Amz-Signature=secret"]
+    assert str(kept) in run("lihat", "3").stdout
+    assert len(storage.asked) == 1  # a finished version never changes
+
+
+def test_an_answer_that_is_not_the_video_is_not_kept(world: World, run: Run, storage: Storage) -> None:
+    world.video("p3", version(1), watch={"version": 1, "url": storage.url})
+    notes = world.folder / "notes" / "asli"
+    notes.mkdir(parents=True)
+    (notes / "3").write_text("p3\n")
+    storage.status = 403
+    refused = run("lihat", "3")
+    assert refused.returncode == 1
+    assert "versi 1: READY" in refused.stdout
+    assert "scripts/uji-video.sh lihat 3" in refused.stderr
+    assert "Signature" not in refused.stdout + refused.stderr
+    assert [path.name for path in notes.iterdir()] == ["3"]
+    storage.status = 200
+    assert run("lihat", "3").returncode == 0
 
 
 def test_a_video_is_made_followed_and_remembered(world: World, run: Run) -> None:

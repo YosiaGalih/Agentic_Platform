@@ -38,6 +38,14 @@ Jawabannya satu baris JSON berisi nomor `project` dan `version`. Untuk melihat k
 docker compose exec -T api python -m app.cli video show NOMOR_PROJECT --as stock@kbt.test
 ```
 
+Alamat tonton **tidak bisa diputar dengan membukanya langsung di browser**: edge memberi setiap berkas tersimpan
+`Content-Security-Policy: default-src 'none'; sandbox`, jadi halaman video bawaan browser ditolak memuat videonya sendiri. Itu
+disengaja; jangan dilonggarkan. Simpan dulu sebagai berkas, lalu putar berkasnya:
+
+```bash
+curl -fsS -o video.mp4 'ALAMAT_TONTON'
+```
+
 Perbaikan dimulai dari versi yang sudah siap, atau versi yang semua adegannya sudah ditulis tetapi gagal digambar. `--scene`
 boleh dikosongkan bila kalimatnya sudah menyebut adegannya:
 

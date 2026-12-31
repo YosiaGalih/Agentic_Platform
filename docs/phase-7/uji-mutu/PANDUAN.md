@@ -37,7 +37,8 @@ perintah gagal, berhenti di situ dan salin pesan errornya ke percakapan.
    UJI_SIMULASI=1 scripts/uji-video.sh buat 3
    ```
 
-   Buka alamat yang muncul di browser. Bila videonya bisa diputar, komputer Anda siap. **Bila tidak, jangan lanjut ke B.**
+   Di akhir, videonya tersimpan sebagai berkas di folder `.uji-video` dan tempatnya tertulis. Putar berkas itu; di Mac dengan
+   perintah `open` yang ikut tertulis. Bila videonya berjalan, komputer Anda siap. **Bila tidak, jangan lanjut ke B.**
 
 ## B. Kunci
 
@@ -82,7 +83,7 @@ scripts/uji-video.sh perbaiki 3 "gelasnya lebih besar dan warnanya lebih hangat"
 
 | Perlu | Perintah |
 |---|---|
-| alamat tonton baru (berlaku 5 menit) | `scripts/uji-video.sh lihat 3` |
+| mencari berkas videonya lagi | `scripts/uji-video.sh lihat 3` |
 | meneruskan yang gagal; bagian yang sudah jadi tidak dibayar lagi | `scripts/uji-video.sh lanjut 3` |
 
 **Berhenti lebih awal bila dua naskah sudah jelas tidak layak setelah diperbaiki.** Tiga dari empat tidak mungkin tercapai lagi, jadi

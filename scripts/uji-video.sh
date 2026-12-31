@@ -2,7 +2,7 @@
 # Uji mutu video berbayar (docs/phase-7/uji-mutu/PANDUAN.md): empat naskah dengan Claude, paling banyak US$15.
 #
 #   scripts/uji-video.sh buat 1                      membuat video dari naskah 1 (1 sampai 4), lalu mengikutinya
-#   scripts/uji-video.sh lihat 1                     kemajuan, biaya, dan alamat tonton (berlaku 5 menit)
+#   scripts/uji-video.sh lihat 1                     kemajuan, biaya, dan tempat berkas videonya
 #   scripts/uji-video.sh perbaiki 1 "gelasnya lebih besar"   paling banyak dua kali per naskah
 #   scripts/uji-video.sh lanjut 1                    meneruskan versi yang gagal; yang sudah selesai tidak dibayar lagi
 #   scripts/uji-video.sh hasil                       ringkasan semua naskah, untuk disalin ke percakapan
@@ -91,10 +91,29 @@ elif question == "report":
             print(f"    perbaikan: {v["instruction"]}")
         for note in v["notes"]:
             print("    catatan:", json.dumps(note, ensure_ascii=False))
+elif question == "watch":
     watch = shown[0].get("watch")
-    if args and args[0] == "link" and watch:
-        print(f"\n  Tonton versi {watch["version"]} (buka di browser, berlaku 5 menit):\n  {watch["url"]}\n")
+    print(f"{watch["version"]} {watch["url"]}" if watch else "")
 ' "$@"
+}
+
+# $1: the script, $2: what `video show` answered. The newest finished video becomes a file on this computer: its
+# signed address does not play when it is opened as a page (infra/edge/kbt-storage-proxy.conf), and it is a secret
+# for five minutes, so it is neither shown nor put on a command line.
+keep() {
+    watch="$(printf '%s\n' "$2" | ask watch)"
+    [ -n "$watch" ] || return 0
+    file="${state}/naskah-$1-versi-${watch%% *}.mp4"
+    if [ ! -s "$file" ]; then
+        printf 'url = "%s"\n' "${watch#* }" | curl -fsS --max-time 120 -K - -o "${file}.part" 2>/dev/null || {
+            rm -f "${file}.part"
+            stop "videonya sudah jadi, tetapi berkasnya belum bisa diambil. Ulangi: scripts/uji-video.sh lihat $1"
+        }
+        mv "${file}.part" "$file"
+    fi
+    printf '\n  Versi %s tersimpan di komputer ini:\n  %s\n' "${watch%% *}" "$file"
+    [ "$(uname)" != Darwin ] || printf '\n  Untuk memutarnya:\n  open "%s"\n' "$file"
+    echo
 }
 
 project_of() {
@@ -139,7 +158,8 @@ follow() {
         fi
         case "$4" in READY | FAILED | CANCELLED) break ;; esac
     done
-    printf '%s\n' "$shown" | ask report link
+    printf '%s\n' "$shown" | ask report
+    keep "$1" "$shown"
     [ "$4" != FAILED ] || echo "  Gagal. Coba: scripts/uji-video.sh lanjut $1"
 }
 
@@ -198,7 +218,8 @@ lanjut)
     ;;
 lihat)
     shown="$(video show "$(project_of "$number")")" || stop "tidak bisa dibaca: ${shown}"
-    printf '%s\n' "$shown" | ask report link
+    printf '%s\n' "$shown" | ask report
+    keep "$number" "$shown"
     ;;
 hasil)
     all="$(everything)" || stop "tidak bisa dibaca; coba lagi sebentar"
