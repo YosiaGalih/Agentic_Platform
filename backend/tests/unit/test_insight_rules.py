@@ -15,9 +15,11 @@ from app.core.errors import ValidationFailed
 from app.domains.insights.catalog import RULES, Level, RuleSetting, checked_threshold, default_setting
 from app.domains.insights.rules import (
     BestSellerFact,
+    BillFact,
     CalendarFact,
     CashCloseFact,
     ChannelMarginFact,
+    FinanceMonthFact,
     InvoiceFact,
     MilestoneFact,
     MissedPostFact,
@@ -32,11 +34,16 @@ from app.domains.insights.rules import (
     StockLevelFact,
     UnpaidPayoutFact,
     UnsentFact,
+    WaitingCostFact,
     client_invoice_overdue,
     client_milestone_overdue,
     client_payment_unverified,
     client_quote_expiring,
     client_slip_missing,
+    finance_bill_due,
+    finance_cost_waiting,
+    finance_loss,
+    finance_no_costs,
     kopi_cash_short,
     kopi_day_not_closed,
     kopi_payout_late,
@@ -47,6 +54,7 @@ from app.domains.insights.rules import (
     marketing_week_empty,
     most_urgent,
     ranked,
+    short_date,
     stock_best_seller,
     stock_ready_not_submitted,
     stock_rejected_open,
@@ -63,6 +71,8 @@ LINKS = re.compile(
     r"/kopi/(items|products)/[0-9a-f-]{36}|/kopi/day-close\?date=\d{4}-\d{2}-\d{2}|/kopi/(cash|payouts)"
     r"|/marketing\?(view=MISSED&)?unit=[0-9a-f-]{36}|/marketing/posts/[0-9a-f-]{36}"
     r"|/clients/(projects|quotes)/[0-9a-f-]{36}|/clients/payments|/stock/items/[0-9a-f-]{36}"
+    r"|/finance/expenses/[0-9a-f-]{36}|/finance/expenses\?month=\d{4}-\d{2}&unit=[0-9a-f-]{36}"
+    r"|/finance\?month=\d{4}-\d{2}"
 )
 
 
@@ -191,6 +201,18 @@ def calendar(last: int | None, ahead: int | None) -> CalendarFact:
     )
 
 
+def due(days_left: int, unit: uuid.UUID | None = UNIT, kind: str = "SEWA") -> BillFact:
+    return BillFact(unit, ONE, kind, D(1_500_000), ago(-days_left), TODAY)
+
+
+def waiting(days: int, unit: uuid.UUID | None = UNIT) -> WaitingCostFact:
+    return WaitingCostFact(unit, ONE, "JASA", D(3_000_000), ago(days), TODAY)
+
+
+def month(result: int, *, costs: bool = True) -> FinanceMonthFact:
+    return FinanceMonthFact(UNIT, date(2026, 11, 1), D(result), costs=costs)
+
+
 def ready_or_unsent(facts: Sequence[ReadyItemFact], days: int) -> list[Recommendation]:
     return stock_ready_not_submitted(facts, [], days)
 
@@ -216,6 +238,10 @@ AT_THRESHOLD: list[
     ("STOCK_REVIEW_STALE", stock_review_stale, 30, [review(30)], [review(29)]),
     ("STOCK_REJECTED_OPEN", stock_rejected_open, 14, [rejected(14)], [rejected(13)]),
     ("STOCK_BEST_SELLER", stock_best_seller, 3, [seller(3)], [seller(2)]),
+    ("FINANCE_BILL_DUE", finance_bill_due, 3, [due(3)], [due(4)]),
+    ("FINANCE_COST_WAITING", finance_cost_waiting, 1, [waiting(1)], [waiting(0)]),
+    ("FINANCE_NO_COSTS", finance_no_costs, None, [month(0, costs=False)], [month(0)]),
+    ("FINANCE_LOSS", finance_loss, None, [month(-1)], [month(0)]),
 ]
 CASES = [pytest.param(*case, id=case[0]) for case in AT_THRESHOLD]
 
@@ -245,6 +271,10 @@ def test_the_catalog_is_the_table_of_the_design() -> None:
         "STOCK_REVIEW_STALE": ("STOCK_VIDEO", "PERIKSA", 30, 7, 120),
         "STOCK_REJECTED_OPEN": ("STOCK_VIDEO", "PERIKSA", 14, 1, 90),
         "STOCK_BEST_SELLER": ("STOCK_VIDEO", "IDE", 3, 1, 50),
+        "FINANCE_BILL_DUE": ("COMPANY", "PENTING", 3, 0, 30),
+        "FINANCE_COST_WAITING": ("COMPANY", "PENTING", 1, 0, 14),
+        "FINANCE_NO_COSTS": ("COMPANY", "PERIKSA", None, None, None),
+        "FINANCE_LOSS": ("COMPANY", "PERIKSA", None, None, None),
     }
     assert {
         key: (spec.unit_code, spec.level.value, spec.default, spec.minimum, spec.maximum)
@@ -574,3 +604,45 @@ def test_an_empty_week_says_what_came_before_and_what_comes_after() -> None:
     [ended] = marketing_week_empty([calendar(1, None)], 7)
     assert ended.detail == "Kiriman terakhir direncanakan 24 Des 2026."
     assert marketing_week_empty([calendar(1, 0)], 7) == []  # one goes out today
+
+
+# ---------------------------------------------------------------------- finance
+@pytest.mark.parametrize(
+    ("days_left", "words"),
+    [
+        (3, "jatuh tempo 3 hari lagi"),
+        (1, "jatuh tempo besok"),
+        (0, "jatuh tempo hari ini"),
+        (-2, "lewat 2 hari"),
+    ],
+)
+def test_a_bill_says_when_it_is_due_and_not_whom_it_pays(days_left: int, words: str) -> None:
+    [found] = finance_bill_due([due(days_left, None, "GAJI")], 3)
+    assert found.title == f"Gaji Rp 1.500.000 {words}"
+    assert found.detail == f"Jatuh tempo {short_date(ago(-days_left))}. Bayar, lalu catat pembayarannya."
+    assert (found.business_unit_id, found.amount, found.age_days) == (None, D(1_500_000), max(-days_left, 0))
+    assert found.link == f"/finance/expenses/{ONE}"
+
+
+def test_a_cost_that_waits_is_named_to_who_decides() -> None:
+    [found] = finance_cost_waiting([waiting(4)], 1)
+    assert (found.title, found.detail) == (
+        "Jasa Rp 3.000.000 menunggu keputusan Anda",
+        "Dicatat 21 Des 2026. Selama menunggu, biaya ini belum dihitung di hasil.",
+    )
+
+
+def test_a_month_without_costs_and_a_month_with_a_loss() -> None:
+    [without] = finance_no_costs([month(500, costs=False)])
+    assert (without.title, without.link) == (
+        "Biaya November 2026 belum dicatat",
+        f"/finance/expenses?month=2026-11&unit={UNIT}",
+    )
+    [loss] = finance_loss([month(-1_928_300)])
+    assert (loss.title, loss.amount, loss.link) == (
+        "Hasil November 2026 minus Rp 1.928.300",
+        D(1_928_300),
+        "/finance?month=2026-11",
+    )
+    # Its own for each unit and month: putting one away hides neither the next month nor another unit.
+    assert (without.subject_id, loss.subject_id) == (f"{UNIT}:2026-11", f"{UNIT}:2026-11")

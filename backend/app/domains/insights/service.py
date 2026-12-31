@@ -1,5 +1,5 @@
-"""Recommendations over the three units, their snoozes and dismissals, and the rule settings
-(docs/phase-6/DESIGN.md section 5.3).
+"""Recommendations over the three units and for the company as a whole, their snoozes and dismissals, and the
+rule settings (docs/phase-6/DESIGN.md section 5.3, docs/phase-9/DESIGN.md section 5).
 
 * ``recommendations`` reads the facts of every rule that is on, applies the rule, and leaves out what someone
   snoozed or dismissed. At most ``MAX_PER_UNIT`` of a unit are given, the most urgent of every rule first, and
@@ -33,8 +33,16 @@ from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
 from app.domains.insights import rules
-from app.domains.insights.catalog import RULES, Level, RuleSetting, checked_threshold, default_setting
+from app.domains.insights.catalog import (
+    COMPANY,
+    RULES,
+    Level,
+    RuleSetting,
+    checked_threshold,
+    default_setting,
+)
 from app.domains.insights.facts import clients as client_facts
+from app.domains.insights.facts import finance as finance_facts
 from app.domains.insights.facts import kopi as kopi_facts
 from app.domains.insights.facts import marketing as marketing_facts
 from app.domains.insights.facts import stock as stock_facts
@@ -64,7 +72,8 @@ _LASTS = {
 @dataclass(frozen=True)
 class Recommendations:
     items: list[Recommendation]
-    truncated_units: list[uuid.UUID]  # had more than MAX_PER_UNIT
+    truncated_units: list[uuid.UUID | None]  # had more than MAX_PER_UNIT; None: the company
+    codes: Mapping[uuid.UUID | None, str]  # of the units, and ``COMPANY`` for what belongs to none
 
 
 @dataclass(frozen=True)
@@ -169,6 +178,27 @@ async def _stock(
     return found
 
 
+async def _finance(
+    session: AsyncSession, unit: uuid.UUID | None, code: str, today: date, enabled: _Enabled
+) -> list[Recommendation]:
+    """The same for every unit, and the first two for the company as well: a company without shared costs is
+    nothing strange, and it has no result."""
+    found: list[Recommendation] = []
+    if "FINANCE_BILL_DUE" in enabled:
+        bills = await finance_facts.unpaid_bills(session, unit, today)
+        found += rules.finance_bill_due(bills, enabled.at("FINANCE_BILL_DUE"))
+    if "FINANCE_COST_WAITING" in enabled:
+        waiting = await finance_facts.waiting_costs(session, unit, today)
+        found += rules.finance_cost_waiting(waiting, enabled.at("FINANCE_COST_WAITING"))
+    if unit is not None and ("FINANCE_NO_COSTS" in enabled or "FINANCE_LOSS" in enabled):
+        month = await finance_facts.last_month(session, unit, code, today)
+        if "FINANCE_NO_COSTS" in enabled:
+            found += rules.finance_no_costs(month)
+        if "FINANCE_LOSS" in enabled:
+            found += rules.finance_loss(month)
+    return found
+
+
 _Find = Callable[[AsyncSession, uuid.UUID, date, _Enabled], Awaitable[list[Recommendation]]]
 _FIND: Mapping[str, _Find] = MappingProxyType(
     {
@@ -215,14 +245,19 @@ class _Hidden:
         return dismissed is not None and (item.newest is None or item.newest <= dismissed)
 
 
-async def _hidden(session: AsyncSession, unit: uuid.UUID, now: datetime, cutoff: int) -> _Hidden:
+async def _hidden(session: AsyncSession, unit: uuid.UUID | None, now: datetime, cutoff: int) -> _Hidden:
     rows = await session.execute(
         select(
             InsightDismissal.rule,
             InsightDismissal.subject_id,
             InsightDismissal.kind,
             InsightDismissal.created_at,
-        ).where(InsightDismissal.business_unit_id == unit, InsightDismissal.until_at > now)
+        ).where(
+            InsightDismissal.business_unit_id.is_(None)
+            if unit is None
+            else InsightDismissal.business_unit_id == unit,
+            InsightDismissal.until_at > now,
+        )
     )
     hidden = _Hidden()
     for row in rows:
@@ -233,13 +268,23 @@ async def _hidden(session: AsyncSession, unit: uuid.UUID, now: datetime, cutoff:
 async def recommendations(
     session: AsyncSession, *, units: Mapping[str, uuid.UUID], now: datetime
 ) -> Recommendations:
-    """What needs a person in ``units`` (by code) at ``now``."""
+    """What needs a person in ``units`` (by code) and in the company as a whole at ``now``. What belongs to no
+    unit is only there for a session that sees every unit."""
     stored = await _stored(session)
     enabled = _Enabled(
         {rule: _setting(stored[rule]) if rule in stored else default_setting(rule) for rule in RULES}
     )
     shown: list[Recommendation] = []
-    truncated: list[uuid.UUID] = []
+    truncated: list[uuid.UUID | None] = []
+
+    async def show(unit: uuid.UUID | None, found: list[Recommendation], cutoff: int) -> None:
+        hidden = await _hidden(session, unit, now, cutoff)
+        open_ = [item for item in found if item not in hidden]
+        if len(open_) > MAX_PER_UNIT:
+            truncated.append(unit)
+        shown.extend(most_urgent(open_, MAX_PER_UNIT))
+
+    calendar_day = business_date(now, 0)  # finance goes by the calendar in every unit
     for code, find in _FIND.items():
         if code not in units:
             continue
@@ -247,12 +292,14 @@ async def recommendations(
         # The date of a unit: the coffee shop's day ends some hours after midnight, the others' at midnight.
         cutoff = await cutoff_hour(session, unit) if code == KOPI_UNIT_CODE else 0
         found = await find(session, unit, business_date(now, cutoff), enabled)
-        hidden = await _hidden(session, unit, now, cutoff)
-        open_ = [item for item in found if item not in hidden]
-        if len(open_) > MAX_PER_UNIT:
-            truncated.append(unit)
-        shown += most_urgent(open_, MAX_PER_UNIT)
-    return Recommendations(items=ranked(shown), truncated_units=truncated)
+        found += await _finance(session, unit, code, calendar_day, enabled)
+        await show(unit, found, cutoff)
+    await show(None, await _finance(session, None, COMPANY, calendar_day, enabled), 0)
+    return Recommendations(
+        items=ranked(shown),
+        truncated_units=truncated,
+        codes={None: COMPANY} | {unit: code for code, unit in units.items()},
+    )
 
 
 async def active_units(session: AsyncSession) -> dict[str, uuid.UUID]:

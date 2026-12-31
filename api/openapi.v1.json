@@ -20854,7 +20854,7 @@
             "type": "array"
           },
           "truncated_unit_codes": {
-            "description": "Units that had more than 50.",
+            "description": "Units that had more than 50; ``COMPANY`` as above.",
             "items": {
               "type": "string"
             },
@@ -20895,13 +20895,22 @@
             "title": "Amount"
           },
           "business_unit_code": {
+            "description": "``COMPANY`` for the company as a whole.",
             "title": "Business Unit Code",
             "type": "string"
           },
           "business_unit_id": {
-            "format": "uuid",
-            "title": "Business Unit Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: about the company as a whole.",
+            "title": "Business Unit Id"
           },
           "detail": {
             "title": "Detail",
@@ -23863,6 +23872,7 @@
       "RuleOut": {
         "properties": {
           "business_unit_code": {
+            "description": "``COMPANY``: a rule for every unit and the company.",
             "title": "Business Unit Code",
             "type": "string"
           },

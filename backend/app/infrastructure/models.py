@@ -2250,7 +2250,7 @@ class InsightDismissal(Base):
     __tablename__ = "insight_dismissals"
 
     id: Mapped[uuid.UUID] = _uuid(primary_key=True)
-    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    business_unit_id: Mapped[uuid.UUID | None] = _uuid("app.business_units.id")  # null: the whole company
     rule: Mapped[str] = mapped_column(String(40))
     subject_id: Mapped[str] = mapped_column(String(100))
     kind: Mapped[str] = mapped_column(String(10))

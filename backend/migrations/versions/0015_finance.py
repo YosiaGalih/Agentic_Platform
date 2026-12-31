@@ -55,7 +55,16 @@ NEW_COLUMNS = (
     "version",
 )
 MOVES = ("status", "paid_on", "payment_method", "version")  # all that may change of a cost
-SCHEDULER_READS = "id, business_unit_id, amount, spent_on, due_on, paid_on, status, reverses_id"
+# What the scheduler adds to its count of the Owner's recommendations: kinds, days and amounts, never whom a
+# cost pays, why money left the drawer, a note or a reference (``app.domains.finance.lines``).
+SCHEDULER_READS = {
+    "expenses": "id, business_unit_id, kind, amount, spent_on, due_on, paid_on, status, reverses_id, recorded_at",
+    "kopi_orders": "hpp_total, cancel_stock",
+    "kopi_stock_movements": "value, source_type, source_id",
+    "kopi_cash_movements": "kind, amount, source_type, status",
+    "client_refunds": "business_unit_id, client_project_id, amount, paid_on, status",
+    "royalty_lines": "currency, net_amount",
+}
 TABLES = ("expense_files", "expense_events", "finance_period_locks")
 
 
@@ -430,7 +439,15 @@ def upgrade() -> None:
     )
     op.execute(f"GRANT SELECT, INSERT ON {', '.join(f'app.{table}' for table in TABLES)} TO {runtime}")
     op.execute(f"GRANT UPDATE ({', '.join(MOVES)}) ON app.expenses TO {runtime}")
-    op.execute(f"GRANT SELECT ({SCHEDULER_READS}) ON app.expenses TO {scheduler}")
+    for table, columns in SCHEDULER_READS.items():
+        op.execute(f"GRANT SELECT ({columns}) ON app.{table} TO {scheduler}")
+    # The Owner may put away what is about the whole company, such as a shared bill.
+    op.execute("ALTER TABLE app.insight_dismissals ALTER COLUMN business_unit_id DROP NOT NULL")
+    op.execute("DROP POLICY insight_dismissals_business_unit_isolation ON app.insight_dismissals")
+    op.execute(
+        f"CREATE POLICY insight_dismissals_business_unit_isolation ON app.insight_dismissals "
+        f"USING ({SEEN}) WITH CHECK ({SEEN})"
+    )
 
 
 def downgrade() -> None:
@@ -453,7 +470,15 @@ def downgrade() -> None:
     )
     attributes = context.config.attributes
     runtime, scheduler = (f'"{attributes[name]}"' for name in ("runtime_role", "scheduler_role"))
-    op.execute(f"REVOKE SELECT ({SCHEDULER_READS}) ON app.expenses FROM {scheduler}")
+    for table, columns in SCHEDULER_READS.items():
+        op.execute(f"REVOKE SELECT ({columns}) ON app.{table} FROM {scheduler}")
+    # Nothing about the whole company was put away: that takes a shared cost, and with one we stopped above.
+    op.execute("DROP POLICY insight_dismissals_business_unit_isolation ON app.insight_dismissals")
+    op.execute(
+        f"CREATE POLICY insight_dismissals_business_unit_isolation ON app.insight_dismissals "
+        f"USING ({IN_UNIT}) WITH CHECK ({IN_UNIT})"
+    )
+    op.execute("ALTER TABLE app.insight_dismissals ALTER COLUMN business_unit_id SET NOT NULL")
     op.execute(f"REVOKE UPDATE ({', '.join(MOVES)}) ON app.expenses FROM {runtime}")
     _accept_proofs_of_costs(False, runtime)
     op.execute("DROP POLICY expenses_business_unit_isolation ON app.expenses")

@@ -51,7 +51,7 @@ class Figure:
 
 
 @dataclass(frozen=True)
-class Source:
+class SourceRow:
     day: date
     type: str
     id: uuid.UUID
@@ -64,7 +64,7 @@ class Source:
 class Sources:
     line: Line
     amount: Decimal
-    items: list[Source]
+    items: list[SourceRow]
     truncated: bool
 
 
@@ -83,8 +83,8 @@ async def sums(
         *(
             select(
                 literal(line.key.value).label("key"),
-                (line.rows.c.day >= span.month).label("current"),
-                line.rows.c.amount,
+                (line.source.amounts.c.day >= span.month).label("current"),
+                line.source.amounts.c.amount,
             )
             for line in lines
         )
@@ -108,13 +108,14 @@ async def sums(
 async def sources(session: AsyncSession, line: Line, unit: uuid.UUID | None, month: date) -> Sources:
     """The rows of one month a line is added up from, the newest first, and their sum."""
     span = {"unit": unit, "start": month, "end": Span(month).last_day}
+    found, amounts = line.source.rows, line.source.amounts
     total = await session.scalar(
-        select(func.round(func.coalesce(func.sum(line.rows.c.amount), 0))).select_from(line.rows), span
+        select(func.round(func.coalesce(func.sum(amounts.c.amount), 0))).select_from(amounts), span
     )
     rows = (
         await session.execute(
-            select(line.rows)
-            .order_by(line.rows.c.day.desc(), line.rows.c.label.desc(), line.rows.c.id)
+            select(found)
+            .order_by(found.c.day.desc(), found.c.label.desc(), found.c.id)
             .limit(SOURCES_SHOWN + 1),
             span,
         )
@@ -123,7 +124,7 @@ async def sources(session: AsyncSession, line: Line, unit: uuid.UUID | None, mon
         line=line,
         amount=Decimal(total or 0),
         items=[
-            Source(
+            SourceRow(
                 day=row.day,
                 type=row.type,
                 id=row.id,

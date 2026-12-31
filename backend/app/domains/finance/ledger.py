@@ -47,6 +47,21 @@ class ExpenseKind(enum.StrEnum):
     LAIN_LAIN = "LAIN_LAIN"
 
 
+KIND_NAMES: Final = {
+    ExpenseKind.GAJI: "Gaji",
+    ExpenseKind.SEWA: "Sewa",
+    ExpenseKind.UTILITAS: "Listrik, air, internet",
+    ExpenseKind.LANGGANAN: "Langganan",
+    ExpenseKind.IKLAN: "Iklan",
+    ExpenseKind.PERALATAN: "Peralatan",
+    ExpenseKind.TRANSPORT: "Transport",
+    ExpenseKind.JASA: "Jasa",
+    ExpenseKind.PAJAK_IZIN: "Pajak dan izin",
+    ExpenseKind.BAHAN: "Bahan",
+    ExpenseKind.LAIN_LAIN: "Lain-lain",
+}
+
+
 class PaymentMethod(enum.StrEnum):
     TUNAI = "TUNAI"
     TRANSFER = "TRANSFER"

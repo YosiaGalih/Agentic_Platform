@@ -8,6 +8,7 @@ window nobody was there for is ``MISSED``, and is not made up for.
 from __future__ import annotations
 
 import uuid
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -274,14 +275,11 @@ async def _morning_recommendations(firing: Firing) -> None:
     turn = firing.turn
     units = await active_units(turn.session)
     found = await recommendations(turn.session, units=units, now=turn.now)
-    codes = {unit_id: code for code, unit_id in units.items()}
-    counts = dict.fromkeys(units, 0)
-    for item in found.items:
-        counts[codes[item.business_unit_id]] += 1
+    counts = Counter(found.codes[item.business_unit_id] for item in found.items)
     await firing.write(FiringStatus.SUCCEEDED, recommendation_count=len(found.items))
     turn.row.consecutive_failures = 0
     if found.items:
-        truncated = [codes[unit_id] for unit_id in found.truncated_units]
+        truncated = [found.codes[unit_id] for unit_id in found.truncated_units]
         await _tell(firing, notices.morning(turn.stage, counts, truncated))
 
 

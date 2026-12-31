@@ -28,7 +28,6 @@ from app.api.v1.insight_schemas import (
 from app.api.v1.kopi_reports import report_summary
 from app.domains.clients.pricing import rupiah_text
 from app.domains.clients.reports import CashFlowRow
-from app.domains.insights.catalog import RULES
 from app.domains.insights.overview import AiMonth, ClientMonth, KopiMonth, StockMonth
 from app.domains.insights.service import RuleView
 from app.domains.stock.reports import ReportRow
@@ -129,14 +128,13 @@ async def recommendations(
 ) -> RecommendationListOut:
     """What needs a person, computed now from the units' own records."""
     found = await services.insights.list(uow, principal)
-    codes = {item.business_unit_id: RULES[item.rule].unit_code for item in found.items}
     return RecommendationListOut(
         items=[
             RecommendationOut(
                 rule=item.rule,
                 level=item.level,
                 business_unit_id=item.business_unit_id,
-                business_unit_code=codes[item.business_unit_id],
+                business_unit_code=found.codes[item.business_unit_id],
                 subject_id=item.subject_id,
                 title=item.title,
                 detail=item.detail,
@@ -146,7 +144,7 @@ async def recommendations(
             )
             for item in found.items
         ],
-        truncated_unit_codes=[codes[unit] for unit in found.truncated_units],
+        truncated_unit_codes=[found.codes[unit] for unit in found.truncated_units],
     )
 
 

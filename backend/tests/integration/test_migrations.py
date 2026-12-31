@@ -759,7 +759,17 @@ async def test_0014_keeps_what_was_written(scratch_database: TestDatabase, kept:
         await admin.close()
 
 
-TABLES_0015_EXTENDS = {"expenses", "client_document_files"}
+TABLES_0015_EXTENDS = {
+    "expenses",
+    "client_document_files",
+    "insight_dismissals",  # also about the company as a whole
+    # and what the scheduler reads to count the Owner's recommendations
+    "kopi_orders",
+    "kopi_stock_movements",
+    "kopi_cash_movements",
+    "client_refunds",
+    "royalty_lines",
+}
 
 
 async def test_0015_widens_the_costs_and_rolls_back(scratch_database: TestDatabase) -> None:
