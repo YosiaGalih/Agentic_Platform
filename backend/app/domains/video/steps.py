@@ -31,12 +31,12 @@ from app.core.breaker import CircuitBreaker
 from app.core.logging import get_logger
 from app.domains.agents.budget import BudgetExceeded, Reservation, close_failed_call, settle
 from app.domains.agents.guards import all_paused, current_actor
-from app.domains.agents.pricing import cost_of, price_for, worst_case_cost_for
+from app.domains.agents.pricing import cost_of, price_for
 from app.domains.agents.runtime import WorkerContext
 from app.domains.audit.unit_of_work import UnitOfWork
 from app.domains.identity.policy import Permission
 from app.domains.video import calls
-from app.domains.video.budget import BudgetBusy, call_lease, reserve_video, settle_abandoned_videos
+from app.domains.video.budget import BudgetBusy, call_lease, reserve_request, settle_abandoned_videos
 from app.domains.video.calls import Answer, Question
 from app.domains.video.director.answers import ANSWER_CUT, AnswerInvalid, AnswerRefused
 from app.domains.video.director.base import ANSWER_TIMEOUT, Call, DirectorError, DirectorReply
@@ -59,7 +59,7 @@ _RUNNING_VALUES: Final = tuple(sorted(RUNNING))
 _BROKEN: Final = "worker_error"
 _AWAY: Final = (OperationalError, InterfaceError, OSError, TimeoutError)  # the database is not there
 _INVALID: Final = {Call.PLAN: Failure.PLAN_INVALID, Call.REVISE: Failure.REVISION_INVALID}
-_OVER_BUDGET: Final = {
+OVER_BUDGET: Final = {
     "video": Failure.VIDEO_BUDGET_EXCEEDED,
     "video_daily": Failure.VIDEO_DAILY_BUDGET_EXCEEDED,
 }
@@ -163,12 +163,19 @@ class VideoSteps:
             await _give_up(session, rows, Failure.WORKER_ERROR, now)
             return None
         try:
-            reservation = await self._reserve(session, version, question, now)
+            reservation = await reserve_request(
+                session,
+                self._ctx.settings,
+                version,
+                question.request,
+                requested_by=version.requested_by,
+                now=now,
+            )
         except BudgetBusy:
             step.run_after, step.updated_at = now + BUSY_WAIT, now
             return None
         except BudgetExceeded as exc:
-            await _give_up(session, rows, _OVER_BUDGET[exc.scope], now)
+            await _give_up(session, rows, OVER_BUDGET[exc.scope], now)
             return None
         await self._begin(session, version, now)
         step.status = StepStatus.RUNNING.value
@@ -194,29 +201,6 @@ class VideoSteps:
         if begun_with not in (None, self._ctx.director.name):
             return Failure.ENGINE_CHANGED
         return None
-
-    async def _reserve(
-        self, session: AsyncSession, version: VideoVersion, question: Question, now: datetime
-    ) -> Reservation:
-        settings, request = self._ctx.settings, question.request
-        return await reserve_video(
-            session,
-            version_id=version.id,
-            business_unit_id=version.business_unit_id,
-            requested_by=version.requested_by,
-            call=request.call.value,
-            model_id=request.model,
-            amount=worst_case_cost_for(
-                request.model,
-                input_bytes=request.input_bytes,
-                max_output_tokens=request.max_tokens,
-                images=int(request.image is not None),
-            ),
-            now=now,
-            version_budget=settings.video_version_budget_usd,
-            daily_budget=settings.video_daily_budget_usd,
-            offset_minutes=settings.agent_budget_utc_offset_minutes,
-        )
 
     async def _begin(self, session: AsyncSession, version: VideoVersion, now: datetime) -> None:
         version.provider = self._ctx.director.name

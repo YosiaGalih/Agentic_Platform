@@ -47,6 +47,8 @@ class NotificationKind(StrEnum):
     # The workers tell whoever asked for a video how it ended (docs/phase-7/DESIGN.md s5).
     VIDEO_READY = "VIDEO_READY"
     VIDEO_FAILED = "VIDEO_FAILED"
+    # Who may approve is asked, who asked is answered (docs/phase-7/DESIGN.md s5.8).
+    PUBLICATION_UPDATE = "PUBLICATION_UPDATE"
 
 
 def run_link(run_id: uuid.UUID) -> str:

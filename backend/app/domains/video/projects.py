@@ -28,15 +28,11 @@ from app.core.errors import (
     Conflict,
     FieldError,
     NotFound,
-    RateLimited,
-    ServiceUnavailable,
     ValidationFailed,
 )
-from app.core.logging import get_logger
 from app.core.pagination import decode_cursor, encode_cursor
-from app.core.ratelimit import RateLimiter, RateLimiterUnavailable
+from app.core.ratelimit import RateLimiter
 from app.domains.agents.engine import current_engine
-from app.domains.agents.guards import all_paused
 from app.domains.assets.media_urls import MediaUrlService
 from app.domains.assets.uploads import IDEMPOTENCY_KEY
 from app.domains.assets.views import SignedUrl
@@ -52,6 +48,7 @@ from app.domains.video.budget import day_cost
 from app.domains.video.director.base import Call
 from app.domains.video.director.factory import engine_for
 from app.domains.video.estimate import Basis, CostEstimate
+from app.domains.video.guards import require_ai_on, require_same_engine, take_turn
 from app.domains.video.status import RUNNING, ProjectStatus, StepStatus, VersionStatus
 from app.domains.video.units import changeable_project, changeable_version, visible_project
 from app.domains.video.versions import move, new_step, require_free, touch, video_event
@@ -59,14 +56,11 @@ from app.domains.video.views import VideoDetail, VideoPage, may_be_revised, vide
 from app.infrastructure.models import VideoProject, VideoScene, VideoStep, VideoVersion
 from app.media_sandbox.scene.model import MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS
 
-log = get_logger(__name__)
-
 MAX_PAGE_SIZE: Final = 100
 FORMATS: Final[Mapping[str, tuple[str, ...]]] = {
     "SOCIAL": ("vertical", "square", "landscape"),
     "STOCK": ("landscape", "vertical"),  # marketplaces do not sell square clips
 }
-_AN_HOUR: Final = 3600
 
 
 def _fingerprint(**fields: Any) -> str:
@@ -214,7 +208,7 @@ class VideoService:
         )
         if new.scene is not None and not 1 <= new.scene <= (scenes or 0):
             raise _refused("scene", "NOT_A_SCENE")
-        await self._same_engine(session, base)
+        await require_same_engine(session, base, self._clock.now())
         await self._may_start(session, principal)
         latest = await session.scalar(
             select(func.max(VideoVersion.number)).where(VideoVersion.project_id == project.id)
@@ -309,33 +303,17 @@ class VideoService:
         return VideoStarted(row.project_id, row.id, replayed=True)
 
     async def _may_start(self, session: AsyncSession, principal: Principal) -> None:
-        await self._not_paused(session)
+        await require_ai_on(session)
         await self._take_turn(principal)
 
     async def _take_turn(self, principal: Principal) -> None:
         """One of the versions a person may have made an hour."""
-        try:
-            decision = await self._limiter.hit(
-                "video_versions",
-                str(principal.user_id),
-                limit=self._settings.video_versions_per_user_per_hour,
-                window_seconds=_AN_HOUR,
-            )
-        except RateLimiterUnavailable as exc:  # spend control fails closed
-            log.error("video_rate_limiter_unavailable", error=str(exc))
-            raise ServiceUnavailable() from exc
-        if not decision.allowed:
-            raise RateLimited(headers={"Retry-After": str(decision.retry_after_seconds)})
-
-    async def _not_paused(self, session: AsyncSession) -> None:
-        if await all_paused(session):
-            raise Conflict("The AI is paused by the Owner or an Administrator.", code="AGENTS_PAUSED")
-
-    async def _same_engine(self, session: AsyncSession, version: VideoVersion) -> None:
-        """Drawings of the simulator and of a model never share a video. The worker checks it again."""
-        engine = await current_engine(session, self._clock.now())
-        if engine is not None and version.provider not in (None, engine.provider):
-            raise Conflict("The AI engine was changed since this video was made.", code="ENGINE_CHANGED")
+        await take_turn(
+            self._limiter,
+            principal,
+            "video_versions",
+            limit=self._settings.video_versions_per_user_per_hour,
+        )
 
     # ------------------------------------------------------------------ stopping and trying again
     async def cancel(self, uow: UnitOfWork, principal: Principal, version_id: uuid.UUID) -> uuid.UUID:
@@ -370,8 +348,8 @@ class VideoService:
             raise Conflict("Only a version that stopped can go on.", code="VERSION_NOT_FAILED")
         await require_free(session, project)
         if version.resume_status != VersionStatus.DRAWING:  # else nothing is left to ask the AI
-            await self._same_engine(session, version)
-            await self._not_paused(session)
+            await require_same_engine(session, version, self._clock.now())
+            await require_ai_on(session)
         stage, failure = version.resume_status, version.failure_code
         await session.execute(
             update(VideoStep)

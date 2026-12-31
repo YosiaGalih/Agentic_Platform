@@ -196,3 +196,20 @@ class VideoEstimateOut(BaseModel):
     version_limit_usd: Usd
     daily_limit_usd: Usd
     spent_today_usd: Usd = Field(description="With what running calls can still cost.")
+
+
+# ---------------------------------------------------------------------- captions
+class VideoCaptionRequest(RequestModel):
+    platform: Literal["facebook", "tiktok"]
+
+
+class VideoCaptionOut(BaseModel):
+    id: uuid.UUID
+    version_id: uuid.UUID
+    platform: Literal["facebook", "tiktok"]
+    status: Literal["PENDING", "RUNNING", "DONE", "FAILED"]
+    caption: str | None
+    hashtags: list[str]
+    error_code: str | None
+    error: str | None = Field(description="Why there is no draft, for people.")
+    created_at: datetime

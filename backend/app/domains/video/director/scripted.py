@@ -230,12 +230,17 @@ def _revise(task: Task, _: Task) -> dict[str, Any]:
     return {"actions": [_action(task["request"], len(task["scenes"]), task.get("about_scene"))]}
 
 
+def _caption(task: Task, _: Task) -> dict[str, Any]:
+    return {"caption": f"{task['title']}. Teks contoh dari simulasi.", "hashtags": ["simulasi"]}
+
+
 _ANSWERS: Final[Mapping[Call, Callable[[Task, Task], dict[str, Any]]]] = {
     Call.PLAN: _plan,
     Call.SYMBOLS: _symbols,
     Call.SCENE: _scene,
     Call.REVIEW: _review,
     Call.REVISE: _revise,
+    Call.CAPTION: _caption,
 }
 
 

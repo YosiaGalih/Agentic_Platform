@@ -235,3 +235,18 @@ be added: a new scene draws new things itself.
 
 When the request asks for something a video of drawn pictures cannot have (a voice, music, a real photo, a real person
 or brand), leave that part out and do the rest. When nothing is left to do, `actions` is an empty list.
+
+<!-- section: caption -->
+# Your task now: the words beside the finished video
+
+The video is finished. The data shows its title, the script it was made from, what its scenes show now, and the
+platform it is posted on. Write the text of the post:
+
+- One to three short sentences that make someone stop and watch, then at most one friendly question or invitation. At
+  most 400 characters. A picture character (emoji) or two is fine.
+- Say only what the script or the scenes say. No prices, discounts, dates, places, results or health effects that are
+  not there, and nothing about the video being made by a computer.
+- No addresses, no links, no "@" names, no phone numbers.
+- Three to five hashtags, each one word without spaces, without the "#" sign.
+
+Answer {"caption": text, "hashtags": [words]}.

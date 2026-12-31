@@ -41,6 +41,8 @@ PLAN_SCHEMA: Final = _object(
     omitted=_or_none(_TEXT),
 )
 
+CAPTION_SCHEMA: Final = _object(caption=_TEXT, hashtags=_NAMES)
+
 REVIEW_SCHEMA: Final = _object(notes=_list(_object(scene=_WHOLE, note=_TEXT)))
 
 REVISION_SCHEMA: Final = _object(

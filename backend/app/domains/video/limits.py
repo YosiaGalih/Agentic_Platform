@@ -31,4 +31,5 @@ MAX_OUTPUT_TOKENS: Final[Mapping[str, int]] = {
     "SCENE": 24_000,
     "REVIEW": 16_000,
     "REVISE": 16_000,
+    "CAPTION": 8_000,
 }

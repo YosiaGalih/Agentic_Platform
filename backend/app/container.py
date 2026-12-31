@@ -76,6 +76,7 @@ from app.domains.kopi.reports import ReportService as KopiReportService
 from app.domains.kopi.settings import KopiSettingsService
 from app.domains.kopi.waste import WasteService
 from app.domains.office.overview import OfficeOverviewService
+from app.domains.publishing.publications import PublicationService
 from app.domains.stock.ideas import IdeaService
 from app.domains.stock.items import StockItemService
 from app.domains.stock.metadata import MetadataService
@@ -85,6 +86,7 @@ from app.domains.stock.reports import ReportService
 from app.domains.stock.royalties.service import RoyaltyService
 from app.domains.stock.submissions import SubmissionService
 from app.domains.tasks.service import TaskService
+from app.domains.video.captions import CaptionService
 from app.domains.video.finals import FinalService
 from app.domains.video.projects import VideoService
 from app.infrastructure.db import Database
@@ -131,12 +133,14 @@ class Services:
     delivery_redeem: RedeemService
     stock_ideas: IdeaService
     video_finals: FinalService
+    video_captions: CaptionService
     videos: VideoService
     stock_items: StockItemService
     stock_metadata: MetadataService
     stock_platforms: PlatformService
     stock_submissions: SubmissionService
     stock_packages: PackageService
+    publications: PublicationService
     stock_royalties: RoyaltyService
     stock_reports: ReportService
     clients: ClientService
@@ -312,6 +316,9 @@ class Services:
             ),
             stock_ideas=IdeaService(authorizer=authorizer, clock=clock),
             video_finals=FinalService(authorizer=authorizer, clock=clock),
+            video_captions=CaptionService(
+                authorizer=authorizer, clock=clock, settings=settings, limiter=limiter
+            ),
             videos=VideoService(
                 authorizer=authorizer,
                 clock=clock,
@@ -326,6 +333,12 @@ class Services:
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
             stock_packages=PackageService(authorizer=authorizer, clock=clock, media_urls=media_urls),
+            publications=PublicationService(
+                authorizer=authorizer,
+                clock=clock,
+                media_urls=media_urls,
+                has_fresh_mfa=sessions.has_fresh_mfa,
+            ),
             stock_royalties=RoyaltyService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),

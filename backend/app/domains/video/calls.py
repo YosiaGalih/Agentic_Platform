@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.domains.video.actions import Revision, SceneAction
 from app.domains.video.content import (
     NO_SYMBOLS,
+    Incomplete,
     VersionContent,
     content_of,
     fingerprint_of,
@@ -164,6 +165,8 @@ async def question(
                 ),
                 partial(answers.notes, numbers=numbers),
             )
+        case Call.CAPTION:  # has a queue of its own and is never a step
+            raise Incomplete
 
 
 # ---------------------------------------------------------------- keeping

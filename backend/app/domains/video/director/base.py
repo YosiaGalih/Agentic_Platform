@@ -18,6 +18,7 @@ class Call(StrEnum):
     SCENE = "SCENE"
     REVIEW = "REVIEW"
     REVISE = "REVISE"
+    CAPTION = "CAPTION"  # beside the steps of a version: see ``captions``
 
 
 def as_json(data: Mapping[str, Any]) -> str:

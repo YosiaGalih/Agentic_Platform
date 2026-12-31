@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Collection, Iterator, Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from functools import cache
 from pathlib import Path
 from typing import Any, Final
@@ -15,7 +15,7 @@ from app.domains.video.actions import symbol_colours
 from app.domains.video.content import VersionContent
 from app.domains.video.director.answers import ANSWER_CUT
 from app.domains.video.director.base import Call, DirectorRequest
-from app.domains.video.director.schemas import PLAN_SCHEMA, REVIEW_SCHEMA, REVISION_SCHEMA
+from app.domains.video.director.schemas import CAPTION_SCHEMA, PLAN_SCHEMA, REVIEW_SCHEMA, REVISION_SCHEMA
 from app.domains.video.drawings import Batch
 from app.domains.video.plan import VideoPlan
 from app.media_sandbox.scene.model import SIZES, Format, Purpose
@@ -30,11 +30,13 @@ _SECTIONS: Final[Mapping[Call, tuple[str, ...]]] = {
     Call.SCENE: ("common", "format", "scene"),
     Call.REVIEW: ("common", "review"),
     Call.REVISE: ("common", "revise"),
+    Call.CAPTION: ("common", "caption"),
 }
 _SCHEMAS: Final[Mapping[Call, Mapping[str, Any]]] = {
     Call.PLAN: PLAN_SCHEMA,
     Call.REVIEW: REVIEW_SCHEMA,
     Call.REVISE: REVISION_SCHEMA,
+    Call.CAPTION: CAPTION_SCHEMA,
 }
 
 
@@ -218,3 +220,14 @@ def revise(
     if number is not None:
         task["about_scene"] = number
     return _request(ask, Call.REVISE, task, correction=correction)
+
+
+def caption(ask: Ask, brief: Brief, plan: VideoPlan, *, platform: str) -> DirectorRequest:
+    """The words beside a finished video. A small task: it never thinks long."""
+    task = {
+        "platform": platform,
+        "title": plan.title,
+        "script": brief.script,
+        "scenes": [scene.description for scene in plan.scenes],
+    }
+    return _request(replace(ask, effort="low"), Call.CAPTION, task, correction=None)

@@ -36,6 +36,7 @@ from app.domains.agents.runtime import TransientJobError, WorkerContext
 from app.domains.agents.states import FailureCode
 from app.domains.agents.sweeper import Sweeper
 from app.domains.audit.service import AuditWriter
+from app.domains.video.captions import CaptionWriter
 from app.domains.video.director.factory import build_director
 from app.domains.video.lane import VideoLane
 from app.domains.video.steps import VideoSteps
@@ -65,7 +66,9 @@ class Worker:
         self.executor = Executor(ctx)
         self.sweeper = Sweeper(ctx)
         self.evals = EvalRunner(ctx)
-        self.videos = VideoLane(VideoSteps(ctx), poll_seconds=ctx.settings.worker_poll_interval_seconds)
+        self.videos = VideoLane(
+            VideoSteps(ctx), CaptionWriter(ctx), poll_seconds=ctx.settings.worker_poll_interval_seconds
+        )
         self.breaker = CircuitBreaker()
         self._monotonic = time.monotonic
         self._started_at = ctx.clock.now()

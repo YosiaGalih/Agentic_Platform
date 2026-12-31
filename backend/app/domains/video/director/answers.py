@@ -3,12 +3,15 @@ the limits and the names of its video, and kept only in its canonical form."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Any, Final
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.domains.publishing import text as post
+from app.domains.stock.text import TextRejected
 from app.domains.video import limits
 from app.domains.video.actions import Revision, action_problems, apply, parse_actions
 from app.domains.video.content import VersionContent, read_scene, read_symbols
@@ -20,6 +23,8 @@ from app.media_sandbox.scene.rules import Problem, problems_of, scene_problems, 
 
 ANSWER_CUT: Final = "ANSWER_CUT"
 _MANY: Final = 200
+# A script can ask for them; a draft never sends people anywhere.
+_LEADS_AWAY: Final = re.compile(r"://|\bwww\.|@\w", re.IGNORECASE)
 _CUT: Final = frozenset({"max_tokens", "model_context_window_exceeded"})
 
 
@@ -67,6 +72,17 @@ class _Plan(_Wire):
     symbols: Annotated[tuple[_Symbol, ...], Field(max_length=_MANY)]
     scenes: Annotated[tuple[_Scene, ...], Field(max_length=_MANY)]
     omitted: str | None
+
+
+class _Caption(_Wire):
+    caption: str
+    hashtags: Annotated[tuple[str, ...], Field(max_length=_MANY)]
+
+
+@dataclass(frozen=True, slots=True)
+class CaptionDraft:
+    caption: str
+    hashtags: tuple[str, ...]
 
 
 class _Note(_Wire):
@@ -183,3 +199,17 @@ def revision(reply: DirectorReply, base: VersionContent, *, purpose: Purpose) ->
         raise _invalid(error) from None
     _require(action_problems(base, actions, purpose=purpose))
     return apply(base, actions)
+
+
+def caption(reply: DirectorReply) -> CaptionDraft:
+    """By the rules for what a person writes, and without links and names."""
+    wire = _read(_Caption, reply)
+    try:
+        words = post.clean_caption(wire.caption)
+        hashtags = tuple(post.clean_hashtags(wire.hashtags[: post.HASHTAGS_MAX]))
+        post.check_length(words, hashtags)
+    except TextRejected as refused:
+        raise AnswerInvalid([Problem(refused.code, "caption", "the text cannot be published")]) from None
+    if _LEADS_AWAY.search(words):
+        raise AnswerInvalid([Problem("LEADS_AWAY", "caption", "no links and no names of accounts")])
+    return CaptionDraft(words, hashtags)

@@ -2450,6 +2450,74 @@ class VideoStep(Base):
     finished_at: Mapped[datetime | None] = _ts()
 
 
+class VideoCaption(Base):
+    """A draft of a caption that the agent worker asks of the model; a person writes what is published."""
+
+    __tablename__ = "video_captions"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    version_id: Mapped[uuid.UUID] = _uuid()
+    platform_key: Mapped[str] = mapped_column(String(20))
+    requested_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    status: Mapped[str] = mapped_column(String(10))
+    caption: Mapped[str | None] = mapped_column(String(2200))
+    hashtags: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
+    error_code: Mapped[str | None] = mapped_column(String(60))
+    attempts: Mapped[int] = mapped_column(SmallInteger)
+    run_after: Mapped[datetime] = _ts()
+    locked_by: Mapped[str | None] = mapped_column(String(100))
+    locked_until: Mapped[datetime | None] = _ts()
+    lease_token: Mapped[uuid.UUID | None] = _uuid()
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    finished_at: Mapped[datetime | None] = _ts()
+
+
+class Publication(Base):
+    """One file with one text on one account. What was asked never changes; ``payload_hash`` covers it."""
+
+    __tablename__ = "publications"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    asset_id: Mapped[uuid.UUID] = _uuid()
+    asset_version_id: Mapped[uuid.UUID] = _uuid()
+    file_sha256: Mapped[str] = mapped_column(CHAR(64))
+    platform_key: Mapped[str] = mapped_column(String(20))
+    account_name: Mapped[str] = mapped_column(String(100))
+    caption: Mapped[str] = mapped_column(String(2200))
+    hashtags: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    visibility: Mapped[str] = mapped_column(String(10))
+    ai_label: Mapped[bool] = mapped_column(Boolean)
+    payload_hash: Mapped[str] = mapped_column(CHAR(64))
+    status: Mapped[str] = mapped_column(String(10))
+    requested_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    approved_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    approved_at: Mapped[datetime | None] = _ts()
+    step_up_at: Mapped[datetime | None] = _ts()
+    published_at: Mapped[datetime | None] = _ts()
+    post_url: Mapped[str | None] = mapped_column(String(500))
+    idempotency_key: Mapped[str] = mapped_column(String(100))
+    request_fingerprint: Mapped[str] = mapped_column(CHAR(64))
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class PublicationTransition(Base):
+    __tablename__ = "publication_transitions"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    publication_id: Mapped[uuid.UUID] = _uuid()
+    from_status: Mapped[str | None] = mapped_column(String(10))
+    to_status: Mapped[str] = mapped_column(String(10))
+    actor_id: Mapped[uuid.UUID] = _uuid("app.users.id")
+    note: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = _ts()
+
+
 class VideoStills(Base):
     """The sheet of pictures the review looks at (JPEG, at most 1 MiB; retention removes it) and what the
     program found in them, which stays."""

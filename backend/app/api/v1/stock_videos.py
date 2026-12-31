@@ -14,6 +14,8 @@ from app.api.v1.assets import signed_url_out
 from app.api.v1.schemas import SignedUrlOut, UserRef
 from app.api.v1.stock_video_schemas import (
     ProjectStatusName,
+    VideoCaptionOut,
+    VideoCaptionRequest,
     VideoCreate,
     VideoEstimateOut,
     VideoEstimateRequest,
@@ -28,6 +30,7 @@ from app.api.v1.stock_video_schemas import (
     VideoSceneOut,
     VideoVersionOut,
 )
+from app.domains.publishing.platforms import SocialPlatform
 from app.domains.video.finals import NewFinal
 from app.domains.video.projects import NewRevision, NewVideo
 from app.domains.video.views import FinalView, VersionView, VideoDetail, VideoItem
@@ -320,3 +323,30 @@ async def version_media_url(
     signed = await services.videos.watch_url(uow, principal, version_id)
     await uow.commit()
     return signed_url_out(signed)
+
+
+# ---------------------------------------------------------------------- the words beside a video
+@router.get("/video-versions/{version_id}/caption", response_model=VideoCaptionOut | None)
+async def latest_caption(
+    version_id: uuid.UUID, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+) -> VideoCaptionOut | None:
+    """The newest draft of a caption for this version; null when nobody asked for one."""
+    found = await services.video_captions.latest(uow, principal, version_id)
+    await uow.commit()
+    return None if found is None else VideoCaptionOut.model_validate(found, from_attributes=True)
+
+
+@router.post("/video-versions/{version_id}/caption", response_model=VideoCaptionOut)
+async def request_caption(
+    version_id: uuid.UUID,
+    body: VideoCaptionRequest,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+) -> VideoCaptionOut:
+    """Let the AI draft the words for a post; it costs a little, inside the limit of the version. A person
+    decides what is published. While one is written, asking again gives that one. 409: ``VERSION_NOT_READY``,
+    ``CAPTION_IN_PROGRESS`` (for another platform), ``AGENTS_PAUSED``, ``ENGINE_CHANGED``; 429."""
+    found = await services.video_captions.request(uow, principal, version_id, SocialPlatform(body.platform))
+    await uow.commit()
+    return VideoCaptionOut.model_validate(found, from_attributes=True)

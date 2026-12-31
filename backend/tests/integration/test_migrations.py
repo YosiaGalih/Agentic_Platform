@@ -544,3 +544,28 @@ async def test_0010_adds_finals_and_rolls_back(scratch_database: TestDatabase) -
     assert await _app_objects(admin) == before_objects
     assert await _schema_of(admin) == before
     assert [await _function_source(admin, name) for name in guards] == before_guards
+
+
+async def test_0011_adds_publications_and_rolls_back(scratch_database: TestDatabase) -> None:
+    """Publications are three new tables and one more kind of notification; everything else stays."""
+    url, admin = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0010_video_finals")
+    before = await _schema_of(admin)
+    before_objects = await _app_objects(admin)
+    untouched = set(before["tables"]) - {"notifications"}
+    before_untouched = await _schema_of(admin, untouched)
+
+    await asyncio.to_thread(run_migrations, url, "0011_publications")
+    assert await _schema_of(admin, untouched) == before_untouched
+    assert await _app_objects(admin) - before_objects == {
+        "publications",
+        "publication_transitions",
+        "video_captions",
+        "guard_publication",
+        "guard_publication_transition",
+        "guard_video_caption",
+    }
+
+    await asyncio.to_thread(run_migrations, url, "0010_video_finals", downgrade=True)
+    assert await _app_objects(admin) == before_objects
+    assert await _schema_of(admin) == before

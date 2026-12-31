@@ -1,0 +1,176 @@
+"""What a publication looks like to the people who ask, approve and upload."""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.errors import NotFound
+from app.domains.assets.views import user_names
+from app.domains.publishing.gate import PublishBlock, publish_blocks, publish_facts
+from app.domains.publishing.status import PublicationStatus
+from app.infrastructure.models import Asset, AssetVersion, Publication, PublicationTransition, VideoFinal
+
+
+@dataclass(frozen=True)
+class Person:
+    id: uuid.UUID
+    display_name: str
+
+
+@dataclass(frozen=True)
+class PublicationView:
+    publication: Publication
+    asset_title: str
+    requested_by: Person
+    approved_by: Person | None
+    blocks: list[PublishBlock]  # why it may not be published now; empty once it ended
+
+    @property
+    def needs_takedown(self) -> bool:
+        return self.publication.status == PublicationStatus.PUBLISHED and bool(self.blocks)
+
+
+@dataclass(frozen=True)
+class TransitionView:
+    from_status: str | None
+    to_status: str
+    by: Person
+    note: str | None
+    at: datetime
+
+
+@dataclass(frozen=True)
+class PublicationDetail:
+    view: PublicationView
+    published_before: bool  # this file already went to this account
+    transitions: list[TransitionView]
+    replayed: bool = False
+
+
+@dataclass(frozen=True)
+class PublicationPage:
+    items: list[PublicationView]
+    next_cursor: str | None
+
+
+@dataclass(frozen=True)
+class PublishedView:
+    platform: str
+    account_name: str
+    published_at: datetime
+    post_url: str
+
+
+@dataclass(frozen=True)
+class PublishCheck:
+    """What a person needs to know before they write the text."""
+
+    asset_version_id: uuid.UUID | None
+    ai_label: bool
+    blocks: list[PublishBlock]
+    caption_version_id: uuid.UUID | None  # the version of an automatic video, whose script can be a caption
+    published: list[PublishedView]
+
+
+_ENDED = frozenset({PublicationStatus.DECLINED, PublicationStatus.WITHDRAWN, PublicationStatus.REMOVED})
+
+
+async def file_of(session: AsyncSession, publication: Publication) -> tuple[Asset, AssetVersion]:
+    asset = await session.get(Asset, publication.asset_id, populate_existing=True)
+    version = await session.get(AssetVersion, publication.asset_version_id)
+    if asset is None or version is None:  # pragma: no cover - the foreign keys keep both
+        raise NotFound()
+    return asset, version
+
+
+async def publication_views(
+    session: AsyncSession, publications: Sequence[Publication]
+) -> list[PublicationView]:
+    people = {p.requested_by for p in publications} | {p.approved_by for p in publications if p.approved_by}
+    names = await user_names(session, people)
+    views = []
+    for publication in publications:
+        asset, version = await file_of(session, publication)
+        ended = publication.status in _ENDED
+        approver = publication.approved_by
+        views.append(
+            PublicationView(
+                publication=publication,
+                asset_title=asset.title,
+                requested_by=Person(publication.requested_by, names.get(publication.requested_by, "")),
+                approved_by=None if approver is None else Person(approver, names.get(approver, "")),
+                blocks=[] if ended else publish_blocks(await publish_facts(session, asset, version)),
+            )
+        )
+    return views
+
+
+async def publication_detail(
+    session: AsyncSession, publication: Publication, *, replayed: bool = False
+) -> PublicationDetail:
+    steps = list(
+        (
+            await session.execute(
+                select(PublicationTransition)
+                .where(PublicationTransition.publication_id == publication.id)
+                .order_by(PublicationTransition.created_at, PublicationTransition.id)
+            )
+        ).scalars()
+    )
+    names = await user_names(session, {step.actor_id for step in steps})
+    # Steps of one moment keep the order of the state machine.
+    order = {status.value: position for position, status in enumerate(PublicationStatus)}
+    steps.sort(key=lambda step: (step.created_at, step.from_status is not None, order[step.to_status]))
+    before = await session.scalar(
+        select(Publication.id)
+        .where(
+            Publication.asset_version_id == publication.asset_version_id,
+            Publication.platform_key == publication.platform_key,
+            func.lower(Publication.account_name) == publication.account_name.lower(),
+            Publication.published_at.is_not(None),
+            Publication.id != publication.id,
+        )
+        .limit(1)
+    )
+    return PublicationDetail(
+        view=(await publication_views(session, [publication]))[0],
+        published_before=before is not None,
+        transitions=[
+            TransitionView(
+                from_status=step.from_status,
+                to_status=step.to_status,
+                by=Person(step.actor_id, names.get(step.actor_id, "")),
+                note=step.note,
+                at=step.created_at,
+            )
+            for step in steps
+        ],
+        replayed=replayed,
+    )
+
+
+async def published_of(session: AsyncSession, asset_id: uuid.UUID) -> list[PublishedView]:
+    """Where this asset is now, the newest first."""
+    rows = await session.execute(
+        select(Publication)
+        .where(Publication.asset_id == asset_id, Publication.status == PublicationStatus.PUBLISHED.value)
+        .order_by(Publication.published_at.desc())
+        .limit(20)
+    )
+    return [
+        PublishedView(row.platform_key, row.account_name, row.published_at, row.post_url)
+        for row in rows.scalars()
+        if row.published_at is not None and row.post_url is not None
+    ]
+
+
+async def version_behind(session: AsyncSession, version: AssetVersion) -> uuid.UUID | None:
+    if version.video_final_id is None:
+        return None
+    return await session.scalar(select(VideoFinal.version_id).where(VideoFinal.id == version.video_final_id))

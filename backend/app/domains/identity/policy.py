@@ -62,6 +62,8 @@ class Permission(StrEnum):
     STOCK_ROYALTIES_APPROVE = "stock.royalties.approve"
     # Phase 7: videos made by the model (docs/phase-7/DESIGN.md section 9). It spends money.
     STOCK_VIDEOS_GENERATE = "stock.videos.generate"
+    # Phase 7: what leaves for Facebook or TikTok; ``social_posts.publish`` stays the simulation of Phase 1.
+    SOCIAL_PUBLICATIONS_APPROVE = "social.publications.approve"
     # Phase 4: client video services (docs/phase-4/DESIGN.md section 9).
     CLIENTS_SUMMARY_READ = "clients.summary.read"
     CLIENTS_READ = "clients.read"
@@ -282,6 +284,11 @@ PERMISSIONS: Mapping[Permission, PermissionDefinition] = MappingProxyType(
                 Permission.STOCK_VIDEOS_GENERATE,
                 PermissionScope.BUSINESS_UNIT,
                 "Create, revise and finalize AI-generated videos (spends the video budget).",
+            ),
+            PermissionDefinition(
+                Permission.SOCIAL_PUBLICATIONS_APPROVE,
+                PermissionScope.BUSINESS_UNIT,
+                "Approve what is published on a social media account of a business unit.",
             ),
             *(
                 PermissionDefinition(code, PermissionScope.BUSINESS_UNIT, description)

@@ -1,0 +1,249 @@
+"""Pure rules of publications (docs/phase-7/DESIGN.md section 5.8): text, addresses, moves, what an approval
+covers, and what may be published. Characters nobody sees are built from their numbers."""
+
+from __future__ import annotations
+
+import itertools
+import uuid
+from dataclasses import replace
+
+import pytest
+from app.core.errors import Conflict
+from app.domains.publishing import text
+from app.domains.publishing.gate import InputFacts, PublishBlock, PublishFacts, publish_blocks
+from app.domains.publishing.platforms import PLATFORMS, SocialPlatform, clean_post_url
+from app.domains.publishing.status import (
+    PUBLICATION_MOVES,
+    Payload,
+    PublicationStatus,
+    Visibility,
+    require_move,
+)
+from app.domains.stock.text import TextRejected
+
+ZWJ, VS16, ZWSP, RLO, KEYCAP = (chr(n) for n in (0x200D, 0xFE0F, 0x200B, 0x202E, 0x20E3))
+COUPLE = "\U0001f469" + ZWJ + "\U0001f33e"  # a woman farmer: two pictures and a joiner
+
+
+# ---------------------------------------------------------------------- text
+@pytest.mark.parametrize(
+    "caption",
+    [
+        "Es kopi susu pagi ini \u2615",
+        "Baris satu\n\nBaris dua",
+        "Petani kopi " + COUPLE,
+        "Cinta kopi \u2764" + VS16,
+        "Nomor 1" + VS16 + KEYCAP + " di hati",
+        "\U0001f44d\U0001f3fd mantap",
+    ],
+)
+def test_a_caption_with_emoji_is_kept_as_written(caption: str) -> None:
+    assert text.clean_caption(caption) == caption
+
+
+@pytest.mark.parametrize(
+    "caption",
+    [
+        "Es" + ZWSP + "kopi",
+        "Es " + RLO + "ipok",
+        "Es" + ZWJ + "kopi",
+        "Es kopi" + VS16,
+        "\u2615" + ZWJ,
+        ZWJ + "\u2615",
+        "Es\x07kopi",
+        "tag" + chr(0xE0062),
+    ],
+)
+def test_a_caption_with_a_character_nobody_sees_is_refused(caption: str) -> None:
+    with pytest.raises(TextRejected) as refused:
+        text.clean_caption(caption)
+    assert refused.value.code == "INVISIBLE_CHARACTER"
+
+
+def test_a_caption_is_not_blank() -> None:
+    with pytest.raises(TextRejected) as refused:
+        text.clean_caption(" \n ")
+    assert refused.value.code == "EMPTY"
+
+
+def test_hashtags_lose_their_sign_and_their_doubles() -> None:
+    assert text.clean_hashtags(["#kopi", "Kopi", "es_kopi", "100persenkopi"]) == [
+        "kopi",
+        "es_kopi",
+        "100persenkopi",
+    ]
+    assert text.clean_hashtags([]) == []
+
+
+@pytest.mark.parametrize("tag", ["", "#", "dua kata", "kopi!", "ko#pi", "2026", "a" * 51, "kopi" + ZWSP])
+def test_a_hashtag_is_one_word(tag: str) -> None:
+    with pytest.raises(TextRejected) as refused:
+        text.clean_hashtags([tag])
+    assert refused.value.code == "HASHTAG_INVALID"
+
+
+def test_there_are_at_most_ten_hashtags() -> None:
+    assert len(text.clean_hashtags([f"kopi{n}" for n in range(10)])) == 10
+    with pytest.raises(TextRejected) as refused:
+        text.clean_hashtags([f"kopi{n}" for n in range(11)])
+    assert refused.value.code == "TOO_MANY"
+
+
+def test_the_whole_text_has_room_for_2200_characters() -> None:
+    """Counted as the platforms do, where an emoji is two."""
+    assert text.post_text("Es kopi", ["kopi", "pagi"]) == "Es kopi\n\n#kopi #pagi"
+    assert text.post_text("Es kopi", []) == "Es kopi"
+    text.check_length("a" * 2200, [])
+    text.check_length("\U0001f44d" * 1100, [])
+    for caption, tags in (("a" * 2201, []), ("\U0001f44d" * 1101, []), ("a" * 2195, ["kopi"])):
+        with pytest.raises(TextRejected) as refused:
+            text.check_length(caption, tags)
+        assert refused.value.code == "TOO_LONG"
+
+
+# ---------------------------------------------------------------------- addresses
+@pytest.mark.parametrize(
+    ("platform", "address"),
+    [
+        (SocialPlatform.TIKTOK, "https://www.tiktok.com/@kopibukatutup/video/7412345678901234567"),
+        (SocialPlatform.TIKTOK, "https://vt.tiktok.com/ZSabc123/"),
+        (SocialPlatform.FACEBOOK, "https://www.facebook.com/reel/1234567890"),
+        (SocialPlatform.FACEBOOK, "https://fb.watch/abc123/"),
+        (SocialPlatform.FACEBOOK, "https://www.facebook.com/watch/?v=123"),
+    ],
+)
+def test_an_address_of_the_platform_is_accepted(platform: SocialPlatform, address: str) -> None:
+    assert clean_post_url(platform, f"  {address} ") == address
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "http://www.tiktok.com/@kopi/video/1",
+        "https://www.facebook.com/reel/1",  # another platform
+        "https://www.tiktok.com.jahat.example/@kopi/video/1",
+        "https://jahat.example/https://www.tiktok.com/",
+        "https://orang:sandi@www.tiktok.com/@kopi/video/1",
+        "https://www.tiktok.com@jahat.example/",
+        "https://www.tiktok.com:8443/@kopi/video/1",
+        "https://www.tiktok.com/",  # a page, not a post
+        "https://www.tiktok.com",
+        "https://www.tiktok.com/@kopi/video/1 dan ini",
+        "https://www.tiktok.com/\\jahat.example",
+        "https://www.tiktok.com/" + "a" * 500,
+        "https://www.tiktok.com/" + ZWSP + "a",
+        "https://[::1/",
+        "javascript:alert(1)",
+        "",
+    ],
+)
+def test_any_other_address_is_refused(address: str) -> None:
+    with pytest.raises(TextRejected) as refused:
+        clean_post_url(SocialPlatform.TIKTOK, address)
+    assert refused.value.code == "POST_URL_INVALID"
+
+
+def test_every_platform_has_its_hosts() -> None:
+    assert set(PLATFORMS) == set(SocialPlatform)
+    hosts = [rules.hosts for rules in PLATFORMS.values()]
+    assert all(hosts)
+    assert not frozenset.intersection(*hosts)
+
+
+# ---------------------------------------------------------------------- moves and what an approval covers
+def test_a_publication_moves_only_forward() -> None:
+    status = PublicationStatus
+    allowed = {
+        (status.WAITING, status.APPROVED),
+        (status.WAITING, status.DECLINED),
+        (status.WAITING, status.WITHDRAWN),
+        (status.APPROVED, status.WITHDRAWN),
+        (status.APPROVED, status.PUBLISHED),
+        (status.PUBLISHED, status.REMOVED),
+    }
+    assert {
+        (old, new) for old, new in itertools.product(status, status) if new in PUBLICATION_MOVES[old]
+    } == allowed
+    for old, new in itertools.product(status, status):
+        if (old, new) in allowed:
+            require_move(old, new)
+            continue
+        with pytest.raises(Conflict) as refused:
+            require_move(old, new)
+        assert refused.value.code == "INVALID_PUBLICATION_TRANSITION"
+
+
+PAYLOAD = Payload(
+    publication_id=uuid.UUID(int=1),
+    platform=SocialPlatform.TIKTOK,
+    account_name="@kopibukatutup",
+    caption="Es kopi susu",
+    hashtags=("kopi", "pagi"),
+    visibility=Visibility.PUBLIC,
+    ai_label=True,
+    asset_version_id=uuid.UUID(int=2),
+    file_sha256="a" * 64,
+)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"publication_id": uuid.UUID(int=9)},
+        {"platform": SocialPlatform.FACEBOOK},
+        {"account_name": "@lain"},
+        {"caption": "Es kopi susu!"},
+        {"hashtags": ("pagi", "kopi")},
+        {"hashtags": ("kopi pagi",)},
+        {"visibility": Visibility.PRIVATE},
+        {"ai_label": False},
+        {"asset_version_id": uuid.UUID(int=9)},
+        {"file_sha256": "b" * 64},
+    ],
+)
+def test_an_approval_covers_everything_that_was_asked(change: dict[str, object]) -> None:
+    assert len(PAYLOAD.digest()) == 64
+    assert replace(PAYLOAD).digest() == PAYLOAD.digest()
+    assert replace(PAYLOAD, **change).digest() != PAYLOAD.digest()  # type: ignore[arg-type]
+
+
+# ---------------------------------------------------------------------- what may be published
+GOOD = PublishFacts(
+    is_video=True,
+    has_file=True,
+    archived=False,
+    bound=False,
+    rights_confirmed=True,
+    needs_approval=False,
+    approved=False,
+    simulated=False,
+    inputs=(),
+)
+FINE = InputFacts(rights_confirmed=True, simulated=False)
+
+
+def test_a_clean_video_with_confirmed_rights_may_be_published() -> None:
+    assert publish_blocks(GOOD) == []
+    assert publish_blocks(replace(GOOD, inputs=(FINE, FINE))) == []
+    assert publish_blocks(replace(GOOD, needs_approval=True, approved=True, inputs=(FINE,))) == []
+
+
+@pytest.mark.parametrize(
+    ("change", "block"),
+    [
+        ({"is_video": False}, PublishBlock.NOT_A_VIDEO),
+        ({"has_file": False}, PublishBlock.FILE_NOT_READY),
+        ({"archived": True}, PublishBlock.ASSET_ARCHIVED),
+        ({"bound": True}, PublishBlock.BOUND_TO_PROJECT),
+        ({"rights_confirmed": False}, PublishBlock.RIGHTS_NOT_CONFIRMED),
+        ({"simulated": True}, PublishBlock.SIMULATED_ONLY),
+        ({"inputs": (FINE, None)}, PublishBlock.INPUT_RIGHTS_NOT_CONFIRMED),
+        ({"inputs": (replace(FINE, rights_confirmed=False),)}, PublishBlock.INPUT_RIGHTS_NOT_CONFIRMED),
+        ({"inputs": (replace(FINE, simulated=True),)}, PublishBlock.SIMULATED_ONLY),
+        ({"needs_approval": True, "inputs": (FINE,)}, PublishBlock.VERSION_NOT_APPROVED),
+        # A render that names no material cannot be judged.
+        ({"needs_approval": True, "approved": True}, PublishBlock.INPUT_RIGHTS_NOT_CONFIRMED),
+    ],
+)
+def test_one_thing_wrong_is_one_reason(change: dict[str, object], block: PublishBlock) -> None:
+    assert publish_blocks(replace(GOOD, **change)) == [block]  # type: ignore[arg-type]

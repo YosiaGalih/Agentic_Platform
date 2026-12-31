@@ -13,6 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import BaseAppSettings
 from app.domains.agents.budget import BudgetExceeded, Reservation, book, budget_day, lock
+from app.domains.agents.pricing import worst_case_cost_for
+from app.domains.video.director.base import DirectorRequest
+from app.infrastructure.models import VideoVersion
 
 MODEL_ALIAS = "video"
 _AFTER_THE_CALL = timedelta(seconds=60)  # to read an answer and store it
@@ -98,6 +101,36 @@ async def reserve_video(
         model_id=model_id,
         amount=amount,
         now=now,
+    )
+
+
+async def reserve_request(
+    session: AsyncSession,
+    settings: BaseAppSettings,
+    version: VideoVersion,
+    request: DirectorRequest,
+    *,
+    requested_by: uuid.UUID,
+    now: datetime,
+) -> Reservation:
+    """The most that a question about ``version`` can cost."""
+    return await reserve_video(
+        session,
+        version_id=version.id,
+        business_unit_id=version.business_unit_id,
+        requested_by=requested_by,
+        call=request.call.value,
+        model_id=request.model,
+        amount=worst_case_cost_for(
+            request.model,
+            input_bytes=request.input_bytes,
+            max_output_tokens=request.max_tokens,
+            images=int(request.image is not None),
+        ),
+        now=now,
+        version_budget=settings.video_version_budget_usd,
+        daily_budget=settings.video_daily_budget_usd,
+        offset_minutes=settings.agent_budget_utc_offset_minutes,
     )
 
 
