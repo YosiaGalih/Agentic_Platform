@@ -36,6 +36,9 @@ else:
         shown = world / arguments[arguments.index("show") + 1]
         print(shown.read_text() if shown.exists() else json.dumps(dict(ok=False, reason="NOT_FOUND")))
         sys.exit(0 if shown.exists() else 1)
+    if (world / "refusal").exists():
+        print(json.dumps(dict(ok=False, reason=(world / "refusal").read_text())))
+        sys.exit(1)
     print(json.dumps(dict(ok=True, project="new", version="v-new")))
 """
 
@@ -172,6 +175,22 @@ def test_one_video_at_a_time(world: World, run: Run) -> None:
     assert done.returncode == 1
     assert "masih ada video" in done.stderr
     assert world.started() == []
+
+
+@pytest.mark.parametrize(
+    ("reason", "told"),
+    [("USER_NOT_ACTIVE", "masuk sekali, lalu ulangi"), ("AGENTS_PAUSED", "AGENTS_PAUSED")],
+)
+def test_a_refusal_says_what_to_do_and_the_command_can_be_repeated(
+    world: World, run: Run, reason: str, told: str
+) -> None:
+    """A demo account is only invited until its person signs in: every new installation starts here."""
+    (world.folder / "refusal").write_text(reason)
+    refused = run("buat", "3")
+    assert refused.returncode == 1
+    assert told in refused.stderr
+    (world.folder / "refusal").unlink()
+    assert run("buat", "3").returncode == 0
 
 
 def test_two_revisions_and_no_more(world: World, run: Run) -> None:

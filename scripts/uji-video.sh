@@ -34,6 +34,16 @@ stop() {
     exit 1
 }
 
+refused() { # $1: the answer of the application
+    case "$1" in
+    *USER_NOT_ACTIVE*)
+        stop "akun ${PERSON} belum aktif di komputer ini. Buka http://localhost:3000, klik 'Masuk dengan SSO'," \
+            "pilih ${PERSON}, masuk sekali, lalu ulangi perintah ini"
+        ;;
+    *) stop "ditolak: $1" ;;
+    esac
+}
+
 video() { docker compose exec -T api python -m app.cli video "$@" --as "$PERSON"; }
 
 # One line per question, asked of the answers of `video show` on standard input.
@@ -158,7 +168,7 @@ buat)
     4) purpose=social format=vertical ;;
     esac
     answer="$(video create --purpose "$purpose" --format "$format" --script-file - <"${scripts_dir}/naskah-${number}.txt")" ||
-        stop "ditolak: ${answer}"
+        refused "$answer"
     printf '%s\n' "$answer" | ask field project >"${state}/${number}"
     follow "$number" "$(cat "${state}/${number}")"
     ;;
@@ -172,7 +182,7 @@ perbaiki)
     [ "$(printf '%s\n' "$shown" | ask revisions)" -lt "$MAX_REVISIONS" ] || stop "naskah ${number} sudah diperbaiki dua kali"
     version="$(printf '%s\n' "$shown" | ask ready)"
     [ -n "$version" ] || stop "naskah ${number} belum punya versi yang siap"
-    answer="$(video revise "$version" --text "$text")" || stop "ditolak: ${answer}"
+    answer="$(video revise "$version" --text "$text")" || refused "$answer"
     follow "$number" "$project"
     ;;
 lanjut)
@@ -183,7 +193,7 @@ lanjut)
     set -- $(printf '%s\n' "$shown" | ask newest)
     [ "$2" = FAILED ] || stop "versi terakhir naskah ${number} tidak gagal (${2})"
     may_start "$3"
-    answer="$(video retry "$1")" || stop "ditolak: ${answer}"
+    answer="$(video retry "$1")" || refused "$answer"
     follow "$number" "$project"
     ;;
 lihat)

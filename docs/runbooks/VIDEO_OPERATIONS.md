@@ -16,6 +16,7 @@
 
 Perintahnya dijalankan di kontainer `api`, atas nama orang yang disebut di `--as`. Terminal tidak punya verifikasi kedua, jadi
 **wewenang Owner dan Administrator tidak berlaku di sini**; pakai akun Stock Operator (lokal: `stock@kbt.test`).
+Akun yang baru diundang ditolak dengan `USER_NOT_ACTIVE` sampai orangnya masuk sekali lewat browser.
 
 Naskah ditulis di sebuah file teks, lalu:
 

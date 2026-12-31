@@ -27,7 +27,11 @@ perintah gagal, berhenti di situ dan salin pesan errornya ke percakapan.
    make up
    ```
 
-3. Buat satu video latihan. Tidak memakai uang; gambarnya pola tetap bertanda "SIMULASI".
+3. Aktifkan akun yang membuat videonya. Cukup sekali: buka <http://localhost:3000>, klik **Masuk dengan SSO**, pilih
+   `stock@kbt.test` (Stock Operator Demo), lalu **Masuk**. Bila browser masih masuk sebagai akun lain, keluar dulu. Setelah
+   halaman depannya terbuka, akun itu aktif dan boleh keluar lagi.
+
+4. Buat satu video latihan. Tidak memakai uang; gambarnya pola tetap bertanda "SIMULASI".
 
    ```bash
    UJI_SIMULASI=1 scripts/uji-video.sh buat 3
