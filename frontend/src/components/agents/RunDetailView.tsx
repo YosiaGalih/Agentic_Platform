@@ -28,7 +28,7 @@ import { fieldErrorText } from '@/lib/fieldErrors';
 import { formatDateTime } from '@/lib/format';
 import { usePolledResource } from '@/lib/hooks';
 import { isUuid, visibleText } from '@/lib/safeText';
-import type { AgentRun, AgentRunDetail, RunEvent, RunStep } from '@/lib/types';
+import type { AgentRun, AgentRunDetail, RunDocument, RunEvent, RunStep } from '@/lib/types';
 
 import { ApprovalCard } from '../approvals/ApprovalCard';
 import { DraftedPosts } from './DraftedPosts';
@@ -197,6 +197,15 @@ function EventRow({ event }: { event: RunEvent }) {
   );
 }
 
+/** Each document once, with the parts the model was shown. A text without headings has no part worth naming. */
+function documentsRead(shown: RunDocument[]): { read: RunDocument; parts: string }[] {
+  return [...new Map(shown.map((read) => [read.version_id, read])).values()].map((read) => {
+    const headings = [...new Set(shown.filter((part) => part.version_id === read.version_id).map((part) => part.heading))];
+    const named = headings.map((heading) => (heading ? `bagian “${visibleText(heading)}”` : 'pembukanya'));
+    return { read, parts: headings.some((heading) => heading !== '') ? ` · ${named.join(', ')}` : '' };
+  });
+}
+
 export function RunDetailView({ runId }: { runId: string }) {
   const valid = isUuid(runId);
   // Polls while the run can still change and stops once it is terminal (the data stays on screen).
@@ -293,18 +302,15 @@ export function RunDetailView({ runId }: { runId: string }) {
             bisa memberi AI izin apa pun.
           </p>
           <ul className="divide-y divide-white/5 text-sm" data-testid="run-documents">
-            {documents.map((read, index) => (
-              <li key={`${read.version_id}-${index}`} className="py-2">
+            {documentsRead(documents).map(({ read, parts }) => (
+              <li key={read.version_id} className="py-2">
                 <Link
                   href={`/knowledge/${read.document_id}?version=${read.version_id}`}
                   className="text-violet-300 underline-offset-2 hover:underline"
                 >
                   {visibleText(read.title)}
                 </Link>{' '}
-                <span className="text-slate-400">
-                  versi {read.version}
-                  {read.heading ? ` · bagian “${visibleText(read.heading)}”` : ''}
-                </span>
+                <span className="text-slate-400">{`versi ${read.version}${parts}`}</span>
               </li>
             ))}
           </ul>

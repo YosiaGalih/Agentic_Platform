@@ -10,7 +10,9 @@ import { signIn } from './support';
  * down a cost of the coffee shop with its receipt and a large bill for the whole company, the Owner approves the bill,
  * Finance pays it, the figures follow and open their records, and the Owner locks an old month that then takes nothing.
  * Milestone 2: the operator writes a document, the Owner sends it back once and then approves it, a colleague finds it
- * by its words while another unit does not, and the AI follows it and says so.
+ * by its words while another unit does not, and the AI follows it and says so. Milestone 3: one question from the top
+ * bar finds what a person may open in every module and nothing of another unit, and the page of outside services says
+ * what is simulated or done by hand.
  */
 
 test.describe.configure({ mode: 'serial' });
@@ -303,4 +305,57 @@ test('the AI follows the document in its draft and says which one it read', asyn
   await page.goto(run);
   await read.click();
   await expect(page.getByRole('region', { name: 'Yang berlaku sekarang' })).toContainText(CLOSING);
+});
+
+test('one question from the top bar finds a customer, an order and a document, each only for who may open it', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  await signIn(page, 'kasir@kbt.test', 'Kasir Demo');
+  const name = `Pelanggan Petang ${RUN}`;
+  const units = await apiRequest<{ business_units: { id: string; code: string }[] }>(page, 'GET', '/api/v1/me');
+  const shopId = units.body.business_units.find((unit) => unit.code === 'KOPI_RETAIL')!.id;
+  const made = await apiRequest<{ id: string }>(page, 'POST', '/api/v1/kopi/customers', { business_unit_id: shopId, name, phone: '6281234567890' });
+  expect(made.status, JSON.stringify(made.body)).toBe(201);
+  await page.goto('/');
+  const box = page.getByRole('search', { name: 'Cari di seluruh kantor' }).getByRole('searchbox');
+  await box.fill(String(RUN));
+  await box.press('Enter');
+  await page.waitForURL(/\/search\?q=/);
+  await expect(page.getByRole('link', { name: new RegExp(GUIDE) })).toBeVisible();
+  await page.getByRole('link', { name: new RegExp(name) }).click();
+  await expect(page.getByRole('heading', { name })).toBeVisible();
+
+  // A telephone number is in no index, also for who may read it on the customer's own page.
+  await page.goto('/search?q=6281234567890');
+  await expect(page.getByText('Tidak ada yang cocok dengan “6281234567890”.')).toBeVisible();
+
+  const desk = await browser.newContext();
+  const other = await desk.newPage();
+  await signIn(other, 'stock@kbt.test', 'Stock Operator Demo');
+  await other.goto(`/search?q=${RUN}`);
+  await expect(other.getByText(`Tidak ada yang cocok dengan “${RUN}”.`)).toBeVisible();
+  await expect(other.getByText(/Dicari di:/)).not.toContainText('Pelanggan');
+
+  await other.setViewportSize({ width: 375, height: 760 });
+  await other.goto('/');
+  await other.getByRole('link', { name: 'Cari di seluruh kantor' }).click();
+  await expect(other.getByRole('heading', { level: 1, name: 'Cari' })).toBeVisible();
+  await fits(other);
+  await desk.close();
+});
+
+test('the page of outside services says what is simulated and what is done by hand', async ({ page, browser }) => {
+  await signIn(page, 'owner@kbt.test', 'Owner Demo');
+  await page.goto('/settings/integrations');
+  await expect(page.getByRole('article', { name: /Claude/ })).toContainText('Simulasi');
+  await expect(page.getByRole('article', { name: /Facebook/ })).toContainText('Dengan tangan');
+  await expect(page.locator('main').getByRole('textbox')).toHaveCount(0); // no key is typed here
+  await page.setViewportSize({ width: 375, height: 760 });
+  await fits(page);
+
+  const desk = await browser.newContext();
+  const other = await desk.newPage();
+  await signIn(other, 'kopi@kbt.test', 'Kopi Marketing Demo');
+  await other.goto('/settings/integrations');
+  await expect(other.getByRole('article')).toHaveCount(0);
+  await desk.close();
 });

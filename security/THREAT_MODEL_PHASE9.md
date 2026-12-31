@@ -40,6 +40,8 @@ Aktor A1-A50 tetap relevan.
 | B58 | penjadwal <-> uang | kolom yang boleh dibaca `kbt_scheduler` (`0015_finance`) |
 | B59 | browser <-> API dokumen | `api/v1/knowledge.py`, `knowledge/documents.py`, `knowledge/search.py` |
 | B60 | dokumen <-> prompt model | `knowledge/passages.py`, `agents/knowledge.py`, `agents/prompts.py` |
+| B61 | browser <-> pencarian semua modul | `api/v1/search.py`, `search/service.py`, `search/sources.py` |
+| B62 | browser <-> keadaan layanan luar | `api/v1/integrations.py`, `integrations/service.py` |
 
 ## 4. Ancaman, kontrol, dan bukti
 
@@ -77,6 +79,12 @@ Kolom **Bukti** merujuk ke tes di `backend/tests/integration/` (`test_finance_ex
 | T-KB-10 | Dokumen panjang menghabiskan budget run | potongan dilepas sebelum panggilan bila reservasi tidak muat | `test_agent_prompts_pricing.py` | - |
 | T-KB-11 | Keputusan memakai sesi yang ditinggal terbuka | setujui, kembalikan, dan berhenti dipakai meminta verifikasi ulang | `test_every_decision_asks_who_signed_in_long_ago_to_sign_in_again` | - |
 | T-KB-12 | Pemberitahuan membocorkan isi draf | hanya judul, hanya kepada yang boleh memutuskan dan para penulisnya | `test_who_decides_is_told_that_a_document_waits_and_its_writer_what_was_decided` | judul terbaca di daftar pemberitahuan |
+| T-SRC-01 | Pencarian menampilkan data unit atau modul yang tidak boleh dibuka | setiap modul ditanya dengan izin halamannya sendiri, di unit-unit orang itu, dan RLS di bawahnya; tidak ada indeks gabungan | `test_a_person_finds_what_they_may_read_and_the_answer_names_where_it_looked`, `test_somebody_without_a_role_finds_nothing`, `phase9.spec.ts` | - |
+| T-SRC-02 | Orang dicari lewat nomor telepon, jumlah, atau catatan | kolom itu tidak ada di sumber mana pun | `test_telephones_amounts_and_notes_are_not_searched` | nama pelanggan terbaca oleh yang boleh membaca pesanan, seperti di halamannya |
+| T-SRC-03 | Pertanyaan menjadi pola atau perintah | parameter terikat, `%` dan `_` hanya huruf biasa, 2-100 huruf | `test_every_word_has_to_be_there_and_marks_are_only_marks`, `test_the_question_has_a_length` | pencarian membaca seluruh tabel unitnya; batas permintaan per alamat berlaku |
+| T-SRC-04 | Yang dicari orang tersimpan di log | jalur dicatat tanpa pertanyaannya, di tepi dan di API | `test_what_somebody_looks_for_is_in_no_log`; tepi: `log_format edge` di `nginx.conf` | tersimpan di riwayat browser orang itu |
+| T-INT-01 | Halaman Integrasi membuka kunci, alamat, atau galat | jawaban hanya nama, keadaan, model, dan waktu; tidak ada isian | `test_shows_no_address_and_no_secret`, `test_is_for_those_who_look_after_the_office` | - |
+| T-INT-02 | "Tersambung" padahal kuncinya salah | waktu jawaban asli terakhir ditulis di sampingnya | `test_the_ai_is_simulated_until_a_worker_with_a_key_answers` | - |
 
 ## 5. Asumsi
 

@@ -153,3 +153,18 @@ ones, 66 and 67 say what stays as it is.
 65. **Documents whose drafts were all put away** are listed under "Dibuang sebelum berlaku" for who may write; they were in no list.
 66. **Left:** creating a document takes no idempotency key. A double click makes two drafts; one is put away. No money and no effect outside.
 67. **Left:** what changed between two versions is not marked. Both can be read side by side. *If wrong:* a view that marks lines, no new data.
+
+## Milestone 3: search and the page of outside services
+
+68. **One question, ten modules, no index over them.** Each source names the permission of its own page and the few columns that hold a name or a
+    number. A module the person may not open is left out and not recorded as a refusal: nobody tried its door. The answer names where it looked.
+69. **Every word has to be in one of the columns;** what begins with the question comes first, then the newest. Five of each, and it says when there
+    are more. No list with pages: who needs one opens the module.
+70. **Never searched:** telephone numbers, addresses, notes, amounts, the text of posts, quotes and their numbers, products. A customer of the coffee
+    shop is found by name by whoever may read orders, as on the customers page; the number stays hidden there as before.
+71. **An invoice opens its project,** where it is shown. Archived assets are left out as in the library; other archived records are shown and marked.
+72. **Documents are found by their own search** and only when a part has every word, so one box does not answer two different questions.
+73. **The question stands in the address of the page** (so "back" works) and in no log: the edge and the API write paths without the question.
+74. **Who sees Integrasi:** who looks after the office already (`agent_usage.read`: Owner, Administrator, Finance, Auditor). No new permission.
+75. **The list of services is code, the state is read.** Claude is "connected" only when a worker with a real model reports, with the moment of the
+    last real answer beside it, because a wrong key also reports. Nothing can be typed; a place for tokens comes with the first real connection.

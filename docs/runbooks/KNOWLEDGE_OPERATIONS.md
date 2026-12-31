@@ -55,7 +55,22 @@ Mulai dengan yang paling sering salah di draf AI: sapaan dan penutup kiriman, ha
 1. Buka run-nya: **Dokumen yang dibaca AI**. Bila dokumennya tidak ada di sana, AI tidak pernah melihatnya.
 2. Tidak ada di sana? Periksa: berlaku hari itu; unitnya sama dengan task atau "Semua unit"; pemohonnya boleh membaca Knowledge Base di unit itu; ada satu
    kata task di judulnya atau di judul bagiannya, atau dua kata task di bagian yang sama.
-3. Paling banyak tiga dokumen yang ikut, bersama-sama sepanjang tiga bagian penuh (kira-kira 3.600 huruf). Bila permintaannya sangat panjang, bagian yang paling lemah dilepas agar biayanya tetap di bawah
-   `AGENT_RUN_BUDGET_USD`; Owner di unit Kopi dengan semua daftar penuh paling cepat mengalaminya. Pendekkan uraian task-nya.
+3. Paling banyak tiga dokumen yang ikut, bersama-sama sepanjang tiga bagian penuh (kira-kira 3.600 huruf). Bila permintaannya sangat
+   panjang, bagian yang paling lemah dilepas agar biayanya tetap di bawah `AGENT_RUN_BUDGET_USD`, tanpa pemberitahuan; Owner di unit Kopi dengan semua daftar penuh paling cepat mengalaminya. Pendekkan uraian task-nya.
 4. Otomasi mingguan dan harian tidak membaca dokumen.
 5. Ada di sana, tetapi tidak diikuti? Tulis aturannya lebih pendek dan tegas, atau perbaiki drafnya dan beri nilai "tidak dipakai".
+
+## 6. Kotak pencarian kantor
+
+- Mencari nama, judul, dan nomor di task, aset, pesanan, pelanggan, klien, proyek, invoice, item stock, dan dokumen. Semua kata harus ada.
+- **"Tidak ada yang cocok" padahal ada:** lihat baris "Dicari di". Modul yang tidak disebut di sana tidak boleh dibuka orang itu; periksa role-nya.
+- Nomor telepon, catatan, jumlah uang, isi kiriman, penawaran, dan produk tidak dicari. Itu disengaja.
+- Hanya lima per bagian. Tulis lebih lengkap, atau buka modulnya.
+
+## 7. Halaman Integrasi
+
+- **Simulasi:** jawabannya buatan aplikasi sendiri, tidak ada yang keluar. **Dengan tangan:** orang yang mengerjakannya di situs aslinya, aplikasi mencatat.
+  **Tersambung:** aplikasi benar-benar berbicara dengan layanan itu.
+- **Claude "tidak diketahui":** tidak ada worker yang melapor. `make worker-logs`, lalu `AGENT_OPERATIONS.md`.
+- **Claude "tersambung" tetapi tanpa jawaban terakhir:** kuncinya mungkin salah atau belum pernah dipakai. Kunci dipasang lewat `make anthropic-key`,
+  tidak pernah lewat halaman ini.

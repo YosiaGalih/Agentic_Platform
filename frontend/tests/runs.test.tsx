@@ -235,15 +235,19 @@ describe('Run detail', () => {
     expect(within(other as HTMLElement).queryByRole('button', { name: 'Dipakai' })).not.toBeInTheDocument();
   });
 
-  it('names the documents the model was shown, each with a link to that version', async () => {
+  it('names the documents the model was shown, once each, with what was read of it', async () => {
     const [document, version] = ['12121212-1212-4212-8212-121212121212', '34343434-3434-4434-8434-343434343434'];
     renderInShell(<RunDetailView runId={RUN_ID} />, {
       [`GET /api/v1/agent-runs/${RUN_ID}`]: () =>
-        jsonResponse(detail({ documents: [{ document_id: document, version_id: version, version: 2, title: `Gaya${RLO} caption`, heading: 'Sapaan' }] })),
+        jsonResponse(
+          detail({
+            documents: ['', 'Sapaan', 'Sapaan', 'Penutup'].map((heading) => ({ document_id: document, version_id: version, version: 2, title: `Gaya${RLO} caption`, heading })),
+          }),
+        ),
     });
     const list = await screen.findByTestId('run-documents');
     expect(within(list).getByRole('link')).toHaveAttribute('href', `/knowledge/${document}?version=${version}`);
-    expect(list).toHaveTextContent('versi 2 · bagian “Sapaan”');
+    expect(list).toHaveTextContent('versi 2 · pembukanya, bagian “Sapaan”, bagian “Penutup”');
     expect(list.textContent).not.toContain(RLO);
   });
 

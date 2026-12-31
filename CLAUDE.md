@@ -304,3 +304,7 @@ For each task:
   does not search: `agents/knowledge.py` puts passages of at most three documents into the one call, as untrusted text, only of documents in force, of the
   unit of the task and of all units, for a requester with `knowledge.read`; the weakest go first when the budget of the run is short.
   Documents are drawn as text, never as HTML. Operations: `docs/runbooks/KNOWLEDGE_OPERATIONS.md`; decisions: `adr/ADR-031-knowledge-base.md`.
+- Search: `backend/app/domains/search/` - `sources.py` (per module: its permission, its unit, the columns that hold a name or a number; never a telephone
+  number, note or amount) and `service.py`. A new module is a new `Source` with an allowed and a denied test; there is no index over the units.
+- Outside services: `backend/app/domains/integrations/` - the list is code, the state is read; no key is typed or shown. A real connection needs the
+  product owner's approval and an ADR, and brings the place for its tokens.

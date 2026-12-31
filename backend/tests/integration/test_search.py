@@ -9,6 +9,7 @@ from typing import Any
 
 import asyncpg
 import pytest
+from structlog.testing import CapturingLogger
 
 from tests.conftest import Harness, SeedUser
 from tests.support.agents import create_task, signed_in
@@ -246,6 +247,14 @@ async def test_what_is_put_away_or_not_approved_is_not_offered_as_current(
     assert "ASSET" not in rows  # the library leaves them out as well
     assert rows["KOPI_CUSTOMER"][0]["archived"] is True
     assert [row["id"] for row in rows["DOCUMENT"]] == [office.ids["DOCUMENT"]]
+
+
+async def test_what_somebody_looks_for_is_in_no_log(office: Office, monkeypatch: pytest.MonkeyPatch) -> None:
+    logger = CapturingLogger()  # capture_logs() misses a logger that an earlier test has used
+    monkeypatch.setattr("app.core.middleware.log", logger)
+    assert await found(office.owner, "melati putri") != {}
+    assert {call.kwargs["path"] for call in logger.calls} == {SEARCH}
+    assert "melati" not in str(logger.calls)
 
 
 async def test_the_question_has_a_length(office: Office) -> None:

@@ -120,3 +120,20 @@ terkunci, balapan; tool baca: dokumen berisi perintah jahat, dokumen unit lain, 
 | 3 | Biaya di atas berapa yang butuh persetujuan Anda? | Rp 2.000.000 |
 | 4 | Izin baru di §8 | seperti tabel |
 | 5 | Biaya bersama (mis. internet kantor) dibagi ke unit? | tidak; tampil sebagai kolom sendiri |
+
+## 11. Yang dibangun berbeda dari rancangan
+
+| Rancangan | Yang dibangun | Mengapa |
+|---|---|---|
+| §4: struk lewat jalur bukti bayar | sama jalurnya, tetapi tujuan file sendiri | bukti biaya "Bersama" tidak boleh terbaca lewat unit yang menampungnya |
+| §4: koreksi biaya dibalik | sama; penerimaan barang yang salah juga bisa dibatalkan Owner | barang yang tidak pernah datang mengubah laba, dan hitung stok hanya menutupinya (ADR-021 addendum) |
+| §5: tiga aturan Owner baru | empat: ditambah "biaya menunggu keputusan" | biaya yang menunggu tidak masuk hasil, jadi harus terlihat |
+| §5: setiap angka bisa diklik | ya, tetapi isi barisnya hanya untuk pemegang izin baca modul asalnya | Auditor melihat jumlah, bukan nama klien |
+| §6: tool baca `search_knowledge` | kode mencari **sebelum** satu-satunya panggilan model | satu run = satu panggilan (ADR-008); bolak-balik berarti dua kali biaya |
+| §6: maksimal 3 potongan | paling banyak tiga **dokumen**, sepanjang tiga bagian penuh | panduan pendek dengan lima judul hanya terbaca pembukanya |
+| §6: draf menyebut dokumennya | halaman run menunjukkannya, dan rencana AI menamainya | draf sudah tertaut ke run-nya; dua catatan bisa berbeda |
+| §6: gaya bahasa menjadi dokumen "merek" | tetap di tempatnya, dengan tautan | dibaca di setiap run marketing, bukan hanya yang cocok katanya |
+| §7: pencarian di bilah atas | di layar lebar kotaknya, di layar sempit tombol ke halamannya | bilah atas di ponsel tidak punya ruang |
+| §7: satu halaman Integrasi | sama; tidak ada tempat mengetik kunci | tempat menyimpan token dibangun bersama sambungan pertama |
+
+Keputusan pembangun, nomor 1 sampai 75, ada di `BUILD_RULINGS.md`; ancaman dan buktinya di `security/THREAT_MODEL_PHASE9.md`.
