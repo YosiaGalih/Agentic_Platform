@@ -470,7 +470,9 @@ Garis besar (nama final di rencana):
   `POST /kopi/orders/{id}/discount-approval`, `POST /kopi/orders/{id}/payments`,
   `POST /kopi/payments/{id}/reverse`, `POST /kopi/orders/{id}/refunds`,
   `POST /kopi/refunds/{id}/approve|reject|complete`.
-- Pelanggan: `GET/POST /kopi/customers`.
+- Pelanggan: `GET/POST /kopi/customers`, `GET /kopi/customers/{id}`, `POST /kopi/customers/{id}/archive`. Daftar dan
+  detailnya memuat **belum dibayar** (ditambahkan 2026-12-31): sisa pesanan `SELESAI` pada kanal `LANGSUNG`, dihitung SQL
+  dari pembayaran `TERCATAT`. Pesanan yang masih dibuat bukan utang, dan pesanan marketplace dibayar platformnya.
 - Kas laci: `GET/POST /kopi/cash-movements`.
 - Promo kanal dan pengaturan: `POST /kopi/channels/{id}/promos`, `GET/PUT /kopi/settings`.
 - Tutup hari dan pencairan: `GET /kopi/day-closes/{date}/preview`, `POST /kopi/day-closes`,

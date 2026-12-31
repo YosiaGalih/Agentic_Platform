@@ -2651,6 +2651,31 @@ export interface KopiCustomer {
   version: number;
 }
 
+/** A customer in the list: with what they still owe for finished counter orders. */
+export interface KopiCustomerRow extends KopiCustomer {
+  owed: string;
+  unpaid_orders: number;
+}
+
+export interface KopiCustomerOrder {
+  id: string;
+  number: string | null;
+  business_date: string;
+  status: KopiOrderStatus;
+  channel_name: string;
+  total: string | null;
+  /** Still to be paid; null for a marketplace's order. */
+  remaining: string | null;
+  payment_status: KopiPaymentStatus;
+  created_at: string;
+}
+
+/** A customer with their latest 50 orders. */
+export interface KopiCustomerDetail extends KopiCustomerRow {
+  orders: KopiCustomerOrder[];
+  more_orders: boolean;
+}
+
 export interface KopiRefund {
   id: string;
   business_unit_id: string;

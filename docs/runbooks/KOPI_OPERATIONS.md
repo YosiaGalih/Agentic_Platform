@@ -111,6 +111,9 @@ promo, potongan, kebijakan diskon terbaru); angka di layar selalu dari API.
    yang membayar nanti" (`PAY_LATER_NEEDS_CUSTOMER`). Pesanan marketplace boleh selesai tanpa pembayaran; uangnya
    diperiksa lewat pencairan (bagian 12).
 9. Draf yang lewat jam pergantian hari tidak bisa dikonfirmasi (`ORDER_DAY_PASSED`): batalkan dan ambil ulang.
+10. **Menagih yang bayar nanti:** menu "Pelanggan", centang "Hanya yang belum lunas". Buka namanya untuk melihat pesanan
+    mana yang masih tersisa, lalu buka pesanannya dan catat pembayarannya di sana. Nomor telepon hanya tampil bagi
+    Sales/CS dan Owner. Nama atau nomor yang salah belum bisa diubah: arsipkan, lalu catat yang baru.
 
 ## 4. Promo pesan-antar
 

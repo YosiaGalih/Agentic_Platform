@@ -489,6 +489,7 @@ const KOPI_FIELD_ERRORS: Record<string, string> = {
   invalid_code: 'Kode: huruf besar, angka dan garis bawah, diawali huruf.',
   reserved: 'Awalan PJ_ dipakai untuk barang produk jadi.',
   no_purchase_unit: 'Barang ini tidak punya satuan beli.',
+  invalid_phone: 'Nomor telepon 6–30 karakter: angka, spasi, + ( ) -.',
   not_allowed: 'Tidak berlaku untuk resep atau barang ini.',
   invalid_choice: 'Pilihan tidak valid.',
   out_of_range: 'Nilai di luar rentang yang diizinkan.',

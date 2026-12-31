@@ -3332,11 +3332,100 @@
         "title": "CustomerCreate",
         "type": "object"
       },
+      "CustomerDetailOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "more_orders": {
+            "title": "More Orders",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "orders": {
+            "description": "The latest 50, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/CustomerOrderOut"
+            },
+            "title": "Orders",
+            "type": "array"
+          },
+          "owed": {
+            "description": "Handed over on a counter channel and not paid yet.",
+            "title": "Owed",
+            "type": "string"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Shown only with kopi.customers.read; null otherwise.",
+            "title": "Phone"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "ARCHIVED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unpaid_orders": {
+            "title": "Unpaid Orders",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "name",
+          "phone",
+          "status",
+          "created_at",
+          "updated_at",
+          "version",
+          "owed",
+          "unpaid_orders",
+          "orders",
+          "more_orders"
+        ],
+        "title": "CustomerDetailOut",
+        "type": "object"
+      },
       "CustomerListOut": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/CustomerOut"
+              "$ref": "#/components/schemas/CustomerRowOut"
             },
             "title": "Items",
             "type": "array"
@@ -3346,6 +3435,98 @@
           "items"
         ],
         "title": "CustomerListOut",
+        "type": "object"
+      },
+      "CustomerOrderOut": {
+        "properties": {
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "channel_name": {
+            "title": "Channel Name",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "payment_status": {
+            "enum": [
+              "BELUM_BAYAR",
+              "LUNAS",
+              "REFUND_SEBAGIAN",
+              "REFUND_PENUH"
+            ],
+            "title": "Payment Status",
+            "type": "string"
+          },
+          "remaining": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Still to be paid; null for a marketplace's order.",
+            "title": "Remaining"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "MENUNGGU_DISKON",
+              "DIKONFIRMASI",
+              "SELESAI",
+              "DIBATALKAN"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Confirmed orders only.",
+            "title": "Total"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "business_date",
+          "status",
+          "channel_name",
+          "total",
+          "remaining",
+          "payment_status",
+          "created_at"
+        ],
+        "title": "CustomerOrderOut",
         "type": "object"
       },
       "CustomerOut": {
@@ -3410,6 +3591,81 @@
           "version"
         ],
         "title": "CustomerOut",
+        "type": "object"
+      },
+      "CustomerRowOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owed": {
+            "description": "Handed over on a counter channel and not paid yet.",
+            "title": "Owed",
+            "type": "string"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Shown only with kopi.customers.read; null otherwise.",
+            "title": "Phone"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "ARCHIVED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unpaid_orders": {
+            "title": "Unpaid Orders",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "name",
+          "phone",
+          "status",
+          "created_at",
+          "updated_at",
+          "version",
+          "owed",
+          "unpaid_orders"
+        ],
+        "title": "CustomerRowOut",
         "type": "object"
       },
       "DecisionIn": {
@@ -36281,7 +36537,7 @@
     },
     "/api/v1/kopi/customers": {
       "get": {
-        "description": "Customers by name.",
+        "description": "Customers by name, with what each still owes.",
         "operationId": "list_customers_api_v1_kopi_customers_get",
         "parameters": [
           {
@@ -36338,6 +36594,18 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "description": "Only those with an unpaid finished order.",
+            "in": "query",
+            "name": "owing",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only those with an unpaid finished order.",
+              "title": "Owing",
+              "type": "boolean"
             }
           }
         ],
@@ -36403,6 +36671,50 @@
           }
         },
         "summary": "Create Customer",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/customers/{customer_id}": {
+      "get": {
+        "description": "A customer with their latest orders and what they still owe.",
+        "operationId": "get_customer_api_v1_kopi_customers__customer_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Customer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Customer",
         "tags": [
           "kopi"
         ]

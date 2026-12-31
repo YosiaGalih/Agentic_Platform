@@ -216,6 +216,7 @@ describe('navigationFor', () => {
     // Reading orders lists the orders and refunds; only kopi.orders.manage opens the cashier screen.
     expect(kopi(kasir)).toEqual([
       '/kopi/orders',
+      '/kopi/customers',
       '/kopi/refunds',
       '/kopi/products',
       '/kopi/items',
@@ -322,6 +323,7 @@ describe('navigationFor', () => {
       children: [
         '/kopi/kasir',
         '/kopi/orders',
+        '/kopi/customers',
         '/kopi/refunds',
         '/kopi/products',
         '/kopi/items',
@@ -341,7 +343,7 @@ describe('navigationFor', () => {
     // Finance reads orders and asks for refunds, but takes no order.
     expect(kopi(finance)).toEqual({
       href: '/kopi',
-      children: ['/kopi/orders', '/kopi/refunds', '/kopi/products', '/kopi/items', '/kopi/stock-counts', '/kopi/reports'],
+      children: ['/kopi/orders', '/kopi/customers', '/kopi/refunds', '/kopi/products', '/kopi/items', '/kopi/stock-counts', '/kopi/reports'],
     });
     // The Administrator (and Marketing, Viewer) only read the catalogue.
     const administrator = makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['kopi.catalog.read'])] });
@@ -364,6 +366,7 @@ describe('navigationFor', () => {
       children: [
         '/kopi/kasir',
         '/kopi/orders',
+        '/kopi/customers',
         '/kopi/refunds',
         '/kopi/products',
         '/kopi/items',

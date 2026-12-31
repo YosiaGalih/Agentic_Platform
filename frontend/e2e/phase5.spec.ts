@@ -691,3 +691,36 @@ test('Finance records the Pesan antar payout against what its orders should pay'
   await page.goto('/kopi/reports');
   await expect(page.getByTestId('kopi-report-method-MARKETPLACE')).toContainText('Sudah ada pencairan yang mencakup tanggal ini');
 });
+
+test('Sales/CS records a customer and finds them; Finance reads the name but no phone number', async ({ page }) => {
+  const name = `Kantor Sebelah ${SFX}`;
+  await signIn(page, 'kasir@kbt.test', 'Kasir Demo');
+  await mainNav(page).getByRole('link', { name: 'Pelanggan' }).click();
+  await expect(page.getByRole('heading', { name: 'Pelanggan', level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: 'Pelanggan baru' }).click();
+  const form = page.getByTestId('kopi-customer-form');
+  await form.getByLabel('Nama pelanggan').fill(name);
+  await form.getByLabel('Telepon (opsional)').fill('12');
+  await form.getByRole('button', { name: 'Simpan pelanggan' }).click();
+  await expect(form.getByText('Nomor telepon 6–30 karakter: angka, spasi, + ( ) -.')).toBeVisible();
+  await form.getByLabel('Telepon (opsional)').fill('0812-0000-1111');
+  await form.getByRole('button', { name: 'Simpan pelanggan' }).click();
+  await expect(page.getByText(`${name} tersimpan.`)).toBeVisible();
+
+  await page.getByLabel('Cari nama').fill(SFX);
+  await page.getByRole('button', { name: 'Cari', exact: true }).click();
+  const row = page.getByTestId('kopi-customer-row');
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('0812-0000-1111');
+  await row.getByRole('link', { name }).click();
+  await expect(page.getByTestId('kopi-customer-owed')).toHaveText('Tidak ada');
+  await expect(page.getByText('Belum ada pesanan atas nama ini.')).toBeVisible();
+  const address = page.url();
+
+  await page.context().clearCookies();
+  await signIn(page, 'finance@kbt.test', 'Finance Demo');
+  await page.goto(address);
+  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
+  await expect(page.getByText('Telepon')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Arsipkan' })).toHaveCount(0);
+});

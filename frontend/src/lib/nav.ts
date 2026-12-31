@@ -185,6 +185,12 @@ export const NAV_MODULES: readonly NavModule[] = [
         requires: { kopiUnitAnyOf: [PERMISSIONS.kopiOrdersRead] },
       },
       {
+        key: 'kopi-customers',
+        label: 'Pelanggan',
+        href: '/kopi/customers',
+        requires: { kopiUnitAnyOf: [PERMISSIONS.kopiOrdersRead] },
+      },
+      {
         key: 'kopi-refunds',
         label: 'Refund Kopi',
         href: '/kopi/refunds',

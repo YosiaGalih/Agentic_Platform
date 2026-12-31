@@ -201,8 +201,13 @@ class CustomerOut(BaseModel):
     version: int
 
 
+class CustomerRowOut(CustomerOut):
+    owed: str = Field(description="Handed over on a counter channel and not paid yet.")
+    unpaid_orders: int
+
+
 class CustomerListOut(BaseModel):
-    items: list[CustomerOut]
+    items: list[CustomerRowOut]
 
 
 # ---------------------------------------------------------------------- channels
@@ -907,6 +912,23 @@ class OrderSummaryOut(BaseModel):
 
 class OrderListOut(BaseModel):
     items: list[OrderSummaryOut]
+
+
+class CustomerOrderOut(BaseModel):
+    id: uuid.UUID
+    number: str | None
+    business_date: date
+    status: OrderStatusName
+    channel_name: str
+    total: str | None = Field(description="Confirmed orders only.")
+    remaining: str | None = Field(description="Still to be paid; null for a marketplace's order.")
+    payment_status: PaymentStatusName
+    created_at: datetime
+
+
+class CustomerDetailOut(CustomerRowOut):
+    orders: list[CustomerOrderOut] = Field(description="The latest 50, newest first.")
+    more_orders: bool
 
 
 # ---------------------------------------------------------------------- payments and refunds (Task 10)

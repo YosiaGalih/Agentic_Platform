@@ -5,6 +5,9 @@
   gets ``None`` in its place. Creating one outside the ``KOPI_RETAIL`` unit is a 409 ``NOT_A_KOPI_UNIT``.
 * The name follows the Kopi text rules and the phone number the Phase 4 client rule (``invalid_phone``);
   both are refused, never rewritten. Neither reaches the audit log, which names the customer by id only.
+* A customer *owes* what was handed over and not paid: the open rest of their finished counter orders
+  (``SELESAI`` on a ``LANGSUNG`` channel), worked out in SQL from the payments that stand. An order in the
+  making is no debt, and a marketplace pays for its own orders.
 * Archiving is idempotent: an archived customer stays archived and nothing new is recorded. A customer is
   never deleted (orders name it).
 """
@@ -13,10 +16,14 @@ from __future__ import annotations
 
 import builtins
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import bindparam, select, text
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import Clock
 from app.core.errors import FieldError, ValidationFailed
@@ -26,12 +33,35 @@ from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
 from app.domains.kopi.catalog import RecordStatus
+from app.domains.kopi.channels import ChannelKind
+from app.domains.kopi.money import PAYABLE, order_money
+from app.domains.kopi.order_status import OrderStatus
 from app.domains.kopi.records import event
 from app.domains.kopi.text import clean_name
-from app.domains.kopi.units import changeable, require_kopi_unit
-from app.infrastructure.models import KopiCustomer
+from app.domains.kopi.units import changeable, require_kopi_unit, visible
+from app.infrastructure.models import KopiChannel, KopiCustomer, KopiOrder
 
 SEARCH_MAX = 100
+ORDERS_SHOWN = 50
+
+_OWED = text(
+    """
+    WITH handed_over AS (
+        SELECT o.id, o.customer_id, o.total FROM app.kopi_orders o
+        JOIN app.kopi_channels c ON c.id = o.channel_id
+        WHERE o.customer_id = ANY(:customer_ids) AND o.status = 'SELESAI' AND c.kind = 'LANGSUNG'
+    ), received AS (
+        SELECT p.order_id, sum(p.amount) AS amount FROM app.kopi_payments p
+        JOIN handed_over ON handed_over.id = p.order_id
+        WHERE p.status = 'TERCATAT'
+        GROUP BY p.order_id
+    )
+    SELECT h.customer_id, count(*) AS orders, sum(h.total - coalesce(received.amount, 0)) AS owed
+    FROM handed_over h LEFT JOIN received ON received.order_id = h.id
+    WHERE coalesce(received.amount, 0) < h.total
+    GROUP BY h.customer_id
+    """
+).bindparams(bindparam("customer_ids", type_=ARRAY(UUID(as_uuid=True))))
 
 
 @dataclass(frozen=True)
@@ -51,6 +81,48 @@ class CustomerView:
     created_at: datetime
     updated_at: datetime
     version: int
+
+
+@dataclass(frozen=True)
+class CustomerDebt:
+    """What a customer still owes, over how many orders."""
+
+    owed: Decimal = Decimal("0.00")
+    orders: int = 0
+
+
+@dataclass(frozen=True)
+class CustomerRow:
+    customer: CustomerView
+    debt: CustomerDebt
+
+
+@dataclass(frozen=True)
+class CustomerOrder:
+    id: uuid.UUID
+    number: str | None
+    business_date: date
+    status: str
+    channel_name: str
+    total: Decimal | None
+    remaining: Decimal | None  # None for a marketplace order and one that is not to be paid
+    payment_status: str
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class CustomerDetail:
+    customer: CustomerView
+    debt: CustomerDebt
+    orders: tuple[CustomerOrder, ...]  # newest first
+    more_orders: bool
+
+
+async def _debts(session: AsyncSession, customer_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, CustomerDebt]:
+    if not customer_ids:
+        return {}
+    rows = await session.execute(_OWED, {"customer_ids": list(customer_ids)})
+    return {row.customer_id: CustomerDebt(owed=Decimal(row.owed), orders=int(row.orders)) for row in rows}
 
 
 def customer_view(customer: KopiCustomer, *, show_phone: bool) -> CustomerView:
@@ -117,7 +189,8 @@ class CustomerService:
         business_unit_id: uuid.UUID | None,
         q: str | None = None,
         status: str | None = None,
-    ) -> builtins.list[CustomerView]:
+        owing: bool = False,
+    ) -> builtins.list[CustomerRow]:
         units = await self._authorizer.units_for(
             principal, Permission.KOPI_ORDERS_READ, business_unit_id, action="kopi.customer.list"
         )
@@ -131,10 +204,67 @@ class CustomerService:
             statement = statement.where(KopiCustomer.status == status)
         statement = statement.order_by(KopiCustomer.name, KopiCustomer.id)
         customers = (await uow.session.execute(statement)).scalars().all()
+        debts = await _debts(uow.session, [customer.id for customer in customers])
         return [
-            customer_view(customer, show_phone=self._shows_phone(principal, customer.business_unit_id))
+            CustomerRow(
+                customer=customer_view(
+                    customer, show_phone=self._shows_phone(principal, customer.business_unit_id)
+                ),
+                debt=debts.get(customer.id, CustomerDebt()),
+            )
             for customer in customers
+            if not owing or customer.id in debts
         ]
+
+    async def get(self, uow: UnitOfWork, principal: Principal, customer_id: uuid.UUID) -> CustomerDetail:
+        """A customer with their latest orders and what they still owe."""
+        session = uow.session
+        customer = await visible(
+            session,
+            principal,
+            KopiCustomer,
+            customer_id,
+            Permission.KOPI_ORDERS_READ,
+            authorizer=self._authorizer,
+            action="kopi.customer.read",
+        )
+        rows = (
+            await session.execute(
+                select(KopiOrder, KopiChannel.name, KopiChannel.kind)
+                .join(KopiChannel, KopiChannel.id == KopiOrder.channel_id)
+                .where(KopiOrder.customer_id == customer.id)
+                .order_by(KopiOrder.created_at.desc(), KopiOrder.id)
+                .limit(ORDERS_SHOWN + 1)
+            )
+        ).all()
+        shown = rows[:ORDERS_SHOWN]
+        money = await order_money(session, [order.id for order, _, _ in shown])
+        debts = await _debts(session, [customer.id])
+        return CustomerDetail(
+            customer=customer_view(
+                customer, show_phone=self._shows_phone(principal, customer.business_unit_id)
+            ),
+            debt=debts.get(customer.id, CustomerDebt()),
+            orders=tuple(
+                CustomerOrder(
+                    id=order.id,
+                    number=order.number,
+                    business_date=order.business_date,
+                    status=order.status,
+                    channel_name=channel_name,
+                    total=order.total,
+                    remaining=(
+                        money[order.id].remaining
+                        if kind == ChannelKind.LANGSUNG and OrderStatus(order.status) in PAYABLE
+                        else None
+                    ),
+                    payment_status=money[order.id].status.value,
+                    created_at=order.created_at,
+                )
+                for order, channel_name, kind in shown
+            ),
+            more_orders=len(rows) > ORDERS_SHOWN,
+        )
 
     async def archive(self, uow: UnitOfWork, principal: Principal, customer_id: uuid.UUID) -> CustomerView:
         customer = await changeable(
