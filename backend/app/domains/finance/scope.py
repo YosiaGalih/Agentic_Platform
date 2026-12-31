@@ -67,7 +67,7 @@ async def require_on(
     permission: Permission,
     *,
     resource_type: str,
-    resource_id: uuid.UUID,
+    resource_id: uuid.UUID | str,
     authorizer: Authorizer,
     action: str,
 ) -> None:

@@ -111,12 +111,3 @@ async def link_proof(
         "added_at": DAY,
     }
     await insert_row(conn, "expense_files", row)
-
-
-async def forget_costs(admin: asyncpg.Connection) -> None:
-    """Costs and locked months are of the whole company, and the tests of one database share it. Nobody can
-    take them away in the application."""
-    async with admin.transaction():
-        await admin.execute("SET LOCAL session_replication_role = replica")
-        for table in ("expense_files", "expense_events", "finance_period_locks", "expenses"):
-            await admin.execute(f"DELETE FROM app.{table}")

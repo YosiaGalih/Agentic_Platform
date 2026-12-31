@@ -50,6 +50,7 @@ from app.domains.delivery.service import DeliveryService
 from app.domains.finance.expenses import ExpenseService
 from app.domains.finance.months import MonthService
 from app.domains.finance.proofs import ExpenseProofService
+from app.domains.finance.reports import FinanceReportService
 from app.domains.identity.admin import UserAdminService
 from app.domains.identity.authz import Authorizer
 from app.domains.identity.login import LoginService
@@ -159,6 +160,7 @@ class Services:
     finance_expenses: ExpenseService
     finance_proofs: ExpenseProofService
     finance_months: MonthService
+    finance_reports: FinanceReportService
     stock_royalties: RoyaltyService
     stock_reports: ReportService
     clients: ClientService
@@ -377,6 +379,7 @@ class Services:
             finance_months=MonthService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
+            finance_reports=FinanceReportService(authorizer=authorizer, clock=clock),
             stock_royalties=RoyaltyService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),

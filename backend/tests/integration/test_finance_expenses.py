@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 from datetime import date, timedelta
 from typing import Any
 
@@ -21,7 +21,6 @@ from tests.support.agents import signed_in
 from tests.support.assets import all_audit_text, error_of, field_errors, last_denial
 from tests.support.clients import stale
 from tests.support.creative import Member
-from tests.support.finance import forget_costs
 from tests.support.stock import stock_events
 
 EXPENSES = "/api/v1/finance/expenses"
@@ -31,13 +30,6 @@ PNG = png()
 UNITS = ("KOPI_RETAIL", "CLIENT_SERVICES", "STOCK_VIDEO")
 
 type People = Callable[..., Awaitable[Member]]
-
-
-@pytest.fixture(autouse=True)
-async def _no_costs(admin_db: asyncpg.Connection) -> AsyncIterator[None]:
-    await forget_costs(admin_db)
-    yield
-    await forget_costs(admin_db)
 
 
 @pytest.fixture

@@ -43,6 +43,7 @@ from app.infrastructure.models import KopiChannel, KopiCustomer, KopiOrder
 
 SEARCH_MAX = 100
 ORDERS_SHOWN = 50
+UNPAID_SHOWN = 200
 
 _OWED = text(
     """
@@ -62,6 +63,26 @@ _OWED = text(
     GROUP BY h.customer_id
     """
 ).bindparams(bindparam("customer_ids", type_=ARRAY(UUID(as_uuid=True))))
+
+# The same debt for the whole unit, also of guests nobody wrote down.
+_UNPAID = text(
+    """
+    SELECT o.id, o.number, o.business_date, k.name AS customer_name, o.total,
+           o.total - coalesce(received.amount, 0) AS owed,
+           count(*) OVER () AS orders, sum(o.total - coalesce(received.amount, 0)) OVER () AS amount
+    FROM app.kopi_orders o
+    JOIN app.kopi_channels c ON c.id = o.channel_id
+    LEFT JOIN app.kopi_customers k ON k.id = o.customer_id
+    LEFT JOIN LATERAL (
+        SELECT sum(p.amount) AS amount FROM app.kopi_payments p
+        WHERE p.order_id = o.id AND p.status = 'TERCATAT'
+    ) received ON true
+    WHERE o.business_unit_id = :unit AND o.status = 'SELESAI' AND c.kind = 'LANGSUNG'
+      AND coalesce(received.amount, 0) < o.total
+    ORDER BY o.business_date, o.number, o.id
+    LIMIT :limit
+    """
+)
 
 
 @dataclass(frozen=True)
@@ -89,6 +110,25 @@ class CustomerDebt:
 
     owed: Decimal = Decimal("0.00")
     orders: int = 0
+
+
+@dataclass(frozen=True)
+class UnpaidOrder:
+    """An order that was handed over and is not paid in full."""
+
+    order_id: uuid.UUID
+    number: str | None
+    business_date: date
+    customer_name: str | None
+    total: Decimal
+    owed: Decimal
+
+
+@dataclass(frozen=True)
+class Unpaid:
+    amount: Decimal
+    orders: int
+    rows: list[UnpaidOrder]  # the oldest first, at most UNPAID_SHOWN
 
 
 @dataclass(frozen=True)
@@ -123,6 +163,26 @@ async def _debts(session: AsyncSession, customer_ids: Sequence[uuid.UUID]) -> di
         return {}
     rows = await session.execute(_OWED, {"customer_ids": list(customer_ids)})
     return {row.customer_id: CustomerDebt(owed=Decimal(row.owed), orders=int(row.orders)) for row in rows}
+
+
+async def unpaid_orders(session: AsyncSession, unit: uuid.UUID) -> Unpaid:
+    """What the unit's guests owe today; the caller has checked who asks."""
+    rows = (await session.execute(_UNPAID, {"unit": unit, "limit": UNPAID_SHOWN})).all()
+    return Unpaid(
+        amount=Decimal(rows[0].amount if rows else 0),
+        orders=int(rows[0].orders) if rows else 0,
+        rows=[
+            UnpaidOrder(
+                order_id=row.id,
+                number=row.number,
+                business_date=row.business_date,
+                customer_name=row.customer_name,
+                total=Decimal(row.total),
+                owed=Decimal(row.owed),
+            )
+            for row in rows
+        ],
+    )
 
 
 def customer_view(customer: KopiCustomer, *, show_phone: bool) -> CustomerView:

@@ -2829,47 +2829,6 @@
         "title": "CampaignUpdate",
         "type": "object"
       },
-      "CashFlowOut": {
-        "properties": {
-          "business_unit_id": {
-            "format": "uuid",
-            "title": "Business Unit Id",
-            "type": "string"
-          },
-          "from_month": {
-            "description": "YYYY-MM",
-            "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
-            "title": "From Month",
-            "type": "string"
-          },
-          "rows": {
-            "description": "Every month of the range, in order.",
-            "items": {
-              "$ref": "#/components/schemas/CashFlowRowOut"
-            },
-            "title": "Rows",
-            "type": "array"
-          },
-          "to_month": {
-            "description": "YYYY-MM",
-            "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
-            "title": "To Month",
-            "type": "string"
-          },
-          "totals": {
-            "$ref": "#/components/schemas/CashFlowTotalsOut"
-          }
-        },
-        "required": [
-          "business_unit_id",
-          "from_month",
-          "to_month",
-          "rows",
-          "totals"
-        ],
-        "title": "CashFlowOut",
-        "type": "object"
-      },
       "CashFlowRowOut": {
         "properties": {
           "cash_in": {
@@ -3539,6 +3498,51 @@
         "title": "ClientDraftOut",
         "type": "object"
       },
+      "ClientInvoiceOwedOut": {
+        "properties": {
+          "age": {
+            "title": "Age",
+            "type": "string"
+          },
+          "client_name": {
+            "title": "Client Name",
+            "type": "string"
+          },
+          "days_overdue": {
+            "title": "Days Overdue",
+            "type": "integer"
+          },
+          "due_on": {
+            "format": "date",
+            "title": "Due On",
+            "type": "string"
+          },
+          "invoice_id": {
+            "format": "uuid",
+            "title": "Invoice Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "outstanding": {
+            "title": "Outstanding",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invoice_id",
+          "client_name",
+          "number",
+          "due_on",
+          "days_overdue",
+          "age",
+          "outstanding"
+        ],
+        "title": "ClientInvoiceOwedOut",
+        "type": "object"
+      },
       "ClientMonthOut": {
         "description": "Money received in the month, beside the whole month before; no percentage.",
         "properties": {
@@ -3807,6 +3811,45 @@
         "title": "ClientUpdate",
         "type": "object"
       },
+      "ClientsOweOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ClientInvoiceOwedOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for who may not read the names in the unit's own pages.",
+            "title": "Rows"
+          },
+          "totals": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "For each age, and ALL.",
+            "title": "Totals",
+            "type": "object"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "totals",
+          "rows"
+        ],
+        "title": "ClientsOweOut",
+        "type": "object"
+      },
       "CommentIn": {
         "additionalProperties": false,
         "description": "A comment on a version, at a moment of it or, without ``at_seconds``, on the whole of it. The moment is\nkept in hundredths of a second, rounded down, and may not be later than the version's end.",
@@ -3916,6 +3959,64 @@
           "next_cursor"
         ],
         "title": "CommentPageOut",
+        "type": "object"
+      },
+      "CompanyCostsOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "costs": {
+            "items": {
+              "$ref": "#/components/schemas/KindAmountOut"
+            },
+            "title": "Costs",
+            "type": "array"
+          },
+          "previous": {
+            "title": "Previous",
+            "type": "string"
+          },
+          "sources": {
+            "title": "Sources",
+            "type": "boolean"
+          },
+          "waiting": {
+            "$ref": "#/components/schemas/WaitingOut"
+          }
+        },
+        "required": [
+          "amount",
+          "previous",
+          "waiting",
+          "costs",
+          "sources"
+        ],
+        "title": "CompanyCostsOut",
+        "type": "object"
+      },
+      "CompanyPaidOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "previous": {
+            "title": "Previous",
+            "type": "string"
+          },
+          "sources": {
+            "title": "Sources",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "amount",
+          "previous",
+          "sources"
+        ],
+        "title": "CompanyPaidOut",
         "type": "object"
       },
       "CostCreate": {
@@ -4341,6 +4442,30 @@
           "expected_version"
         ],
         "title": "CreativeProjectUpdate",
+        "type": "object"
+      },
+      "CurrencyOut": {
+        "properties": {
+          "amount": {
+            "description": "With its decimals; never added to rupiah.",
+            "title": "Amount",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "previous": {
+            "title": "Previous",
+            "type": "string"
+          }
+        },
+        "required": [
+          "currency",
+          "amount",
+          "previous"
+        ],
+        "title": "CurrencyOut",
         "type": "object"
       },
       "CustomerCreate": {
@@ -7614,6 +7739,89 @@
         "title": "FiringPageOut",
         "type": "object"
       },
+      "FlowOut": {
+        "properties": {
+          "money_in": {
+            "title": "Money In",
+            "type": "string"
+          },
+          "money_out": {
+            "title": "Money Out",
+            "type": "string"
+          },
+          "net": {
+            "title": "Net",
+            "type": "string"
+          },
+          "previous_in": {
+            "title": "Previous In",
+            "type": "string"
+          },
+          "previous_net": {
+            "title": "Previous Net",
+            "type": "string"
+          },
+          "previous_out": {
+            "title": "Previous Out",
+            "type": "string"
+          }
+        },
+        "required": [
+          "money_in",
+          "money_out",
+          "net",
+          "previous_in",
+          "previous_out",
+          "previous_net"
+        ],
+        "title": "FlowOut",
+        "type": "object"
+      },
+      "GuestsOweOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "orders": {
+            "title": "Orders",
+            "type": "integer"
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OrderOwedOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The oldest first, at most 200; null as above.",
+            "title": "Rows"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "amount",
+          "orders",
+          "rows",
+          "truncated"
+        ],
+        "title": "GuestsOweOut",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -8198,6 +8406,23 @@
           "expected_version"
         ],
         "title": "ItemUpdate",
+        "type": "object"
+      },
+      "KindAmountOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ExpenseKind"
+          }
+        },
+        "required": [
+          "kind",
+          "amount"
+        ],
+        "title": "KindAmountOut",
         "type": "object"
       },
       "KopiAmountsOut": {
@@ -11532,6 +11757,68 @@
         "title": "Level",
         "type": "string"
       },
+      "LineKey": {
+        "enum": [
+          "KOPI_SALES",
+          "KOPI_PLATFORM_FEE",
+          "KOPI_HPP",
+          "KOPI_WASTE",
+          "KOPI_STOCK_DIFFERENCE",
+          "KOPI_REFUNDS",
+          "KOPI_DRAWER",
+          "KOPI_PAYMENTS",
+          "KOPI_PAYOUTS",
+          "KOPI_GOODS",
+          "KOPI_MONEY_BACK",
+          "CLIENT_RECEIVED",
+          "CLIENT_REFUNDS",
+          "STOCK_ROYALTIES",
+          "COSTS",
+          "COSTS_PAID"
+        ],
+        "title": "LineKey",
+        "type": "string"
+      },
+      "LineOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "basis": {
+            "description": "What is counted and by which day.",
+            "title": "Basis",
+            "type": "string"
+          },
+          "key": {
+            "$ref": "#/components/schemas/LineKey"
+          },
+          "previous": {
+            "description": "The whole month before.",
+            "title": "Previous",
+            "type": "string"
+          },
+          "sources": {
+            "description": "Whether the reader may ask for the rows behind it.",
+            "title": "Sources",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "basis",
+          "amount",
+          "previous",
+          "sources"
+        ],
+        "title": "LineOut",
+        "type": "object"
+      },
       "MarkedCount": {
         "properties": {
           "marked": {
@@ -13628,6 +13915,60 @@
           "version"
         ],
         "title": "OrderOut",
+        "type": "object"
+      },
+      "OrderOwedOut": {
+        "properties": {
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "customer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Name"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "order_id": {
+            "format": "uuid",
+            "title": "Order Id",
+            "type": "string"
+          },
+          "outstanding": {
+            "title": "Outstanding",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id",
+          "number",
+          "business_date",
+          "customer_name",
+          "total",
+          "outstanding"
+        ],
+        "title": "OrderOwedOut",
         "type": "object"
       },
       "OrderSummaryOut": {
@@ -20023,6 +20364,47 @@
         "title": "ReceivablesOut",
         "type": "object"
       },
+      "ReceivablesPageOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "clients": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClientsOweOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kopi": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuestsOweOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "as_of",
+          "amount",
+          "clients",
+          "kopi"
+        ],
+        "title": "ReceivablesPageOut",
+        "type": "object"
+      },
       "RecipeContentIn": {
         "additionalProperties": false,
         "description": "A recipe's whole content: a draft is saved and replaced as one.",
@@ -23996,6 +24378,159 @@
         "title": "SignedUrlOut",
         "type": "object"
       },
+      "SourceOut": {
+        "properties": {
+          "amount": {
+            "description": "As recorded, with fractions of a rupiah where stock has them.",
+            "title": "Amount",
+            "type": "string"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/SourceType"
+          }
+        },
+        "required": [
+          "day",
+          "type",
+          "id",
+          "label",
+          "detail",
+          "amount"
+        ],
+        "title": "SourceOut",
+        "type": "object"
+      },
+      "SourceType": {
+        "description": "What a row is, so that a page can lead to it.",
+        "enum": [
+          "KOPI_ORDER",
+          "KOPI_ITEM",
+          "KOPI_CASH",
+          "KOPI_PAYOUT",
+          "KOPI_RECEIPT",
+          "CLIENT_INVOICE",
+          "CLIENT_PROJECT",
+          "ROYALTY_IMPORT",
+          "EXPENSE"
+        ],
+        "title": "SourceType",
+        "type": "string"
+      },
+      "SourcesOut": {
+        "properties": {
+          "amount": {
+            "description": "The sum of all rows, also of those beyond the list.",
+            "title": "Amount",
+            "type": "string"
+          },
+          "basis": {
+            "title": "Basis",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SourceOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "line": {
+            "$ref": "#/components/schemas/LineKey"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "line",
+          "title",
+          "basis",
+          "amount",
+          "items",
+          "truncated"
+        ],
+        "title": "SourcesOut",
+        "type": "object"
+      },
+      "StatementOut": {
+        "properties": {
+          "company": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompanyCostsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Costs that belong to no unit and are in no unit's result; null when not shown."
+          },
+          "every_unit": {
+            "title": "Every Unit",
+            "type": "boolean"
+          },
+          "locked": {
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "running": {
+            "description": "The month is not over.",
+            "title": "Running",
+            "type": "boolean"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/UnitStatementOut"
+            },
+            "title": "Units",
+            "type": "array"
+          }
+        },
+        "required": [
+          "month",
+          "running",
+          "locked",
+          "units",
+          "company",
+          "every_unit"
+        ],
+        "title": "StatementOut",
+        "type": "object"
+      },
       "StepOut": {
         "properties": {
           "can_rate": {
@@ -27880,6 +28415,68 @@
         "title": "ToolInfoOut",
         "type": "object"
       },
+      "UnitFlowOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "money_in": {
+            "title": "Money In",
+            "type": "string"
+          },
+          "money_out": {
+            "title": "Money Out",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "net": {
+            "title": "Net",
+            "type": "string"
+          },
+          "previous_in": {
+            "title": "Previous In",
+            "type": "string"
+          },
+          "previous_net": {
+            "title": "Previous Net",
+            "type": "string"
+          },
+          "previous_out": {
+            "title": "Previous Out",
+            "type": "string"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "code",
+          "name",
+          "lines",
+          "money_in",
+          "money_out",
+          "net",
+          "previous_in",
+          "previous_out",
+          "previous_net"
+        ],
+        "title": "UnitFlowOut",
+        "type": "object"
+      },
       "UnitOverviewOut": {
         "properties": {
           "client_cards": {
@@ -27977,6 +28574,80 @@
           "model_calls"
         ],
         "title": "UnitSpendOut",
+        "type": "object"
+      },
+      "UnitStatementOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "costs": {
+            "items": {
+              "$ref": "#/components/schemas/KindAmountOut"
+            },
+            "title": "Costs",
+            "type": "array"
+          },
+          "costs_recorded": {
+            "description": "False: no cost counts, so the result looks too good.",
+            "title": "Costs Recorded",
+            "type": "boolean"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "other_currencies": {
+            "items": {
+              "$ref": "#/components/schemas/CurrencyOut"
+            },
+            "title": "Other Currencies",
+            "type": "array"
+          },
+          "previous_costs_recorded": {
+            "title": "Previous Costs Recorded",
+            "type": "boolean"
+          },
+          "previous_result": {
+            "title": "Previous Result",
+            "type": "string"
+          },
+          "result": {
+            "title": "Result",
+            "type": "string"
+          },
+          "waiting": {
+            "$ref": "#/components/schemas/WaitingOut",
+            "description": "Costs that wait for a decision. They are not in the result."
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "code",
+          "name",
+          "lines",
+          "result",
+          "previous_result",
+          "costs_recorded",
+          "previous_costs_recorded",
+          "waiting",
+          "costs",
+          "other_currencies"
+        ],
+        "title": "UnitStatementOut",
         "type": "object"
       },
       "UploadIntentCreate": {
@@ -30089,6 +30760,24 @@
         "title": "VoiceVersionOut",
         "type": "object"
       },
+      "WaitingOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "amount",
+          "count"
+        ],
+        "title": "WaitingOut",
+        "type": "object"
+      },
       "WasteIn": {
         "additionalProperties": false,
         "properties": {
@@ -30317,6 +31006,103 @@
           "provider"
         ],
         "title": "WorkerStatusOut",
+        "type": "object"
+      },
+      "app__api__v1__client_schemas__CashFlowOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "from_month": {
+            "description": "YYYY-MM",
+            "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+            "title": "From Month",
+            "type": "string"
+          },
+          "rows": {
+            "description": "Every month of the range, in order.",
+            "items": {
+              "$ref": "#/components/schemas/CashFlowRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "to_month": {
+            "description": "YYYY-MM",
+            "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+            "title": "To Month",
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/CashFlowTotalsOut"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "from_month",
+          "to_month",
+          "rows",
+          "totals"
+        ],
+        "title": "CashFlowOut",
+        "type": "object"
+      },
+      "app__api__v1__finance_reports__CashFlowOut": {
+        "properties": {
+          "company": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompanyPaidOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "every_unit": {
+            "description": "False: the sum is only of what the reader sees.",
+            "title": "Every Unit",
+            "type": "boolean"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "royalties_left_out": {
+            "description": "Royalties of posted statements. Nobody records when that money arrives.",
+            "items": {
+              "$ref": "#/components/schemas/CurrencyOut"
+            },
+            "title": "Royalties Left Out",
+            "type": "array"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "total": {
+            "$ref": "#/components/schemas/FlowOut"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/UnitFlowOut"
+            },
+            "title": "Units",
+            "type": "array"
+          }
+        },
+        "required": [
+          "month",
+          "running",
+          "units",
+          "company",
+          "total",
+          "royalties_left_out",
+          "every_unit"
+        ],
+        "title": "CashFlowOut",
         "type": "object"
       },
       "app__api__v1__kopi_schemas__PriceOut": {
@@ -36843,7 +37629,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CashFlowOut"
+                  "$ref": "#/components/schemas/app__api__v1__client_schemas__CashFlowOut"
                 }
               },
               "text/csv": {}
@@ -39252,6 +40038,145 @@
         ]
       }
     },
+    "/api/v1/finance/cash-flow": {
+      "get": {
+        "description": "Rupiah that came in and went out, for each unit and together. Royalties are named beside it and are not\nin it, as is money the Owner puts in or takes out of the drawer.",
+        "operationId": "cash_flow_api_v1_finance_cash_flow_get",
+        "parameters": [
+          {
+            "description": "YYYY-MM; the running month when left out.",
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 20,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "YYYY-MM; the running month when left out.",
+              "title": "Month"
+            }
+          },
+          {
+            "description": "Only this unit; else everything the reader sees.",
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this unit; else everything the reader sees.",
+              "title": "Business Unit Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__api__v1__finance_reports__CashFlowOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cash Flow",
+        "tags": [
+          "finance"
+        ]
+      }
+    },
+    "/api/v1/finance/cash-flow.csv": {
+      "get": {
+        "operationId": "cash_flow_csv_api_v1_finance_cash_flow_csv_get",
+        "parameters": [
+          {
+            "description": "YYYY-MM; the running month when left out.",
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 20,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "YYYY-MM; the running month when left out.",
+              "title": "Month"
+            }
+          },
+          {
+            "description": "Only this unit; else everything the reader sees.",
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this unit; else everything the reader sees.",
+              "title": "Business Unit Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {}
+            },
+            "description": "The page as an attachment, safe for a spreadsheet."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cash Flow Csv",
+        "tags": [
+          "finance"
+        ]
+      }
+    },
     "/api/v1/finance/expense-proofs": {
       "post": {
         "description": "A JPEG, PNG or PDF of at most 5 MiB (413, 415), at most five for a cost (409 ``TOO_MANY_PROOFS``). It\nis SCANNING until the media worker has looked at it.",
@@ -39943,6 +40868,336 @@
           }
         },
         "summary": "Lock Month",
+        "tags": [
+          "finance"
+        ]
+      }
+    },
+    "/api/v1/finance/receivables": {
+      "get": {
+        "description": "What clients and guests of the shop owe today.",
+        "operationId": "receivables_api_v1_finance_receivables_get",
+        "parameters": [
+          {
+            "description": "Only this unit; else everything the reader sees.",
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this unit; else everything the reader sees.",
+              "title": "Business Unit Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceivablesPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Receivables",
+        "tags": [
+          "finance"
+        ]
+      }
+    },
+    "/api/v1/finance/receivables.csv": {
+      "get": {
+        "operationId": "receivables_csv_api_v1_finance_receivables_csv_get",
+        "parameters": [
+          {
+            "description": "Only this unit; else everything the reader sees.",
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this unit; else everything the reader sees.",
+              "title": "Business Unit Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {}
+            },
+            "description": "The page as an attachment, safe for a spreadsheet."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Receivables Csv",
+        "tags": [
+          "finance"
+        ]
+      }
+    },
+    "/api/v1/finance/sources": {
+      "get": {
+        "description": "The rows one figure of a month was added up from, the newest first, at most 500. Besides\n``finance.read`` it needs the permission of the unit's own reports. 400: ``business_unit_id`` ``one_of``\n(a unit or the company) or ``line`` ``not_in_this_unit``.",
+        "operationId": "figure_sources_api_v1_finance_sources_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "line",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LineKey"
+            }
+          },
+          {
+            "description": "YYYY-MM; the running month when left out.",
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 20,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "YYYY-MM; the running month when left out.",
+              "title": "Month"
+            }
+          },
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "description": "Costs of the whole company instead of a unit.",
+            "in": "query",
+            "name": "company",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Costs of the whole company instead of a unit.",
+              "title": "Company",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourcesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Figure Sources",
+        "tags": [
+          "finance"
+        ]
+      }
+    },
+    "/api/v1/finance/statement": {
+      "get": {
+        "description": "The result of each unit in a month beside the month before. There is no sum over the units: they count\na sale at different moments. 400: ``month`` ``invalid_month``, ``too_early`` or ``future``.",
+        "operationId": "statement_api_v1_finance_statement_get",
+        "parameters": [
+          {
+            "description": "YYYY-MM; the running month when left out.",
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 20,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "YYYY-MM; the running month when left out.",
+              "title": "Month"
+            }
+          },
+          {
+            "description": "Only this unit; else everything the reader sees.",
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this unit; else everything the reader sees.",
+              "title": "Business Unit Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Statement",
+        "tags": [
+          "finance"
+        ]
+      }
+    },
+    "/api/v1/finance/statement.csv": {
+      "get": {
+        "operationId": "statement_csv_api_v1_finance_statement_csv_get",
+        "parameters": [
+          {
+            "description": "YYYY-MM; the running month when left out.",
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 20,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "YYYY-MM; the running month when left out.",
+              "title": "Month"
+            }
+          },
+          {
+            "description": "Only this unit; else everything the reader sees.",
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this unit; else everything the reader sees.",
+              "title": "Business Unit Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {}
+            },
+            "description": "The page as an attachment, safe for a spreadsheet."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Statement Csv",
         "tags": [
           "finance"
         ]
