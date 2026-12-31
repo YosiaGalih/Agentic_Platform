@@ -25,10 +25,11 @@ dipilih dan disiapkan: hosting, penyedia login dengan MFA, database terkelola de
 
 **Tidak ada yang keluar dari aplikasi dengan sendirinya.** Belum ada koneksi ke marketplace, bank, QRIS, WhatsApp, email,
 atau media sosial; orang mengunggah, mengirim, dan mencatat dengan tangan. `send_client_message` dan
-`publish_social_post` hanya simulasi. Marketing & Social Media adalah tahap tersendiri yang belum dibangun.
+`publish_social_post` hanya simulasi. Publikasi video ke TikTok atau Facebook dicatat dan disetujui di sini, tetapi orang yang
+mengunggahnya.
 
 **Perilaku AI asli baru diuji sedikit** (dua percobaan di Phase 1). Evaluasi Phase 6 siap dijalankan, tetapi berbayar dan
-menunggu izin pemilik. Mutu video dari model asli juga belum diuji; tanpa kunci AI videonya simulasi dan bertanda
+menunggu izin pemilik. Mutu video dari model asli sedang diuji (satu dari empat naskah jadi dan dinilai layak); tanpa kunci AI videonya simulasi dan bertanda
 "SIMULASI".
 
 ## Mulai cepat
