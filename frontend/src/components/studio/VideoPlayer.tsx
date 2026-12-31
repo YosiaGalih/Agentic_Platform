@@ -5,7 +5,7 @@ import { useImperativeHandle, useRef, useState, type Ref, type SyntheticEvent } 
 import type { SignedUrl } from '@/lib/types';
 import { isSameOrigin } from '@/lib/upload';
 
-import { buttonClass, ErrorBanner } from '../ui';
+import { buttonClass, cx, ErrorBanner } from '../ui';
 
 /** A URL lives 5 minutes; a player that fails sooner than this after a refresh is really broken. */
 export const MIN_REFRESH_INTERVAL_MS = 60_000;
@@ -53,6 +53,7 @@ export function VideoPlayer({
   poster,
   describeError,
   testId = 'video-player',
+  frameClass = 'aspect-video w-full',
   ref,
 }: {
   fetchUrl: () => Promise<SignedUrl>;
@@ -60,6 +61,8 @@ export function VideoPlayer({
   poster?: string;
   describeError: (error: unknown) => string;
   testId?: string;
+  /** The shape and size of the picture; the default is a landscape video as wide as its place. */
+  frameClass?: string;
   ref?: Ref<PlayerHandle>;
 }) {
   const [source, setSource] = useState<Source | null>(null);
@@ -188,7 +191,7 @@ export function VideoPlayer({
           {poster ? (
             // A signed, short-lived same-origin URL: Next.js must not fetch, optimize or cache it.
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={poster} alt="" className="aspect-video w-full rounded-lg bg-black object-contain" />
+            <img src={poster} alt="" className={cx(frameClass, 'rounded-lg bg-black object-contain')} />
           ) : null}
           <button type="button" className={buttonClass.primary} onClick={() => void load(true)} disabled={busy}>
             {busy ? 'Memuat…' : playLabel}
@@ -204,7 +207,7 @@ export function VideoPlayer({
           autoPlay={source.autoplay}
           playsInline
           preload="metadata"
-          className="aspect-video w-full rounded-lg bg-black"
+          className={cx(frameClass, 'rounded-lg bg-black')}
           data-testid={testId}
           onError={onError}
           onPlay={onPlay}

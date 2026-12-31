@@ -52,10 +52,10 @@ from app.domains.video.budget import day_cost
 from app.domains.video.director.base import Call
 from app.domains.video.director.factory import engine_for
 from app.domains.video.estimate import Basis, CostEstimate
-from app.domains.video.status import RUNNING, WRITTEN, ProjectStatus, StepStatus, VersionStatus
+from app.domains.video.status import RUNNING, ProjectStatus, StepStatus, VersionStatus
 from app.domains.video.units import changeable_project, changeable_version, visible_project
 from app.domains.video.versions import move, new_step, touch, video_event
-from app.domains.video.views import VideoDetail, VideoPage, video_detail, video_items
+from app.domains.video.views import VideoDetail, VideoPage, may_be_revised, video_detail, video_items
 from app.infrastructure.models import VideoProject, VideoScene, VideoStep, VideoVersion
 from app.media_sandbox.scene.model import MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS
 
@@ -210,8 +210,7 @@ class VideoService:
         base = await session.get(VideoVersion, new.base_version_id)
         if base is None or base.project_id != project.id:
             raise NotFound()
-        # Scenes that could not be drawn are paid for, and only a change of them can help.
-        if base.status != VersionStatus.READY and base.resume_status not in WRITTEN:
+        if not may_be_revised(base):
             raise Conflict("Only a finished version can be revised.", code="VERSION_NOT_READY")
         await self._nothing_runs(session, project)
         scenes = await session.scalar(
@@ -349,7 +348,7 @@ class VideoService:
             raise Conflict("The AI engine was changed since this video was made.", code="ENGINE_CHANGED")
 
     # ------------------------------------------------------------------ stopping and trying again
-    async def cancel(self, uow: UnitOfWork, principal: Principal, version_id: uuid.UUID) -> None:
+    async def cancel(self, uow: UnitOfWork, principal: Principal, version_id: uuid.UUID) -> uuid.UUID:
         """Always possible, also while the AI is paused. A call that is running is paid but not used."""
         project, version = await changeable_version(
             uow.session, principal, version_id, authorizer=self._authorizer, action="stock.video.cancel"
@@ -365,8 +364,9 @@ class VideoService:
                 project, version, "stock.video.cancelled", principal=principal, metadata={"stage": stage}
             )
         )
+        return project.id
 
-    async def retry(self, uow: UnitOfWork, principal: Principal, version_id: uuid.UUID) -> None:
+    async def retry(self, uow: UnitOfWork, principal: Principal, version_id: uuid.UUID) -> uuid.UUID:
         """Go on with the steps that are not done; what is done is not paid again."""
         session, now = uow.session, self._clock.now()
         project, version = await changeable_version(
@@ -404,6 +404,7 @@ class VideoService:
                 metadata={"stage": stage, "after": failure},
             )
         )
+        return project.id
 
     # ------------------------------------------------------------------ reading
     async def get(self, uow: UnitOfWork, principal: Principal, project_id: uuid.UUID) -> VideoDetail:

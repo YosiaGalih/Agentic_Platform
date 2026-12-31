@@ -57,7 +57,12 @@ async def test_a_request_starts_a_version_and_its_plan(desk: VideoDesk) -> None:
     assert (detail.status, detail.title) == ("WORKING", None)
     [version] = detail.versions
     assert (version.id, version.number, version.status) == (started.version_id, 1, "QUEUED")
-    assert (version.cost_usd, version.scenes, version.notes, version.reviewed) == (Decimal(0), (), (), False)
+    assert (version.cost_usd, version.scenes, version.notes, version.review) == (
+        Decimal(0),
+        (),
+        (),
+        "PENDING",
+    )
     [step] = await desk.step_rows(started.version_id)
     assert (step["kind"], step["status"]) == ("PLAN", "PENDING")
 

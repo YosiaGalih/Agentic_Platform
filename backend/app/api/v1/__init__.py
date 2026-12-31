@@ -46,6 +46,7 @@ from app.api.v1 import (
     stock_reports,
     stock_royalties,
     stock_submissions,
+    stock_videos,
     tasks,
     users,
 )
@@ -76,6 +77,7 @@ for module in (
     stock_submissions,
     stock_royalties,
     stock_reports,
+    stock_videos,
     clients,
     client_quotes,
     client_projects,

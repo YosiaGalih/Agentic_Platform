@@ -24663,6 +24663,444 @@
         "title": "VersionedCommand",
         "type": "object"
       },
+      "VideoCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "format": {
+            "description": "A video for marketplaces is landscape or vertical.",
+            "enum": [
+              "vertical",
+              "square",
+              "landscape"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "purpose": {
+            "enum": [
+              "SOCIAL",
+              "STOCK"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          },
+          "script": {
+            "description": "10 to 6000 characters.",
+            "maxLength": 16000,
+            "title": "Script",
+            "type": "string"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "description": "5 to 60.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: as long as the script needs.",
+            "title": "Seconds"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "script",
+          "purpose",
+          "format"
+        ],
+        "title": "VideoCreate",
+        "type": "object"
+      },
+      "VideoEstimateOut": {
+        "properties": {
+          "basis": {
+            "description": "An estimate, the average of finished videos like it, or the simulator, which is free.",
+            "enum": [
+              "TABLE",
+              "AVERAGE",
+              "SIMULATED"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "daily_limit_usd": {
+            "title": "Daily Limit Usd",
+            "type": "string"
+          },
+          "high_usd": {
+            "title": "High Usd",
+            "type": "string"
+          },
+          "low_usd": {
+            "title": "Low Usd",
+            "type": "string"
+          },
+          "spent_today_usd": {
+            "description": "With what running calls can still cost.",
+            "title": "Spent Today Usd",
+            "type": "string"
+          },
+          "version_limit_usd": {
+            "title": "Version Limit Usd",
+            "type": "string"
+          }
+        },
+        "required": [
+          "low_usd",
+          "high_usd",
+          "basis",
+          "version_limit_usd",
+          "daily_limit_usd",
+          "spent_today_usd"
+        ],
+        "title": "VideoEstimateOut",
+        "type": "object"
+      },
+      "VideoEstimateRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "base_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a revision of this version.",
+            "title": "Base Version Id"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "description": "5 to 60.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          }
+        },
+        "required": [
+          "business_unit_id"
+        ],
+        "title": "VideoEstimateRequest",
+        "type": "object"
+      },
+      "VideoItemOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "format": {
+            "enum": [
+              "vertical",
+              "square",
+              "landscape"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "latest": {
+            "$ref": "#/components/schemas/VideoLatestOut"
+          },
+          "purpose": {
+            "enum": [
+              "SOCIAL",
+              "STOCK"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "WORKING",
+              "REVIEW"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "title",
+          "purpose",
+          "format",
+          "status",
+          "created_by",
+          "created_at",
+          "updated_at",
+          "latest"
+        ],
+        "title": "VideoItemOut",
+        "type": "object"
+      },
+      "VideoLatestOut": {
+        "properties": {
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "QUEUED",
+              "PLANNING",
+              "DESIGNING",
+              "WRITING",
+              "STILLS",
+              "REVIEWING",
+              "DRAWING",
+              "READY",
+              "FAILED",
+              "CANCELLED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "status",
+          "failure_code"
+        ],
+        "title": "VideoLatestOut",
+        "type": "object"
+      },
+      "VideoNoteOut": {
+        "description": "Something that was seen in the pictures and is still there.",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: the review of the AI said it, not a check.",
+            "title": "Code"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "scene": {
+            "title": "Scene",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scene",
+          "note",
+          "code"
+        ],
+        "title": "VideoNoteOut",
+        "type": "object"
+      },
+      "VideoOut": {
+        "properties": {
+          "ai_paused": {
+            "description": "Nothing goes on until an Owner or Administrator switches it on.",
+            "title": "Ai Paused",
+            "type": "boolean"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "format": {
+            "enum": [
+              "vertical",
+              "square",
+              "landscape"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "purpose": {
+            "enum": [
+              "SOCIAL",
+              "STOCK"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          },
+          "script": {
+            "title": "Script",
+            "type": "string"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What was asked for.",
+            "title": "Seconds"
+          },
+          "status": {
+            "enum": [
+              "WORKING",
+              "REVIEW"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the plan of the AI; null until there is one.",
+            "title": "Title"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "versions": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/VideoVersionOut"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "title",
+          "script",
+          "purpose",
+          "format",
+          "seconds",
+          "status",
+          "ai_paused",
+          "created_by",
+          "created_at",
+          "updated_at",
+          "versions"
+        ],
+        "title": "VideoOut",
+        "type": "object"
+      },
+      "VideoPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VideoItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "VideoPageOut",
+        "type": "object"
+      },
       "VideoRefOut": {
         "properties": {
           "code": {
@@ -24702,6 +25140,305 @@
           "title"
         ],
         "title": "VideoRename",
+        "type": "object"
+      },
+      "VideoRevise": {
+        "additionalProperties": false,
+        "properties": {
+          "base_version_id": {
+            "description": "The version that is changed; it stays as it is.",
+            "format": "uuid",
+            "title": "Base Version Id",
+            "type": "string"
+          },
+          "scene": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The scene it is about; null: the text says so.",
+            "title": "Scene"
+          },
+          "text": {
+            "description": "3 to 2000 characters.",
+            "maxLength": 6000,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "base_version_id",
+          "text"
+        ],
+        "title": "VideoRevise",
+        "type": "object"
+      },
+      "VideoSceneOut": {
+        "properties": {
+          "action": {
+            "description": "Against the version it revises.",
+            "title": "Action",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "source_position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Position"
+          },
+          "state": {
+            "enum": [
+              "WAITING",
+              "WRITING",
+              "WRITTEN"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "position",
+          "state",
+          "description",
+          "seconds",
+          "action",
+          "source_position"
+        ],
+        "title": "VideoSceneOut",
+        "type": "object"
+      },
+      "VideoVersionOut": {
+        "properties": {
+          "base_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Number"
+          },
+          "can_cancel": {
+            "title": "Can Cancel",
+            "type": "boolean"
+          },
+          "can_retry": {
+            "description": "It goes on where it stopped; what is finished is not paid again.",
+            "title": "Can Retry",
+            "type": "boolean"
+          },
+          "can_revise": {
+            "title": "Can Revise",
+            "type": "boolean"
+          },
+          "cost_usd": {
+            "description": "Of the AI; a running call counts with the most it can cost.",
+            "title": "Cost Usd",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "failure_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it stopped, for people.",
+            "title": "Failure Message"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "instruction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instruction"
+          },
+          "instruction_scene": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instruction Scene"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/VideoNoteOut"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "omitted": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What of the script did not fit.",
+            "title": "Omitted"
+          },
+          "requested_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "review": {
+            "enum": [
+              "PENDING",
+              "DONE",
+              "SKIPPED",
+              "NOT_NEEDED"
+            ],
+            "title": "Review",
+            "type": "string"
+          },
+          "scenes": {
+            "items": {
+              "$ref": "#/components/schemas/VideoSceneOut"
+            },
+            "title": "Scenes",
+            "type": "array"
+          },
+          "simulated": {
+            "description": "Made without AI, to try the application out.",
+            "title": "Simulated",
+            "type": "boolean"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "status": {
+            "enum": [
+              "QUEUED",
+              "PLANNING",
+              "DESIGNING",
+              "WRITING",
+              "STILLS",
+              "REVIEWING",
+              "DRAWING",
+              "READY",
+              "FAILED",
+              "CANCELLED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "base_number",
+          "instruction",
+          "instruction_scene",
+          "status",
+          "failure_code",
+          "failure_message",
+          "can_cancel",
+          "can_retry",
+          "can_revise",
+          "simulated",
+          "scenes",
+          "notes",
+          "review",
+          "omitted",
+          "cost_usd",
+          "duration_seconds",
+          "size_bytes",
+          "requested_by",
+          "created_at",
+          "finished_at"
+        ],
+        "title": "VideoVersionOut",
         "type": "object"
       },
       "WasteIn": {
@@ -41486,6 +42223,442 @@
           }
         },
         "summary": "Withdraw Submission",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/video-versions/{version_id}/cancel": {
+      "post": {
+        "description": "Stop making a version; what it already cost stays spent. 409 ``VERSION_FINISHED``.",
+        "operationId": "cancel_version_api_v1_stock_video_versions__version_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Version",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/video-versions/{version_id}/media-url": {
+      "get": {
+        "description": "A signed URL to watch a version in the page (5 minutes). 409 ``VERSION_NOT_READY``.",
+        "operationId": "version_media_url_api_v1_stock_video_versions__version_id__media_url_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedUrlOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Version Media Url",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/video-versions/{version_id}/retry": {
+      "post": {
+        "description": "Go on where a version stopped: what is finished is not made and not paid again. 409:\n``VERSION_NOT_FAILED``, ``VERSION_IN_PROGRESS``, ``ENGINE_CHANGED``, ``AGENTS_PAUSED``.",
+        "operationId": "retry_version_api_v1_stock_video_versions__version_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry Version",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/videos": {
+      "get": {
+        "description": "The most recently changed first. A script is only in the detail of its video.",
+        "operationId": "list_videos_api_v1_stock_videos_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "WORKING",
+                    "REVIEW"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Videos",
+        "tags": [
+          "stock"
+        ]
+      },
+      "post": {
+        "description": "Start a video; the workers make it. A retry with the same ``Idempotency-Key`` returns the same video\n(header ``Idempotent-Replayed: true``). 409: ``AGENTS_PAUSED``, ``IDEMPOTENCY_KEY_REUSED``,\n``NOT_A_STOCK_UNIT``; 429 when a person starts too many an hour.",
+        "operationId": "create_video_api_v1_stock_videos_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Video",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/videos/estimate": {
+      "post": {
+        "description": "What a new video, or a revision of ``base_version_id``, will probably cost, and what is left today.",
+        "operationId": "estimate_video_api_v1_stock_videos_estimate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoEstimateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoEstimateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Estimate Video",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/videos/{video_id}": {
+      "get": {
+        "description": "A video with all its versions, how far the running one is and what each one cost.",
+        "operationId": "get_video_api_v1_stock_videos__video_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Video Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Video",
+        "tags": [
+          "stock"
+        ]
+      }
+    },
+    "/api/v1/stock/videos/{video_id}/versions": {
+      "post": {
+        "description": "Make the next version from one that is finished; scenes the text does not touch are copied. 409:\n``VERSION_IN_PROGRESS``, ``VERSION_NOT_READY``, ``ENGINE_CHANGED``, ``AGENTS_PAUSED``,\n``IDEMPOTENCY_KEY_REUSED``.",
+        "operationId": "revise_video_api_v1_stock_videos__video_id__versions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Video Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoRevise"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revise Video",
         "tags": [
           "stock"
         ]

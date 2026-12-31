@@ -601,7 +601,7 @@ async def test_flagged_scenes_are_rewritten_once_and_a_bad_rewrite_keeps_the_old
     assert (await desk.version(started.version_id))["status"] == "DRAWING"  # nobody looks a second time
     await desk.draw_video(started.version_id)
     detail = (await desk.show(started.project_id)).versions[0]
-    assert (detail.status, detail.reviewed) == ("READY", True)
+    assert (detail.status, detail.review) == ("READY", "DONE")
     assert [(note.scene, note.code, note.note) for note in detail.notes] == [
         (3, "TEXT_CONTRAST", "contrast 2.1, needed 4.5")
     ]
@@ -614,7 +614,7 @@ async def test_a_clean_video_is_drawn_at_once(desk: VideoDesk) -> None:
     await desk.work()
     assert (await desk.version(started.version_id))["status"] == "DRAWING"
     assert await desk.media_jobs(started.version_id) == ["DRAW_VIDEO"]
-    assert (await desk.show(started.project_id)).versions[0].reviewed
+    assert (await desk.show(started.project_id)).versions[0].review == "DONE"
 
 
 @pytest.mark.parametrize(
@@ -638,7 +638,7 @@ async def test_a_paid_video_never_fails_because_of_its_review(desk: VideoDesk, a
     await desk.work()
     assert (await desk.version(started.version_id))["status"] == "DRAWING"
     assert len(desk.director.asked(Call.REVIEW)) == (answer is not None)
-    assert not (await desk.show(started.project_id)).versions[0].reviewed
+    assert (await desk.show(started.project_id)).versions[0].review == "SKIPPED"
 
 
 async def test_notes_stay_when_there_is_no_money_for_the_rewrite(desk: VideoDesk) -> None:

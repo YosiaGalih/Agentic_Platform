@@ -36,6 +36,7 @@ export const PERMISSIONS = {
   stockRead: 'stock.read',
   stockEdit: 'stock.edit',
   stockApprove: 'stock.approve',
+  stockVideosGenerate: 'stock.videos.generate',
   stockPlatformsManage: 'stock.platforms.manage',
   stockRoyaltiesRead: 'stock.royalties.read',
   stockRoyaltiesImport: 'stock.royalties.import',
@@ -151,6 +152,11 @@ export function canEditStock(me: Me | null | undefined, businessUnitId?: string)
 
 export function canApproveStock(me: Me | null | undefined, businessUnitId?: string): boolean {
   return stockCan(me, PERMISSIONS.stockApprove, businessUnitId);
+}
+
+/** Starting, revising, stopping and continuing automatic video: what costs AI money (docs/phase-7/DESIGN.md §9). */
+export function canGenerateVideos(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return stockCan(me, PERMISSIONS.stockVideosGenerate, businessUnitId);
 }
 
 export function canManagePlatforms(me: Me | null | undefined, businessUnitId?: string): boolean {

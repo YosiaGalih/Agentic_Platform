@@ -868,6 +868,95 @@ export type StockPlatformKey = (typeof STOCK_PLATFORM_KEYS)[number];
 export const IDEA_STATUSES = ['PROPOSED', 'ACCEPTED', 'IN_PRODUCTION', 'DONE', 'DISCARDED'] as const;
 export type IdeaStatus = (typeof IDEA_STATUSES)[number];
 
+/** Automatic video (docs/phase-7/DESIGN.md section 11). Amounts are USD decimals as text. */
+export const VIDEO_PURPOSES = ['SOCIAL', 'STOCK'] as const;
+export type VideoPurpose = (typeof VIDEO_PURPOSES)[number];
+export type VideoFormat = 'vertical' | 'landscape' | 'square';
+
+export interface StockVideoScene {
+  position: number;
+  state: 'WAITING' | 'WRITING' | 'WRITTEN' | string;
+  description: string;
+  seconds: number;
+  /** Against the version it revises: TETAP (copied), UBAH, TAMBAH. */
+  action: string;
+  source_position: number | null;
+}
+
+export interface StockVideoNote {
+  scene: number;
+  note: string;
+  /** Null: the AI's look at the pictures said it, not a check in code. */
+  code: string | null;
+}
+
+export interface StockVideoVersion {
+  id: string;
+  number: number;
+  base_number: number | null;
+  instruction: string | null;
+  instruction_scene: number | null;
+  status: string;
+  failure_code: string | null;
+  failure_message: string | null;
+  can_cancel: boolean;
+  can_retry: boolean;
+  can_revise: boolean;
+  /** Made by the simulator: free, and not from the script. */
+  simulated: boolean;
+  scenes: StockVideoScene[];
+  notes: StockVideoNote[];
+  review: 'PENDING' | 'DONE' | 'SKIPPED' | 'NOT_NEEDED' | string;
+  /** What of the script did not fit. */
+  omitted: string | null;
+  cost_usd: string;
+  duration_seconds: number | null;
+  size_bytes: number | null;
+  requested_by: UserRef;
+  created_at: string;
+  finished_at: string | null;
+}
+
+export interface StockVideo {
+  id: string;
+  business_unit_id: string;
+  /** From the AI's plan; null until there is one. */
+  title: string | null;
+  script: string;
+  purpose: VideoPurpose | string;
+  format: VideoFormat | string;
+  seconds: number | null;
+  status: 'WORKING' | 'REVIEW' | string;
+  ai_paused: boolean;
+  created_by: UserRef;
+  created_at: string;
+  updated_at: string;
+  /** Newest first. */
+  versions: StockVideoVersion[];
+}
+
+export interface StockVideoItem {
+  id: string;
+  business_unit_id: string;
+  title: string | null;
+  purpose: VideoPurpose | string;
+  format: VideoFormat | string;
+  status: string;
+  created_by: UserRef;
+  created_at: string;
+  updated_at: string;
+  latest: { id: string; number: number; status: string; failure_code: string | null };
+}
+
+export interface StockVideoEstimate {
+  low_usd: string;
+  high_usd: string;
+  basis: 'TABLE' | 'AVERAGE' | 'SIMULATED' | string;
+  version_limit_usd: string;
+  daily_limit_usd: string;
+  spent_today_usd: string;
+}
+
 export const IDEA_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH'] as const;
 export type IdeaPriority = (typeof IDEA_PRIORITIES)[number];
 

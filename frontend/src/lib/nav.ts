@@ -87,6 +87,12 @@ export const NAV_MODULES: readonly NavModule[] = [
     // DESIGN section 12: the menu is for holders of stock.read or stock.royalties.read.
     requires: { stockUnitAnyOf: [PERMISSIONS.stockRead, PERMISSIONS.stockRoyaltiesRead] },
     children: [
+      {
+        key: 'stock-videos',
+        label: 'Video Otomatis',
+        href: '/stock/videos',
+        requires: { stockUnitAnyOf: [PERMISSIONS.stockRead] },
+      },
       { key: 'stock-ideas', label: 'Ide', href: '/stock/ideas', requires: { stockUnitAnyOf: [PERMISSIONS.stockRead] } },
       {
         key: 'stock-items',
