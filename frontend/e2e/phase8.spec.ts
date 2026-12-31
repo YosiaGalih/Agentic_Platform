@@ -234,7 +234,7 @@ test('Finance corrects the cost without seeing the posts, the Owner sees the sal
   const online = owner.getByTestId('marketing-card').filter({ hasText: 'Tayang minggu ini' });
   await expect(online).toContainText(/[1-9]/);
   await online.click();
-  await expect(owner.getByLabel('Tampilkan', { exact: true })).toHaveValue('ONLINE');
+  await expect(owner.getByLabel('Tampilkan', { exact: true })).toHaveValue('ONLINE_THIS_WEEK');
   await expect(owner.getByRole('main').getByRole('link', { name: new RegExp(TITLE) })).toBeVisible();
   await owner.goto(campaignPath);
   await expect(owner.getByTestId('campaign-sales')).toContainText('pesanan');
