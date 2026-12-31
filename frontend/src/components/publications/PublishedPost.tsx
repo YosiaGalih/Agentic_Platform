@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { formatDateTime } from '@/lib/format';
 import { describePublicationError, publicationFieldError, REASON_MAX, socialPlatformLabel } from '@/lib/publicationFormat';
@@ -42,9 +42,17 @@ export function PostAddress({ publication }: { publication: PublicationDetail })
 /** An address that was pasted by mistake does not have to stay. */
 export function CorrectAddress({ publication, onRecorded }: { publication: PublicationDetail; onRecorded: (result: PublicationDetail, message: string) => void }) {
   const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const cancelled = useRef(false);
+  useEffect(() => {
+    if (cancelled.current) {
+      cancelled.current = false;
+      opener.current?.focus();
+    }
+  }, [open]);
   if (!open) {
     return (
-      <button type="button" className={buttonClass.secondary} onClick={() => setOpen(true)}>
+      <button ref={opener} type="button" className={buttonClass.secondary} onClick={() => setOpen(true)}>
         Alamatnya salah…
       </button>
     );
@@ -52,7 +60,10 @@ export function CorrectAddress({ publication, onRecorded }: { publication: Publi
   return (
     <RecordAddress
       publication={publication}
-      corrects
+      onCancel={() => {
+        cancelled.current = true;
+        setOpen(false);
+      }}
       onRecorded={(result, message) => {
         setOpen(false);
         onRecorded(result, message);

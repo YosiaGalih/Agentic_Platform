@@ -407,14 +407,18 @@ describe('uploading by hand', () => {
         jsonResponse(approvedPublication({ ...ONLINE, post_url: right, version: 4, transitions: [first, recorded(right, 'PUBLISHED', '2026-12-31T07:05:00Z')] })),
     });
     await user.click(await screen.findByRole('button', { name: 'Alamatnya salah…' }));
-    await user.type(screen.getByLabelText('Alamat unggahan'), right);
+    await user.click(screen.getByRole('button', { name: 'Batal' })); // nothing was wrong after all
+    expect(screen.getByRole('button', { name: 'Alamatnya salah…' })).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Alamatnya salah…' }));
+    expect(screen.getByLabelText('Alamat yang benar')).toHaveFocus();
+    await user.keyboard(right);
     await user.click(screen.getByRole('button', { name: 'Simpan alamat' }));
     expect(await screen.findByText('Alamatnya sudah diperbaiki.')).toBeVisible();
     expect(bodies(api, `${ONE}/record`)).toEqual([{ outcome: 'CORRECTED', post_url: right }]);
     expect(screen.getByTestId('post-address')).toHaveTextContent(right);
     const steps = within(screen.getByTestId('publication-history')).getAllByRole('listitem');
     expect(steps.map((step) => step.textContent)).toEqual([expect.stringMatching(new RegExp(`Sudah tayang.*${POST_URL}$`)), expect.stringMatching(new RegExp(`Alamat diperbaiki.*${right}$`))]);
-    expect(screen.queryByLabelText('Alamat unggahan')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Alamat yang benar')).not.toBeInTheDocument();
   });
 
   it('never makes a link of an address that is not https', async () => {

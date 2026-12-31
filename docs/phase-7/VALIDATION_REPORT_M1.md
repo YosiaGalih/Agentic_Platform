@@ -169,3 +169,5 @@ pemilik; penilaiannya dari pemilik.
   yang sama. Kesalahan di tes, bukan di aplikasi; ditiru dengan urutan CI dan diperbaiki.
 - **Belum terbukti:** bahwa empat gambar per panggilan cukup kecil untuk model asli. Tes memakai penyedia tiruan; hanya naskah 4
   yang dibuat ulang yang bisa memastikannya.
+- **Sudah terjawab (2026-12-31, siang):** naskah 4 yang diulang melewati langkah gambar bersama dan mulai menulis adegan, lalu berhenti
+  di batas biaya harian setelah US$3,77. Lihat [`VALIDATION_REPORT_M2_M3.md`](VALIDATION_REPORT_M2_M3.md) §7.

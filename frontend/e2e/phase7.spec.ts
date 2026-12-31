@@ -219,7 +219,7 @@ test('a clip is published by hand: asked for on a phone, approved by the Owner, 
 
   // The wrong address was pasted: it is put right, and both stay in the history.
   await page.getByRole('button', { name: 'Alamatnya salah…' }).click();
-  await page.getByLabel('Alamat unggahan').fill(`${post}7`);
+  await page.getByLabel('Alamat yang benar').fill(`${post}7`);
   await fits(page);
   await page.getByRole('button', { name: 'Simpan alamat' }).click();
   await expect(page.getByText('Alamatnya sudah diperbaiki.')).toBeFocused();
