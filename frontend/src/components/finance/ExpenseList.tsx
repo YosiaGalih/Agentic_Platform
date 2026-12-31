@@ -123,7 +123,7 @@ export function ExpenseList() {
             onChange={setMonth}
             options={[{ value: EVERY_MONTH, label: 'Semua bulan' }, ...(shown === EVERY_MONTH || known.includes(shown) ? known : [shown, ...known]).map((value) => ({ value, label: formatMonth(value) }))]}
           />
-          <SelectField id="expenses-unit" label="Unit" value={unit} onChange={setUnit} options={[{ value: '', label: 'Semua yang bisa Anda lihat' }, ...costPlaces(me, PERMISSIONS.financeRead)]} />
+          <SelectField id="expenses-unit" label="Unit" value={unit} onChange={setUnit} options={[{ value: '', label: 'Semua' }, ...costPlaces(me, PERMISSIONS.financeRead)]} />
           <SelectField id="expenses-kind" label="Jenis" value={kind} onChange={setKind} options={KINDS} />
         </div>
         {page.error ? <ErrorBanner message={describeFinanceError(page.error)} /> : null}

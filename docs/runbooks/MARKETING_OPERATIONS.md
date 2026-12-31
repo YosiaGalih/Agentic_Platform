@@ -54,7 +54,8 @@ Kode kegagalan salinan foto (kolom `error_code` di `photo_copies`, audit `photo.
 
 - Kampanye tidak dihapus, hanya **diarsipkan**. Biaya yang terlupa masih bisa dicatat sesudahnya.
 - **Biaya salah catat:** tekan **Balik biaya…**, tulis alasannya, lalu catat yang benar. Baris lama tetap terlihat.
-- Biaya kampanye **belum** mengurangi laba di laporan Kopi. Itu datang bersama Phase 9.
+- Biaya kampanye mengurangi hasil bulanan di **Keuangan** (`FINANCE_OPERATIONS.md`), bukan laba kotor di laporan Kopi. Di atas Rp 2.000.000 ia
+  menunggu Owner, dan yang menunggu belum dihitung.
 - Angka hasil hanya untuk kiriman yang sudah tayang. Pencatatan baru tidak menghapus yang lama; yang terbaru yang dipakai.
 
 ## 6. Gaya bahasa dan draf AI

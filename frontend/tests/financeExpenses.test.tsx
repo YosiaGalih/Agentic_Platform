@@ -118,7 +118,7 @@ describe('Biaya & tagihan', () => {
   it('does not offer "Bersama" to who sees only one unit', async () => {
     open(makeMe({ global_permissions: [], roles: [{ grant_id: PROOF_ID, role: 'finance', role_name: 'Finance', scope_type: 'BUSINESS_UNIT', business_unit_id: BU.kopi.id }], business_units: [unit(BU.kopi, FINANCE_PERMISSIONS)] }), <ExpenseList />, { [`GET ${ALL}`]: () => list([]) });
     const units = await screen.findByLabelText('Unit');
-    expect(within(units).getAllByRole('option').map((option) => option.textContent)).toEqual(['Semua yang bisa Anda lihat', 'KOPI BUKA TUTUP']);
+    expect(within(units).getAllByRole('option').map((option) => option.textContent)).toEqual(['Semua', 'KOPI BUKA TUTUP']);
   });
 });
 

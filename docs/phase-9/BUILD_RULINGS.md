@@ -1,0 +1,73 @@
+# Phase 9 — build rulings
+
+Decisions taken while building, where `DESIGN.md` and the numbered decisions of `IMPLEMENTATION_PLAN.md` left something open.
+Each says what was decided, why, and what it costs if it is wrong.
+
+## Milestone 1 — costs, bills, months, result, cash flow, receivables
+
+### Costs
+
+1. **What happened to a cost is a table of its own, `expense_events`** (`APPROVED`, `DECLINED`, `WITHDRAWN`, `PAID`), written in the same
+   transaction. The page shows it as history. *If wrong:* the audit log holds the same facts.
+2. **Kinds:** `GAJI`, `SEWA`, `UTILITAS`, `LANGGANAN`, `IKLAN`, `PERALATAN`, `TRANSPORT`, `JASA`, `PAJAK_IZIN`, `LAIN_LAIN`. `BAHAN` stays for costs of a
+   campaign only; elsewhere it is refused (`NOT_HERE`), because goods are counted when they are received. *If wrong:* one more kind.
+3. **What a cost must say:** whom was paid (120 letters), for `LAIN_LAIN` also what for; the way it was paid when it is paid; a due date when it
+   is not, and no due date when it is (`PAID_ALREADY`). Days from 2020 to 62 days ahead (due: 366); at most Rp 1.000.000.000.
+   *If wrong:* a limit in one file.
+4. **A large cost of the Owner waits as well** and is then decided by the Owner, recorded as `own_request`. One rule for everybody, and a second
+   look before a large amount counts. *If wrong:* one more click for the Owner.
+5. **Cutting one payment into pieces does not avoid the limit.** What the same person booked without approval for the same unit, campaign, day,
+   kind and payee is added to the new amount. *Side effect:* two honest payments of the same kind to the same payee on one day wait
+   when together they pass the limit. *Not caught:* pieces on different days or to different payees; the Owner sees those in the list.
+6. **The limit of Rp 2.000.000 is in the code and in a trigger of the database**, for every writer. Changing it needs a migration.
+7. **Only its writer withdraws a waiting cost;** who may approve declines it, with a reason.
+8. **What the Owner approved is taken back only by who may approve, with step-up.** The mirror repeats kind, payee, unit and days of the
+   original and has a negative amount; in a locked month it stands on today, and its page says so.
+9. **A cost taken back in the period is listed beside its mirror,** so the list and the figure agree.
+10. **Proofs come after the cost:** first it is recorded, then its page asks for the receipt. At most five, JPEG, PNG or PDF up to 5 MiB, also
+    for a locked month (a receipt changes no figure). One that is still being scanned or was refused cannot be downloaded.
+11. **The proof of a shared cost is filed under Client Services** with its own purpose, because a file needs a unit; asked for there it is 404.
+12. **"Bersama" is for roles over the whole company:** recording, reading, approving. A role in one unit gets 404 for such a cost and learns
+    neither amount nor number from lists, totals, exports or the list of months (`waits: null`).
+
+### Months
+
+13. **`finance.periods.close` is a permission over the whole company;** the lock holds for every unit at once. There is no unlock.
+14. **A month is refused while something dated in it waits** (`MONTH_WAITS`). The lock and every writer take the same advisory lock, so a cost
+    written at that moment is either in before the lock or refused after it.
+
+### Figures
+
+15. **Cash out of the drawer is a line of the result of the coffee shop, not only of the cash flow** ("Kas keluar dari laci"). The plan had
+    forgotten it; ice bought from the drawer would have lowered nothing. The form for costs says not to record it again.
+16. **Money given back counts by the day it went back.** An order that was paid cannot be cancelled, so every refund belongs to an order that
+    still counts as a sale. Refunds through a marketplace are in the result and not in the cash flow: they lower the payout.
+17. **Every figure is the sum of the rows of one query,** and the same query lists the rows. The rows open only for who may read them in their
+    own module; others see the figure without a link. The Auditor therefore opens only costs and royalties.
+18. **"The month before" is the whole month,** and the running month is marked, so nobody compares nine days with thirty.
+19. **"Costs not recorded" means no booked cost dated in the month.** A cost taken back does not count as recorded.
+20. **Days:** goods by business date, payouts by the day they were written down, royalties by the date in the statement, everything of
+    finance itself by the calendar day in Jakarta (the cutoff hour of the shop is not used).
+21. **Receivables of the shop** are completed orders of direct channels with a rest; a list holds at most 200, the sum is over all.
+22. **The CSV of the result has one row per unit and line,** with the basis beside it. Dollars stand in rows of their own, "Tidak dijumlahkan".
+
+### Recommendations of the Owner
+
+23. **Four rules instead of three.** `FINANCE_BILL_DUE` (3 days ahead), `FINANCE_NO_COSTS` and `FINANCE_LOSS` (last whole month) are the design's;
+    `FINANCE_COST_WAITING` (after 1 day) was added: a cost nobody decides also keeps its month from being locked. *If wrong:* the Owner
+    switches the rule off.
+24. **`FINANCE_NO_COSTS` stays silent for a unit without any money** in the month and before. A shop that took money out of its drawer and sold
+    nothing gets both this one and the loss.
+25. **A title names the kind and the amount, never the payee.** The morning notice is written by another process that must not read names.
+26. **What belongs to the whole company has no unit** (`business_unit_id` null, code `COMPANY`, shown as "Bersama"), also when it is put off.
+27. **The scheduler may read what it needs to count the same:** amounts, kinds, states and days of costs, orders, payments, refunds, royalty
+    lines. Never payee, note, reason or title. The grants name each column (`0015_finance`).
+
+### Screens
+
+28. **"Tagihan" and "Menunggu" start with all months,** the full list with the running one.
+29. **A dialog that needs a new sign-in stays in the address** (`?do=approve`), and opens again only for who may do it.
+30. **Copying is a filled-in form** (`/finance/expenses/new?copy=…`): the same day in the running month, unpaid. Nothing is written until a
+    person sends it. Costs of a campaign are not copied.
+31. **The page of a campaign** says its costs lower the monthly result in Keuangan, not the gross profit in the coffee shop's own report.
+32. **The day close stays in the menu of the coffee shop.** The door "Sales & Finance" of the office now leads to Keuangan.

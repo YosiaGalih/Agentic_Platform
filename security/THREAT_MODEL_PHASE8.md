@@ -91,4 +91,4 @@ Kolom **Bukti** merujuk ke tes di `backend/tests/` (`integration/` dan `unit/`).
 | Video dari HP membawa lokasi pengambilannya | terbuka | pemilik memutuskan apakah videonya ditulis ulang tanpa itu |
 | Tidak ada pemberitahuan saat harga berubah atau hak foto dicabut sesudah tayang | diterima | terlihat di kalender, daftar publikasi, dan halaman aset |
 | Mutu tulisan model asli belum diuji | terbuka | evaluasi `social_post` dan `content_ideas`, menunggu izin biaya |
-| Biaya kampanye tanpa persetujuan orang kedua | terbuka | batas persetujuan biaya di Phase 9 |
+| Biaya kampanye tanpa persetujuan orang kedua | ditutup di Phase 9 | di atas Rp 2.000.000 menunggu Owner (`THREAT_MODEL_PHASE9.md`) |

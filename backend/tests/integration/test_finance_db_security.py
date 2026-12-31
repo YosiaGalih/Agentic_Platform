@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import uuid
-from datetime import date
+from datetime import date, timedelta
 
 import asyncpg
 import pytest
@@ -105,6 +105,35 @@ async def test_a_shared_cost_is_for_who_sees_every_unit(
 
 
 # ------------------------------------------------------------------ what a cost is
+async def test_what_was_put_off_about_the_company_is_for_who_sees_every_unit(
+    test_database: TestDatabase,
+    admin_db: asyncpg.Connection,
+    business_units: dict[str, uuid.UUID],
+    owner: uuid.UUID,  # noqa: F811
+) -> None:
+    kopi, clients, stock = (business_units[c] for c in ("KOPI_RETAIL", "CLIENT_SERVICES", "STOCK_VIDEO"))
+    put_off = {
+        "rule": "FINANCE_BILL_DUE",
+        "kind": "SNOOZE",
+        "until_at": DAY + timedelta(days=7),
+        "dismissed_by": owner,
+    }
+
+    async def add(session: asyncpg.Connection) -> None:
+        row = {"id": uuid.uuid4(), "business_unit_id": None, "subject_id": "x", "created_at": DAY, **put_off}
+        await insert_row(session, "insight_dismissals", row)
+
+    await add(admin_db)
+    count = "SELECT count(*) FROM app.insight_dismissals"
+    async with _connected(test_database.app_url, kopi, clients) as session:
+        assert await session.fetchval(count) == 0
+        with pytest.raises(Denied):
+            await add(session)
+    async with _connected(test_database.app_url, kopi, clients, stock) as session:
+        await add(session)
+        assert await session.fetchval(count) == 2
+
+
 async def test_a_cost_says_where_it_belongs_and_when_it_was_or_will_be_paid(
     roles: Roles,  # noqa: F811
     unit: uuid.UUID,
