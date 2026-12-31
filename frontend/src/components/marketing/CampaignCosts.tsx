@@ -5,7 +5,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { api } from '@/lib/api';
 import { formatDate, formatRupiah, jakartaToday, parseRupiahInput, rupiahPreview } from '@/lib/clientFormat';
 import { formatDateTime } from '@/lib/format';
-import { useApiResource } from '@/lib/hooks';
+import { useApiResource, useFocusFirstInvalid } from '@/lib/hooks';
 import { COST_KIND_LABELS, costKindLabel, describeCampaignError, postFieldError, spentText } from '@/lib/marketingFormat';
 import { visibleText } from '@/lib/safeText';
 import { CAMPAIGN_COST_KINDS, type CampaignCost, type CampaignCostKind, type CampaignCosts as Costs } from '@/lib/types';
@@ -18,7 +18,7 @@ const NOTE_MAX = 300;
 const REASON_MAX = 200;
 
 /** One cost, once: a second press or a retry after a lost answer sends the same key. */
-function CostForm({ path, onRecorded }: { path: string; onRecorded: (cost: CampaignCost) => void }) {
+function CostForm({ path, onStart, onRecorded }: { path: string; onStart: () => void; onRecorded: (cost: CampaignCost) => void }) {
   const [kind, setKind] = useState<CampaignCostKind>('IKLAN');
   const [day, setDay] = useState(() => jakartaToday());
   const [amount, setAmount] = useState('');
@@ -28,9 +28,12 @@ function CostForm({ path, onRecorded }: { path: string; onRecorded: (cost: Campa
   const [key, renewKey] = useIntentKey();
   const wrong = { amount: postFieldError(error, 'amount'), day: postFieldError(error, 'spent_on'), note: postFieldError(error, 'note') };
   const digits = parseRupiahInput(amount);
+  const form = useRef<HTMLFormElement>(null);
+  useFocusFirstInvalid(form, error);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    onStart();
     if (!digits) {
       setError(localFieldError('amount'));
       return;
@@ -51,7 +54,7 @@ function CostForm({ path, onRecorded }: { path: string; onRecorded: (cost: Campa
   }
 
   return (
-    <form className="space-y-3" onSubmit={(event) => void submit(event)} noValidate>
+    <form ref={form} className="space-y-3" onSubmit={(event) => void submit(event)} noValidate>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <SelectField id="cost-kind" label="Jenis biaya" value={kind} onChange={setKind} options={CAMPAIGN_COST_KINDS.map((value) => ({ value, label: COST_KIND_LABELS[value] }))} />
         <TextField id="cost-day" label="Tanggal bayar" type="date" value={day} onChange={setDay} error={wrong.day} />
@@ -85,6 +88,8 @@ function ReverseDialog({ cost, onClose, onReversed }: { cost: CampaignCost; onCl
   const [key] = useIntentKey();
   const cancel = useRef<HTMLButtonElement>(null);
   const wrong = postFieldError(error, 'reason');
+  const form = useRef<HTMLFormElement>(null);
+  useFocusFirstInvalid(form, error);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -102,7 +107,7 @@ function ReverseDialog({ cost, onClose, onReversed }: { cost: CampaignCost; onCl
   return (
     <QuoteDialog title={`Balik ${costName(cost)}`} testId="cost-reverse" busy={busy} onCancel={onClose} cancelButton={cancel}>
       {() => (
-        <form className="space-y-4" onSubmit={(event) => void submit(event)}>
+        <form ref={form} className="space-y-4" onSubmit={(event) => void submit(event)}>
           <p className="text-sm text-slate-300">Biaya ini tidak dihapus: tetap tampil dengan alasannya, dan tidak lagi dihitung.</p>
           <TextField id="cost-reverse-reason" label="Alasan pembalikan" value={reason} onChange={setReason} maxLength={REASON_MAX} required error={wrong} />
           {error && !wrong ? <ErrorBanner message={describeCampaignError(error)} /> : null}
@@ -140,7 +145,7 @@ export function CampaignCosts({ campaignId, writable, onChanged }: { campaignId:
           {costs.data ? `Sudah keluar ${spentText(costs.data)}. ` : null}
           Biaya ini belum mengurangi laba di Laporan Kopi.
         </p>
-        {writable ? <CostForm path={path} onRecorded={(cost) => changed(`${costName(cost)} dicatat.`)} /> : null}
+        {writable ? <CostForm path={path} onStart={() => setDone(null)} onRecorded={(cost) => changed(`${costName(cost)} dicatat.`)} /> : null}
         {done ? <SuccessBanner message={done} /> : null}
         {costs.error ? <ErrorBanner message={describeCampaignError(costs.error)} /> : null}
         {costs.loading && !costs.data ? <LoadingState label="Memuat biaya…" /> : null}
@@ -156,7 +161,10 @@ export function CampaignCosts({ campaignId, writable, onChanged }: { campaignId:
                 {cost.reversal ? <p className="break-words text-xs text-amber-200">{`Dibalik: ${visibleText(cost.reversal.reason)} (${visibleText(cost.reversal.by.display_name)}, ${formatDateTime(cost.reversal.at)})`}</p> : null}
               </div>
               {writable && cost.reversal === null ? (
-                <button type="button" className={buttonClass.secondary} aria-label={`Balik biaya ${costName(cost)}`} onClick={() => setReversing(cost)}>
+                <button type="button" className={buttonClass.secondary} aria-label={`Balik biaya ${costName(cost)}`} onClick={() => {
+                  setDone(null);
+                  setReversing(cost);
+                }}>
                   Balik
                 </button>
               ) : null}

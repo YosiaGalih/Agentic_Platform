@@ -46,6 +46,7 @@ class PostList(enum.StrEnum):
     WAITING = "WAITING"
     APPROVED = "APPROVED"
     ONLINE = "ONLINE"
+    ONLINE_THIS_WEEK = "ONLINE_THIS_WEEK"  # since Monday, WIB
     DISCARDED = "DISCARDED"
 
 
@@ -114,6 +115,12 @@ def _undated() -> ColumnElement[bool]:
     return and_(SocialPost.discarded_at.is_(None), SocialPost.planned_at.is_(None))
 
 
+def _monday(now: datetime) -> datetime:
+    """The first moment of this week, WIB."""
+    today = now.astimezone(JAKARTA).date()
+    return datetime.combine(today - timedelta(days=today.weekday()), clock_time.min, JAKARTA)
+
+
 def in_list(which: PostList, now: datetime) -> ColumnElement[bool]:
     kept = SocialPost.discarded_at.is_(None)
     if which is PostList.DISCARDED:
@@ -124,6 +131,8 @@ def in_list(which: PostList, now: datetime) -> ColumnElement[bool]:
         return _undated()
     if which is PostList.MISSED:
         return _missed(now)
+    if which is PostList.ONLINE_THIS_WEEK:
+        return and_(in_list(PostList.ONLINE, now), Publication.published_at >= _monday(now))
     status = {
         PostList.WAITING: PublicationStatus.WAITING,
         PostList.APPROVED: PublicationStatus.APPROVED,
@@ -197,15 +206,20 @@ async def week(
     )
 
 
-async def posts_of_campaign(session: AsyncSession, campaign_id: uuid.UUID, now: datetime) -> list[PostRow]:
-    """By their planned time; those without one last."""
-    found = await session.execute(
-        with_live()
-        .where(SocialPost.campaign_id == campaign_id, SocialPost.discarded_at.is_(None))
-        .order_by(SocialPost.planned_at.asc().nulls_last(), SocialPost.id)
-        .limit(MAX_PLANNED)
-    )
-    return await _rows(session, [(post, live) for post, live in found], now)
+async def posts_of_campaign(
+    session: AsyncSession, campaign_id: uuid.UUID, now: datetime
+) -> tuple[list[PostRow], bool]:
+    """By their planned time, those without one last; and whether there are more."""
+    found = (
+        await session.execute(
+            with_live()
+            .where(SocialPost.campaign_id == campaign_id, SocialPost.discarded_at.is_(None))
+            .order_by(SocialPost.planned_at.asc().nulls_last(), SocialPost.id)
+            .limit(MAX_PLANNED + 1)
+        )
+    ).all()
+    rows = await _rows(session, [(post, live) for post, live in found[:MAX_PLANNED]], now)
+    return rows, len(found) > MAX_PLANNED
 
 
 async def page_of(

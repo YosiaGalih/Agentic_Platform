@@ -46,9 +46,9 @@ function PostList({ unitId, which }: { unitId: string | null; which: PostListNam
 }
 
 /** What goes online when: a week at a time, or as a list (docs/phase-8/DESIGN.md section 4). */
-export function MarketingCalendar({ view: first }: { view?: PostListName }) {
+export function MarketingCalendar({ view: first, unit }: { view?: PostListName; unit?: string }) {
   const me = useMe();
-  const { units, unitId, setUnitId } = usePublishingUnit();
+  const { units, unitId, setUnitId } = usePublishingUnit(unit);
   const [view, setView] = useState<'WEEK' | PostListName>(first ?? 'WEEK');
   const [monday, setMonday] = useState(() => mondayOf(jakartaToday()));
   const query = useMemo(() => ({ business_unit_id: unitId ?? undefined, from: monday, to: shiftDate(monday, 6) }), [unitId, monday]);

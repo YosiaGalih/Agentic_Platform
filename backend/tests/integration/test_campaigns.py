@@ -12,6 +12,7 @@ import asyncpg
 import httpx
 import pytest
 from app.domains.clients.numbering import JAKARTA
+from app.domains.marketing import calendar
 
 from tests.conftest import Harness, SeedUser
 from tests.integration.test_marketing_posts import change, created, get
@@ -350,6 +351,8 @@ async def test_how_a_post_did_is_added_and_the_last_reading_counts(
         "comments": None,
         "shares": None,
         "clicks": 0,
+        # How many posts each sum is of: a post whose likes nobody recorded is not one with none.
+        "posts_counted": {"views": 2, "likes": 1, "comments": 0, "shares": 0, "clicks": 1},
     }
     [(_, _, metadata), *_] = await stock_events(admin_db, "social_post", first, "marketing.metrics.recorded")
     assert metadata["fields"] == ["likes", "views"]
@@ -374,10 +377,58 @@ async def test_numbers_need_a_post_that_went_online_and_a_day_that_was(
     assert error_of(await count_numbers(sales, online, today, views=1)) == (403, "PERMISSION_DENIED")
     assert error_of(await count_numbers(finance, online, today, views=1)) == (403, "PERMISSION_DENIED")
     # Marketing rights in the stock unit open nothing there.
-    assert error_of(await count_numbers(stranger, online, today, views=1)) in (
-        (404, "NOT_FOUND"),
-        (403, "PERMISSION_DENIED"),
-    )
+    assert error_of(await count_numbers(stranger, online, today, views=1)) == (404, "NOT_FOUND")
+
+
+async def test_a_copy_joins_no_campaign_that_was_put_away(
+    harness: Harness, marketer: Member, admin_db: asyncpg.Connection
+) -> None:
+    campaign = (await planned(marketer, wib(harness)))["id"]
+    post = await insert_post(admin_db, marketer.unit, marketer.user.id, campaign_id=uuid.UUID(campaign))
+    target = {"platform": "tiktok", "account_name": "@kopibukatutup"}
+    joined = await marketer.client.post(f"{POSTS}/{post}/copy", json=target)
+    assert joined.json()["campaign"]["id"] == campaign
+    away = await marketer.client.post(f"{CAMPAIGNS}/{campaign}/archive", json={"expected_version": 1})
+    assert away.status_code == 200, away.text
+    alone = await marketer.client.post(f"{POSTS}/{post}/copy", json=target)
+    assert (alone.status_code, alone.json()["campaign"]) == (201, None)
+    assert (await read(marketer, campaign))["post_count"] == 2
+
+
+async def test_a_campaign_says_when_not_all_its_posts_are_shown(
+    harness: Harness, marketer: Member, admin_db: asyncpg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(calendar, "MAX_PLANNED", 2)
+    campaign = (await planned(marketer, wib(harness)))["id"]
+    for shown, truncated in ((1, False), (2, False), (2, True)):
+        await insert_post(admin_db, marketer.unit, marketer.user.id, campaign_id=uuid.UUID(campaign))
+        seen = await read(marketer, campaign)
+        assert (len(seen["posts"]), seen["posts_truncated"]) == (shown, truncated)
+    assert seen["post_count"] == 3
+
+
+async def test_a_promo_past_its_last_day_is_over(
+    harness: Harness, owner: Member, admin_db: asyncpg.Connection
+) -> None:
+    """Nobody has to end a promo by hand on its last day."""
+    menu = await sale_menu(owner, owner.unit, admin_db)
+    today = wib(harness)
+    harness.clock.offset = -timedelta(days=1)
+    over = {}
+    for channel, last in ((menu.pesan_antar, today - timedelta(days=1)), (menu.langsung, today)):
+        promo = await owner.client.post(
+            f"/api/v1/kopi/channels/{channel['id']}/promos",
+            json={"promo_percent": 20, "starts_on": str(today - timedelta(days=1)), "ends_on": str(last)},
+        )
+        assert promo.status_code == 201, promo.text
+        made = await planned(owner, today, promo_id=promo.json()["id"])
+        assert made["promo"]["ended"] is False
+        over[last] = made["id"]
+    harness.clock.offset = timedelta(0)
+    assert {last: (await read(owner, id_))["promo"]["ended"] for last, id_ in over.items()} == {
+        today - timedelta(days=1): True,
+        today: False,
+    }
 
 
 # ---------------------------------------------------------------------- costs
@@ -461,7 +512,37 @@ async def test_who_records_costs_and_who_only_sees_them(
     assert error_of(await reverse(admin, cost)) == (403, "PERMISSION_DENIED")
     assert error_of(await sales.client.get(f"{CAMPAIGNS}/{campaign}/costs")) == (403, "PERMISSION_DENIED")
     assert error_of(await spend(sales, campaign, today)) == (403, "PERMISSION_DENIED")
-    assert error_of(await reverse(sales, cost)) in ((403, "PERMISSION_DENIED"), (404, "NOT_FOUND"))
+    assert error_of(await reverse(sales, cost)) == (403, "PERMISSION_DENIED")
+
+
+async def test_one_key_at_the_same_moment_records_one_cost_and_is_each_persons_own(
+    harness: Harness, marketer: Member, finance: Member
+) -> None:
+    today = wib(harness)
+    campaign = (await planned(marketer, today))["id"]
+    answers = await asyncio.gather(*(spend(marketer, campaign, today, "biaya-0001") for _ in range(3)))
+    assert {answer.status_code for answer in answers} == {201}
+    assert len({answer.json()["id"] for answer in answers}) == 1
+    other = await spend(finance, campaign, today, "biaya-0001")
+    assert other.status_code == 201, other.text
+    assert (await costs(finance, campaign))["spent"] == "300000"
+
+
+async def test_a_forgotten_cost_fits_a_campaign_that_was_put_away(harness: Harness, marketer: Member) -> None:
+    today = wib(harness)
+    campaign = (await planned(marketer, today))["id"]
+    away = await marketer.client.post(f"{CAMPAIGNS}/{campaign}/archive", json={"expected_version": 1})
+    assert away.status_code == 200, away.text
+    assert (await spend(marketer, campaign, today)).status_code == 201
+
+
+async def test_costs_of_the_coffee_shop_are_closed_to_another_unit(
+    harness: Harness, marketer: Member, stranger: Member
+) -> None:
+    campaign = (await planned(marketer, wib(harness)))["id"]
+    cost = (await spend(marketer, campaign, wib(harness))).json()["id"]
+    assert error_of(await reverse(stranger, cost)) == (404, "NOT_FOUND")
+    assert (await costs(marketer, campaign))["spent"] == "150000"
 
 
 # ---------------------------------------------------------------------- sales beside costs

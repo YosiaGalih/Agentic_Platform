@@ -53,7 +53,7 @@ from app.domains.publishing.units import (
     require_writable_unit,
     visible_row,
 )
-from app.infrastructure.models import Publication, SocialPost, SocialPostAsset
+from app.infrastructure.models import Campaign, Publication, SocialPost, SocialPostAsset
 
 
 @dataclass(frozen=True)
@@ -232,7 +232,9 @@ class PostService:
         )
         asset_ids = chosen.all()
         usable = await usable_files(session, post.business_unit_id, asset_ids)
-        kept = ("title", "note", "product_id", "campaign_id", "caption", "hashtags", "visibility")
+        kept = ("title", "note", "product_id", "caption", "hashtags", "visibility")
+        campaign = None if post.campaign_id is None else await session.get(Campaign, post.campaign_id)
+        joins = campaign is not None and campaign.archived_at is None
         planned = post.planned_at if post.planned_at is not None and post.planned_at > now else None
         return await self._add(
             uow,
@@ -244,6 +246,7 @@ class PostService:
                 "account_name": account,
                 "planned_at": planned,
                 "copied_from_id": post.id,
+                "campaign_id": post.campaign_id if joins else None,
             },
             [file for id_ in asset_ids if (file := usable.get(id_)) is not None],
             now,

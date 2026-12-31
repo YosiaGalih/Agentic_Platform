@@ -171,10 +171,11 @@ describe('one campaign', () => {
   const draft = { ...postRow({ id: PROMO, title: 'Masih draf' }), numbers: null };
 
   it('says what is not known instead of a zero', async () => {
-    openOne(marketer, campaignFixture({ posts: [online, silent, draft], numbers: { views: 1200, likes: 90, comments: null, shares: null, clicks: null, posts_online: 2, posts_with_numbers: 1 } }));
+    openOne(marketer, campaignFixture({ posts: [online, silent, draft], numbers: { views: 1200, likes: 90, comments: null, shares: null, clicks: null, posts_online: 2, posts_with_numbers: 1, posts_counted: { views: 1, likes: 1, comments: 0, shares: 0, clicks: 0 } } }));
     const results = await screen.findByTestId('campaign-numbers');
-    expect(results).toHaveTextContent('Dilihat1.200');
-    expect(results).toHaveTextContent('Komentarbelum dicatat');
+    // Each sum says of how many posts it is: one whose views nobody wrote down is not one without any.
+    expect(results).toHaveTextContent('Dilihat1.200dari 1 kiriman');
+    expect(results).toHaveTextContent('Komentarbelum dicatatDibagikan');
     expect(results).toHaveTextContent('1 dari 2 kiriman yang tayang sudah dicatat angkanya.');
     const rows = screen.getAllByTestId('post-row');
     expect(rows[0]).toHaveTextContent('1.200 dilihat, 90 suka; belum dicatat: komentar, dibagikan, klik');
@@ -182,6 +183,11 @@ describe('one campaign', () => {
     expect(rows[2]).not.toHaveTextContent('dicatat');
     expect(within(rows[0]!).getByRole('link')).toHaveAttribute('href', `/marketing/posts/${POST_ID}`);
     expect(screen.getByRole('link', { name: 'Kiriman baru untuk kampanye ini' })).toHaveAttribute('href', `/marketing/posts/new?campaign=${CAMPAIGN_ID}`);
+  });
+
+  it('says when not every post is in the list', async () => {
+    openOne(marketer, campaignFixture({ posts: [draft], posts_truncated: true }));
+    expect(await screen.findByText('Hanya 500 kiriman pertama yang tampil; jumlahnya tetap menghitung semuanya.')).toBeVisible();
   });
 
   it('puts the sales beside it without claiming that it brought them', async () => {
@@ -202,6 +208,11 @@ describe('one campaign', () => {
   it('says that the sales come once it has begun', async () => {
     openOne(owner, campaignFixture({ phase: 'UPCOMING' }));
     expect(await screen.findByTestId('campaign-sales')).toHaveTextContent('Kampanye ini belum mulai.');
+  });
+
+  it('does not hide the sales between midnight and the hour the business day turns', async () => {
+    openOne(owner, campaignFixture({ phase: 'RUNNING', sales: null }));
+    expect(await screen.findByTestId('campaign-sales')).toHaveTextContent('Hari usaha pertamanya belum mulai');
   });
 
   it('shows Finance the costs and neither posts nor numbers', async () => {
@@ -254,6 +265,26 @@ describe('one campaign', () => {
     expect(within(panel).getByLabelText('Jumlah (Rp)')).toHaveValue('');
   });
 
+  it('says nothing of the last success once the next cost fails, and leads to the field that is wrong', async () => {
+    const user = userEvent.setup();
+    let answer = () => jsonResponse(costFixture(), { status: 201 });
+    openOne(marketer, campaignFixture(), { [`POST ${COSTS}`]: () => answer() });
+    const panel = await screen.findByTestId('campaign-costs');
+    const record = async () => {
+      await user.type(within(panel).getByLabelText('Jumlah (Rp)'), '150.000');
+      await user.click(within(panel).getByRole('button', { name: 'Catat biaya' }));
+    };
+    await record();
+    expect(await within(panel).findByText('Iklan berbayar Rp 150.000 dicatat.')).toBeVisible();
+    answer = () => errorResponse(503, 'SERVICE_UNAVAILABLE');
+    await record();
+    expect(await within(panel).findByRole('alert')).toBeVisible();
+    expect(within(panel).queryByText(/Rp 150.000 dicatat/)).not.toBeInTheDocument();
+    answer = () => errorResponse(400, 'VALIDATION_FAILED', [{ field: 'spent_on', code: 'OUT_OF_RANGE' }]);
+    await user.click(within(panel).getByRole('button', { name: 'Catat biaya' }));
+    await waitFor(() => expect(within(panel).getByLabelText('Tanggal bayar')).toHaveFocus());
+  });
+
   it('takes a cost back with a reason, and keeps it in the list', async () => {
     const user = userEvent.setup();
     let cost = costFixture();
@@ -298,9 +329,22 @@ describe('one campaign', () => {
     await user.type(goal, 'Sore lebih ramai');
     await user.click(screen.getByRole('button', { name: 'Simpan perubahan' }));
     expect(await screen.findByText('Sore lebih ramai')).toBeVisible();
+    expect(screen.getByText('Perubahan tersimpan.')).toBeVisible();
     const [sent] = bodies(api, 'PATCH', ONE);
     expect(sent).toEqual({ expected_version: 1, goal: 'Sore lebih ramai' });
     expect(schemaErrors('CampaignUpdate', sent)).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Ubah' }));
+    expect(screen.queryByText('Perubahan tersimpan.')).not.toBeInTheDocument();
+  });
+
+  it('marks a promo that is past its last day, and still lets an older campaign take it', async () => {
+    const user = userEvent.setup();
+    openOne(marketer, campaignFixture(), {
+      [`GET /api/v1/kopi/channels/${CHANNEL}/promos`]: () =>
+        jsonResponse({ items: [{ id: PROMO, business_unit_id: BU.kopi.id, channel_id: CHANNEL, promo_percent: 15, starts_on: '2026-12-01', ends_on: '2026-12-30', status: 'ACTIVE' }] }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Ubah' }));
+    expect(await screen.findByRole('option', { name: '15%, 1 Des 2026 – 30 Des 2026, sudah berakhir' })).toBeInTheDocument();
   });
 
   it('never writes over what somebody else saved while the form was open', async () => {
@@ -319,6 +363,12 @@ describe('one campaign', () => {
     await user.click(screen.getByRole('button', { name: 'Simpan perubahan' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Kampanye ini baru saja diubah orang lain');
     expect(bodies(api, 'PATCH', ONE)).toEqual([{ expected_version: 1, name: 'Tahun baru di kedai 2' }]);
+    // What was typed stays; the rest becomes what somebody else saved.
+    await user.click(screen.getByRole('button', { name: 'Muat yang terbaru' }));
+    await waitFor(() => expect(screen.getByLabelText('Tujuannya, dalam satu kalimat')).toHaveValue('Tujuan orang lain'));
+    expect(screen.getByLabelText('Nama kampanye')).toHaveValue('Tahun baru di kedai 2');
+    await user.click(screen.getByRole('button', { name: 'Simpan perubahan' }));
+    await waitFor(() => expect(bodies(api, 'PATCH', ONE)[1]).toEqual({ expected_version: 2, name: 'Tahun baru di kedai 2' }));
   });
 
   it('is put away and brought back; while it is away it does not change, but a forgotten cost still fits', async () => {

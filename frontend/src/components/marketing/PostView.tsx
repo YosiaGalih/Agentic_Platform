@@ -196,7 +196,8 @@ export function PostView({ postId }: { postId: string }) {
   const router = useRouter();
   const valid = isUuid(postId);
   const resource = usePolledResource<Post>(valid ? `/api/v1/marketing/posts/${postId}` : null, undefined, COPY_POLL_MS, { keepPollingWhile: waitsForCopy });
-  const [newer, setNewer] = useState<Post | null>(null);
+  // What an action answered, and what was loaded then: it is the newest until the page has read the post again.
+  const [saved, setSaved] = useState<{ post: Post; over: Post | undefined } | null>(null);
   const [open, setOpen] = useState<'edit' | 'copy' | 'time' | 'campaign' | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
@@ -206,9 +207,9 @@ export function PostView({ postId }: { postId: string }) {
     if (message !== null) {
       said.current?.focus();
     }
-  }, [message, newer]);
+  }, [message, saved]);
   const loaded = resource.data;
-  const post = newer && (!loaded || newer.version > loaded.version) ? newer : loaded;
+  const post = saved && (!loaded || loaded === saved.over || saved.post.version > loaded.version) ? saved.post : loaded;
 
   if (!post) {
     return (
@@ -224,7 +225,7 @@ export function PostView({ postId }: { postId: string }) {
   const live = post.publications[0];
   const path = `/api/v1/marketing/posts/${post.id}`;
   const show = (result: Post, text: string) => {
-    setNewer(result);
+    setSaved({ post: result, over: loaded });
     setMessage(text);
     setError(undefined);
     setOpen(null);

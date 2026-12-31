@@ -333,9 +333,9 @@ describe('Office dashboard', () => {
     renderOffice(overview([{ ...overviewUnit(BU.kopi), marketing_cards: { missed: 2, waiting: 1, online_this_week: 5 } }]));
     const card = await screen.findByTestId('unit-card');
     expect(within(card).getAllByTestId('marketing-card').map((item) => item.textContent)).toEqual(['Kiriman terlewat2', 'Kiriman menunggu persetujuan1', 'Tayang minggu ini5']);
-    expect(within(card).getByRole('link', { name: /Kiriman terlewat/ })).toHaveAttribute('href', '/marketing?view=MISSED');
-    expect(within(card).getByRole('link', { name: /menunggu persetujuan/ })).toHaveAttribute('href', '/marketing?view=WAITING');
-    expect(within(card).getByRole('link', { name: /Tayang minggu ini/ })).toHaveAttribute('href', '/marketing?view=ONLINE');
+    expect(within(card).getByRole('link', { name: /Kiriman terlewat/ })).toHaveAttribute('href', `/marketing?view=MISSED&unit=${BU.kopi.id}`);
+    expect(within(card).getByRole('link', { name: /menunggu persetujuan/ })).toHaveAttribute('href', `/marketing?view=WAITING&unit=${BU.kopi.id}`);
+    expect(within(card).getByRole('link', { name: /Tayang minggu ini/ })).toHaveAttribute('href', `/marketing?view=ONLINE_THIS_WEEK&unit=${BU.kopi.id}`);
   });
 
   it('shows the cashier only the low-stock card', async () => {

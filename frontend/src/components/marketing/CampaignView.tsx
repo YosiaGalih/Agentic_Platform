@@ -51,7 +51,7 @@ function Facts({ campaign }: { campaign: Campaign }) {
 }
 
 function Posts({ campaign, writable }: { campaign: Campaign; writable: boolean }) {
-  const { posts, numbers } = campaign;
+  const { posts, numbers, posts_truncated: truncated } = campaign;
   if (posts === null || numbers === null) {
     return null;
   }
@@ -69,7 +69,7 @@ function Posts({ campaign, writable }: { campaign: Campaign; writable: boolean }
     >
       <div className="space-y-4">
         <div className="space-y-2" data-testid="campaign-numbers">
-          <Numbers numbers={numbers} />
+          <Numbers numbers={numbers} counted={numbers.posts_counted} />
           <p className="text-xs text-slate-500">
             {numbers.posts_online === 0 ? 'Belum ada kiriman yang tayang.' : `${numbers.posts_with_numbers} dari ${numbers.posts_online} kiriman yang tayang sudah dicatat angkanya.`}
           </p>
@@ -83,6 +83,7 @@ function Posts({ campaign, writable }: { campaign: Campaign; writable: boolean }
             ))}
           </ul>
         )}
+        {truncated ? <p className="text-xs text-slate-500">Hanya 500 kiriman pertama yang tampil; jumlahnya tetap menghitung semuanya.</p> : null}
       </div>
     </Panel>
   );
@@ -95,7 +96,7 @@ function Sales({ campaign }: { campaign: Campaign }) {
     <Panel title="Penjualan di hari-hari itu" titleId="campaign-sales-heading">
       <div className="space-y-1" data-testid="campaign-sales">
         {sales === null ? (
-          <p className="text-sm text-slate-400">Kampanye ini belum mulai.</p>
+          <p className="text-sm text-slate-400">{campaign.phase === 'UPCOMING' ? 'Kampanye ini belum mulai.' : 'Hari usaha pertamanya belum mulai. Penjualannya tampil setelah jam ganti hari kedai.'}</p>
         ) : (
           <>
             <p className="text-lg font-semibold text-white">{formatRupiah(sales.net)}</p>
@@ -192,6 +193,7 @@ export function CampaignView({ campaignId }: { campaignId: string }) {
           <CampaignForm
             unitId={unit}
             campaign={campaign}
+            newest={() => api.get<Campaign>(path)}
             action="Simpan perubahan"
             onCancel={() => {
               setEditing(false);
@@ -213,7 +215,15 @@ export function CampaignView({ campaignId }: { campaignId: string }) {
                   </button>
                 ) : (
                   <>
-                    <button type="button" className={buttonClass.secondary} disabled={busy} onClick={() => setEditing(true)}>
+                    <button
+                      type="button"
+                      className={buttonClass.secondary}
+                      disabled={busy}
+                      onClick={() => {
+                        setMessage(null);
+                        setEditing(true);
+                      }}
+                    >
                       Ubah
                     </button>
                     <button type="button" className={buttonClass.secondary} disabled={busy} onClick={() => void move('archive', 'Kampanye ini diarsipkan, tidak dihapus. Kiriman dan biayanya tetap ada.', campaign.version)}>
@@ -227,7 +237,7 @@ export function CampaignView({ campaignId }: { campaignId: string }) {
         )}
       </Panel>
       <Posts campaign={campaign} writable={mayEdit} />
-      {campaign.sales !== null || (campaign.phase === 'UPCOMING' && canKopi(me, PERMISSIONS.kopiReportsRead, unit)) ? <Sales campaign={campaign} /> : null}
+      {canKopi(me, PERMISSIONS.kopiReportsRead, unit) ? <Sales campaign={campaign} /> : null}
       {canKopi(me, PERMISSIONS.marketingCostsRead, unit) ? (
         <CampaignCosts campaignId={campaign.id} writable={canKopi(me, PERMISSIONS.marketingCostsRecord, unit)} onChanged={resource.reload} />
       ) : null}

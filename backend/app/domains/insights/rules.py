@@ -495,7 +495,7 @@ def marketing_post_missed(facts: Sequence[MissedPostFact], days: int) -> list[Re
                 if single
                 else f"{len(missed)} kiriman lewat tanggalnya dan belum tayang",
                 (f"D{planned}" if single else f"Paling lama d{planned}") + act,
-                f"/marketing/posts/{oldest.post_id}" if single else "/marketing?view=MISSED",
+                f"/marketing/posts/{oldest.post_id}" if single else f"/marketing?view=MISSED&unit={unit}",
                 age_days=(oldest.today - oldest.planned_on).days,
                 newest=max(fact.planned_on for fact in missed) + timedelta(days=days),
             )
@@ -521,7 +521,7 @@ def marketing_week_empty(facts: Sequence[CalendarFact], days: int) -> list[Recom
                 "calendar",
                 f"Belum ada kiriman untuk {days} hari ke depan",
                 " ".join(said) or "Ada kiriman di kalender, tetapi belum satu pun diberi tanggal.",
-                "/marketing",
+                f"/marketing?unit={fact.business_unit_id}",
                 age_days=None if fact.last_planned is None else (fact.today - fact.last_planned).days,
                 newest=None if fact.last_planned is None else fact.last_planned + timedelta(days=1),
             )

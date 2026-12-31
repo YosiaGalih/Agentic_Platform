@@ -5,6 +5,7 @@ import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError } from '@/lib/api';
 import { useApiResource, useFocusFirstInvalid } from '@/lib/hooks';
 import { describePostError, plannedAt, plannedDay, plannedTime, postFieldError, priceTag } from '@/lib/marketingFormat';
+import { mergeDraft, same } from '@/lib/mergeDraft';
 import { canKopi, PERMISSIONS } from '@/lib/permissions';
 import { ACCOUNT_MAX, HASHTAGS_MAX, POST_TEXT_MAX, postLength, SOCIAL_PLATFORM_LABELS, splitHashtags, VISIBILITY_LABELS } from '@/lib/publicationFormat';
 import { visibleText } from '@/lib/safeText';
@@ -70,13 +71,6 @@ function fieldsOf(draft: Draft) {
     campaign_id: draft.campaignId || null,
   };
 }
-
-/** What was typed stays; every other field becomes what somebody else saved meanwhile. */
-function onto(newest: Draft, before: Draft, typed: Draft): Draft {
-  return Object.fromEntries(Object.entries(newest).map(([name, value]) => [name, same(typed[name as keyof Draft], before[name as keyof Draft]) ? value : typed[name as keyof Draft]])) as unknown as Draft;
-}
-
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Only what was changed, so what somebody else wrote meanwhile in another field stays. */
 function changesOf(before: PostFields, after: PostFields): Partial<PostFields> {
@@ -172,7 +166,7 @@ export function PostForm({
     setBusy(true);
     try {
       const latest = await read();
-      setDraft((typed) => onto(draftOf(latest, day), draftOf(base, day), typed));
+      setDraft((typed) => mergeDraft(draftOf(latest, day), draftOf(base, day), typed));
       setBase(latest);
       setError(undefined);
     } catch (caught) {

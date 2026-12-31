@@ -37,6 +37,7 @@ class Totals:
     posts_online: int  # that went online, also those taken down since
     posts_with_numbers: int
     numbers: Numbers
+    counted: Mapping[str, int]  # how many posts each sum is of
 
 
 def _numbers(row: PostMetric) -> dict[str, int | None]:
@@ -100,7 +101,9 @@ async def totals_of(session: AsyncSession, campaign_id: uuid.UUID) -> Totals:
     row = (
         await session.execute(
             select(
-                func.count().label("posts"), *(func.sum(newest.c[name]).label(name) for name in NUMBERS)
+                func.count().label("posts"),
+                *(func.sum(newest.c[name]).label(name) for name in NUMBERS),
+                *(func.count(newest.c[name]).label(f"{name}_known") for name in NUMBERS),
             ).select_from(newest)
         )
     ).one()
@@ -109,4 +112,5 @@ async def totals_of(session: AsyncSession, campaign_id: uuid.UUID) -> Totals:
         posts_online=online or 0,
         posts_with_numbers=row.posts,
         numbers={name: None if value is None else int(value) for name, value in sums.items()},
+        counted={name: getattr(row, f"{name}_known") for name in NUMBERS},
     )

@@ -1087,7 +1087,7 @@ export interface PublicationCheck {
 
 /** The content calendar (docs/phase-8/DESIGN.md sections 4 and 9; api/openapi.v1.json Post*). */
 export type PostState = 'IDEA' | 'DRAFT' | 'WAITING' | 'APPROVED' | 'PUBLISHED' | 'REMOVED' | 'DISCARDED';
-export const POST_LISTS = ['OPEN', 'IDEAS', 'UNDATED', 'MISSED', 'WAITING', 'APPROVED', 'ONLINE', 'DISCARDED'] as const;
+export const POST_LISTS = ['OPEN', 'IDEAS', 'UNDATED', 'MISSED', 'WAITING', 'APPROVED', 'ONLINE', 'ONLINE_THIS_WEEK', 'DISCARDED'] as const;
 export type PostListName = (typeof POST_LISTS)[number];
 
 export interface PostRow {
@@ -1230,7 +1230,9 @@ export interface Campaign extends CampaignRow {
   promo: CampaignPromo | null;
   /** Null for who does not read marketing, as the numbers. */
   posts: (PostRow & { numbers: PostNumbers | null })[] | null;
-  numbers: (PostNumbers & { posts_online: number; posts_with_numbers: number }) | null;
+  posts_truncated: boolean;
+  /** `posts_counted`: of how many posts each sum is. */
+  numbers: (PostNumbers & { posts_online: number; posts_with_numbers: number; posts_counted: Record<keyof PostNumbers, number> }) | null;
   /** All sales of these days; null before the first one and for who reads no sales report. */
   sales: { from: string; to: string; order_count: number; net: string } | null;
   created_by: UserRef;

@@ -114,7 +114,7 @@ function UnitCard({ unit }: { unit: OfficeOverviewUnit }) {
       )}
       <ClientCardList unit={unit} />
       <KopiCardList name={unit.name} cards={unit.kopi_cards} />
-      <MarketingCardList name={unit.name} cards={unit.marketing_cards} />
+      <MarketingCardList unitId={unit.id} name={unit.name} cards={unit.marketing_cards} />
     </Panel>
   );
 }

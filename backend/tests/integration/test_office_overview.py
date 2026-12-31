@@ -239,6 +239,19 @@ async def test_the_marketing_card_counts_missed_waiting_and_online_this_week(
     assert await marketing_cards_of(kasir) == {"KOPI_RETAIL": shown}
     assert await marketing_cards_of(finance) == {"KOPI_RETAIL": None}
 
+    # A card opens the list it counts: the same posts, of the same unit, whatever else its reader may see.
+    await insert_post(admin_db, business_units["STOCK_VIDEO"], person, planned_at=late)
+    for card, view in (
+        ("missed", "MISSED"),
+        ("waiting", "WAITING"),
+        ("online_this_week", "ONLINE_THIS_WEEK"),
+    ):
+        listed = await owner.client.get(
+            "/api/v1/marketing/posts", params={"business_unit_id": str(unit), "view": view}
+        )
+        assert listed.status_code == 200, listed.text
+        assert len(listed.json()["items"]) == shown[card], card
+
 
 # ---------------------------------------------------------------------- Kopi cards (Phase 5, Task 13)
 KOPI_CARDS = (

@@ -106,10 +106,30 @@ Left as it is, with the reason:
     posts are late, and comes back only for a later post; `MARKETING_WEEK_EMPTY` looks at today and the days after it, seven in all, and is
     silent for a unit that never planned a post. — A calendar nobody uses is not an advice worth giving every morning. — If wrong: the
     condition is one line in `facts/marketing.py`.
-33. **The three figures on the office page are the calendar's own lists** (missed, waiting, online): the same SQL conditions, so the
-    number and the page behind it cannot disagree. "Minggu ini" is since Monday 00:00 WIB and counts what is still online.
+33. **The three figures on the office page are the calendar's own lists** (missed, waiting, online this week) of the unit the card is
+    about: the same SQL conditions, and the link carries both, so the number and the page behind it cannot disagree. "Minggu ini" is
+    since Monday 00:00 WIB and counts what is still online. (Corrected after the review: the links carried no unit, and "this week"
+    opened every online post.)
 34. **Finance reaches campaigns under a menu whose main page is closed to it.** The calendar needs `marketing.read`, which Finance does
     not hold. — If wrong: one line in `nav.ts`.
 35. **The campaign form saves against the version it was opened with**, like the form of a post (22), also when the page has read a newer
     one because a cost was recorded meanwhile.
 36. **Numbers are typed as a platform shows them** ("1.200"); anything else, such as "1,2 rb", is refused at the field instead of guessed.
+
+### After the independent review of milestone 2
+
+No finding about money, isolation or permissions. Two were important, ten small; all twelve are fixed, each with a test that failed first.
+
+37. **A sum says of how many posts it is.** One post with only its views and one with only its likes both "have numbers", and their
+    sums are of one post each. The API gives a count per number (`posts_counted`), the page writes "dari N kiriman" under it.
+38. **A list of the week.** `ONLINE_THIS_WEEK` is a list of the calendar now, so the card and the page share one condition (33).
+39. **A copy of a post joins no campaign that was put away**, as a new post cannot (26); it is made without one instead of refused.
+40. **A promo past its last day is over** without somebody ending it. It can still be chosen, marked "sudah berakhir": a campaign may be
+    written down afterwards.
+41. **What takes a cost back carries the day of the cost, in the database too.** The service always wrote it so; Phase 9 adds these up by
+    month. `0013` was changed in place: it had not left this machine.
+42. **The form of a campaign reloads like that of a post** (22): what was typed stays, the rest becomes what somebody else saved.
+43. **What an action answered is shown until the page was read again.** A reading does not raise the version of its post, so comparing
+    versions alone showed "belum dicatat" under "tercatat".
+44. **Amounts of campaign costs stand in the audit log**, as those of Kopi payments do (Phase 5). Who may read the log there sees them
+    without `marketing.costs.read`. — If wrong: drop `amount` from the two events in `costs.py`.

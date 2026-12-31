@@ -41,6 +41,7 @@ export const POST_LIST_LABELS: Record<PostListName, string> = {
   WAITING: 'Menunggu persetujuan',
   APPROVED: 'Siap diunggah',
   ONLINE: 'Sudah tayang',
+  ONLINE_THIS_WEEK: 'Tayang minggu ini',
   DISCARDED: 'Disisihkan',
 };
 
@@ -53,6 +54,7 @@ export const POST_LIST_EMPTY: Record<PostListName, string> = {
   WAITING: 'Tidak ada yang menunggu persetujuan.',
   APPROVED: 'Tidak ada yang menunggu diunggah.',
   ONLINE: 'Belum ada yang tayang.',
+  ONLINE_THIS_WEEK: 'Belum ada yang tayang minggu ini.',
   DISCARDED: 'Tidak ada yang disisihkan.',
 };
 

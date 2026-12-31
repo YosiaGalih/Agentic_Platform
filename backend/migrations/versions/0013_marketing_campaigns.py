@@ -227,7 +227,8 @@ def _create_guards() -> None:
             IF NEW.reverses_id IS NOT NULL AND NOT EXISTS (
                 SELECT 1 FROM app.expenses
                 WHERE id = NEW.reverses_id AND reverses_id IS NULL AND amount = -NEW.amount
-                    AND (business_unit_id, kind, currency_code) = (NEW.business_unit_id, NEW.kind, NEW.currency_code)
+                    AND (business_unit_id, kind, currency_code, spent_on)
+                        = (NEW.business_unit_id, NEW.kind, NEW.currency_code, NEW.spent_on)
                     AND campaign_id IS NOT DISTINCT FROM NEW.campaign_id
             ) THEN
                 {_refuse("what takes a cost back mirrors it", code="check_violation")}

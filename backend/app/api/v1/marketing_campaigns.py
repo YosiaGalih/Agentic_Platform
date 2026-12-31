@@ -109,9 +109,18 @@ class CampaignPostOut(PostRowOut):
     numbers: NumbersOut | None = Field(description="Its newest reading.")
 
 
+class PostsCountedOut(BaseModel):
+    views: int
+    likes: int
+    comments: int
+    shares: int
+    clicks: int
+
+
 class CampaignNumbersOut(NumbersOut):
     posts_online: int = Field(description="That went online, also those taken down since.")
-    posts_with_numbers: int
+    posts_with_numbers: int = Field(description="With at least one number.")
+    posts_counted: PostsCountedOut = Field(description="How many posts each sum is of.")
 
 
 class SalesOut(BaseModel):
@@ -126,6 +135,7 @@ class SalesOut(BaseModel):
 class CampaignOut(CampaignRowOut):
     promo: PromoOut | None
     posts: list[CampaignPostOut] | None = Field(description="Null for who does not read marketing.")
+    posts_truncated: bool = Field(description="There are more posts; the sums count them all.")
     numbers: CampaignNumbersOut | None
     sales: SalesOut | None = Field(description="Null before the first day and for who reads no sales report.")
     created_by: UserRef
@@ -197,8 +207,10 @@ def _campaign(detail: CampaignDetail) -> CampaignOut:
                     **totals.numbers,
                     "posts_online": totals.posts_online,
                     "posts_with_numbers": totals.posts_with_numbers,
+                    "posts_counted": totals.counted,
                 }
             ),
+            "posts_truncated": detail.posts_truncated,
             "sales": None
             if sales is None
             else SalesOut(

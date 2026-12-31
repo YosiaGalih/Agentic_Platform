@@ -61,7 +61,7 @@ TODAY = date(2026, 12, 25)
 
 LINKS = re.compile(
     r"/kopi/(items|products)/[0-9a-f-]{36}|/kopi/day-close\?date=\d{4}-\d{2}-\d{2}|/kopi/(cash|payouts)"
-    r"|/marketing(\?view=MISSED)?|/marketing/posts/[0-9a-f-]{36}"
+    r"|/marketing\?(view=MISSED&)?unit=[0-9a-f-]{36}|/marketing/posts/[0-9a-f-]{36}"
     r"|/clients/(projects|quotes)/[0-9a-f-]{36}|/clients/payments|/stock/items/[0-9a-f-]{36}"
 )
 
@@ -553,7 +553,7 @@ def test_a_missed_post_is_named_and_several_are_one_line() -> None:
     assert (many.title, many.detail, many.link, many.age_days, many.subject_id) == (
         "2 kiriman lewat tanggalnya dan belum tayang",
         "Paling lama direncanakan 20 Des 2026. Unggah, pindahkan tanggalnya, atau singkirkan.",
-        "/marketing?view=MISSED",
+        f"/marketing?view=MISSED&unit={UNIT}",
         5,
         one.subject_id,
     )
@@ -564,7 +564,7 @@ def test_an_empty_week_says_what_came_before_and_what_comes_after() -> None:
     [found] = marketing_week_empty([calendar(3, 9)], 7)
     assert found.title == "Belum ada kiriman untuk 7 hari ke depan"
     assert found.detail == "Kiriman terakhir direncanakan 22 Des 2026. Berikutnya baru 3 Jan 2027."
-    assert (found.link, found.age_days, found.newest) == ("/marketing", 3, ago(2))
+    assert (found.link, found.age_days, found.newest) == (f"/marketing?unit={UNIT}", 3, ago(2))
     [never] = marketing_week_empty([calendar(None, None)], 7)
     assert (never.detail, never.age_days, never.newest) == (
         "Ada kiriman di kalender, tetapi belum satu pun diberi tanggal.",

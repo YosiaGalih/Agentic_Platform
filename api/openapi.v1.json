@@ -2181,12 +2181,17 @@
             ],
             "title": "Likes"
           },
+          "posts_counted": {
+            "$ref": "#/components/schemas/PostsCountedOut",
+            "description": "How many posts each sum is of."
+          },
           "posts_online": {
             "description": "That went online, also those taken down since.",
             "title": "Posts Online",
             "type": "integer"
           },
           "posts_with_numbers": {
+            "description": "With at least one number.",
             "title": "Posts With Numbers",
             "type": "integer"
           },
@@ -2220,7 +2225,8 @@
           "shares",
           "clicks",
           "posts_online",
-          "posts_with_numbers"
+          "posts_with_numbers",
+          "posts_counted"
         ],
         "title": "CampaignNumbersOut",
         "type": "object"
@@ -2315,6 +2321,11 @@
             "description": "Null for who does not read marketing.",
             "title": "Posts"
           },
+          "posts_truncated": {
+            "description": "There are more posts; the sums count them all.",
+            "title": "Posts Truncated",
+            "type": "boolean"
+          },
           "promo": {
             "anyOf": [
               {
@@ -2381,6 +2392,7 @@
           "version",
           "promo",
           "posts",
+          "posts_truncated",
           "numbers",
           "sales",
           "created_by",
@@ -14266,6 +14278,7 @@
           "WAITING",
           "APPROVED",
           "ONLINE",
+          "ONLINE_THIS_WEEK",
           "DISCARDED"
         ],
         "title": "PostList",
@@ -14993,6 +15006,39 @@
           "expected_version"
         ],
         "title": "PostUpdate",
+        "type": "object"
+      },
+      "PostsCountedOut": {
+        "properties": {
+          "clicks": {
+            "title": "Clicks",
+            "type": "integer"
+          },
+          "comments": {
+            "title": "Comments",
+            "type": "integer"
+          },
+          "likes": {
+            "title": "Likes",
+            "type": "integer"
+          },
+          "shares": {
+            "title": "Shares",
+            "type": "integer"
+          },
+          "views": {
+            "title": "Views",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "views",
+          "likes",
+          "comments",
+          "shares",
+          "clicks"
+        ],
+        "title": "PostsCountedOut",
         "type": "object"
       },
       "PreviewListOut": {

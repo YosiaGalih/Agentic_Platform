@@ -10,14 +10,14 @@ import type { MeBusinessUnit } from '@/lib/types';
 import { inputClass } from '../ui';
 
 /**
- * The units a page of the calendar shows: the topbar's when it publishes, else all of them together (`unitId` null). The
- * API checks the unit again on every request.
+ * The units a page of the calendar shows: `first` when a link asks for it, else the topbar's when it publishes, else all of
+ * them together (`unitId` null). The API checks the unit again on every request.
  */
-export function usePublishingUnit(): { units: MeBusinessUnit[]; unitId: string | null; setUnitId: (id: string | null) => void } {
+export function usePublishingUnit(first?: string): { units: MeBusinessUnit[]; unitId: string | null; setUnitId: (id: string | null) => void } {
   const me = useMe();
   const { selected } = useBusinessUnit();
   const units = publishingUnitsWith(me, 'read');
-  const [chosen, setChosen] = useState<string | null | undefined>(undefined);
+  const [chosen, setChosen] = useState<string | null | undefined>(first);
   const preferred = chosen === undefined ? selected : chosen;
   const unitId = units.find((unit) => unit.id === preferred)?.id ?? null;
   return { units, unitId, setUnitId: setChosen };

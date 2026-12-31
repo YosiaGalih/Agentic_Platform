@@ -113,6 +113,7 @@ async def test_a_cost_is_added_and_taken_back_once_and_never_changed(
         {"amount": 150_000},
         {"kind": "JASA"},
         {"campaign_id": other},
+        {"spent_on": date(2026, 12, 6)},  # or no sum of a period is right
         {"note": None},
     ):
         with pytest.raises(CheckFailed):

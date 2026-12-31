@@ -109,6 +109,7 @@ class CampaignDetail:
     row: CampaignRow
     promo: Promo | None
     posts: list[CampaignPost] | None
+    posts_truncated: bool
     totals: Totals | None
     sales: Sales | None
     created_by: Person
@@ -430,9 +431,9 @@ class CampaignService:
     ) -> CampaignDetail:
         [row] = await self._rows(session, principal, [campaign])
         names = await user_names(session, {campaign.created_by, campaign.updated_by})
-        posts = totals = None
+        posts, truncated, totals = None, False, None
         if row.post_count is not None:
-            found = await posts_of_campaign(session, campaign.id, self._clock.now())
+            found, truncated = await posts_of_campaign(session, campaign.id, self._clock.now())
             numbers = await newest_of(session, [one.post.id for one in found])
             posts = [CampaignPost(one, numbers.get(one.post.id)) for one in found]
             totals = await totals_of(session, campaign.id)
@@ -440,6 +441,7 @@ class CampaignService:
             row=row,
             promo=await self._promo(session, campaign),
             posts=posts,
+            posts_truncated=truncated,
             totals=totals,
             sales=await self._sales(session, principal, campaign),
             created_by=Person(campaign.created_by, names.get(campaign.created_by, "")),
@@ -462,7 +464,7 @@ class CampaignService:
             promo_percent=promo.promo_percent,
             starts_on=promo.starts_on,
             ends_on=promo.ends_on,
-            ended=promo.status == "ENDED",
+            ended=promo.status == "ENDED" or promo.ends_on < jakarta_today(self._clock),
         )
 
     async def _sales(self, session: AsyncSession, principal: Principal, campaign: Campaign) -> Sales | None:

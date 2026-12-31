@@ -472,7 +472,7 @@ async def test_an_empty_calendar_is_told_only_to_who_uses_it(
     assert await look.after(1, "MARKETING_WEEK_EMPTY") == []  # now it is within seven days
     assert await look.after(7, "MARKETING_WEEK_EMPTY") == []
     [after] = await look.after(8, "MARKETING_WEEK_EMPTY")
-    assert (after.link, after.age_days) == ("/marketing", 1)
+    assert (after.link, after.age_days) == (f"/marketing?unit={after.business_unit_id}", 1)
     await admin_db.execute("UPDATE app.social_posts SET discarded_at = $2 WHERE id = $1", idea, now)
     [none_left] = await look.after(1, "MARKETING_WEEK_EMPTY")
     assert none_left.age_days is None

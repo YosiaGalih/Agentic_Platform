@@ -2,9 +2,11 @@
 
 import { useRef, useState, type FormEvent } from 'react';
 
-import { parseRupiahInput, rupiahPreview } from '@/lib/clientFormat';
+import { ApiError } from '@/lib/api';
+import { jakartaToday, parseRupiahInput, rupiahPreview } from '@/lib/clientFormat';
 import { useApiResource, useFocusFirstInvalid } from '@/lib/hooks';
 import { describeCampaignError, periodText, postFieldError } from '@/lib/marketingFormat';
+import { mergeDraft } from '@/lib/mergeDraft';
 import { visibleText } from '@/lib/safeText';
 import type { Campaign, CampaignPromo, KopiChannel, KopiPromo } from '@/lib/types';
 
@@ -15,9 +17,10 @@ const NAME_MAX = 120;
 const GOAL_MAX = 300;
 const SHOWN = ['name', 'goal', 'starts_on', 'ends_on', 'promo_id', 'planned_cost'] as const;
 
-const promoText = (promo: Pick<CampaignPromo, 'promo_percent' | 'starts_on' | 'ends_on'>) => `${promo.promo_percent}%, ${periodText(promo.starts_on, promo.ends_on)}`;
+const promoText = (promo: Pick<CampaignPromo, 'promo_percent' | 'starts_on' | 'ends_on'>) =>
+  `${promo.promo_percent}%, ${periodText(promo.starts_on, promo.ends_on)}${promo.ends_on < jakartaToday() ? ', sudah berakhir' : ''}`;
 
-/** The promos of one sales channel that have not ended. */
+/** The promos of one sales channel that nobody took back. One past its last day says so: an older campaign may need it. */
 function ChannelPromos({ channel, except }: { channel: KopiChannel; except?: string }) {
   const promos = useApiResource<{ items: KopiPromo[] }>(`/api/v1/kopi/channels/${channel.id}/promos`);
   const items = (promos.data?.items ?? []).filter((promo) => promo.status === 'ACTIVE' && promo.id !== except);
@@ -85,17 +88,20 @@ export type CampaignFields = ReturnType<typeof fieldsOf>;
 export function CampaignForm({
   unitId,
   campaign: opened,
+  newest,
   action,
   onSave,
   onCancel,
 }: {
   unitId: string;
   campaign?: Campaign;
+  /** Reads it again, once somebody else turns out to have changed it. */
+  newest?: () => Promise<Campaign>;
   action: string;
   onSave: (fields: Partial<CampaignFields>, version?: number) => Promise<void>;
   onCancel: () => void;
 }) {
-  const [campaign] = useState(opened);
+  const [campaign, setCampaign] = useState(opened);
   const [draft, setDraft] = useState(() => draftOf(campaign));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
@@ -126,6 +132,20 @@ export function CampaignForm({
     }
   }
 
+  async function reload(read: () => Promise<Campaign>) {
+    setBusy(true);
+    try {
+      const latest = await read();
+      setDraft((typed) => mergeDraft(draftOf(latest), draftOf(campaign), typed));
+      setCampaign(latest);
+      setError(undefined);
+    } catch (caught) {
+      setError(caught);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <form ref={form} className="space-y-4" onSubmit={(event) => void submit(event)} noValidate data-testid="campaign-form">
       <TextField id="campaign-name" label="Nama kampanye" value={draft.name} onChange={set('name')} maxLength={NAME_MAX} error={wrong.name} />
@@ -145,6 +165,14 @@ export function CampaignForm({
         />
       </div>
       {error && !Object.values(wrong).some(Boolean) ? <ErrorBanner message={describeCampaignError(error)} /> : null}
+      {newest && error instanceof ApiError && error.code === 'VERSION_CONFLICT' ? (
+        <div className="space-y-2">
+          <p className="text-sm text-slate-300">Yang sudah Anda ketik tetap ada; isian lain mengikuti yang terbaru.</p>
+          <button type="button" className={buttonClass.secondary} disabled={busy} onClick={() => void reload(newest)}>
+            Muat yang terbaru
+          </button>
+        </div>
+      ) : null}
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" className={buttonClass.secondary} onClick={onCancel} disabled={busy}>
           Batal
