@@ -592,6 +592,15 @@ async def test_a_campaign_is_no_way_around_the_limit(
     assert (await marketer.client.get(f"{CAMPAIGNS}/{campaign}/costs")).json()["waiting"] == "0"
 
 
+async def test_neither_are_several_campaigns(harness: Harness, person: People, finance: Member) -> None:
+    today = wib(harness)
+    marketer = await person("marketer", ("marketing_operator", "KOPI_RETAIL"))
+    first, second = [(await plan(marketer, today)).json()["id"] for _ in range(2)]
+    assert (await spend(finance, first, today, amount="1500000")).json()["status"] == "BOOKED"
+    other = await spend(finance, second, today, amount="600000")
+    assert (other.status_code, other.json()["status"]) == (201, "WAITING")
+
+
 async def test_a_campaign_cost_does_not_slip_into_a_locked_month(
     harness: Harness, person: People, owner: Member
 ) -> None:

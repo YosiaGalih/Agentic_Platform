@@ -16,8 +16,8 @@ Each says what was decided, why, and what it costs if it is wrong.
    *If wrong:* a limit in one file.
 4. **A large cost of the Owner waits as well** and is then decided by the Owner, recorded as `own_request`. One rule for everybody, and a second
    look before a large amount counts. *If wrong:* one more click for the Owner.
-5. **Cutting one payment into pieces does not avoid the limit.** What the same person booked without approval for the same unit, campaign, day,
-   kind and payee is added to the new amount. *Side effect:* two honest payments of the same kind to the same payee on one day wait
+5. **Cutting one payment into pieces does not avoid the limit.** What the same person booked without approval for the same unit, day,
+   kind and payee is added to the new amount, whatever campaign it was written under. *Side effect:* two honest payments of the same kind to the same payee on one day wait
    when together they pass the limit. *Not caught:* pieces on different days or to different payees; the Owner sees those in the list.
 6. **The limit of Rp 2.000.000 is in the code and in a trigger of the database**, for every writer. Changing it needs a migration.
 7. **Only its writer withdraws a waiting cost;** who may approve declines it, with a reason.
@@ -45,7 +45,8 @@ Each says what was decided, why, and what it costs if it is wrong.
 17. **Every figure is the sum of the rows of one query,** and the same query lists the rows. The rows open only for who may read them in their
     own module; others see the figure without a link. The Auditor therefore opens only costs and royalties.
 18. **"The month before" is the whole month,** and the running month is marked, so nobody compares nine days with thirty.
-19. **"Costs not recorded" means no booked cost dated in the month.** A cost taken back does not count as recorded.
+19. **"Costs not recorded" means no booked cost dated in the month.** A cost taken back in the same month does not count as recorded; one that
+    was taken back later does, because the month was looked at with it.
 20. **Days:** goods by business date, payouts by the day they were written down, royalties by the date in the statement, everything of
     finance itself by the calendar day in Jakarta (the cutoff hour of the shop is not used).
 21. **Receivables of the shop** are completed orders of direct channels with a rest; a list holds at most 200, the sum is over all.
@@ -67,7 +68,31 @@ Each says what was decided, why, and what it costs if it is wrong.
 
 28. **"Tagihan" and "Menunggu" start with all months,** the full list with the running one.
 29. **A dialog that needs a new sign-in stays in the address** (`?do=approve`), and opens again only for who may do it.
-30. **Copying is a filled-in form** (`/finance/expenses/new?copy=…`): the same day in the running month, unpaid. Nothing is written until a
+30. **Copying is a filled-in form** (`/finance/expenses/new?copy=…`): the same day in the running month, the due date as many months later as
+    the cost itself, unpaid. Nothing is written until a
     person sends it. Costs of a campaign are not copied.
 31. **The page of a campaign** says its costs lower the monthly result in Keuangan, not the gross profit in the coffee shop's own report.
 32. **The day close stays in the menu of the coffee shop.** The door "Sales & Finance" of the office now leads to Keuangan.
+
+### After the independent review of milestone 1 (`d4c9bb5..451212b`: 5 important, 5 minor, nothing critical)
+
+33. **A goods receipt that was typed wrong is called off** (`POST /kopi/receipts/{id}/void`, migration `0016_receipt_voids`). Phase 5 corrected it with a stock
+    count to zero and a second receipt; in Keuangan that became a loss that never was and goods paid for twice. Who sees receipts and decides
+    stock counts (today the Owner; for a receipt from the drawer also `kopi.cash.record`) does it, not the person who wrote it (the global Owner
+    is exempt, `own_request`), with a reason and a new sign-in, once. No permission is new. It replaces ruling M1 #3 of Phase 5.
+    *If wrong:* Finance could be allowed as well; that is one permission.
+34. **What a called-off receipt does:** the goods leave the stock today at what they came in for; the average becomes what it would have been without
+    it, worked out again from the movements before it; the cash out of the drawer is reversed when its day is still open. The receipt stays
+    in the list, crossed out, with who, when and why. *What stays wrong:* the cost of orders already confirmed and of batches already made. An
+    item that was counted after the receipt has to be counted again, because the count already took the mistake out; the dialog says so.
+35. **A receipt "Tanpa bayar"** (`LAINNYA`: opening stock, a gift) is stock without money: it is not in the cash flow. The screen names it so, and calls the
+    bank transfer "Transfer atau QRIS", so nobody picks `LAINNYA` for a payment. *If wrong:* a payment recorded under it is missing from the
+    cash flow and has to be called off and written again.
+36. **Money that was paid and is no cost, or not yet, is named** beside the cash flow of the month it was paid in: what waits for approval and what was
+    declined, with number and amount, on the page and in the CSV. It is in no sum: declining a cost says it is not one of the company.
+37. **A royalty line with a gross amount only is never shown as zero.** Its currency, number of lines and gross stand beside the figures.
+38. **The page says when the month before has no recorded cost,** and that a lock holds costs only: a royalty statement or a client's payment can
+    still change the month.
+39. **Left as it is:** cash out of the drawer has no approval above Rp 2.000.000 (the drawer rarely holds that much, and its entries are on the
+    day close the Owner reads); who may read the audit log (Administrator, Auditor) sees amounts and kinds of costs, never the payee. Both are
+    the product owner's to decide.

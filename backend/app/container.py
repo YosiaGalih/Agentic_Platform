@@ -73,6 +73,7 @@ from app.domains.kopi.payments import PaymentService as KopiPaymentService
 from app.domains.kopi.payouts import PayoutService
 from app.domains.kopi.prices import PriceService
 from app.domains.kopi.production import ProductionService
+from app.domains.kopi.receipt_voids import ReceiptVoidService
 from app.domains.kopi.receipts import ReceiptService as KopiReceiptService
 from app.domains.kopi.recipes import RecipeService
 from app.domains.kopi.refunds import RefundService as KopiRefundService
@@ -188,6 +189,7 @@ class Services:
     kopi_recipes: RecipeService
     kopi_stock: StockService
     kopi_receipts: KopiReceiptService
+    kopi_receipt_voids: ReceiptVoidService
     kopi_waste: WasteService
     kopi_production: ProductionService
     kopi_stock_counts: StockCountService
@@ -434,6 +436,9 @@ class Services:
             kopi_recipes=RecipeService(authorizer=authorizer, clock=clock),
             kopi_stock=StockService(authorizer=authorizer, clock=clock),
             kopi_receipts=KopiReceiptService(authorizer=authorizer, clock=clock),
+            kopi_receipt_voids=ReceiptVoidService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
             kopi_waste=WasteService(authorizer=authorizer, clock=clock),
             kopi_production=ProductionService(authorizer=authorizer, clock=clock),
             kopi_stock_counts=StockCountService(

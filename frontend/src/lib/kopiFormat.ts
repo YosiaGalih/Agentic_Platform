@@ -203,8 +203,8 @@ export const CHANNEL_KIND_LABELS: Record<KopiChannelKind, string> = {
 
 export const PAYMENT_SOURCE_LABELS: Record<KopiPaymentSource, string> = {
   KAS_LACI: 'Kas laci',
-  TRANSFER: 'Transfer',
-  LAINNYA: 'Lainnya',
+  TRANSFER: 'Transfer atau QRIS',
+  LAINNYA: 'Tanpa bayar (stok awal, pemberian)',
 };
 
 export const COUNT_STATUS_LABELS: Record<KopiCountStatus, string> = {
@@ -228,6 +228,7 @@ const MOVEMENT_LABELS: Record<string, string> = {
   WASTE: 'Waste',
   PENYESUAIAN: 'Penyesuaian opname',
   PEMBALIKAN: 'Pembalikan',
+  PENERIMAAN_BATAL: 'Penerimaan dibatalkan',
 };
 
 // ------------------------------------------------------------------------------------------------ orders
@@ -455,7 +456,8 @@ const KOPI_ERRORS: Record<string, string> = {
   INVALID_ORDER_TRANSITION: 'Pesanan dalam status ini tidak bisa diproses begitu. Muat ulang untuk melihat statusnya.',
   INVALID_REFUND_TRANSITION: 'Refund dalam status ini tidak bisa diproses begitu. Muat ulang untuk melihat statusnya.',
   // Milestone 3: the cash drawer, the day close and marketplace payouts.
-  CASH_NOT_REVERSIBLE: 'Entri ini tidak bisa dibalik (sudah dibalik, atau dibuat otomatis oleh penerimaan barang).',
+  CASH_NOT_REVERSIBLE: 'Entri ini tidak bisa dibalik di sini: sudah dibalik, atau dibuat oleh penerimaan barang. Batalkan penerimaannya di Pembelian.',
+  RECEIPT_ALREADY_VOIDED: 'Penerimaan ini sudah dibatalkan. Muat ulang untuk melihatnya.',
   DAY_CLOSED: `Hari usaha ini ${DAY_CLOSED_REST}`,
   DAY_ALREADY_CLOSED: 'Hari usaha ini sudah ditutup orang lain. Muat ulang untuk melihat hasilnya.',
   DAY_NOT_STARTED: 'Hari usaha ini belum dimulai.',
@@ -494,7 +496,7 @@ const KOPI_FIELD_ERRORS: Record<string, string> = {
   invalid_choice: 'Pilihan tidak valid.',
   out_of_range: 'Nilai di luar rentang yang diizinkan.',
   produced_item: 'Barang produk jadi masuk lewat Produksi, bukan Pembelian.',
-  no_opening_cost: 'Barang ini belum pernah diterima. Catat stok awalnya lewat Pembelian (sumber uang Lainnya), lalu hitung lagi.',
+  no_opening_cost: 'Barang ini belum pernah diterima. Catat stok awalnya lewat Pembelian (sumber uang Tanpa bayar), lalu hitung lagi.',
   in_future: 'Tanggal tidak boleh setelah hari usaha berjalan.',
 };
 

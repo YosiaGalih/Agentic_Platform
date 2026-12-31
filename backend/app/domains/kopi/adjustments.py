@@ -164,6 +164,31 @@ def _check_shape(data: CountInput) -> str | None:
     return note
 
 
+async def check_not_pending(session: AsyncSession, unit: uuid.UUID, ids: Sequence[uuid.UUID]) -> None:
+    """409 while one of the items waits in a count."""
+    rows = (
+        await session.execute(
+            select(KopiStockCountLine.item_id, KopiStockCountLine.count_id)
+            .join(KopiStockCount, KopiStockCount.id == KopiStockCountLine.count_id)
+            .where(
+                KopiStockCount.business_unit_id == unit,
+                KopiStockCount.status == CountStatus.PENDING.value,
+                KopiStockCountLine.item_id.in_(ids),
+            )
+            .order_by(KopiStockCountLine.item_id)
+        )
+    ).all()
+    if rows:
+        raise Conflict(
+            "An item in this count is still waiting in another count.",
+            code="ITEM_IN_PENDING_COUNT",
+            details={
+                "item_ids": [str(item_id) for item_id in dict.fromkeys(row.item_id for row in rows)],
+                "count_ids": [str(count_id) for count_id in dict.fromkeys(row.count_id for row in rows)],
+            },
+        )
+
+
 class StockCountService:
     def __init__(
         self, *, authorizer: Authorizer, clock: Clock, has_fresh_mfa: Callable[[Principal], bool]
@@ -207,7 +232,7 @@ class StockCountService:
         replay = await self._replay(session, principal, idempotency_key, fingerprint)
         if replay is not None:
             return replay
-        await self._check_not_pending(session, data.business_unit_id, ids)
+        await check_not_pending(session, data.business_unit_id, ids)
         await self._check_opening_cost(session, data, current)
         today = await current_business_date(session, data.business_unit_id, self._clock)
         now = self._clock.now()  # after the lock: every movement already applied is older than the count
@@ -546,30 +571,6 @@ class StockCountService:
         ]
         if errors:
             raise ValidationFailed(field_errors=errors)
-
-    @staticmethod
-    async def _check_not_pending(session: AsyncSession, unit: uuid.UUID, ids: Sequence[uuid.UUID]) -> None:
-        rows = (
-            await session.execute(
-                select(KopiStockCountLine.item_id, KopiStockCountLine.count_id)
-                .join(KopiStockCount, KopiStockCount.id == KopiStockCountLine.count_id)
-                .where(
-                    KopiStockCount.business_unit_id == unit,
-                    KopiStockCount.status == CountStatus.PENDING.value,
-                    KopiStockCountLine.item_id.in_(ids),
-                )
-                .order_by(KopiStockCountLine.item_id)
-            )
-        ).all()
-        if rows:
-            raise Conflict(
-                "An item in this count is still waiting in another count.",
-                code="ITEM_IN_PENDING_COUNT",
-                details={
-                    "item_ids": [str(item_id) for item_id in dict.fromkeys(row.item_id for row in rows)],
-                    "count_ids": [str(count_id) for count_id in dict.fromkeys(row.count_id for row in rows)],
-                },
-            )
 
     @staticmethod
     async def _quantity_at(

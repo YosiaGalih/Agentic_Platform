@@ -5,13 +5,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AppShell } from '@/components/AppShell';
 import { ProductionForm } from '@/components/kopi/ProductionForm';
+import { ReceiptPage } from '@/components/kopi/InventoryPages';
 import { ReceiptForm } from '@/components/kopi/ReceiptForm';
 import { StockCountForm } from '@/components/kopi/StockCountForm';
 import { StockCountReview } from '@/components/kopi/StockCountReview';
 import { WasteForm } from '@/components/kopi/WasteForm';
 import { setCsrfToken, setNavigateForTesting } from '@/lib/api';
 import { SessionProvider } from '@/lib/session';
-import type { Me } from '@/lib/types';
+import type { KopiReceipt, Me } from '@/lib/types';
 
 import { BU, jsonResponse, NO_NOTIFICATIONS, stubApi } from './fixtures';
 import {
@@ -32,7 +33,7 @@ import { schemaErrors } from './openapiSchema';
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
   usePathname: () => '/kopi/receipts',
-  useSearchParams: () => new URLSearchParams(''),
+  useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 
 type Routes = Parameters<typeof stubApi>[0];
@@ -157,6 +158,88 @@ describe('receipt form (Review Focus 1)', () => {
 
     expect(screen.queryByTestId('kopi-receipt-preview')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Simpan penerimaan' })).not.toBeInTheDocument();
+  });
+});
+
+describe('a goods receipt that was typed wrong', () => {
+  const RECEIPT = '88888888-8888-4888-8888-888888888881';
+  const receipt = (overrides: Partial<KopiReceipt> = {}): KopiReceipt => ({
+    id: RECEIPT,
+    business_unit_id: BU.kopi.id,
+    supplier_id: null,
+    received_on: '2026-12-24',
+    business_date: '2026-12-24',
+    payment_source: 'KAS_LACI',
+    cash_movement_id: null,
+    note: null,
+    total: '400000',
+    recorded_at: '2026-12-24T03:00:00Z',
+    recorded_by: FINANCE_ID,
+    lines: [{ line_no: 1, item_id: MILK.id, item_code: MILK.code, item_name: MILK.name, entered_in: 'BASE', entered_quantity: '1000', base_quantity: '1000', total_cost: '400000', unit_cost: '400' }],
+    voided: null,
+    ...overrides,
+  });
+  const voided = { voided_by: FINANCE_ID, voided_at: '2026-12-25T02:00:00Z', business_date: '2026-12-25', reason: 'Kelebihan satu nol', own_request: false };
+  const PAGE = (rows: () => KopiReceipt[]): Routes => ({
+    [`GET ${KOPI}/items`]: () => jsonResponse({ items: [MILK] }),
+    [`GET ${KOPI}/suppliers`]: () => jsonResponse({ items: [] }),
+    [`GET ${KOPI}/settings`]: () => jsonResponse({ business_unit_id: BU.kopi.id, business_date: '2026-12-25', day_cutoff_hour: 4, version: 1 }),
+    [`GET ${KOPI}/receipts`]: () => jsonResponse({ receipts: rows(), truncated: false }),
+  });
+  afterEach(() => window.history.replaceState(null, '', '/kopi/receipts'));
+
+  it('is what the API declares', () => {
+    expect(schemaErrors('KopiReceiptOut', receipt())).toEqual([]);
+    expect(schemaErrors('KopiReceiptOut', receipt({ voided }))).toEqual([]);
+  });
+
+  it('is called off by the Owner with a reason, and stays in the list', async () => {
+    const user = userEvent.setup();
+    let rows = [receipt()];
+    const api = renderWith(kopiOwner, <ReceiptPage />, {
+      ...PAGE(() => rows),
+      [`POST ${KOPI}/receipts/${RECEIPT}/void`]: () => {
+        rows = [receipt({ voided })];
+        return jsonResponse(rows[0]);
+      },
+    });
+    const row = await screen.findByTestId('kopi-receipt-row');
+    await user.click(within(row).getByRole('button', { name: 'Batalkan penerimaan 2026-12-24, Rp 400.000' }));
+    expect(window.location.search).toBe(`?void=${RECEIPT}`); // so a new sign-in returns to the dialog
+    const dialog = screen.getByRole('dialog', { name: 'Batalkan penerimaan Rp 400.000?' });
+    expect(within(dialog).getByRole('button', { name: 'Kembali' })).toHaveFocus();
+    expect(within(dialog).getByRole('button', { name: 'Batalkan penerimaan' })).toBeDisabled();
+    expect(dialog).toHaveTextContent('Uang yang keluar dari laci dikembalikan bila hari usahanya belum ditutup.');
+    await user.type(within(dialog).getByLabelText('Alasan'), 'Kelebihan satu nol');
+    await user.click(within(dialog).getByRole('button', { name: 'Batalkan penerimaan' }));
+    await waitFor(() => expect(screen.getByTestId('kopi-receipt-row')).toHaveTextContent('Dibatalkan'));
+    expect(screen.getByTestId('kopi-receipt-row')).toHaveTextContent('Dibatalkan 2026-12-25: Kelebihan satu nol');
+    expect(within(screen.getByTestId('kopi-receipt-row')).queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(bodyOf(api, 'POST', `${KOPI}/receipts/${RECEIPT}/void`)).toEqual({ reason: 'Kelebihan satu nol' });
+    expect(window.location.search).toBe('');
+  });
+
+  it('says why it cannot be called off', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', `/kopi/receipts?void=${RECEIPT}`);
+    renderWith(kopiOwner, <ReceiptPage />, {
+      ...PAGE(() => [receipt({ payment_source: 'TRANSFER' })]),
+      [`POST ${KOPI}/receipts/${RECEIPT}/void`]: () => jsonResponse({ code: 'ITEM_IN_PENDING_COUNT', message: 'x', request_id: 'r1', field_errors: [] }, { status: 409 }),
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Batalkan penerimaan Rp 400.000?' });
+    expect(dialog).not.toHaveTextContent('laci');
+    await user.type(within(dialog).getByLabelText('Alasan'), 'Dobel');
+    await user.click(within(dialog).getByRole('button', { name: 'Batalkan penerimaan' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('stock opname yang menunggu persetujuan');
+  });
+
+  it('is not offered to the cashier, not even from the address', async () => {
+    window.history.replaceState(null, '', `/kopi/receipts?void=${RECEIPT}`);
+    renderWith(kasir, <ReceiptPage />, PAGE(() => [receipt()]));
+    const row = await screen.findByTestId('kopi-receipt-row');
+    expect(within(row).queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
 

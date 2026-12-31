@@ -322,9 +322,14 @@ async def test_the_cash_flow_counts_rupiah_that_moved(company: Company) -> None:
     }
     assert page["every_unit"] is True
     assert page["royalties_left_out"] == [
-        {"currency": "IDR", "amount": "50000.0000", "previous": "0.0000"},
+        {"currency": "IDR", "amount": "50000.0000", "previous": None},
         {"currency": "USD", "amount": "4.0000", "previous": "7.0000"},
     ]
+    assert page["royalties_without_net"] == []
+    # Barista's wages left the account and wait for the Owner: named, not counted.
+    nothing = {"amount": "0", "count": 0}
+    assert (kopi["waiting"], kopi["declined"]) == ({"amount": "3000000", "count": 1}, nothing)
+    assert (page["company"]["waiting"], page["company"]["declined"]) == (nothing, nothing)
 
 
 async def test_a_figure_opens_the_rows_it_was_added_up_from(company: Company) -> None:
@@ -379,6 +384,9 @@ async def test_the_pages_are_exported_with_safe_cells(company: Company, admin_db
     assert [row[4:] for row in statement if row[2] == "Royalti"] == [["USD", "4.0000", "7.0000"]]
     flow = cells(await company.owner.client.get(f"{FINANCE}/cash-flow.csv", params=month))
     assert [row[5] for row in flow if row[1] == "Semua"] == ["5058900", "-3830000", "1228900"]
+    assert [row[2:6] for row in flow if row[3] == "Belum dihitung"] == [
+        ["Sudah dibayar, menunggu persetujuan (1 biaya)", "Belum dihitung", "IDR", "3000000"]
+    ]
     exported = await admin_db.fetch(
         "SELECT resource_id, safe_metadata::text AS said FROM app.audit_logs "
         "WHERE action = 'finance.report.exported' AND actor_user_id = $1 ORDER BY occurred_at",
@@ -471,6 +479,137 @@ async def test_a_month_without_costs_says_so(
     await ok(await record(owner, today, amount="2500000"), 201)  # waits: it does not count either
     kopi = unit_of(await read(owner, "statement"), "KOPI_RETAIL")
     assert (kopi["costs_recorded"], kopi["waiting"]["count"]) == (False, 1)
+
+
+async def test_money_that_left_without_being_a_cost_is_named_beside_the_cash_flow(
+    harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]
+) -> None:
+    """Paid and still waiting, or paid and declined: not in the sums, and the page says so. A bill that is not
+    paid yet moved nothing."""
+    user, client = await signed_in(harness, seed_user, "pemilik", ("owner", None))
+    owner = Member(user, client, business_units["KOPI_RETAIL"])
+    user, client = await signed_in(harness, seed_user, "keuangan", ("finance", None))
+    finance = Member(user, client, owner.unit)
+    today = wib(harness)
+    refused = await recorded(finance, today, kind="GAJI", amount="2500000")
+    await ok(await move(owner, refused["id"], "decline", reason="Dibayar dua kali"))
+    await recorded(finance, today, kind="SEWA", amount="4000000")
+    await bill(finance, today, today, kind="UTILITAS", amount="5000000")
+    gone = await recorded(finance, today, kind="JASA", amount="6000000")
+    await ok(await move(finance, gone["id"], "withdraw", reason="Salah catat"))
+    await recorded(finance, today, business_unit_id=None, amount="7000000")
+
+    page = await read(owner, "cash-flow")
+
+    kopi = unit_of(page, "KOPI_RETAIL")
+    assert (kopi["money_out"], page["total"]["money_out"]) == ("0", "0")
+    assert kopi["waiting"] == {"amount": "4000000", "count": 1}
+    assert kopi["declined"] == {"amount": "2500000", "count": 1}
+    assert page["company"]["waiting"] == {"amount": "7000000", "count": 1}
+    exported = await owner.client.get(f"{FINANCE}/cash-flow.csv")
+    assert "Sudah dibayar, ditolak (1 biaya)" in exported.text
+
+
+async def test_goods_nobody_paid_for_and_receipts_called_off_cost_nothing(
+    harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID], admin_db: asyncpg.Connection
+) -> None:
+    """A receipt typed with a zero too many, called off and written again: only what was paid went out, and
+    the result knows no loss. Opening stock was paid before anybody wrote anything down."""
+    user, client = await signed_in(harness, seed_user, "pemilik", ("owner", None))
+    owner = Member(user, client, business_units["KOPI_RETAIL"])
+    menu = await sale_menu(owner, owner.unit, admin_db, stock={"SUSU_SAPI": None})
+    today = wib(harness)
+
+    async def goods(total: str, source: str) -> dict[str, Any]:
+        return await ok(
+            await owner.client.post(
+                RECEIPTS,
+                json=receipt_body(
+                    owner.unit,
+                    [receipt_line(menu.items["SUSU_SAPI"], "1000", "BASE", total)],
+                    received_on=str(today),
+                    payment_source=source,
+                ),
+                headers=key(f"susu-{total}-{source}"),
+            ),
+            201,
+        )
+
+    await goods("90000", "LAINNYA")
+    wrong = await goods("400000", "TRANSFER")
+    await ok(await owner.client.post(f"{RECEIPTS}/{wrong['id']}/void", json={"reason": "Kelebihan nol"}))
+    await goods("40000", "TRANSFER")
+
+    flow = unit_of(await read(owner, "cash-flow"), "KOPI_RETAIL")
+    assert (amounts(flow)["KOPI_GOODS"], flow["money_out"]) == ("-40000", "-40000")
+    rows = await read(owner, "sources", business_unit_id=str(owner.unit), line="KOPI_GOODS")
+    assert sorted((row["amount"], row["detail"]) for row in rows["items"]) == [
+        ("-40000", "TRANSFER"),
+        ("-400000", "TRANSFER"),
+        ("400000", "DIBATALKAN"),
+    ]
+    result = unit_of(await read(owner, "statement"), "KOPI_RETAIL")
+    assert (amounts(result)["KOPI_STOCK_DIFFERENCE"], result["result"]) == ("0", "0")
+
+
+async def test_royalties_without_a_net_amount_are_named_and_never_zero(
+    harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]
+) -> None:
+    user, client = await signed_in(harness, seed_user, "pemilik", ("owner", None))
+    seller = Member(user, client, business_units["STOCK_VIDEO"])
+    user, client = await signed_in(harness, seed_user, "keuangan", ("finance", None))
+    checker = Member(user, client, seller.unit)
+    today = str(wib(harness))
+    await posted(
+        seller,
+        checker,
+        csv_file(
+            line(date=today, gross="250000", tax="", net="", currency="IDR", ref="a"),
+            line(date=today, gross="12.50", tax="", net="", ref="b"),
+            line(date=today, gross="7.50", tax="", net="", ref="c"),
+            line(date=today, gross="3.00", tax="1.00", net="2.00", currency="EUR", ref="d"),
+        ),
+    )
+    unknown = [
+        {"currency": "IDR", "lines": 1, "gross": "250000.0000"},
+        {"currency": "USD", "lines": 2, "gross": "20.0000"},
+    ]
+    known = [{"currency": "EUR", "amount": "2.0000", "previous": None}]
+
+    stock = unit_of(await read(seller, "statement"), "STOCK_VIDEO")
+    assert (stock["other_currencies"], stock["royalties_without_net"]) == (known, unknown)
+    flow = await read(seller, "cash-flow")
+    assert (flow["royalties_left_out"], flow["royalties_without_net"]) == (known, unknown)
+    exported = list(csv.reader(io.StringIO((await seller.client.get(f"{FINANCE}/statement.csv")).text)))
+    assert [
+        row[2:] for row in exported if row[2].startswith("Royalti") and row[3] != stock["lines"][0]["basis"]
+    ] == [
+        ["Royalti", "Tidak dijumlahkan", "EUR", "2.0000", ""],
+        ["Royalti tanpa nilai bersih (1 baris)", "Nilai kotor, belum dihitung", "IDR", "250000.0000", ""],
+        ["Royalti tanpa nilai bersih (2 baris)", "Nilai kotor, belum dihitung", "USD", "20.0000", ""],
+    ]
+
+
+async def test_a_cost_taken_back_after_its_month_was_locked_was_still_recorded(
+    harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]
+) -> None:
+    set_day(harness, in_month(LAST_MONTH, 20))
+    user, client = await signed_in(harness, seed_user, "pemilik", ("owner", None))
+    owner = Member(user, client, business_units["KOPI_RETAIL"])
+    cost = await recorded(owner, in_month(LAST_MONTH, 20), amount="100000")
+    set_day(harness, TODAY)
+    owner = await fresh(harness, owner)
+    await ok(await owner.client.post(f"{FINANCE}/months/{label(LAST_MONTH)}/lock"))
+    await ok(await move(owner, cost["id"], "reverse", reason="Salah unit"))
+
+    earlier = unit_of(await read(owner, "statement", month=label(LAST_MONTH)), "KOPI_RETAIL")
+    assert (amounts(earlier)["COSTS"], earlier["costs_recorded"]) == ("-100000", True)
+    now = unit_of(await read(owner, "statement", month=label(THIS_MONTH)), "KOPI_RETAIL")
+    assert (amounts(now)["COSTS"], now["costs_recorded"], now["previous_costs_recorded"]) == (
+        "100000",
+        False,
+        True,
+    )
 
 
 @pytest.mark.parametrize(

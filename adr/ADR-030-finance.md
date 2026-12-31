@@ -20,10 +20,11 @@ laporan royalti diposting, sebagian dalam dolar.
 3. **Dua tanggal.** Tanggal biaya menentukan bulan hasilnya, tanggal bayar menentukan bulan arus kasnya. Tagihan adalah biaya tanpa tanggal
    bayar.
 4. **Hasil tidak dijumlahkan antar-unit,** karena saat pengakuannya berbeda. Yang dijumlahkan hanya uang rupiah yang benar-benar bergerak.
-   Royalti tidak ada di arus kas: aplikasi tahu laporannya, bukan hari uangnya masuk rekening.
+   Royalti tidak ada di arus kas: aplikasi tahu laporannya, bukan hari uangnya masuk rekening. Yang tidak dihitung selalu disebut di sampingnya:
+   royalti, baris royalti tanpa nilai bersih, dan biaya yang sudah dibayar tetapi menunggu atau ditolak.
 5. **Biaya tidak pernah diubah atau dihapus.** Koreksinya baris cermin dengan jumlah negatif. Database yang menjaganya.
 6. **Di atas Rp 2.000.000 menunggu** `finance.expenses.approve` dengan verifikasi ulang; yang dipecah pada hari, jenis, dan penerima yang sama
-   ikut menunggu. Biaya kampanye memakai aturan yang sama. Yang menunggu tidak dihitung, tetapi selalu ditampilkan di samping hasilnya.
+   ikut menunggu, juga bila tersebar di beberapa kampanye. Biaya kampanye memakai aturan yang sama. Yang menunggu tidak dihitung, tetapi selalu ditampilkan di samping hasilnya.
 7. **Bulan dikunci Owner, sekali untuk semua unit, tanpa pembuka kunci.** Trigger `trg_expenses_guard` menolak biaya dan pembayaran di
    bulan itu untuk setiap role. Kuncinya tidak membekukan angka unit; itu dijaga tutup hari Kopi dan aturan modul masing-masing.
 8. **Tidak ada AI di sini.** Tidak ada tool agent yang membaca atau menulis biaya, dan kalimat pengingat Owner ditulis kode.

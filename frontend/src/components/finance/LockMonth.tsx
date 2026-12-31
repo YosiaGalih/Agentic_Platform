@@ -66,7 +66,7 @@ export function LockMonth({ month, mayLock, onChanged }: { month: FinanceMonth; 
       ? `${name} masih berjalan. Bulan baru bisa dikunci setelah selesai.`
       : month.waits
         ? `${name} belum bisa dikunci: masih ada biaya yang menunggu persetujuan.`
-        : `${name} masih menerima biaya. Kunci setelah semua biayanya tercatat, supaya angkanya tidak berubah lagi.`;
+        : `${name} masih menerima biaya. Kunci setelah semua biayanya tercatat. Yang dikunci hanya biayanya; royalti dan pembayaran klien masih bisa mengubah hasil bulan itu.`;
   return (
     <Panel title="Kunci bulan" titleId="finance-lock-heading">
       <div className="flex flex-wrap items-center justify-between gap-3">

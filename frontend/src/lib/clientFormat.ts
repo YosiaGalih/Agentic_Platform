@@ -143,6 +143,15 @@ export function monthsBefore(month: string, count: number): string {
   return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
 }
 
+/** How many months `to` is after `from`; below zero when it is before. */
+export function monthsBetween(from: string, to: string): number {
+  const index = (month: string) => {
+    const [year, number] = month.split('-').map(Number);
+    return (year ?? 0) * 12 + (number ?? 1);
+  };
+  return index(to) - index(from);
+}
+
 export function quoteNumberText(number: string | null): string {
   return number === null ? 'Draf (belum bernomor)' : visibleText(number);
 }

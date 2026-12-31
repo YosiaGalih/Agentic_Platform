@@ -185,7 +185,8 @@ For each task:
   `payments.py`, `refunds.py` + `refund_status.py`, `cash.py`, `day_close.py`, `payouts.py`, `reports.py` +
   `report_csv.py`, `cards.py`, `records.py`, `text.py`, `placeholders.py` + `drafts.py`. Routes `api/v1/kopi_*.py`;
   migration `0007_kopi_retail`.
-- Stock is a ledger of movements: no balance is edited by hand, and a wrong receipt is corrected by a stock count.
+- Stock is a ledger of movements: no balance is edited by hand, and a wrong receipt is called off (`receipt_voids.py`, ADR-021 addendum), never
+  repaired by a stock count.
   HPP is snapshot on each order line at confirmation; counts, above-policy discounts and refunds are decided by another
   person with step-up (the global Owner is exempt and audited `own_request`). `python -m app.cli kopi-verify-stock`
   re-derives every balance from its movements (ADR-021).
@@ -286,3 +287,14 @@ For each task:
 - No HIGH tool is left in the registry; the approval path stays and is tested with `tests/support/agents.py: high_risk_tool`.
 - Operations: `docs/runbooks/MARKETING_OPERATIONS.md`. Read first for Phase 8 decisions: `docs/phase-8/DESIGN.md`,
   `docs/phase-8/BUILD_RULINGS.md`, `adr/ADR-029`, `security/THREAT_MODEL_PHASE8.md`.
+
+## Phase 9 additions to the repository map (the rules above are unchanged)
+- Finance over the units: `backend/app/domains/finance/` - `expenses.py` + `ledger.py` + `limits.py` (costs and bills, table `expenses` of Phase 8, limit
+  Rp 2.000.000), `months.py` (lock, no unlock), `proofs.py`, `lines.py` (every figure is the sum of the rows of one query, and the same query
+  lists them), `statement.py`, `cash_flow.py`, `receivables.py`, `reports.py` (CSV), `scope.py` ("Bersama" is a cost without a unit, for roles over
+  the whole company only). API `api/v1/finance_*.py`, screens `frontend/src/components/finance/`. Migrations `0015_finance`, `0016_receipt_voids`.
+- Finance reads the units and copies nothing. Never add the results of the units up; only the cash flow is one sum. What is left out (waiting,
+  declined, royalties, gross-only lines) is always named beside the figure.
+- A cost is never changed: a mirror row takes it back. No agent tool reads or writes finance.
+- Operations: `docs/runbooks/FINANCE_OPERATIONS.md`. Read first for Phase 9 decisions: `docs/phase-9/DESIGN.md`,
+  `docs/phase-9/BUILD_RULINGS.md`, `adr/ADR-030-finance.md`, `security/THREAT_MODEL_PHASE9.md`.

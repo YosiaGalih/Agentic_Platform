@@ -345,6 +345,44 @@ test('Finance approves the count with a fresh MFA and the stock card shows the a
   await expect(page.locator('[data-testid="kopi-movement"][data-kind="PENYESUAIAN"]')).toContainText('\u2212100 ml');
 });
 
+test('the Owner calls off a receipt that was typed wrong, and the stock is as if it never came', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  const till = await browser.newContext();
+  const cashier = await till.newPage();
+  await signIn(cashier, 'kasir@kbt.test', 'Kasir Demo');
+  const today = (await api<{ business_date: string }>(cashier, 'GET', `${KOPI}/settings?business_unit_id=${unitId}`)).body.business_date;
+  // Ten cartons of milk for Rp 1.800.000: a nought too many.
+  await created<Created>(cashier, `${KOPI}/receipts`, {
+    business_unit_id: unitId,
+    supplier_id: null,
+    received_on: today,
+    payment_source: 'TRANSFER',
+    note: null,
+    lines: [{ item_id: idOf('SUSU_SAPI'), entered_in: 'PURCHASE', quantity: '10', total_cost: '1800000' }],
+  });
+  await cashier.goto('/kopi/receipts');
+  await expect(cashier.getByTestId('kopi-receipt-row').filter({ hasText: 'Rp 1.800.000' })).toBeVisible();
+  await expect(cashier.getByRole('button', { name: /^Batalkan penerimaan/ })).toHaveCount(0);
+  await till.close();
+
+  await page.setViewportSize({ width: 375, height: 740 });
+  await signIn(page, 'owner@kbt.test', 'Owner Demo');
+  await page.goto('/kopi/receipts');
+  const row = page.getByTestId('kopi-receipt-row').filter({ hasText: 'Rp 1.800.000' });
+  await row.getByRole('button', { name: /^Batalkan penerimaan/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Batalkan penerimaan Rp 1.800.000?' });
+  await dialog.getByLabel('Alasan').fill('Kelebihan satu nol');
+  await dialog.getByRole('button', { name: 'Batalkan penerimaan' }).click();
+  await expect(row).toContainText('Kelebihan satu nol');
+  await expect(row.getByRole('button')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+  await page.goto(`/kopi/items/${idOf('SUSU_SAPI')}`);
+  await expect(page.getByTestId('kopi-item-balance')).toContainText('9.300 ml');
+  await expect(page.getByTestId('kopi-item-balance')).toContainText('Rp 18');
+  await expect(page.locator('[data-testid="kopi-movement"][data-kind="PENERIMAAN_BATAL"]')).toContainText('Penerimaan dibatalkan');
+});
+
 // ---------------------------------------------------------------------------------------------- milestone 2
 function productButton(page: Page, name: string) {
   return page.getByTestId('kopi-product-grid').getByRole('button', { name: new RegExp(`^${name} ${SFX}`) });

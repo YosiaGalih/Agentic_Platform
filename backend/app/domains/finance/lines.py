@@ -215,16 +215,23 @@ _PAYOUTS: Final = _source(
         WHERE p.business_unit_id = :unit AND {_PAID_OUT_ON} BETWEEN :start AND :end
     """,
 )
+# A receipt that was called off is in here twice, the second time on the day it was called off.
 _GOODS: Final = _source(
     SourceType.KOPI_RECEIPT,
-    day="r.business_date",
-    amount="-r.total",
+    day="g.day",
+    amount="g.amount",
     id="r.id",
     label="coalesce(s.name, 'Tanpa pemasok')",
-    detail="r.payment_source",
+    detail="g.detail",
     found="""
-        app.kopi_purchase_receipts r LEFT JOIN app.kopi_suppliers s ON s.id = r.supplier_id
-        WHERE r.business_unit_id = :unit AND r.business_date BETWEEN :start AND :end AND r.total <> 0
+        app.kopi_purchase_receipts r
+        LEFT JOIN app.kopi_suppliers s ON s.id = r.supplier_id
+        LEFT JOIN app.kopi_receipt_voids v ON v.receipt_id = r.id
+        CROSS JOIN LATERAL (
+            VALUES (r.business_date, -r.total, r.payment_source), (v.business_date, r.total, 'DIBATALKAN')
+        ) AS g (day, amount, detail)
+        WHERE r.business_unit_id = :unit AND g.day BETWEEN :start AND :end AND r.total <> 0
+          AND r.payment_source <> 'LAINNYA'
     """,
 )
 
@@ -388,8 +395,8 @@ STATEMENT: Final[Mapping[str, tuple[Line, ...]]] = {
         Line(
             LineKey.STOCK_ROYALTIES,
             "Royalti rupiah",
-            "Royalti neto dari laporan yang sudah diposting, menurut tanggal di laporan. Mata uang lain "
-            "ditampilkan terpisah dan tidak dijumlahkan.",
+            "Royalti neto dari laporan yang sudah diposting, menurut tanggal di laporan. Baris tanpa "
+            "nilai neto dan mata uang lain ditampilkan terpisah dan tidak dijumlahkan.",
             Permission.STOCK_ROYALTIES_READ,
             _ROYALTIES,
         ),
@@ -418,7 +425,9 @@ CASH_FLOW: Final[Mapping[str, tuple[Line, ...]]] = {
         Line(
             LineKey.KOPI_GOODS,
             "Barang dibeli",
-            "Barang yang diterima, dibayar dari laci maupun transfer, menurut tanggal usaha.",
+            "Barang yang diterima dan dibayar dari laci atau lewat transfer, menurut tanggal usaha. "
+            "Penerimaan yang dibatalkan dikurangkan pada hari pembatalannya; barang tanpa bayar tidak "
+            "dihitung.",
             Permission.KOPI_REPORTS_READ,
             _GOODS,
         ),

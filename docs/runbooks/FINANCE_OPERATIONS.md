@@ -31,7 +31,8 @@ Administrator tidak melihat Keuangan. Auditor melihat semua angka, tetapi hanya 
 2. Biaya yang sama seperti bulan lalu: buka yang lama, **Salin untuk bulan ini**, periksa, kirim.
 3. Yang belum dibayar dicatat sebagai **Belum dibayar (tagihan)** dengan jatuh temponya, lalu **Tandai sudah dibayar…** setelah lunas.
 4. Owner memutuskan yang menunggu (`Tampilkan: Menunggu persetujuan`).
-5. Bandingkan **Arus Kas** dengan mutasi rekening dan isi laci. Royalti tidak ada di sana; halaman itu menyebut jumlahnya.
+5. Bandingkan **Arus Kas** dengan mutasi rekening dan isi laci. Royalti tidak ada di sana; halaman itu menyebut jumlahnya. Biaya yang sudah dibayar
+   tetapi menunggu atau ditolak juga disebut, tidak dijumlahkan.
 6. Bila semuanya cocok, Owner membuka bulannya di **Keuangan** dan menekan **Kunci**. **Tidak ada pembuka kunci.**
 
 ## 4. Bila tertahan
@@ -57,7 +58,11 @@ Administrator tidak melihat Keuangan. Auditor melihat semua angka, tetapi hanya 
 2. Bandingkan dasar hitungnya (tulisan kecil di bawah nama baris). Hasil dan arus kas memang berbeda: bahan dihitung saat dijual di hasil dan saat
    dibeli di arus kas.
 3. Kopi: jalankan `python -m app.cli kopi-verify-stock` bila HPP atau selisih stoknya janggal (`KOPI_OPERATIONS.md`).
-4. Baris milik modul lain diperbaiki di modulnya. Keuangan tidak punya tombol untuk itu.
+4. Baris milik modul lain diperbaiki di modulnya. Keuangan tidak punya tombol untuk itu. Belanja bahan yang salah ketik: batalkan penerimaannya
+   (`KOPI_OPERATIONS.md` §5), jangan lewat opname.
+5. "Belum dihitung: n baris royalti hanya punya nilai kotor" berarti laporannya tidak menyebut potongan pajaknya. Impor ulang dengan kolom bersih bila
+   ada (`STOCK_OPERATIONS.md`); aplikasi tidak menebaknya.
+6. Bulan yang dikunci masih bisa berubah oleh laporan royalti atau pembayaran klien yang datang belakangan; hanya biayanya yang terkunci.
 
 ## 6. Pengingat Owner
 

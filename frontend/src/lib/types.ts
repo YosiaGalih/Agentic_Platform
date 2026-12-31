@@ -2649,6 +2649,8 @@ export interface KopiReceipt {
     total_cost: string;
     unit_cost: string;
   }[];
+  /** It was called off; null: it counts. */
+  voided: { voided_by: string; voided_at: string; business_date: string; reason: string; own_request: boolean } | null;
 }
 
 export interface KopiProductionBatch {
@@ -3577,8 +3579,16 @@ export interface FinanceKindAmount {
 
 export interface FinanceCurrency {
   currency: string;
-  amount: string;
-  previous: string;
+  /** Null: no line says what is left after tax. That is not zero. */
+  amount: string | null;
+  previous: string | null;
+}
+
+/** Royalty lines with a gross amount only: in no figure. */
+export interface FinanceGrossOnly {
+  currency: string;
+  lines: number;
+  gross: string;
 }
 
 export interface FinanceWaiting {
@@ -3598,6 +3608,7 @@ export interface UnitStatement {
   waiting: FinanceWaiting;
   costs: FinanceKindAmount[];
   other_currencies: FinanceCurrency[];
+  royalties_without_net: FinanceGrossOnly[];
 }
 
 export interface FinanceStatement {
@@ -3618,13 +3629,20 @@ export interface MoneyFlow {
   previous_net: string;
 }
 
+/** Costs that were paid in the month and are in no sum. */
+export interface PaidNotCounted {
+  waiting: FinanceWaiting;
+  declined: FinanceWaiting;
+}
+
 export interface FinanceCashFlow {
   month: string;
   running: boolean;
-  units: (MoneyFlow & { business_unit_id: string; code: string; name: string; lines: FinanceLine[] })[];
-  company: { amount: string; previous: string; sources: boolean } | null;
+  units: (MoneyFlow & PaidNotCounted & { business_unit_id: string; code: string; name: string; lines: FinanceLine[] })[];
+  company: (PaidNotCounted & { amount: string; previous: string; sources: boolean }) | null;
   total: MoneyFlow;
   royalties_left_out: FinanceCurrency[];
+  royalties_without_net: FinanceGrossOnly[];
   every_unit: boolean;
 }
 

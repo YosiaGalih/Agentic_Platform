@@ -554,6 +554,18 @@ class KopiReceiptLineOut(BaseModel):
     unit_cost: str
 
 
+class KopiReceiptVoidIn(RequestModel):
+    reason: _Reason = Field(description="Why, in one line of at most 200 characters.")
+
+
+class KopiReceiptVoidOut(BaseModel):
+    voided_by: uuid.UUID
+    voided_at: datetime
+    business_date: date = Field(description="The business day its goods left the stock again.")
+    reason: str
+    own_request: bool
+
+
 class KopiReceiptOut(BaseModel):
     id: uuid.UUID
     business_unit_id: uuid.UUID
@@ -567,6 +579,7 @@ class KopiReceiptOut(BaseModel):
     recorded_at: datetime
     lines: list[KopiReceiptLineOut]
     cash_movement_id: uuid.UUID | None = Field(description="The drawer's KAS_KELUAR for a KAS_LACI receipt.")
+    voided: KopiReceiptVoidOut | None = Field(description="It was called off; null: it counts.")
 
 
 class KopiReceiptListOut(BaseModel):

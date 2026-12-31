@@ -9,8 +9,7 @@ One list per business date and unit, every entry with a reason, on the business 
 * An entry is never edited: a wrong one is reversed once (``DIBALIK``, with a reason) before its day closes.
 * A goods receipt paid from the drawer writes its own ``KAS_KELUAR`` in the receipt's transaction. It carries
   the receipt as its source (at most one per receipt, ``uq_kopi_cash_movements_source``) and no idempotency
-  key; it is not reversed here (the receipt stands), and a wrong one is corrected with a ``SETORAN_OWNER``
-  entry (docs/runbooks/KOPI_OPERATIONS.md).
+  key; it is not reversed by hand: calling the receipt off does it (:func:`give_back_receipt_cash`).
 """
 
 from __future__ import annotations
@@ -176,6 +175,40 @@ async def record_receipt_cash_out(
     return movement
 
 
+def _reverse(movement: KopiCashMovement, principal: Principal, *, reason: str, now: datetime) -> None:
+    movement.status = CashStatus.DIBALIK.value
+    movement.reversed_by = principal.user_id
+    movement.reversed_at = now
+    movement.reverse_reason = reason
+    movement.updated_at = now
+    movement.version += 1
+
+
+async def give_back_receipt_cash(
+    uow: UnitOfWork, principal: Principal, receipt_id: uuid.UUID, *, today: date, reason: str, now: datetime
+) -> bool:
+    """The receipt is called off: its cash out is reversed on the same business day, which the caller holds
+    open. A day that is over keeps its drawer. True when there was one to reverse."""
+    movement = (
+        await uow.session.execute(
+            select(KopiCashMovement)
+            .where(
+                KopiCashMovement.source_type == "RECEIPT",
+                KopiCashMovement.source_id == receipt_id,
+                KopiCashMovement.business_date == today,
+                KopiCashMovement.status == CashStatus.TERCATAT.value,
+            )
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if movement is None:
+        return False
+    _reverse(movement, principal, reason=reason, now=now)
+    await uow.session.flush()
+    uow.record(_event(principal, movement, "kopi.cash.reversed"))
+    return True
+
+
 class CashService:
     def __init__(self, *, authorizer: Authorizer, clock: Clock) -> None:
         self._authorizer = authorizer
@@ -272,17 +305,11 @@ class CashService:
             raise Conflict("This entry was already reversed.", code="CASH_NOT_REVERSIBLE")
         if movement.source_type is not None:
             raise Conflict(
-                "Cash paid for a goods receipt is corrected with an Owner deposit, not reversed.",
+                "Cash paid for a goods receipt is given back by calling the receipt off.",
                 code="CASH_NOT_REVERSIBLE",
                 details={"reason": [movement.source_type]},
             )
-        now = self._clock.now()
-        movement.status = CashStatus.DIBALIK.value
-        movement.reversed_by = principal.user_id
-        movement.reversed_at = now
-        movement.reverse_reason = cleaned
-        movement.updated_at = now
-        movement.version += 1
+        _reverse(movement, principal, reason=cleaned, now=self._clock.now())
         await session.flush()
         uow.record(_event(principal, movement, "kopi.cash.reversed"))
         return movement_view(movement)

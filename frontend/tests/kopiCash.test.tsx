@@ -115,7 +115,7 @@ describe('CashDrawer', () => {
     expect(within(rows[1]!).queryByRole('button', { name: 'Balik' })).toBeNull();
     expect(within(rows[1]!).getByText('Dibalik: Salah catat')).toBeInTheDocument();
     expect(within(rows[2]!).queryByRole('button', { name: 'Balik' })).toBeNull();
-    expect(within(rows[2]!).getByText('Dari penerimaan barang (koreksi lewat setoran Owner).')).toBeInTheDocument();
+    expect(within(rows[2]!).getByText('Dari penerimaan barang (salah? Batalkan penerimaannya di Pembelian).')).toBeInTheDocument();
     // An Owner deposit is reversed by Finance or the Owner only.
     expect(within(rows[3]!).queryByRole('button', { name: 'Balik' })).toBeNull();
   });
