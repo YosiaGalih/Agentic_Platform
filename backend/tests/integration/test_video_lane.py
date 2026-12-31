@@ -15,11 +15,11 @@ from typing import Any
 
 import asyncpg
 import pytest
-from app.domains.video import calls
+from app.domains.video import calls, steps
 from app.domains.video.director.base import Call, DirectorError, DirectorReply, DirectorRequest
 from app.domains.video.steps import VideoSteps
 from sqlalchemy.exc import OperationalError
-from structlog.testing import capture_logs
+from structlog.testing import CapturingLogger
 
 from tests.conftest import Harness, SeedUser
 from tests.support.agents import create_task, make_worker, signed_in, start_run
@@ -178,17 +178,20 @@ async def test_many_shared_drawings_are_drawn_a_few_at_a_time(desk: VideoDesk) -
     assert (step["status"], step["attempts"]) == ("DONE", 1)
 
 
-async def test_drawings_that_are_finished_are_not_paid_again(desk: VideoDesk) -> None:
+async def test_drawings_that_are_finished_are_not_paid_again(
+    desk: VideoDesk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    logger = CapturingLogger()  # capture_logs() misses a logger that an earlier test has used already
+    monkeypatch.setattr(steps, "log", logger)
     desk.director.will(Call.PLAN, plan_with(6))
     desk.director.will(Call.SYMBOLS, simulated, CUT, CUT)
     desk.director.will(Call.SCENE, a_scene, a_scene)
     started = await desk.create()
-    with capture_logs() as logs:
-        await desk.work()
+    await desk.work()
     version = await desk.version(started.version_id)
     assert (version["status"], version["resume_status"]) == ("FAILED", "DESIGNING")
     assert problems_sent(desk.director.asked(Call.SYMBOLS)[2]) == ["ANSWER_CUT"]
-    [told] = [line for line in logs if line["event"] == "video_step_given_up"]
+    [told] = [call.kwargs for call in logger.calls if call.args == ("video_step_given_up",)]
     assert (told["kind"], told["problems"]) == ("SYMBOLS", ["ANSWER_CUT"])
     first = json.loads(version["symbols"])["symbols"]
     assert sorted(first) == ["s0", "s1", "s2", "s3"]

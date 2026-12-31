@@ -238,8 +238,9 @@ For each task:
   only the sandbox image has it (`tests/unit/test_sandbox_imports.py`).
 - `backend/app/domains/video/`: `projects.py` (service), `versions.py` + `status.py` (moves; the database holds the same
   table), `plan.py`, `actions.py` + `recolour.py` (revisions), `steps.py` + `calls.py` + `lane.py` (one AI call per step,
-  three at a time in the agent worker), `drawings.py` (shared drawings: four per call, the same step asks again), `budget.py`, `estimate.py`, `content.py`, `director/` (`claude.py`, `scripted.py`,
-  `answers.py`, prompt `director.v2`). Drawing: `media/video_render.py` with `media/sandbox_jobs.py` (jobs `DRAW_STILLS`,
+  three at a time in the agent worker), `drawings.py` (shared drawings: four per call, the same step asks again),
+  `budget.py`, `estimate.py`, `content.py`, `director/` (`claude.py`, `scripted.py`, `answers.py`, prompt `director.v2`).
+  Drawing: `media/video_render.py` with `media/sandbox_jobs.py` (jobs `DRAW_STILLS`,
   `DRAW_VIDEO`). Migration `0009_video_generation` (M2 extends it).
 - The model writes data, never code: a new ability is a new field in `model.py` with its limit in `rules.py`, its drawing, its
   place in `docs/phase-7/SCENE_FORMAT.md` and in the prompt, and tests at the limit. Never pass a script, a scene field or an

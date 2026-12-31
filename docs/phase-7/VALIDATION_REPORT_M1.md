@@ -160,10 +160,12 @@ pemilik; penilaiannya dari pemilik.
 | 4 (banyak adegan) | `FAILED` (`SCENE_INVALID`) saat menggambar benda bersama | 10 direncanakan | US$1,78 | 13 menit | belum bisa dinilai |
 
 - **Naskah 4 gagal karena cacat rancangan, bukan karena mutu gambar.** Semua gambar bersama diminta dalam satu jawaban, dan
-  jawabannya terpotong dua kali di batas 40.000 token [Kemungkinan Besar: dua jawaban sepanjang itu berharga US$1,68, sama dengan
-  yang tercatat]. Diperbaiki seperti di DESIGN §21 dan ADR-027 "Perubahan".
+  jawabannya terpotong [Pasti: `ANSWER_CUT` pada langkah `SYMBOLS` di database pemilik], dua kali di batas 40.000 token
+  [Kemungkinan Besar: dua jawaban sepanjang itu berharga US$1,68, sama dengan yang tercatat]. Diperbaiki seperti di DESIGN §21 dan ADR-027 "Perubahan".
 - Bukti perbaikannya: empat tes di `test_video_lane.py` gagal pada kode lama dan lulus sekarang; `test_video_drawings.py` menjaga
   pembagian ruangnya untuk 1 sampai 32 gambar. Suite video lengkap 237 tes dan seluruh 4.142 tes unit lulus; di stack lokal
   `ulang` membuat video baru dengan simulator setelah kegagalan yang ditiru.
+- CI pada `d9b14d0` merah karena satu dari empat tes itu: caranya menangkap log hanya jalan bila tes lain belum memakai pencatat
+  yang sama. Kesalahan di tes, bukan di aplikasi; ditiru dengan urutan CI dan diperbaiki.
 - **Belum terbukti:** bahwa empat gambar per panggilan cukup kecil untuk model asli. Tes memakai penyedia tiruan; hanya naskah 4
   yang dibuat ulang yang bisa memastikannya.
