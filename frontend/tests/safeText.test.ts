@@ -97,7 +97,7 @@ describe('labels', () => {
 
   it('describe events from known fields only', () => {
     expect(eventDetail('approval.requested', { tool: 'publish_social_post', risk: 'HIGH', secret: 'x' })).toBe(
-      'Publikasikan posting sosial · Risiko tinggi',
+      'Publikasikan posting sosial (sudah dicabut) · Risiko tinggi',
     );
     expect(eventDetail('run.failed', { failure_code: 'BUDGET_EXCEEDED' })).toBe(
       'Budget AI tidak cukup untuk panggilan model berikutnya.',
