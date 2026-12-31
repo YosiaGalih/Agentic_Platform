@@ -1,7 +1,8 @@
 # Runbook — Video Otomatis (Phase 7)
 
-- **Lingkup:** membuat, memperbaiki, dan menonton video dari terminal; langkah AI di worker agent; menggambar di media worker
-  dan sandbox; biaya. Berlaku untuk lokal (Docker Compose). **Layarnya belum ada (M2)**, jadi semuanya lewat terminal.
+- **Lingkup:** membuat, memperbaiki, dan menonton video; langkah AI di worker agent; menggambar di media worker dan sandbox;
+  video final, musik, dan penghapusan file lama; biaya. Berlaku untuk lokal (Docker Compose). Sehari-hari dipakai lewat menu
+  **Stock Video > Video Otomatis**; terminal (§2) untuk uji mutu dan untuk memeriksa saat ada masalah.
 - **Terkait:** `docs/phase-7/DESIGN.md`, `docs/phase-7/SCENE_FORMAT.md`, ADR-026, ADR-027, addendum ADR-011,
   `security/THREAT_MODEL_PHASE7.md`, `AGENT_OPERATIONS.md` (kunci, kill switch), `MEDIA_OPERATIONS.md` (sandbox, clamd, spool).
 
@@ -10,9 +11,10 @@
 - Dengan `make up` videonya **simulasi**: gratis, gambarnya pola tetap, dan setiap gambar bertanda "SIMULASI". Itu untuk mencoba
   alurnya, bukan menilai mutunya.
 - Dengan `make up-anthropic` naskahnya dikirim ke penyedia AI dan **setiap video memakai uang** (§5).
-- Hasilnya ilustrasi bergerak tanpa suara. Belum bisa dijadikan final, masuk Aset, atau diunduh; itu M2.
+- Hasilnya ilustrasi bergerak tanpa suara. Versi yang disukai **dijadikan final** oleh orang (§9): baru saat itu ia masuk Aset,
+  bisa diberi musik, dan bisa diunduh. Menjadikan final tidak memakai AI dan tidak memakai biaya.
 
-## 2. Membuat, melihat, memperbaiki
+## 2. Membuat, melihat, memperbaiki dari terminal
 
 Perintahnya dijalankan di kontainer `api`, atas nama orang yang disebut di `--as`. Terminal tidak punya verifikasi kedua, jadi
 **wewenang Owner dan Administrator tidak berlaku di sini**; pakai akun Stock Operator (lokal: `stock@kbt.test`).
@@ -107,7 +109,8 @@ kemungkinan disusupi (`INCIDENT_RESPONSE.md`).
 
 **Penolakan perintah** (tidak ada yang dibuat): `USER_NOT_ACTIVE`, `PERMISSION_DENIED`, `VALIDATION_FAILED` (lihat `fields`),
 `SCRIPT_UNREADABLE` (bukan UTF-8), `VERSION_IN_PROGRESS`, `VERSION_NOT_READY`, `VERSION_NOT_FAILED`, `VERSION_FINISHED`,
-`AGENTS_PAUSED`, `RATE_LIMITED` (10 versi per orang per jam).
+`FINAL_IN_PROGRESS` (tunggu), `VIDEO_IS_FINAL` (buka lagi dulu, §9), `AGENTS_PAUSED`, `RATE_LIMITED` (10 versi per
+orang per jam; gambar ulang ikut dihitung).
 
 ## 5. Biaya
 
@@ -117,6 +120,9 @@ kemungkinan disusupi (`INCIDENT_RESPONSE.md`).
 | `VIDEO_DAILY_BUDGET_USD` | 8.00 | batas semua video satu hari WIB, terpisah dari agent dan evaluasi |
 | `VIDEO_MODEL` | kosong | kosong berarti model yang sama dengan agent. Model yang tidak ada di tabel harga dihitung dengan harga tertinggi |
 | `VIDEO_REQUEST_TIMEOUT_SECONDS` | 1200 | batas waktu satu jawaban, 60-1800 detik; hanya dipakai worker |
+
+Yang terpakai hari ini terlihat di menu **Agents** (bagian biaya) dan yang terpakai sebulan di halaman ringkasan Owner, terpisah
+dari agent dan evaluasi.
 
 **Api dan worker harus memakai nilai yang sama.** Setelah mengubahnya, jalankan ulang keduanya (`make up-anthropic`). Sebelum
 setiap panggilan biaya terburuknya dicadangkan; panggilan yang tidak muat tidak pernah dilakukan. `cost_usd` di hasil `show`
@@ -163,6 +169,9 @@ docker compose logs -f worker media-worker media-sandbox
 | `video_drawing_detected` | media worker | clamd menemukan sesuatu di hasil gambar; tidak disimpan |
 | `video_leftovers_kept` | media worker | file versi yang batal belum bisa dihapus dari penyimpanan |
 | `sandbox_result_invalid` | media worker | §4 |
+| `video_final_done` | media worker | satu permintaan final selesai: `outcome` `DONE` (masuk Aset), `FAILED` (`code`, `detail`), atau `SKIPPED` (sudah diputuskan sebelumnya) |
+| `video_final_dead` | media worker | file final tidak jadi; proyek kembali seperti sebelum diminta (§9) |
+| `media_final_stranded` | media worker | permintaan final yang pekerjaannya hilang sudah ditutup sebagai gagal |
 
 Isi naskah tidak pernah ada di log.
 
@@ -170,8 +179,13 @@ Isi naskah tidak pernah ada di log.
 
 - Satu video butuh ruang sampai ±3 GiB di volume spool selama digambar; kurang dari itu pekerjaannya menunggu.
 - Video disimpan di `kbt-media` dengan awalan `videos/`. Cuplikan (<= 1 MB per versi) ada di PostgreSQL.
-- **Belum ada penghapusan otomatis** untuk versi yang bukan final (M2, DESIGN §14). Backup storage (`BACKUP_RESTORE.md` §7)
-  ikut membawa file ini.
+- **File versi yang tidak dipakai dihapus otomatis** oleh media worker, bersama pembersihan Aset tiap jam: 30 hari setelah
+  proyeknya menjadi final, atau 90 hari setelah perubahan terakhir bila tidak pernah final. Yang tersisa: naskah, data adegan,
+  riwayat, dan biayanya. File di balik video final tidak pernah dihapus aturan ini. Jumlahnya tercatat di audit `media.purged`
+  (`video_files_removed`).
+- Versi yang filenya sudah dihapus tetap terbaca, dan tombol **Gambar ulang** membuat filenya lagi dari data adegan yang sama:
+  tanpa AI dan tanpa biaya, tetapi menunggu antrean gambar seperti biasa.
+- Backup storage (`BACKUP_RESTORE.md` §7) ikut membawa file ini.
 
 ## 8. Database lokal dengan migrasi `0009` lama
 
@@ -185,3 +199,44 @@ docker compose run --rm --no-deps migrate alembic downgrade 0008_controlled_auto
 ```bash
 make up
 ```
+
+## 9. Video final
+
+**Yang terjadi:** orang menekan **Jadikan final** pada versi yang siap, mencentang janjinya, dan boleh memilih satu file audio
+dari Aset. Proyek menjadi `FINALIZING`; media worker menyalin gambarnya tanpa diubah, memasang musik di sandbox (dipotong atau
+diulang sepanjang video, volumenya diratakan, dan mengecil di akhir), memeriksanya, memindainya, lalu menyimpannya sebagai aset
+baru. Proyek menjadi `FINAL` dan peminta diberi tahu. Biasanya di bawah satu menit [Kemungkinan Besar].
+
+- Aset barunya bersumber AI dan hak pakainya **belum dikonfirmasi**. Sampai dikonfirmasi, ia tidak bisa menjadi item stock.
+- **Buka lagi** mengembalikan proyek supaya bisa diperbaiki. File final yang lama tetap ada di Aset; menjadikan final lagi membuat
+  file baru, bukan menimpa.
+- Mengganti musik: buka lagi, lalu jadikan final dengan musik lain. Videonya tidak digambar ulang.
+
+Yang bisa menolak permintaannya (tidak ada yang dibuat):
+
+| Kode | Arti | Tindakan |
+|---|---|---|
+| `MUST_BE_CONFIRMED` | satu janji belum dicentang | centang setelah benar-benar diperiksa |
+| `VERSION_FILE_REMOVED` | file versi itu sudah dihapus aturan §7 | gambar ulang dulu; gratis |
+| `FINAL_IN_PROGRESS` | permintaan sebelumnya masih berjalan | tunggu |
+| `VIDEO_IS_FINAL`, `VIDEO_NOT_FINAL` | keadaannya sudah berubah sejak layar dibuka | muat ulang halaman |
+| `NOT_FOR_STOCK` | video Stock selalu tanpa suara | kosongkan musiknya |
+| `NOT_FOUND`, `NOT_AUDIO`, `MUSIC_TOO_SHORT` | bukan audio dari unit ini, atau lebih pendek dari batas | pilih file lain |
+| `MUSIC_UNAVAILABLE` | audionya diarsipkan atau belum selesai dipindai | pilih file lain |
+| `MUSIC_RIGHTS_MISSING` | hak pakai audionya belum dikonfirmasi | konfirmasi di Aset setelah izinnya memang ada |
+| `BOUND_TO_PROJECT` | audio itu milik proyek klien di Creative Studio | pakai file lain; jangan diakali |
+
+Yang bisa menggagalkannya sesudah diminta (`failure_code` di catatan final; kode aslinya di audit `stock.video.finalize_failed`):
+
+| Kode | Arti | Tindakan |
+|---|---|---|
+| `MUSIC_RIGHTS_MISSING`, `MUSIC_UNAVAILABLE` | hak atau file musiknya berubah selama dikerjakan | seperti di atas |
+| `VIDEO_FILE_LOST` | file versi itu hilang atau berubah di penyimpanan | perlakukan sebagai insiden storage (`INCIDENT_RESPONSE.md`); untuk pemakainya: minta satu perbaikan kecil |
+| `FINAL_FAILED` | sandbox atau pemeriksaan menolak hasilnya | coba tanpa musik; lihat `detail` di audit |
+| `FINAL_UNAVAILABLE` | sandbox, clamd, storage, atau ruang spool tidak tersedia setelah diulang | `MEDIA_OPERATIONS.md` §4, lalu jadikan final lagi |
+| `WORKER_ERROR` | kesalahan aplikasi | log media worker |
+
+Tidak satu pun memakai biaya, dan versinya tetap seperti semula.
+
+**Menurunkan migrasi `0010_video_finals`** hanya bisa selama belum ada video yang dijadikan final dan belum ada file yang
+dihapus aturan §7. Sesudah itu penurunan menolak dengan pesan yang jelas: perbaiki dengan migrasi maju, atau pulihkan dari backup.

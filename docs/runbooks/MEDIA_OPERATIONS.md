@@ -11,7 +11,7 @@
 
 | Komponen | Peran | Secret |
 |---|---|---|
-| `media-worker` | Mengklaim job `INGEST`/`RENDER`/`PURGE`, dan sejak Phase 7 `DRAW_STILLS`/`DRAW_VIDEO` (video otomatis, `VIDEO_OPERATIONS.md`) (lease 600 s, diperbarui tiap 60 s). Ingest: mengunduh upload ke spool, memeriksa ukuran, SHA-256, magic, dan markup, lalu meminta clamd memindai dan sandbox menjalankan probe, decode, dan derivatif. Render: menyalin file asli input ke spool, meminta sandbox merender, clamd memindai hasilnya, dan sandbox menjalankan QA dan derivatif (§10). Menyimpan hasil ke `kbt-media` atau `kbt-quarantine`, lalu menulis status, audit, dan notifikasi. | `media_database_url` (role `kbt_media`, dipasang sebagai `database_url`), `storage_media_credentials`, `audit_hmac_keys` |
+| `media-worker` | Mengklaim job `INGEST`/`RENDER`/`PURGE`, dan sejak Phase 7 `DRAW_STILLS`/`DRAW_VIDEO`/`FINALIZE_VIDEO` (video otomatis, `VIDEO_OPERATIONS.md`) (lease 600 s, diperbarui tiap 60 s). Ingest: mengunduh upload ke spool, memeriksa ukuran, SHA-256, magic, dan markup, lalu meminta clamd memindai dan sandbox menjalankan probe, decode, dan derivatif. Render: menyalin file asli input ke spool, meminta sandbox merender, clamd memindai hasilnya, dan sandbox menjalankan QA dan derivatif (§10). Menyimpan hasil ke `kbt-media` atau `kbt-quarantine`, lalu menulis status, audit, dan notifikasi. | `media_database_url` (role `kbt_media`, dipasang sebagai `database_url`), `storage_media_credentials`, `audit_hmac_keys` |
 | `media-sandbox` | Menjalankan ffprobe/FFmpeg, dan program gambar Skia, untuk job di spool. Tanpa jaringan, tanpa secret, uid 10100. | — |
 | `clamav` | clamd (INSTREAM). Signature berasal dari image yang dipatok; freshclam tidak berjalan. | — |
 
@@ -173,6 +173,7 @@ walaupun clamd atau sandbox mati.
 | Objek incoming, pass final yang menandai intent (`incoming_purged_at`) | 24 jam setelah intent kedaluwarsa, atau setelah complete bila versinya sudah diputuskan | `MEDIA_INCOMING_RETENTION_HOURS` |
 | File karantina | 30 hari. Status dan alasan versi tetap disimpan. | `MEDIA_QUARANTINE_RETENTION_DAYS` |
 | Catatan unduhan delivery | 365 hari | `DELIVERY_DOWNLOAD_RETENTION_DAYS` |
+| File versi video otomatis yang tidak menjadi final, beserta cuplikannya | 30 hari setelah proyeknya final, atau 90 hari setelah perubahan terakhir (`VIDEO_OPERATIONS.md` §7). Bisa digambar ulang tanpa biaya | — (di kode) |
 | Direktori job basi di spool | Lebih tua dari `MEDIA_SANDBOX_TIMEOUT_SECONDS` + 10 menit | — |
 | Objek `kbt-media` milik versi REJECTED/QUARANTINED (sisa percobaan yang hasilnya tidak tercatat), dan salinan karantina milik versi REJECTED | Saat keputusan dibuat, oleh worker, best effort (bukan job `PURGE`) | — |
 

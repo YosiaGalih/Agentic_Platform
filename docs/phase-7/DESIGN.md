@@ -1,9 +1,9 @@
 # Phase 7 — Video Otomatis dari naskah: Design
 
-- **Status:** Disetujui pemilik produk 2026-12-29 ("Setujui, mulai M1"), kecuali M4. **M1 selesai dibangun** menurut
-  [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md); hasil pemeriksaannya di
-  [`VALIDATION_REPORT_M1.md`](VALIDATION_REPORT_M1.md), perbedaannya dari dokumen ini di §21. Berikutnya titik keputusan §17: uji
-  mutu berbayar, yang butuh izin terpisah. Belum ada panggilan model berbayar atau akun yang dibuat.
+- **Status:** Disetujui pemilik produk 2026-12-29 ("Setujui, mulai M1"), kecuali M4. **M1 dan M2 selesai dibangun** menurut
+  [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) dan [`IMPLEMENTATION_PLAN_M2.md`](IMPLEMENTATION_PLAN_M2.md); hasil
+  pemeriksaan M1 di [`VALIDATION_REPORT_M1.md`](VALIDATION_REPORT_M1.md), perbedaannya dari dokumen ini di §21. Uji mutu
+  berbayar (§17) sedang berjalan di komputer pemilik. Belum ada akun Facebook atau TikTok yang disambungkan.
 - **Tanggal:** 2026-12-28
 - **Dasar:**
   - Permintaan pemilik 2026-12-28: "modul stock video business ini bisa melakukan pembuatan video secara otomatis …
@@ -487,6 +487,10 @@ adegannya tetap ada, jadi video bisa digambar ulang tanpa biaya AI. Versi final,
    sekali dengan model yang separuh harga, di dalam batas yang sama; hasilnya hanya untuk memilih model, tidak menentukan
    lulus. Bila tidak lulus, berhenti di sini dan pilih lagi: perbaiki prompt, atau tambah mesin realistis. Dengan urutan ini
    yang hilang paling banyak satu milestone.
+   **Yang terjadi:** pada 2026-12-31 pemilik meminta semua fitur yang belum jadi dilanjutkan, sebelum uji mutunya selesai (satu
+   naskah dinilai layak, satu berhenti di batas harian). M2 dan M3 karena itu dibangun mendahului titik keputusan ini. Risikonya
+   disebut kepadanya: bila mesinnya harus diganti, yang terbuang adalah layar yang khusus untuk data adegan; final, Aset, unduh,
+   dan publikasi tidak bergantung pada cara videonya dibuat.
 2. **M2 — Layar dan revisi:** halaman Video Otomatis, perbaikan, final, Aset, unduh, musik, item stock.
 3. **M3 — Publikasi manual:** teks unggahan, persetujuan, paket, catatan; ADR, threat model, runbook, panduan pengguna,
    laporan validasi, review seluruh branch.
@@ -538,7 +542,9 @@ Tidak ada pertanyaan yang menahan M1. Yang dibutuhkan, menurut waktunya:
 | Skia adalah pustaka besar di jalur data tidak tepercaya | Hanya di sandbox tanpa jaringan, dengan batas; versinya dipantau Dependabot |
 | Aturan TikTok dan Meta berubah | Sambungan langsung terpisah dan bisa dimatikan; Cara A selalu tersedia |
 
-## 21. Perbedaan implementasi dari desain (M1)
+## 21. Perbedaan implementasi dari desain
+
+### 21.1 M1 — mesin
 
 Yang tidak disebut di sini dibangun seperti tertulis. ADR-026, ADR-027, dan addendum ADR-011 menjelaskan alasannya.
 
@@ -582,13 +588,49 @@ Yang tidak disebut di sini dibangun seperti tertulis. ADR-026, ADR-027, dan adde
 - Mesin (simulasi atau asli) dikunci per versi oleh database.
 - API tidak bisa menulis atau mengubah catatan biaya video; hanya worker agent (kebijakan database di `0009`).
 - Batas keluaran pemeriksaan dan pembacaan perbaikan 16.000 token, karena proses berpikir model ikut dihitung.
-- Angka video belum tampil di halaman biaya agent; sampai M2 hanya lewat `show` di terminal.
 - `VIDEO_MODEL` di `.env` memilih model lain untuk video (dipakai uji mutu §17).
 
 **Terminal** (M1, tidak dirinci desain)
-- Terminal tidak punya verifikasi kedua, jadi wewenang Owner dan Administrator tidak berlaku di sana. Sampai layar M2 ada,
-  Owner memakai akun Stock Operator.
+- Terminal tidak punya verifikasi kedua, jadi wewenang Owner dan Administrator tidak berlaku di sana; Owner memakai layarnya,
+  atau akun Stock Operator.
 - Setiap perintah tercatat sebagai `system.acted_as_user`. Alamat tonton tercatat sebagai `stock.video.watch_url_issued` dan
   memakai kuota per jam yang sama dengan Aset.
 
-**Belum dibangun, seperti rencana:** route API dan layar, final, Aset, unduh, musik, item stock, retensi (M2); publikasi (M3).
+### 21.2 M2 — layar, final, musik, item stock, penghapusan
+
+**Final (§5.6)**
+- Final adalah catatan tersendiri (`video_finals`), bukan dua status tambahan pada versi. Versi tetap `READY` dan tetap tidak bisa
+  diubah siapa pun; yang berpindah adalah proyeknya: `REVIEW → FINALIZING → FINAL`, dan `REVIEW` lagi lewat "Buka lagi". Karena itu
+  satu versi bisa menjadi final dua kali, misalnya dengan musik lain, tanpa menghilangkan yang pertama.
+- File finalnya aset biasa: `source = AI_GENERATED`, hak pakai `UNCONFIRMED`, asal `GENERATED`. Menonton, mengunduh, kuota per
+  jam, hak pakai, dan auditnya memakai jalan Aset yang sudah ada; tidak ada route unduh kedua.
+- Permintaan final tidak memakai `Idempotency-Key`: selama satu final dibuat, permintaan kedua ditolak (`FINAL_IN_PROGRESS`), dan
+  mengulangnya tidak memakai biaya.
+- Final yang sedang dibuat tidak bisa dibatalkan. Pekerjaannya singkat, dan "Buka lagi" selalu ada.
+- Pemberitahuannya memakai jenis yang sudah ada (`VIDEO_READY`, `VIDEO_FAILED`) dengan kalimat sendiri.
+- Janji yang dicentang diperiksa server satu per satu. Untuk Stock ada satu janji tambahan: tidak ada tulisan, angka, atau logo.
+
+**Musik (§5.7)**
+- Dipilih di jendela "Jadikan final" dan dipasang saat file final dibuat, bukan saat videonya digambar. Mengganti musik tidak
+  menggambar ulang.
+- Tercatat sebagai bahan (`version_inputs`) dari file finalnya, seperti render Creative Studio, supaya publikasi (M3) bisa
+  memeriksa hak pakainya lagi. Hak itu juga diperiksa ulang saat file dicatat.
+- Audio yang terikat pada proyek klien ditolak (`BOUND_TO_PROJECT`), apa pun status haknya.
+
+**Item stock**
+- Hanya dari final berkegunaan Stock yang dibuat mesin asli. Final simulasi ditolak (`SIMULATED_ONLY`), final untuk media sosial
+  juga (`NOT_FOR_STOCK`). Tanda "dibuat dengan AI" diturunkan dari asal filenya, bukan dari isian orang.
+
+**Penghapusan (§14)**
+- 30 hari setelah proyek final dan 90 hari setelah perubahan terakhir adalah angka di kode. File di balik final yang jadi atau
+  sedang dibuat tidak pernah dihapus, dan database menolaknya.
+- Cuplikan versi yang gagal tetapi masih bisa dilanjutkan disimpan, karena pemeriksaannya melihat cuplikan itu.
+- Tambahan yang tidak ada di desain: **Gambar ulang**. Versi yang filenya sudah dihapus bisa digambar lagi dari data adegannya,
+  tanpa AI. Ia memakai satu jatah dari 10 permintaan per orang per jam, tetap bisa saat AI dijeda, dan bila dihentikan versinya
+  kembali siap tanpa file.
+
+**Biaya**
+- Halaman biaya AI menampilkan yang terpakai hari ini dan batasnya; halaman ringkasan Owner menampilkan sebulan. Keduanya di
+  samping agent dan evaluasi, dan tidak ada angka yang menjumlahkan ketiganya.
+
+**Belum dibangun, seperti rencana:** publikasi (M3).

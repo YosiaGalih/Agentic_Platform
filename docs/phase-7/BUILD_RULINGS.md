@@ -1,4 +1,4 @@
-# Keputusan pembangunan Phase 7 M1 (ruling) dan minor yang ditunda
+# Keputusan pembangunan Phase 7 M1 dan M2 (ruling) dan minor yang ditunda
 
 Catatan dari ledger eksekusi rencana `docs/phase-7/IMPLEMENTATION_PLAN.md`, disalin apa adanya (bahasa Inggris, seperti
 ditulis saat membangun). Setiap ruling berformat *apa yang diputuskan — mengapa — biayanya bila keliru*. Ruling adalah
@@ -104,6 +104,18 @@ Jumlah: 65 ruling, 10 minor yang ditunda.
 - the correction of an answer that was cut runs at effort low, for every kind of call — the same way was cut again at full price — cost if wrong: a plainer answer in place of a failed version
 - `ulang` makes a new project and keeps the old one in the count, instead of retrying the old version — what a failure cost lowers what is left of the version's US$5 and could stop it just before the end — cost if wrong: the plan is paid twice (about US$0.10)
 - the trial script shows the worker's own log lines on a failure and no longer proposes to try again by itself — it proposed to pay for the same failure — cost if wrong: one more message from the person
+
+### M2: screens, finals, music, retention (2026-12-31)
+
+The seven decisions of `IMPLEMENTATION_PLAN_M2.md` stand as built; DESIGN §21.2 says how they differ from the design. Beside them:
+
+- M2 was built before the decision point of §17 was reached — the product owner asked for all unfinished features — cost if wrong: the pages that show scene data; finals, assets and downloads do not depend on the engine
+- no Idempotency-Key for "make final" — a second request while one runs is refused, and a repeat costs no money — cost if wrong: one more file in the library
+- a final cannot be stopped while it is made — it takes seconds and can be opened again — cost if wrong: waiting under a minute
+- drawing a removed file again takes one of the ten requests an hour and works while the AI is paused — it uses the drawing queue but no AI — cost if wrong: a person waits for the next hour
+- no new kinds of notification — the two that exist carry other sentences — cost if wrong: none seen
+- the file name of a final is its title and version number, cleaned by the rule of every other download — cost if wrong: a plainer name
+- retention days are constants, not settings — they come from the approved design and a shorter period loses files — cost if wrong: a release to change them
 
 ## Minor yang ditunda
 

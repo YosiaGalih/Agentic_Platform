@@ -1,15 +1,16 @@
 # Threat Model - Phase 7 (Video Otomatis)
 
-- **Tanggal:** 2026-12-29 - **Metode:** STRIDE per batas kepercayaan, ditambah risiko agentic (perintah tersembunyi di
+- **Tanggal:** 2026-12-29, ditambah M2 2026-12-31 - **Metode:** STRIDE per batas kepercayaan, ditambah risiko agentic (perintah tersembunyi di
   naskah, keluaran model sebagai data) dan risiko biaya
-- **Lingkup:** milestone M1 Phase 7 di repo ini:
+- **Lingkup:** milestone M1 dan M2 Phase 7 di repo ini:
   - data adegan bertipe, pembaca `path`, program gambar Skia di sandbox;
   - sutradara (Claude dan simulasi), langkah AI di worker agent, budget video;
   - versi, revisi, pekerjaan gambar di media worker;
-  - perintah terminal `python -m app.cli video`.
+  - perintah terminal `python -m app.cli video`;
+  - route API dan layar, final, musik, file di Aset, item stock, dan penghapusan file lama.
 
   Kontrol Phase 0-6 (`THREAT_MODEL_PHASE0.md` sampai `THREAT_MODEL_PHASE6.md`) tetap berlaku dan tidak diulang.
-- **Di luar lingkup:** layar, final, Aset, unduh, dan item stock (M2); publikasi (M3); sambungan Facebook dan TikTok (M4);
+- **Di luar lingkup:** publikasi (M3); sambungan Facebook dan TikTok (M4);
   platform produksi. Dokumen ini dilengkapi bersama milestone itu.
 - **Terkait:** `docs/phase-7/DESIGN.md` (bagian 7, 8, 9, dan 21), `docs/phase-7/SCENE_FORMAT.md`, ADR-026, ADR-027, addendum
   ADR-011, `docs/runbooks/VIDEO_OPERATIONS.md`.
@@ -23,6 +24,8 @@
 | Sandbox yang kini memuat Skia | pustaka besar berkode native yang memproses data dari model |
 | Data adegan dan sidiknya | dasar janji bahwa adegan yang tidak disebut tidak berubah |
 | File video yang belum final | belum dinilai orang; tidak boleh beredar sebagai hasil jadi |
+| Janji orang saat menjadikan final | dasar bahwa seseorang menontonnya dan tidak melihat milik orang lain |
+| Tanda "dibuat dengan AI" pada file final | kewajiban ke marketplace dan media sosial; tidak boleh hilang di jalan |
 | Terminal host yang bisa bertindak atas nama orang | jalan masuk tanpa sesi login |
 
 ## 2. Aktor ancaman baru
@@ -31,7 +34,8 @@
 - **A40** model yang menuruti perintah itu, atau yang mengembalikan data rusak, berlebihan, atau berisi hal lain;
 - **A41** penyerang yang memakai celah di Skia lewat data adegan;
 - **A42** Stock Operator, atau akun yang dicuri, yang menghabiskan budget;
-- **A43** orang yang bisa menjalankan perintah di host atau di kontainer `api`.
+- **A43** orang yang bisa menjalankan perintah di host atau di kontainer `api`;
+- **A44** orang yang ingin menjual atau memakai hasil simulasi, video dengan musik tanpa izin, atau klip AI tanpa tandanya.
 
 Aktor A1-A38 tetap relevan.
 
@@ -44,6 +48,8 @@ Aktor A1-A38 tetap relevan.
 | B44 | data adegan <-> Skia dan FFmpeg | langkah `scene_stills` dan `scene_video` di sandbox tanpa jaringan |
 | B45 | worker agent <-> media worker | `media_jobs` jenis `DRAW_STILLS` dan `DRAW_VIDEO`, dijaga trigger |
 | B46 | terminal <-> layanan | `python -m app.cli video ...` di kontainer `api` |
+| B47 | browser <-> API video | `api/v1/stock_videos.py`: sesi, CSRF, izin, `Idempotency-Key` untuk yang memakai biaya |
+| B48 | video dan musik <-> file final | langkah `soundtrack` di sandbox, `media/video_final.py` |
 
 ## 4. Ancaman, kontrol, dan bukti
 
@@ -99,21 +105,35 @@ Kolom **Bukti** merujuk ke tes di `backend/tests/` (`integration/` dan `unit/`).
 | T-CLI-02 | Tindakan dari terminal terlihat seperti tindakan orang itu sendiri | `system.acted_as_user` di transaksi yang sama, dengan nomor permintaan `cli-` yang sama | `test_what_the_terminal_did_is_in_the_audit` | nama orang di belakang terminal tidak diketahui |
 | T-CLI-03 | Naskah tertinggal di riwayat perintah atau keluaran | dibaca dari file atau masukan standar, tidak pernah dicetak | `test_the_whole_life_of_a_video`, `test_what_was_typed_wrong_is_named` | kalimat perbaikan (`--text`) ada di riwayat shell |
 
+### 4.6 Final, musik, dan item stock (M2)
+
+| ID | Ancaman | Kontrol | Bukti | Sisa risiko |
+|---|---|---|---|---|
+| T-VFI-01 | Video menjadi final tanpa ada yang memeriksanya, atau klien API melewati centangnya | janji diperiksa server sebagai boolean murni dan disimpan bersama namanya; database menolak final tanpa semua janji | `test_every_promise_is_needed`, `test_a_final_is_asked_for_with_every_promise` | orang mencentang tanpa menonton |
+| T-VFI-02 | Hasil simulasi, atau video media sosial, dijual sebagai klip stock (A44) | asal file dibaca dari catatan final, bukan dari isian; ditolak saat item dibuat | `test_a_simulated_clip_is_no_stock_item`, `test_a_video_for_social_media_is_no_stock_item` | - |
+| T-VFI-03 | Klip AI kehilangan tanda AI-nya (A44) | sumber aset dan item diturunkan dari asal `GENERATED`; hanya media worker yang bisa menulis file berasal `GENERATED` | `test_a_final_clip_becomes_a_stock_item_that_is_known_as_ai`, `test_only_the_media_worker_stores_the_file_of_a_final` | file yang diunduh lalu diunggah ulang sebagai unggahan biasa |
+| T-VFI-04 | Musik tanpa izin, atau milik proyek klien, terpasang (A44) | hanya audio bersih dari unit yang sama dengan hak terkonfirmasi; diperiksa saat dipilih dan lagi saat file dicatat; tercatat sebagai bahan | `test_music_nobody_may_use_makes_no_final`, `test_music_is_a_sound_of_the_same_unit`, `test_music_whose_right_goes_while_it_is_mixed_makes_no_final`, `test_music_of_a_final_is_a_file_of_the_same_unit` | izin yang dicabut sesudah filenya jadi: file lama tetap ada, hak aset itu diputuskan orang |
+| T-VFI-05 | File musik atau video yang disusun jahat menyerang FFmpeg | digabung di sandbox tanpa jaringan dari dua path buatan sendiri; hasilnya dicocokkan, diperiksa, dan dipindai lagi | `test_a_sandbox_that_answers_something_else_makes_no_final`, `test_an_infected_final_is_never_stored` | seperti T-DRW-01 |
+| T-VFI-06 | File ditukar di penyimpanan sebelum menjadi final | sidik dan ukurannya dicocokkan sebelum dipakai | `test_a_file_that_is_not_what_it_was_makes_no_final` | - |
+| T-VFI-07 | Pembersihan menghapus file yang masih dipakai, atau milik orang lain | hanya versi tanpa final yang jadi atau berjalan; database menolak menghapus yang di balik final; kunci dibaca dari baris versi itu sendiri | `test_the_file_behind_a_final_is_never_removed`, `test_what_can_still_go_on_keeps_what_it_needs`, `test_storage_that_does_not_answer_changes_nothing` | - |
+| T-VFI-08 | Unit lain, atau orang tanpa izin, membuat final atau membukanya lagi | `stock.videos.generate`, RLS, kebijakan sisip khusus; penolakan diaudit | `test_who_may_make_a_video_final`, `test_another_unit_sees_no_final` | - |
+| T-VFI-09 | Dua permintaan bersamaan, atau worker lama, menghasilkan dua file atau file yatim | satu final berjalan per proyek (indeks unik), lease per klaim, hasil dicatat dan file dipasang dalam satu transaksi | `test_only_one_thing_happens_to_a_video_at_a_time`, `test_one_final_is_made_at_a_time_of_a_version_of_the_project`, `test_a_claim_that_lost_its_lease_files_nothing`, `test_a_stranded_final_is_picked_up` | - |
+| T-VFI-10 | Biaya video tersembunyi di antara biaya lain | tiga angka terpisah di halaman biaya dan ringkasan, tidak pernah dijumlahkan | `test_ai_cost_counts_the_month_and_keeps_evaluations_and_videos_apart` | - |
+
 ## 5. Asumsi
 
-- **[Pasti]** Belum ada satu pun video yang dibuat dengan model asli lewat aplikasi; semua bukti memakai simulator atau penyedia
-  tiruan.
+- **[Pasti]** Semua bukti di dokumen ini memakai simulator atau penyedia tiruan. Uji dengan model asli berjalan di komputer
+  pemilik sejak 2026-12-31 dan menilai mutu serta biaya, bukan keamanan.
 - **[Pasti]** Yang dikirim ke penyedia AI: naskah, perbaikan, pilihan, data adegan, dan satu lembar cuplikan. Tidak ada data
   klien, pelanggan, atau keuangan, kecuali orang menuliskannya di naskah.
-- **[Kemungkinan Besar]** Orang menonton video sebelum memakainya; sampai M2 tidak ada tombol final.
+- **[Kemungkinan Besar]** Orang menonton video sebelum mencentang janjinya. Kode tidak bisa membuktikannya.
 
 ## 6. Risiko sisa dan yang wajib ditangani sebelum produksi
 
 | Risiko | Status | Tindakan |
 |---|---|---|
-| Mutu, biaya, dan perilaku model asli belum diuji | terbuka | uji mutu berbayar setelah M1, izin terpisah |
-| File versi yang bukan final belum dihapus otomatis | terbuka | retensi di M2 (DESIGN §14) |
+| Mutu dan biaya model asli belum selesai diuji | terbuka | uji mutu berbayar sedang berjalan (DESIGN §17) |
 | Sandbox memakai kernel host yang sama | diterima (ADR-013) | runtime dengan isolasi lebih kuat bila dipasang online |
-| Kemiripan dengan tokoh atau merek orang lain tidak bisa dikenali kode | diterima | larangan di prompt, centang saat final (M2), persetujuan sebelum publikasi (M3) |
+| Kemiripan dengan tokoh atau merek orang lain tidak bisa dikenali kode | diterima | larangan di prompt, centang saat final, persetujuan sebelum publikasi (M3) |
 | Tabel Phase 7 memakai `ENABLE` (bukan `FORCE`) row level security, seperti 0003-0008 | diterima | tidak ada proses aplikasi yang memakai role migrasi |
 | Phase 0-6 belum siap produksi (hosting, IdP dengan MFA, backup, alarm) | wajib sebelum produksi | `docs/phase-6/DESIGN.md` §2 |
