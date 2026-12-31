@@ -175,6 +175,8 @@ Hanya dengan persetujuan Owner. Angka di bawah dihitung dengan `pricing.py` untu
 - run marketing (Phase 8, `orchestrator.v7`, 2026-12-31): ±US$0,73 dengan bahan terbesar. **Owner di unit Kopi melihat bahan
   marketing dan katalog Kopi sekaligus:** dengan keduanya penuh, uraian sampai 3.000 huruf memberi ±US$0,99; yang lebih panjang
   ditolak `BUDGET_EXCEEDED` sebelum ada biaya. Pendekkan uraiannya, atau Owner menaikkan `AGENT_RUN_BUDGET_USD`;
+- potongan dokumen Knowledge Base (Phase 9, `orchestrator.v8`): paling banyak tiga, bersama-sama menambah ±US$0,07 pada cadangan. Bila tidak muat dalam budget run,
+  potongan paling lemah dilepas dulu; run-nya tetap jalan (`KNOWLEDGE_OPERATIONS.md` §5);
 - run pada task berproyek video (Orchestrator v2, Phase 2): ±US$0,56 dengan brief pendek dan 2 aset,
   ±US$0,64 dengan 50 aset, ±US$0,91 bila semua teks proyek dan task maksimum (ASCII), ±US$1,72 bila
   maksimum dengan karakter 4-byte. Dihitung oleh `tests/unit/test_agent_prompts_pricing.py`; akibatnya di §5;

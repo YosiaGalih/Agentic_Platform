@@ -209,7 +209,7 @@ For each task:
   `security/THREAT_MODEL_PHASE5.md`.
 
 ## Phase 6 additions to the repository map (the rules above are unchanged)
-- Evaluations: `backend/app/domains/agents/evals/` - `cases/` (13 suites, 94 cases, 124 calls), `graders.py` (pure
+- Evaluations: `backend/app/domains/agents/evals/` - `cases/` (14 suites, 101 cases, 131 calls), `graders.py` (pure
   checks; no model grades a model), `fingerprint.py`, `execution.py`, `runner.py` (one case at a time in the agent
   worker, never a tool), `scoring.py`, `service.py`. A pass holds for one exact provider, model, effort, prompt, tool
   schema and case set, and the newest finished evaluation decides. Real models need `AGENT_EVAL_DAILY_BUDGET_USD`
@@ -226,7 +226,7 @@ For each task:
 - A run of an automation is narrowed by `agents/narrowing.py` (its tools, at most three proposals) in planner and
   executor; `create_run` in `agents/run_creation.py` is the one way to make a run.
 - Commands: `make scheduler-logs`, `make loadtest` / `make loadtest-down` (own throwaway database, never in CI,
-  ADR-025). `orchestrator.v7` is the current prompt.
+  ADR-025). `orchestrator.v8` is the current prompt (v7 word for word when no document is shown).
 - Operations (evaluations, switching on and off, suspensions, thresholds): `docs/runbooks/AUTOMATION_OPERATIONS.md`.
 - Read first for Phase 6 decisions: `docs/phase-6/DESIGN.md` (section 21 as built), `adr/ADR-023`...`ADR-025`,
   ADR-011 addendum, `security/THREAT_MODEL_PHASE6.md`.
@@ -298,3 +298,9 @@ For each task:
 - A cost is never changed: a mirror row takes it back. No agent tool reads or writes finance.
 - Operations: `docs/runbooks/FINANCE_OPERATIONS.md`. Read first for Phase 9 decisions: `docs/phase-9/DESIGN.md`,
   `docs/phase-9/BUILD_RULINGS.md`, `adr/ADR-030-finance.md`, `security/THREAT_MODEL_PHASE9.md`.
+- Knowledge Base: `backend/app/domains/knowledge/` - `documents.py` (drafts, approval, versions; every step names the `revision` that was read),
+  `versions.py` (what is in force is worked out from approvals and days, never stored), `text.py` (plain text cut into sections), `search.py` (PostgreSQL
+  `indonesian`), `passages.py`, `access.py`. API `api/v1/knowledge.py`, screens `frontend/src/components/knowledge/`. Migration `0017_knowledge`. The model
+  does not search: `agents/knowledge.py` puts at most three passages into the one call, as untrusted text, only of documents in force, of the
+  unit of the task and of all units, for a requester with `knowledge.read`; the weakest go first when the budget of the run is short.
+  Documents are drawn as text, never as HTML. Operations: `docs/runbooks/KNOWLEDGE_OPERATIONS.md`; decisions: `adr/ADR-031-knowledge-base.md`.

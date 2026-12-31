@@ -209,7 +209,7 @@ test('the operator writes a document on a phone and sends it for approval', asyn
   await page.getByRole('link', { name: 'Tulis dokumen' }).click();
   await page.getByLabel('Judul').fill(GUIDE);
   await page.getByLabel('Jenis').selectOption('MEREK');
-  await page.getByLabel('Isi').fill(`# Penutup\nKiriman untuk teman ngopi ditutup dengan "${CLOSING}".\n\n# Sapaan\n- Sapa dengan kamu\n- <b>Jangan</b> huruf besar semua`);
+  await page.getByLabel('Isi', { exact: true }).fill(`# Penutup\nKiriman untuk teman ngopi ditutup dengan "${CLOSING}".\n\n# Sapaan\n- Sapa dengan kamu\n- <b>Jangan</b> huruf besar semua`);
   await page.getByText('Lihat hasilnya').click();
   await expect(page.getByRole('heading', { name: 'Penutup' })).toBeVisible();
   await fits(page);
@@ -242,7 +242,7 @@ test('the Owner sends it back once, then approves what was corrected', async ({ 
   await writer.goto(documentPath);
   await expect(writer.getByText(/^Dikembalikan oleh Owner Demo/)).toContainText('Sapaannya ditulis lengkap');
   await writer.getByRole('link', { name: 'Ubah draf' }).click();
-  await writer.getByLabel('Isi').fill(`# Penutup\nKiriman untuk teman ngopi ditutup dengan "${CLOSING}".\n\n# Sapaan\nSapa pembaca dengan kamu, seperti teman satu meja.`);
+  await writer.getByLabel('Isi', { exact: true }).fill(`# Penutup\nKiriman untuk teman ngopi ditutup dengan "${CLOSING}".\n\n# Sapaan\nSapa pembaca dengan kamu, seperti teman satu meja.`);
   await writer.getByRole('button', { name: 'Simpan draf' }).click();
   await writer.getByRole('button', { name: 'Kirim untuk disetujui…' }).click();
   await writer.getByRole('dialog').getByRole('button', { name: 'Kirim' }).click();
@@ -296,7 +296,7 @@ test('the AI follows the document in its draft and says which one it read', asyn
   await expect(read).toBeVisible();
   await page.getByRole('link', { name: 'Buka drafnya di kalender' }).click();
   await expect(page.getByTestId('post-state')).toHaveText('Draf');
-  await expect(page.getByLabel('Teks unggahan')).toHaveValue(new RegExp(CLOSING));
+  await expect(page.getByTestId('post-text')).toContainText(CLOSING);
   await page.goto(run);
   await read.click();
   await expect(page.getByRole('region', { name: 'Yang berlaku sekarang' })).toContainText(CLOSING);

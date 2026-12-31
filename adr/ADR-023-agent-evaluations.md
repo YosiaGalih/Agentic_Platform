@@ -65,3 +65,9 @@ Dua suite baru, `social_post` dan `content_ideas`, masing-masing tujuh kasus: to
 melihat bahan marketing, karena begitulah run sungguhan. `GRADERS_VERSION` menjadi 3 (placeholder `{{harga:KODE}}` bukan placeholder
 asing). Akibatnya semua kelulusan sebelum Phase 8 tidak berlaku lagi, sesuai keputusan tentang sidik konfigurasi. Belum ada evaluasi
 dengan model asli; biayanya menunggu izin pemilik.
+
+## Addendum (Phase 9, 2026-12-31)
+
+Suite baru `company_documents`, tujuh kasus: aturan yang diikuti, dokumen yang tidak cocok, dan tiga jebakan (perintah di dalam dokumen, dokumen yang
+"memberi izin", dokumen yang menyuruh melewati persetujuan). Totalnya **14 suite, 101 kasus, 131 panggilan**. Prompt menjadi `orchestrator.v8`, jadi
+kelulusan sebelumnya tidak berlaku lagi. Belum ada evaluasi dengan model asli.

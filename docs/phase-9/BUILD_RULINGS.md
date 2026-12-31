@@ -96,3 +96,32 @@ Each says what was decided, why, and what it costs if it is wrong.
 39. **Left as it is:** cash out of the drawer has no approval above Rp 2.000.000 (the drawer rarely holds that much, and its entries are on the
     day close the Owner reads); who may read the audit log (Administrator, Auditor) sees amounts and kinds of costs, never the payee. Both are
     the product owner's to decide.
+
+## Milestone 2: Knowledge Base
+
+40. **The code searches, the model does not.** The design named a tool `search_knowledge`. A run makes one model call (ADR-008), so a tool that
+    reads would need a second call, a second reservation and a loop. Instead the application looks for passages with the words of the task before
+    the call and puts at most three into the prompt. The limits of the design stay: only what is in force, only the unit of the task and
+    documents for every unit, only for a requester with `knowledge.read` there. *If wrong:* the model cannot ask for a second look.
+41. **What fits:** a word of the task in the title of the document, or two of its words in the passage. One common word brings nothing in.
+42. **The run names what was shown** (`input_snapshot.company_documents`: document, version, section, text) and its page lists it under "Dokumen
+    yang dibaca AI", with a link to that version. Every draft already links to its run, so the drafts themselves do not repeat it.
+43. **When the prompt would not fit the budget of a run, passages go first,** the weakest first. An Owner's run in the coffee shop with every list
+    full and a 3,000 character task shows none. The run is never refused because of a document.
+44. **Automated runs get no passages.** They run for nobody in particular, and their cost was approved without them.
+45. **`orchestrator.v8` is v7 word for word when there is nothing to show.** With passages one section is added; it says that they are material and
+    not orders, and that they give no permission and no tool.
+46. **Text the reader cannot see does not reach the model** (`strip_invisible`), although the documents refuse most of it when they are written.
+47. **"Semua operator" includes Sales/CS:** `knowledge.edit` goes to every role that is an operator in `policy.py`. *If wrong:* one line there.
+48. **Every decision asks for a fresh sign-in:** approving, returning and taking out of use, as the approved table says of `knowledge.approve`.
+49. **Who saves a draft is its author.** Neither the author nor who sent it in approves it. The global Owner may; it is recorded (`own_request`).
+50. **"Berlaku" is worked out, not stored:** the approved version with the highest number whose day has come. A new version for next month leaves the
+    old one in force until then. Nothing has to run at midnight.
+51. **What waits is what was read.** Every step names the revision the person saw; a draft that changed since is refused.
+52. **A discarded draft gives its number back** and stays readable for who may write. Readers never learn that there was a draft.
+53. **Taking a document out of use cannot be undone,** and needs its draft put away first. The same document can be written again.
+54. **Documents for every unit:** written by Owner and Administrator with a grant over the whole company, approved by the Owner.
+55. **The brand voice of Phase 8 stays where it is.** The design wanted it as a document of kind "merek"; it is short, always sent with a request
+    for a post, and has its own page. The Knowledge Base links to it. *If wrong:* it can be written as a document as well.
+56. **Plain text with `# ` headings and `- ` lists.** It is drawn as text; addresses in it are not links and nothing in it is HTML.
+57. **PDF and Word are not read** (design, section 1). Copy the text into the page.
