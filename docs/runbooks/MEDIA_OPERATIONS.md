@@ -392,3 +392,20 @@ menit).
 **Privasi.** `app.delivery_downloads` hanya menyimpan jaringan klien (/24 IPv4, /48 IPv6) dan dihapus setelah
 satu tahun (§8). Audit menyimpan IP lengkap untuk setiap event, termasuk redeem. Masa simpan dan pseudonimisasinya
 masih keputusan terbuka (ADR-005).
+
+## 13. Salinan foto untuk kiriman (`COPY_PHOTO`, Phase 8)
+
+Foto di sebuah kiriman tidak pernah keluar sebagai file aslinya. Sandbox menggambarnya ulang menjadi JPEG polos (tanpa lokasi, kamera, dan
+gambar kecil di dalamnya), ClamAV memindai hasilnya, lalu salinan itu disimpan di `kbt-media` di bawah `photo-copies/`. Pekerjaannya dibuat
+saat foto dipilih dan memakai jalur yang sama dengan ingest: percobaan ulang, sewa, dan pembersihannya ada di §3 dan §4.
+
+| Kode | Arti | Tindakan |
+|---|---|---|
+| `PHOTO_SOURCE_MISSING` | file aslinya tidak ada di penyimpanan | cek retensi (§8); unggah ulang fotonya |
+| `PHOTO_SOURCE_INTEGRITY_FAILED` | isi file tidak sama dengan saat diunggah | **perlakukan sebagai insiden**: jangan dipakai, periksa akses penyimpanan |
+| `PHOTO_SOURCE_INVALID` | bukan foto yang bisa dibaca, atau melewati batas ukuran | simpan ulang sebagai JPEG atau PNG biasa, lalu unggah |
+| `PHOTO_OUTPUT_INFECTED`, `PHOTO_OUTPUT_UNSCANNABLE` | hasilnya ditolak pemindai | seperti karantina di §7 |
+| `PHOTO_UNAVAILABLE` | ClamAV, sandbox, atau penyimpanan tidak siap berkali-kali | hidupkan layanannya, lalu pilih ulang fotonya di kiriman |
+| `PHOTO_ERROR` | kegagalan yang tidak dikenal | baca log `kbt.media.photo_copy` dengan `copy_id` itu |
+
+Memilih ulang foto yang sama di kiriman membuat salinan yang gagal dikerjakan lagi. Log yang normal: `photo_copy_done`.

@@ -119,6 +119,8 @@ SQL
   yang masih ingin dipantau.
 - **Aturan rekomendasi → Atur aturan** mengubah nyala/mati dan ambang tiap aturan dalam batas di kode; diaudit `insights.rule.changed`.
 - Stok minimum 0 berarti barang itu tidak pernah disebut menipis. Isi minimumnya di Persediaan.
+- Marketing punya dua aturan: kiriman yang lewat jadwalnya lebih dari 2 hari dan belum tercatat tayang, dan tujuh hari ke depan tanpa
+  kiriman. Keduanya dihitung dari kalender Kopi; tindakannya di `MARKETING_OPERATIONS.md` §7.
 - Kolom Kopi berhenti di hari bisnis terakhir yang lengkap; hari yang belum ditutup tidak dibandingkan.
 
 ## 8. Uji beban

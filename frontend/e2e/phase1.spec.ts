@@ -6,19 +6,18 @@ import { signIn } from './support';
  * Phase 1 end-to-end scenarios against the real stack, the worker and the scripted model provider
  * (docs/phase-1/DESIGN.md). Exit criterion: the Owner can create a task, see the plan, approve or
  * reject actions, track runs and audit the result. The scripted provider plans from keywords in the
- * task: "kampanye" adds a content brief (LOW), "pesan"/"klien" a client message (MEDIUM),
- * "posting"/"instagram" a social post (HIGH); two subtask drafts (LOW) are always proposed. No unit offers the agent
- * both: Client Services and KOPI BUKA TUTUP leave client messages to a person (docs/phase-4/DESIGN.md and
- * docs/phase-5/DESIGN.md section 10), Stock Video leaves posts to the publication screens
- * (docs/phase-7/DESIGN.md section 21.3). So the MEDIUM action runs in Stock Video and the HIGH one in Client Services
- * (a Kopi plan also holds drafts that depend on the menu, so its length says nothing).
+ * task: "kampanye" adds a content brief (LOW), "pesan"/"klien" a client message (MEDIUM); two subtask drafts (LOW)
+ * are always proposed. Client Services and KOPI BUKA TUTUP leave client messages to a person
+ * (docs/phase-4/DESIGN.md and docs/phase-5/DESIGN.md section 10), so the MEDIUM action runs in Stock Video. No agent
+ * posts anywhere: since Phase 8 there is no such tool and no HIGH one at all (docs/phase-8/BUILD_RULINGS.md). The
+ * approval of a HIGH action with a second verification stays and is tested in the backend, with a tool made for it.
  */
 
 test.describe.configure({ mode: 'serial' });
 
 const STAMP = Date.now();
 const FULL_TASK_TITLE = `E2E kampanye stock ${STAMP}`;
-const SOCIAL_TASK_TITLE = `E2E kampanye sosial ${STAMP}`;
+const LEFT_TO_PEOPLE_TITLE = `E2E kampanye jasa ${STAMP}`;
 const REJECT_TASK_TITLE = `E2E pesan klien ${STAMP}`;
 const PAUSE_TASK_TITLE = `E2E jeda ${STAMP}`;
 
@@ -92,7 +91,7 @@ async function applyAuditFilter(page: Page, action: string) {
  * Waits for the plan of a run, approves its only risky action with the hash that was shown and checks that every
  * step ran and is in the audit log. Returns the approval's id.
  */
-async function approveAndFinish(page: Page, runId: string, stepCount: number, risk: 'MEDIUM' | 'HIGH'): Promise<string> {
+async function approveAndFinish(page: Page, runId: string, stepCount: number): Promise<string> {
   // The worker plans; nothing runs before the risky action is decided.
   await expect(page.getByTestId('run-status')).toHaveText('Menunggu approval', { timeout: 30_000 });
   await expect(page.getByTestId('plan-summary')).not.toBeEmpty();
@@ -107,7 +106,7 @@ async function approveAndFinish(page: Page, runId: string, stepCount: number, ri
   await expect(card.getByTestId('payload-hash')).toHaveText(/^[0-9a-f]{64}$/);
   const shownHash = (await card.getByTestId('payload-hash').textContent())?.trim();
   const approval = await page.evaluate(async (id) => (await (await fetch(`/api/v1/approvals/${id}`)).json()) as { risk_level: string }, approvalId);
-  expect(approval.risk_level).toBe(risk);
+  expect(approval.risk_level).toBe('MEDIUM');
 
   const decided = page.waitForResponse(
     (response) =>
@@ -142,16 +141,22 @@ async function approveAndFinish(page: Page, runId: string, stepCount: number, ri
 
 test('Owner plans a Stock Video task and approves the MEDIUM client message; no post is proposed there', async ({ page }) => {
   await signIn(page, 'owner@kbt.test', 'Owner Demo');
-  // The description asks for a post as well: in Stock Video the agent is never offered one.
+  // The description asks for a post as well: the agent is never offered one.
   fullTaskId = await createTask(page, FULL_TASK_TITLE, 'Kirim pesan ke klien lalu posting ke Instagram.');
   fullRunId = await startRun(page, fullTaskId, /Rencana & eksekusi/);
-  fullApprovalIds = [await approveAndFinish(page, fullRunId, 4, 'MEDIUM')];
+  fullApprovalIds = [await approveAndFinish(page, fullRunId, 4)];
 });
 
-test('Owner plans a Client Services task and approves the HIGH social post', async ({ page }) => {
+test('In Client Services the message and the post are left to people: the run holds drafts only and asks for no approval', async ({ page }) => {
   await signIn(page, 'owner@kbt.test', 'Owner Demo');
-  const taskId = await createTask(page, SOCIAL_TASK_TITLE, 'Posting ke Instagram.', 'Client Video Services');
-  await approveAndFinish(page, await startRun(page, taskId, /Rencana & eksekusi/), 4, 'HIGH');
+  const asked = 'Kirim pesan ke klien lalu posting ke Instagram.';
+  const taskId = await createTask(page, LEFT_TO_PEOPLE_TITLE, asked, 'Client Video Services');
+  await startRun(page, taskId, /Rencana & eksekusi/);
+
+  await expect(page.getByTestId('run-status')).toHaveText('Selesai', { timeout: 30_000 });
+  await expect(page.locator('[data-testid="run-step"][data-status="SUCCEEDED"]')).toHaveCount(3);
+  await expect(page.getByTestId('run-step')).toHaveCount(3);
+  await expect(page.getByTestId('approval-card')).toHaveCount(0);
 });
 
 test('Owner sees the finished run in notifications, the run list and the office', async ({ page }) => {

@@ -1,7 +1,8 @@
 # Phase 8 — Marketing & Social Media: Design
 
 - **Status:** **Disetujui pemilik produk pada 2026-12-31** ("Boleeh, jalankan pengembangan aplikasinya"), dengan rekomendasi di §13
-  sebagai jawabannya, termasuk izin barunya. Sedang dibangun; rencana kerja di `IMPLEMENTATION_PLAN.md`.
+  sebagai jawabannya, termasuk izin barunya. **Selesai dibangun pada 2026-12-31**; bedanya dengan rancangan ini di §15, hasil
+  ujinya di `VALIDATION_REPORT.md`.
 - **Tanggal:** 2026-12-31
 - **Dasar:** permintaan pemilik 2026-12-31 ("lanjutkan semua fitur dan modul untuk dikembangkan kembali");
   `docs/END_TO_END_DESIGN.md` bagian F (kalender kampanye, ide, draf, teks, pratinjau, antrean persetujuan, jadwal, angka
@@ -155,3 +156,17 @@ Rekomendasi saya ada di kolom kanan; "pakai rekomendasi" sudah cukup sebagai jaw
 | Mengetik angka hasil terasa merepotkan lalu ditinggalkan | tinggi [Kemungkinan Besar] | laporan kosong | angka boleh kosong selamanya; tidak ada fitur yang bergantung padanya |
 | Kalender kosong karena tidak ada yang bertugas | sedang | modul tidak terpakai | aturan Owner "7 hari ke depan kosong" |
 | Orang memposting di luar aplikasi | tinggi | catatan tidak lengkap | bisa dicatat belakangan? **Tidak**: tanpa persetujuan tidak ada catatan "tayang"; itu disengaja |
+
+## 15. Yang dibangun berbeda dari rancangan
+
+| Rancangan | Yang dibangun | Mengapa |
+|---|---|---|
+| §6: AI melihat keterangan produk dan nama promo | hanya nama produk, dan nama kanal yang sedang promo | produk belum punya keterangan dan promo belum punya nama di aplikasi ini (ruling 52) |
+| §6: draf dengan angka ditolak | ditolak bersama seluruh rencananya, termasuk kiasan seperti "seribu cerita" dan angka di dalam tagar | kode tidak bisa membedakan kiasan dari tawaran (ruling 63); orang minta lagi |
+| §8: satu migrasi `0012_marketing` | tiga: `0012_marketing_posts`, `0013_marketing_campaigns`, `0014_marketing_ai` | satu per milestone, supaya masing-masing bisa dibalik sendiri |
+| §8: `publication_files` termasuk yang sudah ada | sama, ditambah `photo_copies`: salinan foto tanpa lokasi | yang disetujui adalah sidik salinan itu, bukan aslinya |
+| §9: `/marketing/posts/{id}/metrics` dan `/costs` | sama, ditambah `/marketing/costs/{id}/reverse` | salah catat dibalik, bukan diubah |
+| §10: metadata lokasi dihapus dari salinan | hanya untuk **foto**. Video keluar apa adanya | menulis ulang video menurunkan mutunya; keputusan pemilik (`THREAT_MODEL_PHASE8.md` §6) |
+| §11: evaluasi dengan model asli | kasusnya ada (13 suite, 94 kasus), belum pernah dijalankan dengan model asli | biayanya belum diizinkan |
+
+Keputusan pembangun yang lain, nomor 1 sampai 73, ada di `BUILD_RULINGS.md`.

@@ -65,9 +65,9 @@ open are numbered here; later ones go to `docs/phase-8/BUILD_RULINGS.md`.
 
 ## Milestone 3 — brand voice and AI
 
-- [ ] **T8 Tools.** `0014_marketing_ai`: `brand_voices`, who wrote a post; `draft_social_post`, `draft_content_ideas`; prompt
+- [x] **T8 Tools.** `0014_marketing_ai`: `brand_voices`, who wrote a post; `draft_social_post`, `draft_content_ideas`; prompt
   `orchestrator.v7`; `publish_social_post` and `social_posts.publish` removed; evaluation cases. Tests: allowed, denied, adversarial.
-- [ ] **T9 Screens, documents, validation.** Brand voice page, draft notes; ADR-029, threat model, runbook, user guide, validation
+- [x] **T9 Screens, documents, validation.** Brand voice page, draft notes; ADR-029, threat model, runbook, user guide, validation
   report; whole checks, independent review, one fix pass.
 
 ## Review focus

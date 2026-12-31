@@ -241,7 +241,10 @@ Tidak satu pun memakai biaya, dan versinya tetap seperti semula.
 **Menurunkan migrasi `0010_video_finals`** hanya bisa selama belum ada video yang dijadikan final dan belum ada file yang
 dihapus aturan §7. Sesudah itu penurunan menolak dengan pesan yang jelas: perbaiki dengan migrasi maju, atau pulihkan dari backup.
 
-## 10. Publikasi ke Facebook dan TikTok
+## 10. Publikasi dengan tangan
+
+Bagian ini tentang video **Stock Video** ke Facebook dan TikTok. Kiriman Kopi (foto, Instagram, kalender) memakai halaman publikasi yang
+sama, tetapi dimulai dari kalender: lihat [`MARKETING_OPERATIONS.md`](MARKETING_OPERATIONS.md).
 
 **Aplikasi tidak mengunggah apa pun.** Ia menjaga supaya yang diunggah orang adalah file dan teks yang disetujui, dan mencatat
 alamatnya. Tidak ada akun yang disambungkan dan tidak ada kunci yang disimpan.
@@ -272,7 +275,7 @@ Yang menahan sebuah video (layar menyebutkan semuanya):
 | "Keadaan videonya berubah sejak permintaan ini dibuat" (`FACTS_CHANGED`) | asal bahannya, dan karena itu label AI-nya, berubah: tolak, lalu minta lagi |
 | "Alamat itu sudah dicatat untuk publikasi lain" (`POST_URL_TAKEN`) | cari publikasi yang mencatatnya. Bila di sana yang salah tempel, perbaiki di sana dulu (**Alamatnya salah…**), lalu catat di sini |
 | Alamat yang dicatat orang lain sudah ada (`INVALID_PUBLICATION_TRANSITION`) | videonya terunggah dua kali: hapus salah satunya di platformnya, lalu bila perlu perbaiki alamatnya |
-| Alamat ditolak padahal benar | hanya `facebook.com`, `fb.watch`, dan `tiktok.com` beserta alamat pendek resminya, dan bukan halaman unggahnya (TikTok Studio, `/upload`, `/reels/create`). Buka unggahannya di browser, lalu salin alamat lengkapnya |
+| Alamat ditolak padahal benar | hanya `facebook.com`, `fb.watch`, `tiktok.com`, dan (untuk Instagram) `instagram.com` beserta alamat pendek resminya, dan bukan halaman unggahnya (TikTok Studio, `/upload`, `/reels/create`). Buka unggahannya di browser, lalu salin alamat lengkapnya |
 | Tombol "Buka halaman unggah" membuka halaman lain | platformnya memindahkan halaman itu: cari tombol unggah di sana; perbaiki `UPLOAD_PAGES` di `frontend/src/lib/publicationFormat.ts` |
 | Draf teks AI gagal | `CAPTION_INVALID`: minta lagi atau tulis sendiri; batas biaya: §5; AI dijeda: `AGENT_OPERATIONS.md` |
 | Terlanjur diunggah tanpa persetujuan | turunkan, lalu minta persetujuan seperti biasa. Jangan mencatatnya di permintaan lain |
