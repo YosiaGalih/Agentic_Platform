@@ -4,9 +4,10 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 
+import { formatDate } from '@/lib/clientFormat';
 import { formatDateTime } from '@/lib/format';
 import { useApiResource } from '@/lib/hooks';
-import { describeKnowledgeError, knowledgeApi, knowledgeKindLabel, knowledgePath, knowledgeUnitName, sinceText, standingOf } from '@/lib/knowledgeFormat';
+import { comingVersions, describeKnowledgeError, knowledgeApi, knowledgeKindLabel, knowledgePath, knowledgeUnitName, sinceText, standingOf } from '@/lib/knowledgeFormat';
 import { canForUnit, hasAnyBu, isGlobalOwner, PERMISSIONS } from '@/lib/permissions';
 import { isUuid, visibleText } from '@/lib/safeText';
 import { useMe } from '@/lib/session';
@@ -14,7 +15,7 @@ import type { KnowledgeDocument, KnowledgeSigned, KnowledgeText, KnowledgeVersio
 
 import { useAddressValue } from '../finance/address';
 import { buttonClass, Chip, ErrorBanner, Forbidden, LoadingState, PageHeader, Panel, SuccessBanner } from '../ui';
-import { KNOWLEDGE_STEPS, StepDialog, type KnowledgeStep } from './DocumentDialogs';
+import { KNOWLEDGE_STEPS, stampOf, StepDialog, type KnowledgeStep } from './DocumentDialogs';
 import { DocumentText } from './DocumentText';
 
 const signed = (what: string, { by, at }: KnowledgeSigned) => `${what} ${visibleText(by.display_name)}, ${formatDateTime(at)}`;
@@ -24,7 +25,7 @@ function stepsFor(me: Me, document: KnowledgeDocument) {
   const { open, retired, current } = document;
   const writes = canForUnit(me, PERMISSIONS.knowledgeEdit, document.business_unit_id) && retired === null;
   const decides = canForUnit(me, PERMISSIONS.knowledgeApprove, document.business_unit_id) && retired === null;
-  const own = open !== null && [open.written.by.id, open.submitted?.by.id].includes(me.user.id);
+  const own = open !== null && [...open.writers, open.submitted?.by].some((person) => person?.id === me.user.id);
   const waiting = open?.standing === 'WAITING';
   const steps = new Set<KnowledgeStep>();
   if (open !== null && decides && waiting) {
@@ -52,7 +53,7 @@ function waitingText(document: KnowledgeDocument, { decides, own, steps }: Retur
     return null;
   }
   if (decides && own) {
-    return 'Anda yang menulis atau mengirim draf ini, jadi orang lain yang menyetujuinya.';
+    return 'Anda ikut menulis atau mengirim draf ini, jadi orang lain yang menyetujuinya.';
   }
   return document.business_unit_id === null ? 'Dokumen untuk semua unit disetujui oleh Owner.' : 'Draf ini disetujui oleh Owner atau Administrator.';
 }
@@ -68,6 +69,7 @@ function Version({ title, titleId, version, children }: { title: string; titleId
         <div className="space-y-1 border-t border-white/10 pt-3 text-xs text-slate-400">
           <p>{`Versi ${version.number}, ${sinceText(version)}`}</p>
           <p>{`${signatures}${version.decided?.own_request ? ' (tulisannya sendiri)' : ''}`}</p>
+          {version.writers.length > 1 ? <p>{`Yang menulis: ${version.writers.map((writer) => visibleText(writer.display_name)).join(', ')}`}</p> : null}
           {version.source === null ? null : (
             <p>
               Sumber: <span className="break-words text-slate-300">{visibleText(version.source)}</span>
@@ -137,6 +139,14 @@ const DONE: Record<KnowledgeStep, (document: KnowledgeDocument) => string> = {
 };
 const CURRENT_TITLES: Partial<Record<KnowledgeText['standing'], string>> = { IN_FORCE: 'Yang berlaku sekarang', UPCOMING: 'Akan berlaku', RETIRED: 'Isi terakhir' };
 
+/** The step the address asks for, with what was read when it was chosen. A new sign-in comes back to it. */
+const STEP = /^([a-z]+)\.(\d{1,9}\.\d{1,9})$/;
+function askedStep(value: string): { name: KnowledgeStep; stamp: string } | null {
+  const [, word, stamp] = STEP.exec(value) ?? [];
+  const name = KNOWLEDGE_STEPS.find((known) => known === word);
+  return name === undefined || stamp === undefined ? null : { name, stamp };
+}
+
 /** One document: what counts now, the draft of its next version with what is to be done about it, and every version. */
 export function DocumentView({ id }: { id: string }) {
   const me = useMe();
@@ -144,7 +154,7 @@ export function DocumentView({ id }: { id: string }) {
   const readable = hasAnyBu(me, PERMISSIONS.knowledgeRead);
   const page = useApiResource<KnowledgeDocument>(readable && isUuid(id) ? knowledgeApi(id) : null);
   const [changed, setChanged] = useState<KnowledgeDocument | null>(null);
-  const [step, setStep] = useAddressValue<KnowledgeStep | ''>('do', (value) => KNOWLEDGE_STEPS.find((known) => known === value) ?? '');
+  const [step, setStep] = useAddressValue('do', (value) => value ?? '');
   const [done, setDone] = useState<string | null>(null);
   const document = changed ?? page.data;
 
@@ -173,13 +183,16 @@ export function DocumentView({ id }: { id: string }) {
         className={style}
         onClick={() => {
           setDone(null);
-          setStep(name);
+          setStep(`${name}.${stampOf(document)}`);
         }}
       >
         {label}
       </button>
     ) : null;
   const waits = can.waiting ? waitingText(document, can) : null;
+  const chosen = askedStep(step);
+  const unread = chosen !== null && chosen.stamp !== stampOf(document);
+  const next = current?.standing === 'IN_FORCE' ? comingVersions(document.versions)[0] : undefined;
 
   return (
     <div className="space-y-6">
@@ -196,6 +209,7 @@ export function DocumentView({ id }: { id: string }) {
       />
       {params.get('saved') === '1' && changed === null && open?.standing === 'DRAFT' ? <SuccessBanner message="Draf tersimpan. Belum berlaku: kirim dulu untuk disetujui." /> : null}
       {done ? <SuccessBanner message={done} /> : null}
+      {unread ? <p role="status" className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-sm text-amber-100">Dokumen ini berubah sejak Anda membacanya. Baca lagi yang sekarang, lalu pilih langkahnya.</p> : null}
       {retired ? <p className="rounded-lg border border-white/10 bg-slate-950/40 px-4 py-3 text-sm text-slate-300">{`Tidak dipakai lagi sejak ${formatDateTime(retired.at)}, oleh ${visibleText(retired.by.display_name)}: ${visibleText(retired.reason)}`}</p> : null}
       {earlier !== null ? (
         <Earlier key={earlier} id={id} version={earlier} />
@@ -223,6 +237,13 @@ export function DocumentView({ id }: { id: string }) {
           ) : null}
           {current ? (
             <Version title={CURRENT_TITLES[current.standing] ?? `Versi ${current.number}`} titleId="knowledge-current-heading" version={current}>
+              {next ? (
+                <p className="text-sm text-slate-300">
+                  {`Diganti versi ${next.number} mulai ${formatDate(next.effective_from)}. `}
+                  <Link href={`${knowledgePath(id)}?version=${next.id}`} className="text-violet-300 hover:underline">{`Baca versi ${next.number}`}</Link>
+                </p>
+              ) : null}
+              {open !== null && can.decides ? <p className="text-xs text-slate-400">Untuk berhenti memakai dokumen ini, buang dulu drafnya.</p> : null}
               {can.steps.has('retire') ? (
                 <div className="flex justify-end" data-testid="knowledge-actions">
                   {button('retire', 'Berhenti dipakai…')}
@@ -235,14 +256,14 @@ export function DocumentView({ id }: { id: string }) {
         </>
       )}
       <History document={document} />
-      {step !== '' && can.steps.has(step) ? (
+      {chosen !== null && !unread && can.steps.has(chosen.name) ? (
         <StepDialog
-          step={step}
+          step={chosen.name}
           document={document}
           own={can.own}
           onClose={() => setStep('')}
           onDone={(next) => {
-            setDone(DONE[step](next));
+            setDone(DONE[chosen.name](next));
             setStep('');
             setChanged(next);
           }}

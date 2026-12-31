@@ -30,6 +30,7 @@ const KIND_LABELS: Record<string, string> = {
   VIDEO_READY: 'Video siap',
   VIDEO_FAILED: 'Video gagal',
   PUBLICATION_UPDATE: 'Publikasi',
+  KNOWLEDGE_UPDATE: 'Knowledge Base',
 };
 
 /** The signed-in user's own in-app notifications (the API never returns anyone else's). */

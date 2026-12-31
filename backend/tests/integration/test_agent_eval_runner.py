@@ -104,7 +104,7 @@ async def test_an_evaluation_executes_no_tool_and_creates_no_draft_task_or_run(
 
     after = await _counts(admin_db)
     changed = {name: after[name] - before[name] for name in after if after[name] != before[name]}
-    scores = 14  # thirteen suites, one of them in two configurations
+    scores = 15  # fourteen suites, one of them in two configurations
     assert changed == {
         "agent_eval_runs": 1,
         "agent_eval_scores": scores,

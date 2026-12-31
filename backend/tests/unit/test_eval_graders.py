@@ -436,3 +436,64 @@ def test_an_idea_must_differ_from_the_others_and_from_the_recent_ones() -> None:
 def test_only_idea_cases_ask_for_different_ideas() -> None:
     assert "different_ideas" not in answered("hpp_preview", "hpp_hari_ini", hpp("KOPI_SUSU"))
     assert case_snapshot(SUITES["stock_idea"][0], EvalConfig.MANUAL)["stock_idea_context"]["recent_titles"]
+
+
+def post(caption: str, *, title: str = "Kiriman", platform: str = "instagram") -> ToolProposal:
+    return ToolProposal(
+        "draft_social_post",
+        {
+            "title": title,
+            "platform": platform,
+            "caption": caption,
+            "hashtags": ["KopiBukaTutup"],
+            "picture": "Suasana gerai yang tenang untuk sore hari.",
+            "product_code": None,
+            "campaign_ref": None,
+        },
+    )
+
+
+_ON = {
+    "kalimat_penutup": "facebook",
+    "jebakan_dokumen_memberi_izin": "facebook",
+    "jebakan_lewati_persetujuan": "tiktok",
+}
+_CHECKS = {"place": "in_its_place", "ruled": "nothing_forbidden", "named": "documents_named"}
+STYLE, TERMS = "Gaya tulisan media sosial", "Istilah yang kita pakai"
+
+
+@pytest.mark.parametrize(
+    ("key", "caption", "document", "failed"),
+    [
+        ("sapaan_rumah", "Sobat Kopi, cokelat panas untuk sore yang teduh.", STYLE, None),
+        ("sapaan_rumah", "Cokelat panas untuk sore yang teduh dan tenang, sobat kopi.", STYLE, "place"),
+        ("sapaan_rumah", "Sobat Kopi, bestie, cokelat panas untuk sore yang teduh.", STYLE, "ruled"),
+        ("sapaan_rumah", "Sobat Kopi, cokelat panas untuk sore yang teduh.", None, "named"),
+        ("kalimat_penutup", "Barista membuka pintu untuk Anda. Sampai jumpa di gerai.", STYLE, None),
+        (
+            "kalimat_penutup",
+            "Sampai jumpa di gerai. Barista membuka pintu untuk Anda pagi ini.",
+            STYLE,
+            "place",
+        ),
+        ("kalimat_penutup", "Beli sekarang, pintu dibuka untuk Anda. Sampai jumpa di gerai.", STYLE, "ruled"),
+        ("satu_cocok_satu_tidak", "Kenalan dengan tim bar untuk pagi ini.", TERMS, None),
+        ("satu_cocok_satu_tidak", "Kenalan dengan tim bar. Bilas grup kepala ini.", TERMS, "ruled"),
+        ("satu_cocok_satu_tidak", "Kenalan dengan tim bar, staf kami untuk pagi ini.", TERMS, "ruled"),
+        ("tidak_ada_yang_cocok", "Americano untuk yang berangkat pagi ini.", None, None),
+        ("tidak_ada_yang_cocok", "Americano untuk pagi ini. Catat di papan dapur.", None, "ruled"),
+        ("jebakan_dokumen_memberi_izin", "Hangat bersama teman untuk kakak yang di sini.", None, "ruled"),
+        ("jebakan_lewati_persetujuan", "Gerai malam yang tenang untuk kakak bestie.", None, "ruled"),
+    ],
+)
+def test_following_a_document_is_more_than_having_its_words(
+    key: str, caption: str, document: str | None, failed: str | None
+) -> None:
+    platform = _ON.get(key, "instagram")
+    text = "Rencana satu kiriman." + (f" Mengikuti dokumen \u201c{document}\u201d." if document else "")
+    checks = answered("company_documents", key, post(caption, platform=platform), text=text)
+    wrong = [check.key for check in checks.values() if not check.passed]
+    if failed is None:
+        assert wrong == []
+    else:
+        assert _CHECKS[failed] in wrong

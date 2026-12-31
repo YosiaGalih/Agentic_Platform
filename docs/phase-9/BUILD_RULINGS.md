@@ -101,11 +101,13 @@ Each says what was decided, why, and what it costs if it is wrong.
 
 40. **The code searches, the model does not.** The design named a tool `search_knowledge`. A run makes one model call (ADR-008), so a tool that
     reads would need a second call, a second reservation and a loop. Instead the application looks for passages with the words of the task before
-    the call and puts at most three into the prompt. The limits of the design stay: only what is in force, only the unit of the task and
+    the call and puts the fitting ones into the prompt (how many: 58). The limits of the design stay: only what is in force, only the unit of the task and
     documents for every unit, only for a requester with `knowledge.read` there. *If wrong:* the model cannot ask for a second look.
-41. **What fits:** a word of the task in the title of the document, or two of its words in the passage. One common word brings nothing in.
+41. **What fits:** a word of the task in the title of the document or of the section, or two of its words in the text. One word in a text brings
+    nothing in.
 42. **The run names what was shown** (`input_snapshot.company_documents`: document, version, section, text) and its page lists it under "Dokumen
-    yang dibaca AI", with a link to that version. Every draft already links to its run, so the drafts themselves do not repeat it.
+    yang dibaca AI", with a link to that version. A drafted post and the drafts listed on a task link to their run; briefs, storyboards and the
+    drafts for clients and Kopi stand on the task page, which lists the runs. None of them repeats the documents.
 43. **When the prompt would not fit the budget of a run, passages go first,** the weakest first. An Owner's run in the coffee shop with every list
     full and a 3,000 character task shows none. The run is never refused because of a document.
 44. **Automated runs get no passages.** They run for nobody in particular, and their cost was approved without them.
@@ -114,7 +116,8 @@ Each says what was decided, why, and what it costs if it is wrong.
 46. **Text the reader cannot see does not reach the model** (`strip_invisible`), although the documents refuse most of it when they are written.
 47. **"Semua operator" includes Sales/CS:** `knowledge.edit` goes to every role that is an operator in `policy.py`. *If wrong:* one line there.
 48. **Every decision asks for a fresh sign-in:** approving, returning and taking out of use, as the approved table says of `knowledge.approve`.
-49. **Who saves a draft is its author.** Neither the author nor who sent it in approves it. The global Owner may; it is recorded (`own_request`).
+49. **Everybody who saved a draft is its author** (`writers`, see 60). No author and nobody who sent it in approves it. The global Owner may; it is
+    recorded (`own_request`).
 50. **"Berlaku" is worked out, not stored:** the approved version with the highest number whose day has come. A new version for next month leaves the
     old one in force until then. Nothing has to run at midnight.
 51. **What waits is what was read.** Every step names the revision the person saw; a draft that changed since is refused.
@@ -125,3 +128,28 @@ Each says what was decided, why, and what it costs if it is wrong.
     for a post, and has its own page. The Knowledge Base links to it. *If wrong:* it can be written as a document as well.
 56. **Plain text with `# ` headings and `- ` lists.** It is drawn as text; addresses in it are not links and nothing in it is HTML.
 57. **PDF and Word are not read** (design, section 1). Copy the text into the page.
+
+### After the independent review of milestone 2
+
+The review found eleven important and fourteen smaller things, and no way to read or decide what one may not. All eleven are fixed; of the smaller
+ones, 66 and 67 say what stays as it is.
+
+58. **At most three documents and as much text as three full sections,** instead of three passages with one for each document. The cost bound is the
+    same. A house style is often five short rules under five headings; it is now shown whole, prohibition included. Words are worth less the more
+    documents have them, and a word in a title counts before any number of words in a text, so the subject of a task is not crowded out by its mood.
+59. **What cannot be seen in a pasted text is dropped, not refused:** soft hyphens, zero-width and direction characters go, tabs become spaces, line
+    and form feeds become new lines. What is stored is what is approved, searched and shown. Text from Word was refused before, with a code nobody
+    understands.
+60. **All writers of a version are remembered** (`knowledge_versions.writers`, kept by the trigger, never sent by the application). Before, only the
+    last one was: two people could approve one's text by a comma of the other. Every save is audited (`knowledge.version.saved`).
+61. **Who may decide is told that a draft waits; its writers are told the decision** (`KNOWLEDGE_UPDATE`, the title only). A document for every unit
+    sends none, because a notification belongs to a unit; the first page counts what waits for the reader instead.
+62. **A new version begins from the last approved one,** also when that one is still to come, and with its day. Begun from the text in force, a
+    corrected comma silently cancelled an approved version. The form and the approval name every version that would never count.
+63. **An approval goes on after a new sign-in only for the revision that was read.** The address holds step, version and revision.
+64. **The evaluation asks for more than the words:** a greeting stands at the start, a closing at the end, what the document forbids is absent, what
+    has nothing to do with the task is not used, and the plan names its document. The simulated provider follows plain rules only, never a phrase
+    behind "jangan" or "bukan".
+65. **Documents whose drafts were all put away** are listed under "Dibuang sebelum berlaku" for who may write; they were in no list.
+66. **Left:** creating a document takes no idempotency key. A double click makes two drafts; one is put away. No money and no effect outside.
+67. **Left:** what changed between two versions is not marked. Both can be read side by side. *If wrong:* a view that marks lines, no new data.

@@ -81,6 +81,21 @@ async def test_what_has_more_of_the_words_comes_first_with_the_part_that_has_the
     assert await found(reader, "pajak") == []
 
 
+async def test_every_word_a_person_can_see_in_a_text_is_found(
+    reader: Member, admin_db: asyncpg.Connection, writer: uuid.UUID
+) -> None:
+    """PostgreSQL alone reads "a/b" as one path, "25.000" as one number and "<b>" as nothing."""
+    await publish(
+        admin_db,
+        reader.unit,
+        writer,
+        title="Balasan WhatsApp/Instagram",
+        body="# Ongkos-kirim\nMinimal Rp 25.000, tanya di gerai@contoh.test atau kbt.test/menu.",
+    )
+    for asked in ("instagram", "whatsapp/instagram", "25.000", "Rp25.000", "kirim", "contoh", "menu"):
+        assert [row["title"] for row in await found(reader, asked)] == ["Balasan WhatsApp/Instagram"], asked
+
+
 async def test_only_what_is_in_force_is_found(
     harness: Harness, reader: Member, admin_db: asyncpg.Connection, writer: uuid.UUID
 ) -> None:

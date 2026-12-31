@@ -5,7 +5,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { formatDate, jakartaToday } from '@/lib/clientFormat';
 import { useFocusFirstInvalid } from '@/lib/hooks';
-import { describeKnowledgeError, knowledgeApi, knowledgeFieldError } from '@/lib/knowledgeFormat';
+import { comingVersions, describeKnowledgeError, droppedBy, knowledgeApi, knowledgeFieldError } from '@/lib/knowledgeFormat';
 import { visibleText } from '@/lib/safeText';
 import type { KnowledgeDocument, KnowledgeText } from '@/lib/types';
 
@@ -20,6 +20,30 @@ const MFA = 'Meminta verifikasi ulang (MFA) bila masuknya sudah lama.';
 export type KnowledgeStep = 'submit' | 'withdraw' | 'discard' | 'approve' | 'return' | 'retire';
 export const KNOWLEDGE_STEPS: readonly KnowledgeStep[] = ['submit', 'withdraw', 'discard', 'approve', 'return', 'retire'];
 
+/** What a step is about, as it was read: the version and, for a draft, its revision. */
+export const stampOf = ({ open, current }: KnowledgeDocument) => (open === null ? `${current?.number ?? 0}.${current?.revision ?? 0}` : `${open.number}.${open.revision}`);
+
+// A typed reason waits in this tab only, so it survives a new sign-in; it goes with the dialog.
+const reasonKey = (step: KnowledgeStep, id: string) => `kbt.knowledge.${step}.${id}`;
+function storedReason(step: KnowledgeStep, id: string): string {
+  try {
+    return window.sessionStorage.getItem(reasonKey(step, id))?.slice(0, REASON_MAX) ?? '';
+  } catch {
+    return '';
+  }
+}
+function storeReason(step: KnowledgeStep, id: string, reason: string) {
+  try {
+    if (reason === '') {
+      window.sessionStorage.removeItem(reasonKey(step, id));
+    } else {
+      window.sessionStorage.setItem(reasonKey(step, id), reason);
+    }
+  } catch {
+    // Storage refused (private mode): the reason is typed again after a new sign-in.
+  }
+}
+
 interface Wording {
   title: string;
   text: string;
@@ -28,10 +52,19 @@ interface Wording {
   reason?: boolean;
 }
 
-function approvalText(document: KnowledgeDocument, draft: KnowledgeText, own: boolean): string {
+function approvalText({ versions, business_unit_id }: KnowledgeDocument, draft: KnowledgeText, own: boolean): string {
   const later = draft.effective_from > jakartaToday();
-  const replaced = document.current === null ? '' : ` dan menggantikan versi ${document.current.number}`;
-  return `Versi ${draft.number} ${later ? `berlaku mulai ${formatDate(draft.effective_from)}` : 'langsung berlaku'}${replaced}. Sejak itu ${document.business_unit_id === null ? 'semua unit' : 'unitnya'} membacanya, dan AI mengikutinya saat menulis draf.${own ? ' Anda sendiri yang menulis atau mengirimnya, dan itu ikut tercatat.' : ''} ${MFA}`;
+  // What counts on the day before: the version in force, or a newer one that began in between.
+  const before = Math.max(0, ...[...versions.filter((version) => version.standing === 'IN_FORCE'), ...(later ? comingVersions(versions).filter((version) => version.effective_from < draft.effective_from) : [])].map((version) => version.number));
+  return [
+    `Versi ${draft.number} ${later ? `berlaku mulai ${formatDate(draft.effective_from)}` : 'langsung berlaku'}${before === 0 ? '' : ` dan menggantikan versi ${before}`}.`,
+    ...droppedBy(versions, draft.effective_from).map((version) => `Versi ${version.number}, yang sudah disetujui untuk ${formatDate(version.effective_from)}, tidak akan pernah berlaku.`),
+    `Sejak itu ${business_unit_id === null ? 'semua unit' : 'unitnya'} membacanya, dan AI bisa membaca bagian yang cocok saat menulis draf.`,
+    own ? 'Anda sendiri yang menulis atau mengirimnya, dan itu ikut tercatat.' : '',
+    MFA,
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 function wordingOf(step: KnowledgeStep, document: KnowledgeDocument, draft: KnowledgeText | null, own: boolean): Wording {
@@ -54,7 +87,7 @@ function wordingOf(step: KnowledgeStep, document: KnowledgeDocument, draft: Know
 
 /** One step of a document: what it does, a reason where one is asked for, and one button. */
 export function StepDialog({ step, document, own, onClose, onDone, onReload }: { step: KnowledgeStep; document: KnowledgeDocument; own: boolean; onClose: () => void; onDone: (document: KnowledgeDocument) => void; onReload: () => void }) {
-  const [reason, setReason] = useState('');
+  const [reason, setReason] = useState(() => storedReason(step, document.id));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
   const cancel = useRef<HTMLButtonElement>(null);
@@ -64,13 +97,24 @@ export function StepDialog({ step, document, own, onClose, onDone, onReload }: {
   const wrong = knowledgeFieldError(error, 'reason');
   const moved = error instanceof ApiError && ['VERSION_CONFLICT', 'INVALID_KNOWLEDGE_TRANSITION', 'DOCUMENT_RETIRED', 'DOCUMENT_HAS_DRAFT'].includes(error.code);
 
+  const write = (value: string) => {
+    setReason(value);
+    storeReason(step, document.id, value);
+  };
+  const close = () => {
+    storeReason(step, document.id, '');
+    onClose();
+  };
+
   async function confirm(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError(undefined);
     const body = { ...(step === 'retire' ? {} : { revision: document.open?.revision }), ...(wording.reason ? { reason: reason.trim() } : {}) };
     try {
-      onDone(await api.post<KnowledgeDocument>(`${knowledgeApi(document.id)}/${step === 'retire' ? step : `draft/${step}`}`, body));
+      const next = await api.post<KnowledgeDocument>(`${knowledgeApi(document.id)}/${step === 'retire' ? step : `draft/${step}`}`, body);
+      storeReason(step, document.id, '');
+      onDone(next);
     } catch (caught) {
       setError(caught);
       setBusy(false);
@@ -78,14 +122,14 @@ export function StepDialog({ step, document, own, onClose, onDone, onReload }: {
   }
 
   return (
-    <QuoteDialog title={wording.title} testId={`knowledge-${step}`} busy={busy} onCancel={onClose} cancelButton={cancel}>
+    <QuoteDialog title={wording.title} testId={`knowledge-${step}`} busy={busy} onCancel={close} cancelButton={cancel}>
       {() => (
         <form ref={form} className="space-y-4" onSubmit={(event) => void confirm(event)} noValidate>
           <p className="text-sm text-slate-300">{wording.text}</p>
-          {wording.reason ? <TextField id="knowledge-reason" label="Alasan" value={reason} onChange={setReason} maxLength={REASON_MAX} required error={wrong} /> : null}
+          {wording.reason ? <TextField id="knowledge-reason" label="Alasan" value={reason} onChange={write} maxLength={REASON_MAX} required error={wrong} /> : null}
           {error && !wrong ? <ErrorBanner message={describeKnowledgeError(error)} /> : null}
           <div className="flex flex-wrap justify-end gap-2">
-            <button ref={cancel} type="button" className={buttonClass.secondary} disabled={busy} onClick={onClose}>
+            <button ref={cancel} type="button" className={buttonClass.secondary} disabled={busy} onClick={close}>
               Batal
             </button>
             {moved ? (

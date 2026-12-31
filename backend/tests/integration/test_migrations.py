@@ -914,7 +914,10 @@ async def test_0017_adds_the_documents_and_rolls_back(scratch_database: TestData
         "guard_knowledge_version",
         "guard_knowledge_section",
     }
-    assert await _schema_of(admin_url, set(before["tables"])) == before
+    now = await _schema_of(admin_url, set(before["tables"]))
+    changed = [("app.notifications", "notifications_kind_check")]  # one kind of notice more
+    assert [c[:2] for c in now["constraints"] if c not in before["constraints"]] == changed
+    assert {**now, "constraints": None} == {**before, "constraints": None}
 
     await asyncio.to_thread(run_migrations, url, "0016_receipt_voids", downgrade=True)
     assert await _app_objects(admin_url) == before_objects

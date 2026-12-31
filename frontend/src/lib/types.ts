@@ -3711,7 +3711,10 @@ export interface KnowledgeVersion {
   source: string | null;
   effective_from: string;
   revision: number;
+  /** The last time somebody wrote in it. */
   written: KnowledgeSigned;
+  /** Everybody who did: none of them approves it. */
+  writers: UserRef[];
   submitted: KnowledgeSigned | null;
   returned: (KnowledgeSigned & { reason: string }) | null;
   decided: (KnowledgeSigned & { own_request: boolean }) | null;

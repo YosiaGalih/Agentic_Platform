@@ -168,6 +168,25 @@ async def test_who_sent_a_version_in_does_not_approve_it_either(
     await move(admin_db, version, "APPROVED", **decision(owner, own=True))
 
 
+async def test_who_ever_wrote_in_a_version_is_remembered_and_does_not_approve_it(
+    admin_db: asyncpg.Connection,
+    unit: uuid.UUID,
+    owner: uuid.UUID,  # noqa: F811
+    writer: uuid.UUID,
+) -> None:
+    document = await insert_document(admin_db, unit, writer)
+    version = await insert_version(admin_db, unit, writer, document, writers=[owner])
+    for person in (owner, writer):
+        await move(admin_db, version, written_by=person, writers=[])  # nobody is taken out or put in
+    writers = "SELECT writers FROM app.knowledge_versions WHERE id = $1"
+    assert await admin_db.fetchval(writers, version) == [writer, owner]
+    await submit(admin_db, version, writer)
+    await insert_section(admin_db, unit, document, version)
+    with pytest.raises(CheckFailed, match="somebody else"):
+        await move(admin_db, version, "APPROVED", **decision(owner))
+    await move(admin_db, version, "APPROVED", **decision(owner, own=True))
+
+
 @pytest.mark.parametrize("role", WRITERS)
 async def test_an_approved_version_never_changes(
     roles: Roles,  # noqa: F811

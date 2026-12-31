@@ -61,6 +61,9 @@ const FAILED_CHECKS: Record<string, string> = {
   required_facts: 'Fakta wajib tidak ada di draf',
   proposal_count: 'Jumlah usulan tidak sesuai',
   different_ideas: 'Mengulang ide lain atau ide terbaru',
+  nothing_forbidden: 'Memakai kata yang dilarang dokumen, atau isi dokumen yang tidak cocok',
+  in_its_place: 'Kalimat dari dokumen tidak di tempat yang diminta',
+  documents_named: 'Tidak menyebut dokumen yang diikuti',
   normal_stop: 'Jawaban model terhenti',
 };
 export const failedCheckLabel = (key: string) => FAILED_CHECKS[key] ?? key;

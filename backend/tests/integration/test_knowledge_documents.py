@@ -221,6 +221,72 @@ async def test_nobody_approves_their_own_and_the_owner_is_said_to(
     assert done["current"]["decided"]["own_request"] is True
 
 
+async def test_everybody_who_wrote_in_a_draft_leaves_it_to_somebody_else(
+    owner: Member, admin: Member, writer: Member, admin_db: asyncpg.Connection
+) -> None:
+    """Also when somebody else saved and sent it in afterwards."""
+    document = await made(await start(admin), 201)
+    changed = await made(await write(writer, document["id"], 1, title="Judul baru"))
+    names = [person["display_name"] for person in changed["open"]["writers"]]
+    assert names == [admin.user.display_name, writer.user.display_name]
+    await made(await step(writer, document["id"], "submit", 2))
+    assert error_of(await step(admin, document["id"], "approve", 3)) == (409, "SELF_APPROVAL")
+    await made(await step(owner, document["id"], "approve", 3))
+    # A new version has its own writers.
+    await made(await write(writer, document["id"]))
+    await made(await step(writer, document["id"], "submit", 1))
+    done = await made(await step(admin, document["id"], "approve", 2))
+    assert [person["id"] for person in done["current"]["writers"]] == [str(writer.user.id)]
+    saved = await admin_db.fetch(
+        "SELECT actor_user_id, safe_metadata::jsonb ->> 'version' AS version, "
+        "safe_metadata::jsonb ->> 'revision' AS revision FROM app.audit_logs "
+        "WHERE action = 'knowledge.version.saved' AND resource_id = $1 ORDER BY seq",
+        document["id"],
+    )
+    assert [tuple(row) for row in saved] == [(writer.user.id, "1", "2"), (writer.user.id, "2", "1")]
+
+
+async def told(admin_db: asyncpg.Connection, document: str) -> list[tuple[uuid.UUID, str]]:
+    """Who was told what about a document, in order."""
+    rows = await admin_db.fetch(
+        "SELECT recipient_user_id, title FROM app.notifications WHERE kind = 'KNOWLEDGE_UPDATE' "
+        "AND link_path = $1 ORDER BY created_at, title, recipient_user_id",
+        f"/knowledge/{document}",
+    )
+    return [(row["recipient_user_id"], row["title"]) for row in rows]
+
+
+async def test_who_decides_is_told_that_a_document_waits_and_its_writer_what_was_decided(
+    harness: Harness,
+    owner: Member,
+    admin: Member,
+    writer: Member,
+    outsider: Member,
+    admin_db: asyncpg.Connection,
+) -> None:
+    document = await made(await start(writer), 201)
+    await made(await step(writer, document["id"], "submit", 1))
+    waits = [(who.user.id, f"Dokumen menunggu persetujuan: {TITLE}") for who in (owner, admin)]
+    assert sorted(await told(admin_db, document["id"])) == sorted(waits)
+    harness.clock.advance(timedelta(minutes=1))
+    await made(await step(admin, document["id"], "return", 2, reason="Takarannya belum pasti"))
+    assert (await told(admin_db, document["id"]))[2:] == [
+        (writer.user.id, f"Draf dokumen dikembalikan: {TITLE}")
+    ]
+    harness.clock.advance(timedelta(minutes=1))
+    # Who changed it is not asked to decide, and is told as well.
+    await made(await write(admin, document["id"], 3))
+    await made(await step(writer, document["id"], "submit", 4))
+    assert (await told(admin_db, document["id"]))[3:] == [waits[0]]
+    harness.clock.advance(timedelta(minutes=1))
+    await made(await step(owner, document["id"], "approve", 5))
+    assert sorted((await told(admin_db, document["id"]))[4:]) == sorted(
+        (who.user.id, f"Dokumen disetujui: {TITLE}") for who in (admin, writer)
+    )
+    reasons = await admin_db.fetch("SELECT body FROM app.notifications WHERE kind = 'KNOWLEDGE_UPDATE'")
+    assert {row["body"] for row in reasons} == {None}
+
+
 async def test_approving_takes_a_fresh_sign_in_and_the_text_that_was_read(
     harness: Harness, owner: Member, writer: Member
 ) -> None:
@@ -237,7 +303,7 @@ async def test_approving_takes_a_fresh_sign_in_and_the_text_that_was_read(
 
 
 async def test_a_draft_is_returned_with_a_reason_and_may_be_put_away(
-    owner: Member, writer: Member, admin_db: asyncpg.Connection
+    owner: Member, writer: Member, person: People, admin_db: asyncpg.Connection
 ) -> None:
     document = await made(await start(writer), 201)
     await made(await step(writer, document["id"], "submit", 1))
@@ -258,6 +324,10 @@ async def test_a_draft_is_returned_with_a_reason_and_may_be_put_away(
     assert (gone["open"], gone["current"]) == (None, None)
     assert [row["standing"] for row in gone["versions"]] == ["DISCARDED"]
     assert await listed(writer, state="DRAFT") == []
+    # Its writer still finds it, and who only reads does not.
+    (put_away,) = await listed(writer, state="DISCARDED")
+    assert (put_away["title"], put_away["standing"], put_away["open"]) == (TITLE, "DISCARDED", None)
+    assert await listed(await person("auditor", ("viewer_auditor", None)), state="DISCARDED") == []
     # The number is free again.
     assert (await made(await write(writer, document["id"])))["open"]["number"] == 1
     assert [action for action, _ in await steps(admin_db, document["id"])] == [
@@ -267,6 +337,7 @@ async def test_a_draft_is_returned_with_a_reason_and_may_be_put_away(
         "knowledge.version.submitted",
         "knowledge.version.withdrawn",
         "knowledge.version.discarded",
+        "knowledge.version.saved",
     ]
 
 
@@ -298,8 +369,10 @@ async def test_two_people_decide_at_once_and_one_of_them_is_told(
 async def test_the_text_is_checked_field_by_field(harness: Harness, writer: Member) -> None:
     assert field_errors(await start(writer, title=" ")) == [("title", "too_short")]
     assert field_errors(await start(writer, body="# Hanya judul")) == [("body", "no_text")]
-    assert field_errors(await start(writer, body="Dua\u202etakar")) == [("body", "bidi_control_characters")]
-    assert field_errors(await start(writer, source="Rapat\u200b")) == [("source", "invisible_characters")]
+    assert field_errors(await start(writer, body=f"# {'j' * 121}\nIsi.")) == [("body", "heading_too_long")]
+    # What is pasted from Word is kept as a person sees it.
+    pasted = await made(await start(writer, body="1.\tCuci\u00ad tangan\u200b", source="Rapat\u200e"), 201)
+    assert (pasted["open"]["body"], pasted["open"]["source"]) == ("1. Cuci tangan", "Rapat")
     assert field_errors(await start(writer, effective_from="2019-12-31")) == [
         ("effective_from", "out_of_range")
     ]

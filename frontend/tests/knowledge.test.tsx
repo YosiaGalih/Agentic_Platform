@@ -13,7 +13,7 @@ import { SessionProvider } from '@/lib/session';
 import type { KnowledgeDocument, KnowledgeRow, Me } from '@/lib/types';
 
 import { BU, jsonResponse, NO_NOTIFICATIONS, stubApi, makeMe } from './fixtures';
-import { adminMe, BODY, DOCUMENT_ID, documentFixture, DRAFT_ID, draftFixture, OWNER, ownerMe, readerMe, rowFixture, textFixture, VERSION_ID, versionFixture, waitingFixture, WRITER, writerMe } from './knowledgeFixtures';
+import { ADMIN, adminMe, BODY, COMING_ID, comingFixture, DOCUMENT_ID, documentFixture, DRAFT_ID, draftFixture, OWNER, ownerMe, readerMe, rowFixture, textFixture, VERSION_ID, versionFixture, waitingFixture, withComing, WRITER, writerMe } from './knowledgeFixtures';
 import { schemaErrors } from './openapiSchema';
 
 const nav = vi.hoisted(() => ({ search: '', push: vi.fn() }));
@@ -56,6 +56,7 @@ const actions = () => within(screen.getByTestId('knowledge-actions')).queryAllBy
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
   setCsrfToken('csrf-test-token');
+  window.sessionStorage.clear();
   nav.push.mockReset();
 });
 afterEach(() => {
@@ -91,7 +92,7 @@ describe('the list', () => {
     const row = await screen.findByRole('link', { name: /Cara membuat espresso/ });
     expect(row).toHaveAttribute('href', `/knowledge/${DOCUMENT_ID}`);
     expect(row).toHaveTextContent('Cara kerja (SOP)');
-    expect(row).toHaveTextContent('berlaku sejak 1 Des 2026');
+    expect(row).toHaveTextContent('tanggal berlaku 1 Des 2026'); // it may have been approved later
     expect(screen.getByRole('link', { name: /Logo dan warna/ })).toHaveTextContent('Semua unit');
     expect(asked(api, ALL)).toEqual([{ state: 'IN_FORCE' }]);
   });
@@ -121,6 +122,41 @@ describe('the list', () => {
     expect(await screen.findByRole('link', { name: /Cara membuat espresso/ })).toHaveTextContent('versi baru menunggu persetujuan');
     expect(screen.getByRole('link', { name: 'Tulis dokumen' })).toHaveAttribute('href', '/knowledge/new');
     expect(screen.getByText(/Tidak semuanya tampil/)).toBeVisible();
+  });
+
+  it('tells who decides how many drafts wait, and shows them', async () => {
+    const user = userEvent.setup();
+    const waiting = [rowFixture({ standing: 'WAITING' }), rowFixture({ id: DRAFT_ID, business_unit_id: null, standing: 'WAITING' })];
+    const api = open(adminMe, <KnowledgeHome />, { [`GET ${ALL}`]: ({ url }) => list(url.searchParams.get('state') === 'WAITING' ? waiting : [rowFixture()]) }, `unit=${BU.kopi.id}`);
+    expect(await screen.findByText(/1 draf menunggu persetujuan/)).toBeVisible(); // the other one is for the Owner
+    await user.click(screen.getByRole('button', { name: 'Lihat drafnya' }));
+    expect(await screen.findByRole('region', { name: 'Menunggu persetujuan' })).toBeVisible();
+    await waitFor(() => expect(asked(api, ALL).at(-1)).toEqual({ state: 'WAITING' }));
+    expect(screen.queryByText(/draf menunggu persetujuan\./)).not.toBeInTheDocument();
+  });
+
+  it('does not count waiting drafts for who cannot approve', async () => {
+    const api = open(writerMe, <KnowledgeHome />);
+    await screen.findByRole('link', { name: /Cara membuat espresso/ });
+    expect(asked(api, ALL)).toEqual([{ state: 'IN_FORCE' }]);
+  });
+
+  it('keeps the unit for a new document, and says where the documents for every unit are', async () => {
+    const user = userEvent.setup();
+    open(adminMe, <KnowledgeHome />);
+    await screen.findByRole('link', { name: /Cara membuat espresso/ });
+    expect(screen.queryByText(/juga berlaku di unit ini/)).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Unit'), BU.kopi.name);
+    expect(screen.getByRole('link', { name: 'Tulis dokumen' })).toHaveAttribute('href', `/knowledge/new?unit=${BU.kopi.id}`);
+    expect(screen.getByText(/Dokumen “Semua unit” juga berlaku di unit ini/)).toBeVisible();
+  });
+
+  it('finds what was put away before it ever counted, for who writes', async () => {
+    const user = userEvent.setup();
+    const api = open(writerMe, <KnowledgeHome />);
+    await screen.findByRole('link', { name: /Cara membuat espresso/ });
+    await user.selectOptions(screen.getByLabelText('Tampilkan'), 'Dibuang sebelum berlaku');
+    await waitFor(() => expect(asked(api, ALL).at(-1)).toEqual({ state: 'DISCARDED' }));
   });
 
   it('is empty until somebody writes', async () => {
@@ -195,7 +231,7 @@ describe('a document', () => {
     await screen.findByRole('region', { name: 'Draf versi 2' });
     expect(actions()).toEqual(['Setujui…', 'Kembalikan…', 'Tarik kembali…']);
     await user.click(screen.getByRole('button', { name: 'Setujui…' }));
-    expect(window.location.search).toContain('do=approve');
+    expect(window.location.search).toContain('do=approve.2.2'); // the version and the revision that were read
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveTextContent('berlaku mulai 5 Jan 2027');
     expect(dialog).toHaveTextContent('menggantikan versi 1');
@@ -207,17 +243,18 @@ describe('a document', () => {
   });
 
   it('does not offer the approval to its own writer, except the Owner', async () => {
-    const own = waitingFixture({ written: { by: OWNER, at: '2026-12-30T03:00:00Z' }, submitted: { by: WRITER, at: '2026-12-30T04:00:00Z' } });
-    openOne(ownerMe, documentFixture({ open: own }), {}, 'do=approve');
+    const own = waitingFixture({ writers: [OWNER, WRITER] }); // the first writer, though not the last
+    openOne(ownerMe, documentFixture({ open: own }), {}, 'do=approve.2.2');
     expect(await screen.findByRole('dialog')).toHaveTextContent('Anda sendiri yang menulis atau mengirimnya, dan itu ikut tercatat.');
   });
 
   it('tells an administrator who wrote the draft that somebody else decides', async () => {
-    const own = waitingFixture({ submitted: { by: { id: adminMe.user.id, display_name: 'Admin Demo' }, at: '2026-12-30T04:00:00Z' } });
-    openOne(adminMe, documentFixture({ open: own }), {}, 'do=approve');
+    const own = waitingFixture({ writers: [ADMIN, WRITER] });
+    openOne(adminMe, documentFixture({ open: own }), {}, 'do=approve.2.2');
     await screen.findByRole('region', { name: 'Draf versi 2' });
     expect(actions()).toEqual(['Kembalikan…', 'Tarik kembali…']);
     expect(screen.getByText(/orang lain yang menyetujuinya/)).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Draf versi 2' })).toHaveTextContent('Yang menulis: Admin Demo, Kopi Marketing Demo');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
@@ -264,6 +301,59 @@ describe('a document', () => {
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Muat yang terbaru' }));
     expect(await screen.findByText('Lima takar kopi.')).toBeVisible();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('does not go on with an approval after the draft was changed during the new sign-in', async () => {
+    openOne(ownerMe, documentFixture({ open: waitingFixture({ revision: 5 }) }), {}, 'do=approve.2.2');
+    expect(await screen.findByText(/berubah sejak Anda membacanya/)).toBeVisible();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(actions()).toContain('Setujui…');
+  });
+
+  it.each(['do=approve', 'do=approve.2', 'do=bayar.2.2'])('opens no dialog for %s', async (address) => {
+    openOne(ownerMe, documentFixture({ open: waitingFixture() }), {}, address);
+    await screen.findByRole('region', { name: 'Draf versi 2' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByText(/berubah sejak Anda membacanya/)).not.toBeInTheDocument();
+  });
+
+  it('keeps a typed reason over the new sign-in, and forgets it with the dialog', async () => {
+    const user = userEvent.setup();
+    const document = documentFixture({ open: waitingFixture() });
+    window.sessionStorage.setItem(`kbt.knowledge.return.${DOCUMENT_ID}`, 'Takarannya belum pasti');
+    openOne(ownerMe, document, {}, 'do=return.2.2');
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText('Alasan')).toHaveValue('Takarannya belum pasti');
+    await user.type(within(dialog).getByLabelText('Alasan'), ' juga');
+    expect(window.sessionStorage.getItem(`kbt.knowledge.return.${DOCUMENT_ID}`)).toBe('Takarannya belum pasti juga');
+    await user.click(within(dialog).getByRole('button', { name: 'Batal' }));
+    expect(window.sessionStorage.getItem(`kbt.knowledge.return.${DOCUMENT_ID}`)).toBeNull();
+  });
+
+  it('says what comes after the version in force', async () => {
+    openOne(readerMe, withComing());
+    const now = await screen.findByRole('region', { name: 'Yang berlaku sekarang' });
+    expect(now).toHaveTextContent('Diganti versi 2 mulai 5 Jan 2027.');
+    expect(within(now).getByRole('link', { name: 'Baca versi 2' })).toHaveAttribute('href', `/knowledge/${DOCUMENT_ID}?version=${COMING_ID}`);
+  });
+
+  it('names the approved version an approval would cancel', async () => {
+    openOne(ownerMe, withComing(waitingFixture({ number: 3, effective_from: '2026-12-31' })), {}, 'do=approve.3.2');
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Versi 3 langsung berlaku dan menggantikan versi 1.');
+    expect(dialog).toHaveTextContent('Versi 2, yang sudah disetujui untuk 5 Jan 2027, tidak akan pernah berlaku.');
+  });
+
+  it('names the version that is really replaced when the draft counts later still', async () => {
+    openOne(ownerMe, withComing(waitingFixture({ number: 3, effective_from: '2027-01-06' })), {}, 'do=approve.3.2');
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Versi 3 berlaku mulai 6 Jan 2027 dan menggantikan versi 2.');
+    expect(dialog).not.toHaveTextContent('tidak akan pernah berlaku');
+  });
+
+  it('says why a document with a draft cannot be taken out of use yet', async () => {
+    openOne(ownerMe, documentFixture({ open: draftFixture() }));
+    expect(await screen.findByText(/Untuk berhenti memakai dokumen ini, buang dulu drafnya/)).toBeVisible();
   });
 
   it('keeps every version, and opens an earlier one from the address', async () => {
@@ -326,6 +416,19 @@ describe('writing', () => {
     expect(sent(api, ALL)[0]).toMatchObject({ business_unit_id: null });
   });
 
+  it('asks for the unit when there is more than one, and says that it stays', async () => {
+    const user = userEvent.setup();
+    open(adminMe, <NewDocument />);
+    const place = await screen.findByLabelText('Berlaku untuk');
+    expect(place).toHaveValue('');
+    await user.type(screen.getByLabelText('Judul'), 'Logo');
+    await user.type(screen.getByLabelText('Isi'), 'Logo di kiri.');
+    expect(screen.getByRole('button', { name: 'Simpan draf' })).toBeDisabled();
+    expect(screen.getByText(/tidak bisa diganti setelah disimpan/)).toBeVisible();
+    await user.selectOptions(place, BU.kopi.name);
+    expect(screen.getByRole('button', { name: 'Simpan draf' })).toBeEnabled();
+  });
+
   it('is closed to who only reads', async () => {
     open(readerMe, <NewDocument />);
     expect(await screen.findByText(/ditulis oleh/)).toBeVisible();
@@ -346,6 +449,58 @@ describe('writing', () => {
     const [body] = sent(api, `${ONE}/draft`, 'PUT');
     expect(body).toEqual({ revision: null, title: 'Cara membuat espresso', body: `${BODY} Selesai.`, source: null, effective_from: '2026-12-31' });
     expect(schemaErrors('KnowledgeSave', body)).toEqual([]);
+  });
+
+  const COMING = `GET ${ONE}/versions/${COMING_ID}`;
+  const dropped = /Versi 2 sudah disetujui untuk 5 Jan 2027/;
+
+  it('starts from the approved version that is still to come, and says what an earlier day does to it', async () => {
+    const user = userEvent.setup();
+    const api = editOne(writerMe, withComing(), { [COMING]: () => jsonResponse(comingFixture()), [`PUT ${ONE}/draft`]: () => jsonResponse(withComing(draftFixture({ number: 3 }))) });
+    const text = await screen.findByLabelText('Isi');
+    expect(text).toHaveValue('# Takaran\nLima takar kopi.');
+    expect(screen.getByLabelText('Berlaku mulai')).toHaveValue('2027-01-05');
+    expect(screen.getByText(dropped)).toHaveTextContent('tidak pernah berlaku');
+    await user.clear(screen.getByLabelText('Berlaku mulai'));
+    await user.type(screen.getByLabelText('Berlaku mulai'), '2027-01-06');
+    expect(screen.queryByText(dropped)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Simpan draf' }));
+    await waitFor(() => expect(sent(api, `${ONE}/draft`, 'PUT')).toHaveLength(1));
+    expect(sent(api, `${ONE}/draft`, 'PUT')[0]).toMatchObject({ revision: null, body: '# Takaran\nLima takar kopi.', effective_from: '2027-01-06' });
+  });
+
+  it('can start from the version in force instead, until something was typed', async () => {
+    const user = userEvent.setup();
+    editOne(writerMe, withComing(), { [COMING]: () => jsonResponse(comingFixture()) });
+    await user.selectOptions(await screen.findByLabelText('Mulai dari'), 'Versi 1, yang berlaku sekarang');
+    expect(await screen.findByLabelText('Isi')).toHaveValue(BODY);
+    expect(screen.getByLabelText('Berlaku mulai')).toHaveValue('2026-12-31');
+    expect(screen.getByText(dropped)).toBeVisible();
+    await user.type(screen.getByLabelText('Isi'), ' Lagi.');
+    expect(screen.getByLabelText('Mulai dari')).toBeDisabled();
+  });
+
+  it('keeps the day of a document that does not count yet', async () => {
+    const only = textFixture({ number: 1, standing: 'UPCOMING', effective_from: '2027-01-05' });
+    editOne(writerMe, documentFixture({ current: only }));
+    expect(await screen.findByLabelText('Berlaku mulai')).toHaveValue('2027-01-05');
+    expect(screen.queryByLabelText('Mulai dari')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['INVALID_KNOWLEDGE_TRANSITION', /baru saja dikirim untuk disetujui/, 1],
+    ['DOCUMENT_RETIRED', /baru saja berhenti dipakai/, 0],
+  ])('never tells who typed to load the page again after %s', async (code, said, buttons) => {
+    const user = userEvent.setup();
+    editOne(writerMe, documentFixture({ open: draftFixture() }), { [`PUT ${ONE}/draft`]: () => refusal(409, code) });
+    await user.type(await screen.findByLabelText('Isi'), ' Dari saya.');
+    await user.click(screen.getByRole('button', { name: 'Simpan draf' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(said);
+    expect(alert).toHaveTextContent('Tulisan Anda masih ada di atas');
+    expect(alert).not.toHaveTextContent('Muat ulang');
+    expect(screen.queryAllByRole('button', { name: 'Muat yang terbaru' })).toHaveLength(buttons);
+    expect(screen.getByLabelText('Isi')).toHaveValue('# Takaran\nEmpat takar kopi. Dari saya.');
   });
 
   it('keeps what was typed when somebody else saved first', async () => {

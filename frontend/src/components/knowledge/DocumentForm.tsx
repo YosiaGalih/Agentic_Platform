@@ -4,8 +4,9 @@ import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { ApiError } from '@/lib/api';
 import { useFocusFirstInvalid } from '@/lib/hooks';
-import { describeKnowledgeError, knowledgeFieldError, standingOf } from '@/lib/knowledgeFormat';
-import type { KnowledgeText } from '@/lib/types';
+import { formatDate } from '@/lib/clientFormat';
+import { describeKnowledgeError, droppedBy, knowledgeFieldError, standingOf } from '@/lib/knowledgeFormat';
+import type { KnowledgeText, KnowledgeVersion } from '@/lib/types';
 
 import { TextField } from '../kopi/fields';
 import { buttonClass, ErrorBanner, FieldHint, inputClass, labelClass } from '../ui';
@@ -17,6 +18,13 @@ const BODY_MAX = 20_000;
 const SOURCE_MAX = 200;
 const FIELDS = ['title', 'body', 'source', 'effective_from'] as const;
 
+/** The page is never loaded again here: that would lose what was typed. */
+const TOO_LATE: Record<string, string> = {
+  INVALID_KNOWLEDGE_TRANSITION: 'Draf ini baru saja dikirim untuk disetujui, jadi tulisan Anda belum tersimpan. Tulisan Anda masih ada di atas: salin dulu, lalu buka dokumennya dan tarik kembali drafnya.',
+  DOCUMENT_RETIRED: 'Dokumen ini baru saja berhenti dipakai, jadi tulisan Anda tidak bisa disimpan di sini. Tulisan Anda masih ada di atas: salin bila masih diperlukan.',
+};
+const RELOADS = ['VERSION_CONFLICT', 'INVALID_KNOWLEDGE_TRANSITION'];
+
 export interface DocumentWords {
   title: string;
   body: string;
@@ -24,11 +32,22 @@ export interface DocumentWords {
   effective_from: string;
 }
 
-/**
- * The words of one version. `onReload` reads the newest version after somebody else saved first; what was typed
- * stays, and the newest stands below it to compare.
- */
-export function DocumentForm({ start, changedOnly = false, onSave, onReload, children }: { start: DocumentWords; changedOnly?: boolean; onSave: (words: DocumentWords) => Promise<void>; onReload?: () => Promise<KnowledgeText | null>; children?: ReactNode }) {
+interface DocumentFormProps {
+  start: DocumentWords;
+  /** Nothing to save until something differs from `start`. */
+  changedOnly?: boolean;
+  /** What stands in `children` is complete. */
+  ready?: boolean;
+  /** The versions of the document: the ones that are approved and still to come may never count. */
+  versions?: readonly KnowledgeVersion[];
+  onSave: (words: DocumentWords) => Promise<void>;
+  /** Reads the newest version after somebody else was first; what was typed stays, and the newest stands below it. */
+  onReload?: () => Promise<KnowledgeText | null>;
+  children?: ReactNode | ((untouched: boolean) => ReactNode);
+}
+
+/** The words of one version. */
+export function DocumentForm({ start, changedOnly = false, ready = true, versions = [], onSave, onReload, children }: DocumentFormProps) {
   const [title, setTitle] = useState(start.title);
   const [body, setBody] = useState(start.body);
   const [source, setSource] = useState(start.source ?? '');
@@ -42,7 +61,10 @@ export function DocumentForm({ start, changedOnly = false, onSave, onReload, chi
   const beside = Object.values(wrong).some(Boolean);
   const length = [...body.trim()].length;
   const words: DocumentWords = { title: title.trim(), body: body.trim(), source: source.trim() || null, effective_from: from };
-  const same = changedOnly && FIELDS.every((field) => words[field] === start[field]);
+  const untouched = FIELDS.every((field) => words[field] === start[field]);
+  const same = changedOnly && untouched;
+  const dropped = from === '' ? [] : droppedBy(versions, from);
+  const code = error instanceof ApiError ? error.code : '';
 
   /** The form stays busy after a save: the page moves on to the document. */
   async function attempt(action: () => Promise<void>, stay: boolean) {
@@ -64,7 +86,7 @@ export function DocumentForm({ start, changedOnly = false, onSave, onReload, chi
 
   return (
     <form ref={form} className="space-y-4" onSubmit={save} noValidate>
-      {children}
+      {typeof children === 'function' ? children(untouched) : children}
       <TextField id="knowledge-title" label="Judul" value={title} onChange={setTitle} maxLength={TITLE_MAX} required error={wrong.title} />
       <div>
         <label htmlFor="knowledge-body" className={labelClass}>
@@ -99,8 +121,13 @@ export function DocumentForm({ start, changedOnly = false, onSave, onReload, chi
         <TextField id="knowledge-from" label="Berlaku mulai" type="date" value={from} onChange={setFrom} error={wrong.effective_from} hint="Baru berlaku setelah disetujui. Bila tanggalnya sudah lewat saat itu, langsung berlaku." />
         <TextField id="knowledge-source" label="Sumber (bila ada)" value={source} onChange={setSource} maxLength={SOURCE_MAX} error={wrong.source} hint="Misalnya “rapat 3 Desember” atau nama aturan aslinya." />
       </div>
-      {error && !beside ? <ErrorBanner message={describeKnowledgeError(error)} /> : null}
-      {onReload && error instanceof ApiError && error.code === 'VERSION_CONFLICT' ? (
+      {dropped.map((version) => (
+        <p key={version.id} className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-sm text-amber-100">
+          {`Versi ${version.number} sudah disetujui untuk ${formatDate(version.effective_from)}. Bila draf ini disetujui, versi ${version.number} tidak pernah berlaku, karena draf ini berlaku lebih dulu atau pada hari yang sama. Pastikan isinya yang masih diperlukan ada di sini.`}
+        </p>
+      ))}
+      {error && !beside ? <ErrorBanner message={TOO_LATE[code] ?? describeKnowledgeError(error)} /> : null}
+      {onReload && RELOADS.includes(code) ? (
         <button type="button" className={buttonClass.secondary} disabled={busy} onClick={() => void attempt(async () => setNewest(await onReload()), true)}>
           Muat yang terbaru
         </button>
@@ -111,7 +138,7 @@ export function DocumentForm({ start, changedOnly = false, onSave, onReload, chi
           <DocumentText body={newest.body} />
         </div>
       ) : null}
-      <button type="submit" className={buttonClass.primary} disabled={busy || words.title === '' || length === 0 || length > BODY_MAX || from === '' || same}>
+      <button type="submit" className={buttonClass.primary} disabled={busy || !ready || words.title === '' || length === 0 || length > BODY_MAX || from === '' || same}>
         {busy ? 'Menyimpan…' : 'Simpan draf'}
       </button>
     </form>

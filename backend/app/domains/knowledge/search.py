@@ -1,8 +1,10 @@
-"""Searching what is in force: PostgreSQL's full-text search with its Indonesian stemmer over the sections,
-the title before the heading before the text (docs/phase-9/DESIGN.md section 6).
+"""Searching what is in force: PostgreSQL's full-text search with its Indonesian stemmer over the sections
+(docs/phase-9/DESIGN.md section 6).
 
-What is asked is cut into words here, so nothing of it is read as search syntax. A part with more of the asked
-words comes first. The answer names one part of each document, as plain text."""
+What is asked is cut into words here, so nothing of it is read as search syntax. There are two questions. A
+person typed the words, so the part with the most of them comes first, and the answer names one part of each
+document (``best_parts``). A task says much besides its subject, so there a title counts before a heading and
+a heading before a text, and a word that few documents have counts more (``fitting_parts``)."""
 
 from __future__ import annotations
 
@@ -13,7 +15,19 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, Final
 
-from sqlalchemy import ColumnElement, Text, cast, column, func, literal_column, select
+from sqlalchemy import (
+    CTE,
+    Boolean,
+    ColumnElement,
+    Double,
+    Text,
+    cast,
+    column,
+    distinct,
+    func,
+    literal_column,
+    select,
+)
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,7 +49,10 @@ _BEFORE: Final = 60  # letters shown before the first asked word
 
 _WORD = re.compile(r"[^\W_]+")
 _LANGUAGE: Final[ColumnElement[Any]] = literal_column("'pg_catalog.indonesian'::regconfig")
+_TITLE: Final[ColumnElement[Any]] = literal_column("""'{a}'::"char"[]""")
+_HEADING: Final[ColumnElement[Any]] = literal_column("""'{b}'::"char"[]""")
 _TITLE_AND_HEADING: Final[ColumnElement[Any]] = literal_column("""'{a,b}'::"char"[]""")
+_OWN: Final[ColumnElement[Any]] = literal_column("""'{b,d}'::"char"[]""")  # the section without the title
 
 # PostgreSQL has a stemmer for Indonesian and no list of the small words.
 _SMALL: Final = (
@@ -66,6 +83,23 @@ class Found:
     in_title: int  # how many of them stand in its title or heading
 
 
+@dataclass(frozen=True)
+class Part:
+    """A section that has a word of a task. ``*_worth``: the words that stand there, each worth one divided by
+    the number of documents that have it."""
+
+    id: uuid.UUID
+    document_id: uuid.UUID
+    position: int
+    title: str
+    heading: str
+    length: int
+    title_worth: float
+    heading_worth: float
+    own_worth: float  # in its heading or its text
+    own_words: int
+
+
 def words_of(asked: str) -> list[str]:
     found = dict.fromkeys(word.casefold() for word in _WORD.findall(asked))
     asked_for = [word for word in found if word not in SMALL_WORDS and (len(word) > 1 or word.isdigit())]
@@ -87,6 +121,65 @@ def excerpt_of(text: str, words: Sequence[str]) -> str:
     return ("\u2026 " if start else "") + line[start:end] + (" \u2026" if end < len(line) else "")
 
 
+def _asked(terms: Sequence[str]) -> CTE:
+    """One search for each word; words with the same stem are one."""
+    given = func.unnest(cast(terms, ARRAY(Text))).table_valued("term").render_derived()
+    return select(func.to_tsquery(_LANGUAGE, given.c.term).label("query")).distinct().cte("asked")
+
+
+async def fitting_parts(
+    session: AsyncSession, words: Sequence[str], where: ColumnElement[bool], *, today: date
+) -> list[Part]:
+    """Every section in force that has one of ``words``, also only in the title of its document."""
+    if not words:
+        return []
+    asked, searched = _asked(words), KnowledgeSection.search
+
+    def stands_in(weights: ColumnElement[Any]) -> ColumnElement[bool]:
+        return func.ts_filter(searched, weights).op("@@", return_type=Boolean)(asked.c.query)
+
+    hit = (
+        select(
+            KnowledgeSection.id,
+            KnowledgeSection.document_id,
+            asked.c.query,
+            stands_in(_TITLE).label("in_title"),
+            stands_in(_HEADING).label("in_heading"),
+            stands_in(_OWN).label("in_own"),
+        )
+        .join(asked, searched.op("@@")(asked.c.query))
+        .where(where, KnowledgeSection.version_id.in_(in_force(today)))
+        .cte("hit")
+    )
+    rarity = (
+        select(hit.c.query, (1.0 / func.count(distinct(hit.c.document_id))).label("worth"))
+        .group_by(hit.c.query)
+        .cte("rarity")
+    )
+
+    def worth(place: ColumnElement[bool]) -> ColumnElement[float]:
+        return cast(func.coalesce(func.sum(rarity.c.worth).filter(place), 0), Double)
+
+    rows = await session.execute(
+        select(
+            KnowledgeSection.id,
+            KnowledgeSection.document_id,
+            KnowledgeSection.position,
+            KnowledgeSection.title,
+            KnowledgeSection.heading,
+            func.length(KnowledgeSection.text),
+            worth(hit.c.in_title),
+            worth(hit.c.in_heading),
+            worth(hit.c.in_own),
+            func.count().filter(hit.c.in_own),
+        )
+        .join(hit, hit.c.id == KnowledgeSection.id)
+        .join(rarity, rarity.c.query == hit.c.query)
+        .group_by(KnowledgeSection.id)
+    )
+    return [Part(*row) for row in rows.all()]
+
+
 async def best_parts(
     session: AsyncSession,
     words: Sequence[str],
@@ -101,8 +194,7 @@ async def best_parts(
     if not words:
         return []
     terms = [f"{word}:*" if beginnings and len(word) >= PREFIX_FROM else word for word in words]
-    given = func.unnest(cast(terms, ARRAY(Text))).table_valued("term").render_derived()
-    asked = select(func.to_tsquery(_LANGUAGE, given.c.term).label("query")).distinct().cte("asked")
+    asked = _asked(terms)
     query = func.to_tsquery(_LANGUAGE, " | ".join(terms))
     searched = KnowledgeSection.search
     has_word = searched.op("@@")(asked.c.query)

@@ -5,11 +5,13 @@
   what is approved for all; only a session that sees every active unit writes it and sees its drafts. A document is
   taken out of use once, and for good.
 * ``knowledge_versions``: draft → waiting → approved, or back to a draft with a reason, or put away. The text changes
-  only as a draft. Approving is for somebody else than who wrote it or sent it in; the Owner's own is said to be so.
+  only as a draft. ``writers`` is everybody who wrote in it, kept by the guard. Approving is for somebody else than
+  them and who sent it in; the Owner's own is said to be so.
   Which version is in force is not stored: the highest approved one whose day has come.
 * ``knowledge_sections``: what is searched and shown to the AI, cut from the text while it waits for the approval. The
   words come from the text itself, and none is added or changed afterwards.
 * Only the API reaches them. A run of the agent remembers the passages it was shown.
+* ``notifications`` learns ``KNOWLEDGE_UPDATE``.
 
 Revision ID: 0017_knowledge
 Revises: 0016_receipt_voids
@@ -60,6 +62,11 @@ VERSION_MOVES = (
     "revision",
 )
 DOCUMENT_MOVES = ("retired_by", "retired_at", "retired_reason")
+OLD_NOTIFICATION_KINDS = (
+    "'APPROVAL_REQUESTED','APPROVAL_DECIDED','RUN_COMPLETED','RUN_FAILED','ASSET_READY','ASSET_REJECTED',"
+    "'ASSET_QUARANTINED','RENDER_SUCCEEDED','RENDER_FAILED','AUTOMATION_RESULT','AUTOMATION_SUSPENDED',"
+    "'INSIGHTS_DAILY','BUDGET_WARNING','VIDEO_READY','VIDEO_FAILED','PUBLICATION_UPDATE'"
+)
 TABLES = ("knowledge_sections", "knowledge_versions", "knowledge_documents")
 
 
@@ -84,6 +91,13 @@ def _guard(name: str, table: str, body: str, *, declare: str = "") -> None:
 
 def _refuse(message: str, state: str = "insufficient_privilege") -> str:
     return f"RAISE EXCEPTION '{message}' USING ERRCODE = '{state}';"
+
+
+def _set_notification_kinds(kinds: str) -> None:
+    op.execute(
+        "ALTER TABLE app.notifications DROP CONSTRAINT notifications_kind_check, "
+        f"ADD CONSTRAINT notifications_kind_check CHECK (kind IN ({kinds}))"
+    )
 
 
 def _create_tables() -> None:
@@ -120,6 +134,7 @@ def _create_tables() -> None:
             effective_from date NOT NULL,
             written_by {PERSON} NOT NULL,
             written_at timestamptz NOT NULL,
+            writers uuid[] NOT NULL,
             submitted_by {PERSON},
             submitted_at timestamptz,
             returned_by {PERSON},
@@ -167,15 +182,21 @@ def _create_tables() -> None:
             heading varchar({TITLE_MAX}) NOT NULL,
             text varchar({SECTION_MAX}) NOT NULL CHECK (length(btrim(text)) > 0),
             search tsvector NOT NULL GENERATED ALWAYS AS (
-                setweight(to_tsvector('pg_catalog.indonesian'::regconfig, title), 'A')
-                || setweight(to_tsvector('pg_catalog.indonesian'::regconfig, heading), 'B')
-                || setweight(to_tsvector('pg_catalog.indonesian'::regconfig, text), 'D')
+                setweight(to_tsvector('pg_catalog.indonesian'::regconfig, {_words("title")}), 'A')
+                || setweight(to_tsvector('pg_catalog.indonesian'::regconfig, {_words("heading")}), 'B')
+                || setweight(to_tsvector('pg_catalog.indonesian'::regconfig, {_words("text")}), 'D')
             ) STORED,
             CONSTRAINT uq_knowledge_sections_position UNIQUE (version_id, position)
         )
         """
     )
     op.execute("CREATE INDEX ix_knowledge_sections_search ON app.knowledge_sections USING gin (search)")
+
+
+def _words(name: str) -> str:
+    """The text as the words a person sees in it, cut as ``knowledge/search.py`` cuts what is asked. PostgreSQL
+    alone reads "WhatsApp/Instagram" as one path and "25.000" as one number, so neither word would be found."""
+    return f"regexp_replace({name}, '[^[:alnum:]]+', ' ', 'g')"
 
 
 def _create_guards() -> None:
@@ -215,7 +236,12 @@ def _create_guards() -> None:
                 IF document.id IS NULL OR document.business_unit_id IS DISTINCT FROM NEW.business_unit_id THEN
                     {_refuse("a version belongs to the unit of its document", "check_violation")}
                 END IF;
+                NEW.writers := ARRAY[NEW.written_by];
             ELSE
+                NEW.writers := OLD.writers;
+                IF NOT NEW.written_by = ANY (OLD.writers) THEN
+                    NEW.writers := OLD.writers || NEW.written_by;
+                END IF;
                 IF OLD.status IN ('APPROVED', 'DISCARDED') OR NEW.revision <> OLD.revision + 1
                     OR (NEW.id, NEW.document_id, NEW.business_unit_id, NEW.version_number, NEW.created_at)
                         IS DISTINCT FROM
@@ -239,7 +265,7 @@ def _create_guards() -> None:
                     {_refuse("who sent a version in does not change")}
                 END IF;
                 IF NEW.status = 'APPROVED'
-                    AND NEW.own_request <> (NEW.decided_by IN (NEW.written_by, NEW.submitted_by)) THEN
+                    AND NEW.own_request <> (NEW.decided_by = ANY (NEW.writers || NEW.submitted_by)) THEN
                     {_refuse("somebody else approves a version, or it is said to be their own", "check_violation")}
                 END IF;
                 IF OLD.status = 'WAITING' THEN
@@ -302,6 +328,7 @@ def upgrade() -> None:
             f"CREATE POLICY {table}_moved ON app.{table} FOR UPDATE USING ({READ}) WITH CHECK ({WRITTEN})"
         )
         op.execute(f"GRANT UPDATE ({', '.join(columns)}) ON app.{table} TO {runtime}")
+    _set_notification_kinds(f"{OLD_NOTIFICATION_KINDS},'KNOWLEDGE_UPDATE'")
 
 
 def downgrade() -> None:
@@ -316,6 +343,7 @@ def downgrade() -> None:
         $$
         """
     )
+    _set_notification_kinds(OLD_NOTIFICATION_KINDS)  # no document, so no notice of one either
     op.execute(f"DROP TABLE {', '.join(f'app.{table}' for table in TABLES)}")
     for name in ("document", "version", "section"):
         op.execute(f"DROP FUNCTION app.guard_knowledge_{name}()")

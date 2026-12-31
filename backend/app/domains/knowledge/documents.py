@@ -1,11 +1,12 @@
 """Documents of the Knowledge Base (docs/phase-9/DESIGN.md section 6): written, sent in, approved by somebody
 else, replaced, taken out of use.
 
-* One draft at a time. Any editor of the unit may carry on with it, and the last who wrote it is its author.
-  Every step names the ``revision`` that was read (409 ``VERSION_CONFLICT``), so what is approved is what was
+* One draft at a time. Any editor of the unit may carry on with it, and everybody who did is its author. Every
+  step names the ``revision`` that was read (409 ``VERSION_CONFLICT``), so what is approved is what was
   read.
-* Neither the author nor who sent it in approves it (409 ``SELF_APPROVAL``); the global Owner may, recorded as
-  ``own_request``. Approving takes a fresh MFA. The text is cut into its sections in the same transaction.
+* Neither an author nor who sent it in approves it (409 ``SELF_APPROVAL``); the global Owner may, recorded as
+  ``own_request``. Who may approve is told that it waits, and its authors what was decided (``notices.py``).
+  Approving takes a fresh MFA. The text is cut into its sections in the same transaction.
 * An approved version never changes: a correction is the next version. A document is taken out of use once.
 * A document nobody approved anything of is a 404 for who only reads, as if it were not there.
 * The audit says who did what with which version, never what it says."""
@@ -41,6 +42,7 @@ from app.domains.knowledge.access import (
     sees_drafts,
     visible_document,
 )
+from app.domains.knowledge.notices import tell_decided, tell_waiting
 from app.domains.knowledge.text import clean_body, clean_source, clean_title, cut
 from app.domains.knowledge.versions import (
     OPEN,
@@ -49,6 +51,7 @@ from app.domains.knowledge.versions import (
     Standing,
     VersionStatus,
     VersionView,
+    hands_in,
     people_in,
     shown_of,
     standings,
@@ -63,7 +66,6 @@ log = get_logger("kbt.knowledge")
 
 AHEAD: Final = timedelta(days=366)
 LIST_LIMIT: Final = 1_000
-LISTED: Final = (Standing.IN_FORCE, Standing.UPCOMING, Standing.WAITING, Standing.DRAFT, Standing.RETIRED)
 
 
 @dataclass(frozen=True)
@@ -141,7 +143,8 @@ class KnowledgeService:
         state: Standing = Standing.IN_FORCE,
     ) -> DocumentList:
         """What the person may read, by title. ``state``: a document counts as WAITING or DRAFT for its draft,
-        whatever is in force meanwhile."""
+        whatever is in force meanwhile, and as DISCARDED when nothing is left but drafts that were put
+        away."""
         session = uow.session
         units = await self._authorizer.units_for(
             principal, Permission.KNOWLEDGE_READ, business_unit_id, action="knowledge.documents.list"
@@ -248,7 +251,8 @@ class KnowledgeService:
                     KnowledgeVersion.status != VersionStatus.DISCARDED.value,
                 )
             )
-            session.add(self._draft(document, max(numbers, default=0) + 1, written, principal, now))
+            version = self._draft(document, max(numbers, default=0) + 1, written, principal, now)
+            session.add(version)
         else:
             if version.status != VersionStatus.DRAFT:
                 raise _moved()
@@ -259,6 +263,14 @@ class KnowledgeService:
             version.written_by, version.written_at = principal.user_id, now
             version.revision += 1
         await session.flush()
+        self._record(
+            uow,
+            principal,
+            document,
+            "knowledge.version.saved",
+            version=version.version_number,
+            revision=version.revision,
+        )
         return await self._view(session, principal, document)
 
     async def submit(
@@ -266,9 +278,11 @@ class KnowledgeService:
     ) -> DocumentView:
         document = await self._writable(uow.session, principal, document_id, "knowledge.version.submit")
         version = await self._step(uow.session, document, VersionStatus.DRAFT, revision)
+        now = self._clock.now()
         version.status = VersionStatus.WAITING.value
-        version.submitted_by, version.submitted_at = principal.user_id, self._clock.now()
+        version.submitted_by, version.submitted_at = principal.user_id, now
         version.returned_by = version.returned_at = version.returned_reason = None
+        await tell_waiting(uow.session, principal, version, now)
         return await self._done(uow, principal, document, version, "submitted")
 
     async def withdraw(
@@ -294,18 +308,20 @@ class KnowledgeService:
         session, action = uow.session, "knowledge.version.approve"
         document = await self._decidable(session, principal, document_id, action)
         version = await self._step(session, document, VersionStatus.WAITING, revision)
-        own = principal.user_id in (version.written_by, version.submitted_by)
+        authors = hands_in(version)
+        own = principal.user_id in authors
         if own and not principal.holds_global_role(RoleCode.OWNER):
             raise await self._authorizer.deny(
                 principal,
                 action=action,
                 reason="self_approval_forbidden",
-                error=Conflict("Somebody else than its author approves a document.", code="SELF_APPROVAL"),
+                error=Conflict("Somebody else than its authors approves a document.", code="SELF_APPROVAL"),
                 business_unit_id=document.business_unit_id,
                 resource_type=RESOURCE_TYPE,
                 resource_id=str(document.id),
             )
         self._fresh(principal, action)
+        now = self._clock.now()
         session.add_all(
             KnowledgeSection(
                 id=uuid.uuid4(),
@@ -321,8 +337,9 @@ class KnowledgeService:
         )
         await session.flush()
         version.status = VersionStatus.APPROVED.value
-        version.decided_by, version.decided_at = principal.user_id, self._clock.now()
+        version.decided_by, version.decided_at = principal.user_id, now
         version.step_up_at, version.own_request = principal.session.auth_time, own
+        await tell_decided(session, principal, version, authors, now)
         return await self._done(
             uow,
             principal,
@@ -342,9 +359,11 @@ class KnowledgeService:
         cleaned = clean_reason(reason)
         version = await self._step(uow.session, document, VersionStatus.WAITING, revision)
         self._fresh(principal, action)
+        authors, now = hands_in(version), self._clock.now()
         self._back_to_draft(version)
-        version.returned_by, version.returned_at = principal.user_id, self._clock.now()
+        version.returned_by, version.returned_at = principal.user_id, now
         version.returned_reason = cleaned
+        await tell_decided(uow.session, principal, version, authors, now)
         return await self._done(uow, principal, document, version, "returned")
 
     async def retire(
@@ -529,15 +548,15 @@ class KnowledgeService:
             versions, today=jakarta_today(self._clock), retired=document.retired_at is not None
         )
         current = shown_of(versions, standing)
-        draft = None
+        draft = put_away = None
         if sees_drafts(principal, document.business_unit_id):
             draft = next((version for version in versions if version.status in OPEN), None)
-        shown = current or draft
+            put_away = next(iter(versions), None)
+        shown = current or draft or put_away
         if shown is None:
             return None
         states = {standing[version.id] for version in versions if version.status == VersionStatus.APPROVED}
-        if draft is not None:
-            states.add(standing[draft.id])
+        states.add(standing[(draft or shown).id])
         if state not in states:
             return None
         return DocumentRow(
