@@ -11,15 +11,17 @@ from typing import Any
 
 import asyncpg
 import httpx
+import pytest
 
 from tests.conftest import Harness, SeedUser, login
 from tests.support.agents import (
     MESSAGE,
-    POST,
+    RISKY,
     SUBTASK,
     FakeProvider,
     create_task,
     drain,
+    high_risk_tool,
     make_worker,
     plan,
     run_detail,
@@ -189,13 +191,17 @@ async def test_rejecting_one_approval_cancels_the_others(
 
 
 async def test_rejecting_a_high_risk_action_needs_a_fresh_step_up(
-    harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]
+    harness: Harness,
+    seed_user: SeedUser,
+    business_units: dict[str, uuid.UUID],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    high_risk_tool(monkeypatch)
     client, run_id, [approval] = await _waiting_run(
         harness,
         seed_user,
         business_units,
-        POST,
+        RISKY,
         requester=("marketing_operator", "KOPI_RETAIL"),
         unit="KOPI_RETAIL",
     )
