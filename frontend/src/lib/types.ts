@@ -902,6 +902,12 @@ export interface StockVideoVersion {
   can_cancel: boolean;
   can_retry: boolean;
   can_revise: boolean;
+  can_finalize: boolean;
+  /** Its file was removed to save room; drawing it again costs no AI. */
+  can_redraw: boolean;
+  file_removed: boolean;
+  /** The drawing program that made it; another one may draw a little differently. */
+  renderer: string | null;
   /** Made by the simulator: free, and not from the script. */
   simulated: boolean;
   scenes: StockVideoScene[];
@@ -917,6 +923,29 @@ export interface StockVideoVersion {
   finished_at: string | null;
 }
 
+/** A version that became final: its file is an asset of the library (watch, download, rights). */
+export interface StockVideoFinal {
+  id: string;
+  version_id: string;
+  version_number: number;
+  /** Never a stock item and never published. */
+  simulated: boolean;
+  status: 'WORKING' | 'DONE' | 'FAILED' | string;
+  failure_code: string | null;
+  failure_message: string | null;
+  asset_id: string | null;
+  asset_version_id: string | null;
+  asset_row_version: number | null;
+  rights_status: RightsStatus | null;
+  archived: boolean;
+  stock_item_id: string | null;
+  music_asset_id: string | null;
+  music_title: string | null;
+  requested_by: UserRef;
+  created_at: string;
+  finished_at: string | null;
+}
+
 export interface StockVideo {
   id: string;
   business_unit_id: string;
@@ -926,11 +955,14 @@ export interface StockVideo {
   purpose: VideoPurpose | string;
   format: VideoFormat | string;
   seconds: number | null;
-  status: 'WORKING' | 'REVIEW' | string;
+  status: 'WORKING' | 'REVIEW' | 'FINALIZING' | 'FINAL' | string;
   ai_paused: boolean;
+  can_reopen: boolean;
   created_by: UserRef;
   created_at: string;
   updated_at: string;
+  /** Newest first. */
+  finals: StockVideoFinal[];
   /** Newest first. */
   versions: StockVideoVersion[];
 }

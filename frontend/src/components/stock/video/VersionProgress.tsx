@@ -36,6 +36,8 @@ export function VersionProgress({
   const stop = useRef<HTMLButtonElement>(null);
   const asked = useRef(false);
   const failed = version.status === 'FAILED';
+  // Only a finished version is drawn again: stopping that leaves it as it was, and nothing was paid.
+  const redrawing = version.file_removed;
   const written = version.scenes.filter((scene) => scene.state === 'WRITTEN').length;
 
   // The question replaces its button, so focus goes with it: to the safe answer, and back.
@@ -100,7 +102,9 @@ export function VersionProgress({
       {asking ? (
         <div role="group" aria-labelledby="cancel-question" className="space-y-2 rounded-lg border border-rose-400/30 bg-rose-500/10 p-3">
           <p id="cancel-question" className="text-sm text-rose-100">
-            Batalkan versi ini? Biaya yang sudah terpakai tidak kembali, dan versi yang dibatalkan tidak bisa dilanjutkan.
+            {redrawing
+              ? 'Berhenti menggambar ulang? Versinya tetap ada dan bisa digambar ulang kapan saja.'
+              : 'Batalkan versi ini? Biaya yang sudah terpakai tidak kembali, dan versi yang dibatalkan tidak bisa dilanjutkan.'}
           </p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className={buttonClass.danger} onClick={() => void act('cancel')} disabled={busy}>

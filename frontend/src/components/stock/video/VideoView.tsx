@@ -25,7 +25,10 @@ import {
 } from '@/lib/videoFormat';
 
 import { VideoPlayer } from '../../studio/VideoPlayer';
-import { Chip, ErrorBanner, inputClass, LoadingState, PageHeader, Panel, UntrustedText, UpdatedStamp } from '../../ui';
+import { buttonClass, Chip, ErrorBanner, inputClass, LoadingState, PageHeader, Panel, UntrustedText, UpdatedStamp } from '../../ui';
+import { FinalDialog } from './FinalDialog';
+import { FinalPanel } from './FinalPanel';
+import { RemovedFile } from './RemovedFile';
 import { RevisionForm, type RevisionDraft } from './RevisionForm';
 import { VersionProgress } from './VersionProgress';
 
@@ -72,14 +75,21 @@ function VersionFacts({ version }: { version: StockVideoVersion }) {
   );
 }
 
+/** Drawn by another program than the newest version that was drawn. */
+function drawnDifferently(versions: StockVideoVersion[], version: StockVideoVersion): boolean {
+  const newest = versions.find((one) => one.renderer !== null)?.renderer;
+  return version.renderer !== null && version.renderer !== newest;
+}
+
 /** One automatic video: the version on screen, its scenes, what is still wrong with it, and what to change. */
 export function VideoView({ videoId }: { videoId: string }) {
   const me = useMe();
   const valid = isUuid(videoId);
   const video = usePolledResource<StockVideo>(valid ? `/api/v1/stock/videos/${videoId}` : null, undefined, POLL_MS, {
-    keepPollingWhile: (data) => data.status === 'WORKING',
+    keepPollingWhile: (data) => data.status === 'WORKING' || data.status === 'FINALIZING',
   });
   const [chosen, setChosen] = useState<string | null>(null); // null: the newest
+  const [finalizing, setFinalizing] = useState<StockVideoVersion | null>(null);
   const [draft, setDraft] = useState<RevisionDraft & { serial: number }>({ text: '', scene: null, serial: 0 });
   const revision = useRef<HTMLDivElement>(null);
   const detail = video.data;
@@ -102,7 +112,7 @@ export function VideoView({ videoId }: { videoId: string }) {
   const version = detail.versions.find((one) => one.id === chosen) ?? (detail.versions[0] as StockVideoVersion);
   const making = version.can_cancel;
   const mayAct = canGenerateVideos(me, detail.business_unit_id);
-  const mayRevise = mayAct && version.can_revise && detail.status !== 'WORKING';
+  const mayRevise = mayAct && version.can_revise && detail.status === 'REVIEW';
 
   function fix(scene: number, text: string) {
     setDraft((current) => ({ text, scene, serial: current.serial + 1 }));
@@ -123,6 +133,18 @@ export function VideoView({ videoId }: { videoId: string }) {
         description={`${label(PURPOSE_LABELS, detail.purpose)} · ${label(FORMAT_LABELS, detail.format)}`}
         actions={<BackLink />}
       />
+      <FinalPanel video={detail} mayAct={mayAct} onChanged={video.reload} />
+      {finalizing ? (
+        <FinalDialog
+          video={detail}
+          version={finalizing}
+          onCancel={() => setFinalizing(null)}
+          onStarted={() => {
+            setFinalizing(null);
+            video.reload();
+          }}
+        />
+      ) : null}
       <Panel
         title={`Versi ${version.number}`}
         titleId="video-version-heading"
@@ -156,9 +178,11 @@ export function VideoView({ videoId }: { videoId: string }) {
       >
         <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
           <div className="space-y-3">
-            {version.status === 'READY' ? (
+            {version.status === 'READY' && version.file_removed ? (
+              <RemovedFile version={version} mayAct={mayAct} onChanged={video.reload} />
+            ) : version.status === 'READY' ? (
               <VideoPlayer
-                key={version.id}
+                key={`${version.id}-${version.finished_at}`}
                 playLabel={`Putar versi ${version.number}`}
                 frameClass={FRAMES[detail.format]}
                 fetchUrl={() => apiFetch<SignedUrl>(`/api/v1/stock/video-versions/${version.id}/media-url`)}
@@ -182,6 +206,16 @@ export function VideoView({ videoId }: { videoId: string }) {
               </p>
             ) : null}
             <VersionFacts version={version} />
+            {drawnDifferently(detail.versions, version) ? (
+              <p className="text-xs text-slate-400">
+                Versi ini digambar dengan program gambar yang berbeda dari versi terbaru, jadi hasilnya bisa sedikit berbeda.
+              </p>
+            ) : null}
+            {mayAct && version.can_finalize ? (
+              <button type="button" className={buttonClass.primary} onClick={() => setFinalizing(version)}>
+                Jadikan final
+              </button>
+            ) : null}
             {making ? <UpdatedStamp updatedAt={video.updatedAt} error={video.error} /> : null}
           </div>
           <div className="space-y-3">

@@ -1,10 +1,11 @@
-import type { StockVideo, StockVideoEstimate, StockVideoItem, StockVideoScene, StockVideoVersion } from '@/lib/types';
+import type { StockVideo, StockVideoEstimate, StockVideoFinal, StockVideoItem, StockVideoScene, StockVideoVersion } from '@/lib/types';
 
-import { BU } from './fixtures';
+import { ASSET_ID, ASSET_VERSION_ID, BU } from './fixtures';
 import { OPERATOR, STOCK_OPERATOR_PERMISSIONS } from './stockFixtures';
 
 export const VIDEO_ID = '88888888-8888-4888-8888-888888888881';
 export const VIDEO_VERSION_ID = '88888888-8888-4888-8888-888888888882';
+export const FINAL_ID = '88888888-8888-4888-8888-888888888884';
 export const NEXT_VERSION_ID = '88888888-8888-4888-8888-888888888883';
 
 export const VIDEO_OPERATOR_PERMISSIONS = [...STOCK_OPERATOR_PERMISSIONS, 'stock.videos.generate'];
@@ -32,6 +33,10 @@ export function videoVersionFixture(overrides: Partial<StockVideoVersion> = {}):
     can_cancel: false,
     can_retry: false,
     can_revise: true,
+    can_finalize: true,
+    can_redraw: false,
+    file_removed: false,
+    renderer: 'skia-1',
     simulated: false,
     scenes: [sceneFixture(1), sceneFixture(2), sceneFixture(3)],
     notes: [],
@@ -52,6 +57,8 @@ export const runningVersion = (overrides: Partial<StockVideoVersion> = {}) =>
     status: 'WRITING',
     can_cancel: true,
     can_revise: false,
+    can_finalize: false,
+    renderer: null,
     scenes: [sceneFixture(1), sceneFixture(2, { state: 'WRITING' }), sceneFixture(3, { state: 'WAITING' })],
     review: 'PENDING',
     duration_seconds: null,
@@ -71,13 +78,47 @@ export function videoFixture(overrides: Partial<StockVideo> = {}): StockVideo {
     seconds: null,
     status: 'REVIEW',
     ai_paused: false,
+    can_reopen: false,
     created_by: OPERATOR,
     created_at: '2026-12-31T05:00:00Z',
     updated_at: '2026-12-31T05:12:00Z',
+    finals: [],
     versions: [videoVersionFixture()],
     ...overrides,
   };
 }
+
+export const finalFixture = (overrides: Partial<StockVideoFinal> = {}): StockVideoFinal => ({
+  id: FINAL_ID,
+  version_id: VIDEO_VERSION_ID,
+  version_number: 1,
+  simulated: false,
+  status: 'DONE',
+  failure_code: null,
+  failure_message: null,
+  asset_id: ASSET_ID,
+  asset_version_id: ASSET_VERSION_ID,
+  asset_row_version: 1,
+  rights_status: 'UNCONFIRMED',
+  archived: false,
+  stock_item_id: null,
+  music_asset_id: null,
+  music_title: null,
+  requested_by: OPERATOR,
+  created_at: '2026-12-31T05:20:00Z',
+  finished_at: '2026-12-31T05:21:00Z',
+  ...overrides,
+});
+
+/** A video that is final: nothing is started from its versions until it is opened again. */
+export const finalVideo = (overrides: Partial<StockVideo> = {}): StockVideo =>
+  videoFixture({
+    status: 'FINAL',
+    can_reopen: true,
+    finals: [finalFixture()],
+    versions: [videoVersionFixture({ can_revise: false, can_finalize: false })],
+    ...overrides,
+  });
 
 export const videoItemFixture = (overrides: Partial<StockVideoItem> = {}): StockVideoItem => ({
   id: VIDEO_ID,

@@ -1,4 +1,5 @@
 import { ApiError } from './api';
+import { label, tone } from './assetFormat';
 import { fieldErrorText } from './fieldErrors';
 import type { Tone } from './format';
 import { visibleText } from './safeText';
@@ -42,6 +43,18 @@ export const VERSION_STATUS_LABELS: Record<string, string> = {
   FAILED: 'Berhenti',
   CANCELLED: 'Dibatalkan',
 };
+
+/** What a list says of a video: of a final one that it is final, else where its newest version is. */
+export function videoState(video: { status: string; latest: { status: string } }): { text: string; tone: Tone } {
+  if (video.status === 'FINAL') {
+    return { text: 'Final', tone: 'success' };
+  }
+  if (video.status === 'FINALIZING') {
+    return { text: 'Menyiapkan file final', tone: 'info' };
+  }
+  const { status } = video.latest;
+  return { text: label(VERSION_STATUS_LABELS, status), tone: tone(VERSION_STATUS_TONES, status) };
+}
 
 export const VERSION_STATUS_TONES: Record<string, Tone> = {
   QUEUED: 'info',
@@ -126,6 +139,13 @@ const VIDEO_ERRORS: Record<string, string> = {
   VERSION_FINISHED: 'Versi ini sudah tidak dibuat lagi; muat ulang untuk melihat keadaannya.',
   ENGINE_CHANGED: 'Mesin AI sudah diganti sejak video ini dibuat. Buat video baru dengan naskah yang sama.',
   IDEMPOTENCY_KEY_REUSED: 'Permintaan ini sudah pernah dikirim dengan isi lain. Muat ulang halaman lalu coba lagi.',
+  FINAL_IN_PROGRESS: 'File finalnya sedang disiapkan. Tunggu selesai dulu.',
+  VIDEO_IS_FINAL: 'Video ini sudah final. Buka lagi dulu kalau masih mau diubah.',
+  VIDEO_NOT_FINAL: 'Video ini tidak sedang final; muat ulang untuk melihat keadaannya.',
+  VERSION_FILE_REMOVED: 'File versi ini sudah dihapus untuk menghemat tempat. Gambar ulang dulu; gratis.',
+  VERSION_HAS_FILE: 'Versi ini masih punya videonya, jadi tidak perlu digambar ulang.',
+  MUSIC_UNAVAILABLE: 'Musik itu tidak bisa dipakai lagi. Pilih yang lain.',
+  MUSIC_RIGHTS_MISSING: 'Hak pakai musik itu belum dikonfirmasi. Konfirmasi dulu di Aset, atau pilih yang lain.',
   RATE_LIMITED: 'Terlalu banyak video dimulai dalam satu jam. Coba lagi nanti.',
   NOT_FOUND: 'Video ini tidak ditemukan, atau bukan milik unit Anda.',
 };
@@ -143,6 +163,10 @@ const VIDEO_FIELD_ERRORS: Record<string, string> = {
   OUT_OF_RANGE: 'Pilih antara 5 dan 60 detik.',
   FORMAT_NOT_FOR_PURPOSE: 'Bentuk ini tidak dipakai marketplace.',
   NOT_A_SCENE: 'Versi ini tidak punya adegan itu.',
+  MUST_BE_CONFIRMED: 'Centang dulu pernyataan ini.',
+  NOT_AUDIO: 'Itu bukan musik.',
+  BOUND_TO_PROJECT: 'Musik itu milik proyek seorang klien, jadi tidak bisa dipakai di sini.',
+  MUSIC_TOO_SHORT: 'Musik itu terlalu pendek.',
 };
 
 export function videoFieldErrorText(code: string | undefined): string | undefined {

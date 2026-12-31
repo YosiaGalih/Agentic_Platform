@@ -19,11 +19,10 @@ import {
 import { fieldErrorText } from '@/lib/fieldErrors';
 import { formatDateTime } from '@/lib/format';
 import { useFocusFirstInvalid, usePolledResource } from '@/lib/hooks';
-import { openSignedUrl } from '@/lib/media';
 import { businessUnitName, isStockUnit, PERMISSIONS } from '@/lib/permissions';
 import { isUuid, visibleText } from '@/lib/safeText';
 import { useMe, useSession } from '@/lib/session';
-import type { Asset, SignedUrl } from '@/lib/types';
+import type { Asset } from '@/lib/types';
 
 import {
   buttonClass,
@@ -40,6 +39,7 @@ import {
 } from '../ui';
 import { describeAssetError } from './assetErrors';
 import { MakeStockItem } from '../stock/MakeStockItem';
+import { DownloadOriginal } from './DownloadOriginal';
 import { MediaPreview } from './MediaPreview';
 import { RightsPanel } from './RightsPanel';
 import { useAssetForm } from './useAssetForm';
@@ -136,38 +136,6 @@ function FileFacts({ asset }: { asset: Asset }) {
         <dd className="mt-1">{asset.description ? <UntrustedText text={asset.description} /> : '—'}</dd>
       </div>
     </dl>
-  );
-}
-
-/** Asks for a signed original (audited, limited per hour) and lets the browser save it. */
-function DownloadOriginal({ asset }: { asset: Asset }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(undefined);
-  const [refused, setRefused] = useState(false);
-
-  async function download() {
-    setBusy(true);
-    setError(undefined);
-    setRefused(false);
-    try {
-      const signed = await api.post<SignedUrl>(`/api/v1/assets/${asset.id}/original-url`, { purpose: 'DOWNLOAD' });
-      setRefused(!openSignedUrl(signed.url));
-    } catch (caught) {
-      setError(caught);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="mt-4 space-y-2 border-t border-white/10 pt-4">
-      <button type="button" className={buttonClass.secondary} onClick={() => void download()} disabled={busy}>
-        {busy ? 'Menyiapkan unduhan…' : 'Unduh file asli'}
-      </button>
-      <p className="text-xs text-slate-500">Setiap unduhan file asli tercatat di audit log dan dibatasi per jam.</p>
-      {refused ? <ErrorBanner message="Tautan unduhan tidak valid. Muat ulang halaman lalu coba lagi." /> : null}
-      {error ? <ErrorBanner message={describeAssetError(error)} /> : null}
-    </div>
   );
 }
 
@@ -507,7 +475,11 @@ export function AssetDetailView({ assetId }: { assetId: string }) {
             asset={asset}
             canPlayOriginal={upload && hasInBu(PERMISSIONS.assetsDownloadOriginal, unit)}
           />
-          {canDownload ? <DownloadOriginal asset={asset} /> : null}
+          {canDownload ? (
+            <div className="mt-4 border-t border-white/10 pt-4">
+              <DownloadOriginal assetId={asset.id} />
+            </div>
+          ) : null}
           {asset.kind === 'VIDEO' &&
           asset.status === 'READY' &&
           !asset.archived_at &&

@@ -4,14 +4,14 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo } from 'react';
 
-import { label, tone } from '@/lib/assetFormat';
+import { label } from '@/lib/assetFormat';
 import { formatDateTime } from '@/lib/format';
 import { usePaginatedList } from '@/lib/hooks';
 import { canGenerateVideos, PERMISSIONS } from '@/lib/permissions';
 import { visibleText } from '@/lib/safeText';
 import { useMe } from '@/lib/session';
 import type { StockVideoItem } from '@/lib/types';
-import { describeVideoError, FORMAT_LABELS, PURPOSE_LABELS, titleText, VERSION_STATUS_LABELS, VERSION_STATUS_TONES } from '@/lib/videoFormat';
+import { describeVideoError, FORMAT_LABELS, PURPOSE_LABELS, titleText, videoState } from '@/lib/videoFormat';
 
 import { buttonClass, Chip, EmptyState, ErrorBanner, Forbidden, LoadingState, PageHeader, Panel } from '../../ui';
 import { StockUnitSelect, useStockUnit } from '../StockUnit';
@@ -21,6 +21,7 @@ const DESCRIPTION =
   'Tulis naskah, AI menggambarnya menjadi video animasi. Kalau ada yang kurang, tulis perbaikannya dan versi baru dibuat dari situ.';
 
 function VideoRow({ video }: { video: StockVideoItem }) {
+  const state = videoState(video);
   return (
     <li data-testid="video-row" data-video-id={video.id}>
       <Link
@@ -34,7 +35,7 @@ function VideoRow({ video }: { video: StockVideoItem }) {
             {visibleText(video.created_by.display_name)}, {formatDateTime(video.created_at)}
           </p>
         </div>
-        <Chip tone={tone(VERSION_STATUS_TONES, video.latest.status)}>{label(VERSION_STATUS_LABELS, video.latest.status)}</Chip>
+        <Chip tone={state.tone}>{visibleText(state.text)}</Chip>
       </Link>
     </li>
   );

@@ -121,6 +121,7 @@ export const MEDIA_PRODUCER_PERMISSIONS = [
 export const MEDIA_VIEWER_PERMISSIONS = ['assets.read', 'creative.read'];
 
 export const ASSET_ID = '66666666-6666-4666-8666-666666666666';
+export const ASSET_VERSION_ID = '77777777-7777-4777-8777-777777777777';
 
 /** A signed same-origin storage URL as the API returns it. */
 export function signed(path: string): SignedUrl {
@@ -133,7 +134,7 @@ export function signed(path: string): SignedUrl {
 
 export function assetVersion(overrides: Partial<AssetVersion> = {}): AssetVersion {
   return {
-    id: '77777777-7777-4777-8777-777777777777',
+    id: ASSET_VERSION_ID,
     version_number: 1,
     scan_status: 'CLEAN',
     reason_code: null,
