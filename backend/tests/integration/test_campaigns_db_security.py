@@ -48,8 +48,10 @@ async def test_only_the_api_touches_them_and_only_for_kopi(
 ) -> None:
     for role in ("agent", "media", "scheduler"):
         for table in TABLES:
+            # The agent worker reads whether a campaign still takes posts (0014), never its plan or its money.
+            shown = role == "agent" and table == "campaigns"
             with pytest.raises(Denied):
-                await roles[role].execute(f"SELECT id FROM app.{table}")
+                await roles[role].execute(f"SELECT {'planned_cost' if shown else 'id'} FROM app.{table}")
     for code in ("STOCK_VIDEO", "CLIENT_SERVICES"):
         with pytest.raises(CheckFailed):
             await insert_campaign(roles["api"], business_units[code], owner)

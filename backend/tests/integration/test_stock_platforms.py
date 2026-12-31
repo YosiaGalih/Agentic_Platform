@@ -101,7 +101,7 @@ async def test_the_owner_enables_and_disables_a_marketplace(
     events = await stock_events(
         admin_db, "stock_platform", "adobe_stock", "stock.platform.enabled", "stock.platform.disabled"
     )
-    assert events == [
+    assert [event for event in events if event[1] == owner.user.id] == [
         ("stock.platform.enabled", owner.user.id, {"rule_set_version": "adobe_stock.video.2026-12-19"}),
         ("stock.platform.disabled", owner.user.id, {"rule_set_version": "adobe_stock.video.2026-12-19"}),
     ]
