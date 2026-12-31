@@ -92,9 +92,10 @@ def _source(
     kind: SourceType, *, day: str, amount: str, id: str, label: str, detail: str = _NONE, found: str
 ) -> Source:
     """``found`` is everything after FROM: for the unit ``:unit`` (null: the company), from ``:start`` to
-    ``:end``. All of it is written in this file."""
-    rows = f"SELECT {day} AS day, '{kind.value}' AS type, {id} AS id, {label} AS label, {detail} AS detail, {amount} AS amount FROM {found}"  # noqa: E501, S608
-    amounts = f"SELECT {day} AS day, {amount} AS amount FROM {found}"  # noqa: S608
+    ``:end``. Every part is a constant of this file, put together when the module loads; what a request asks
+    for arrives only in the bound parameters of ``_SPAN``. That is why bandit's B608 is answered here."""
+    rows = f"SELECT {day} AS day, '{kind.value}' AS type, {id} AS id, {label} AS label, {detail} AS detail, {amount} AS amount FROM {found}"  # noqa: E501, S608  # nosec B608
+    amounts = f"SELECT {day} AS day, {amount} AS amount FROM {found}"  # noqa: S608  # nosec B608
     return Source(
         rows=text(rows)
         .bindparams(*_SPAN)
