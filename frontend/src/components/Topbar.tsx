@@ -7,6 +7,7 @@ import { useBusinessUnit } from '@/lib/businessUnit';
 import type { Me } from '@/lib/types';
 
 import { NotificationBell } from './notifications/NotificationBell';
+import { SearchBox } from './search/SearchBox';
 import { NavList } from './Sidebar';
 import { buttonClass, Chip, inputClass } from './ui';
 
@@ -55,6 +56,7 @@ export function Topbar({ me }: { me: Me }) {
           </select>
         </div>
         <div className="flex items-center gap-3">
+          <SearchBox />
           <NotificationBell />
           <div className="text-right">
             <p className="text-sm font-medium text-white" data-testid="current-user-name">

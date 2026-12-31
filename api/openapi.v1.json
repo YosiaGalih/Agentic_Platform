@@ -7861,6 +7861,22 @@
         "title": "FlowOut",
         "type": "object"
       },
+      "FoundKind": {
+        "enum": [
+          "TASK",
+          "ASSET",
+          "KOPI_ORDER",
+          "KOPI_CUSTOMER",
+          "CLIENT",
+          "CLIENT_PROJECT",
+          "CLIENT_INVOICE",
+          "CREATIVE_PROJECT",
+          "STOCK_ITEM",
+          "DOCUMENT"
+        ],
+        "title": "FoundKind",
+        "type": "string"
+      },
       "GrossOnlyOut": {
         "properties": {
           "currency": {
@@ -25107,6 +25123,129 @@
         ],
         "title": "ScopeType",
         "type": "string"
+      },
+      "SearchGroupOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SearchRowOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FoundKind"
+          },
+          "more": {
+            "description": "There are more than the five shown.",
+            "title": "More",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "items",
+          "more"
+        ],
+        "title": "SearchGroupOut",
+        "type": "object"
+      },
+      "SearchOut": {
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/SearchGroupOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "searched": {
+            "description": "Where the caller may look, whether or not it was found.",
+            "items": {
+              "$ref": "#/components/schemas/FoundKind"
+            },
+            "title": "Searched",
+            "type": "array"
+          }
+        },
+        "required": [
+          "searched",
+          "groups"
+        ],
+        "title": "SearchOut",
+        "type": "object"
+      },
+      "SearchRowOut": {
+        "properties": {
+          "archived": {
+            "description": "Put away, or an invoice that was voided.",
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "business_unit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a document of every unit.",
+            "title": "Business Unit Id"
+          },
+          "day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "opens": {
+            "description": "The record whose page shows it: an invoice is read on its project.",
+            "format": "uuid",
+            "title": "Opens",
+            "type": "string"
+          },
+          "title": {
+            "description": "As it was written. Empty for an order without a customer.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "opens",
+          "business_unit_id",
+          "title",
+          "number",
+          "day",
+          "archived"
+        ],
+        "title": "SearchRowOut",
+        "type": "object"
       },
       "SelectedAssetListOut": {
         "properties": {
@@ -49484,6 +49623,52 @@
         "summary": "List Roles",
         "tags": [
           "users"
+        ]
+      }
+    },
+    "/api/v1/search": {
+      "get": {
+        "description": "At most five of each kind: what begins with the question, then the newest.",
+        "operationId": "search_api_v1_search_get",
+        "parameters": [
+          {
+            "description": "2 to 100 letters; every word has to be there.",
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "description": "2 to 100 letters; every word has to be there.",
+              "maxLength": 400,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search",
+        "tags": [
+          "search"
         ]
       }
     },

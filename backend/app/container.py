@@ -90,6 +90,7 @@ from app.domains.marketing.voice import BrandVoiceService
 from app.domains.office.overview import OfficeOverviewService
 from app.domains.publishing.post_requests import PostRequestService
 from app.domains.publishing.publications import PublicationService
+from app.domains.search.service import SearchService
 from app.domains.stock.ideas import IdeaService
 from app.domains.stock.items import StockItemService
 from app.domains.stock.metadata import MetadataService
@@ -165,6 +166,7 @@ class Services:
     finance_months: MonthService
     knowledge: KnowledgeService
     knowledge_search: KnowledgeSearch
+    search: SearchService
     finance_reports: FinanceReportService
     stock_royalties: RoyaltyService
     stock_reports: ReportService
@@ -390,6 +392,7 @@ class Services:
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
             knowledge_search=KnowledgeSearch(authorizer=authorizer, clock=clock),
+            search=SearchService(documents=KnowledgeSearch(authorizer=authorizer, clock=clock)),
             stock_royalties=RoyaltyService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),

@@ -3753,3 +3753,23 @@ export interface KnowledgeFound {
   heading: string;
   excerpt: string;
 }
+
+// ---------------------------------------------------------------------- search over the modules (Phase 9, section 7)
+export type FoundKind = 'TASK' | 'ASSET' | 'KOPI_ORDER' | 'KOPI_CUSTOMER' | 'CLIENT' | 'CLIENT_PROJECT' | 'CLIENT_INVOICE' | 'CREATIVE_PROJECT' | 'STOCK_ITEM' | 'DOCUMENT';
+
+export interface FoundRow {
+  id: string;
+  /** The record whose page shows it: an invoice is read on its project. */
+  opens: string;
+  /** Null for a document of every unit. */
+  business_unit_id: string | null;
+  title: string;
+  number: string | null;
+  day: string | null;
+  archived: boolean;
+}
+
+export interface SearchAnswer {
+  searched: FoundKind[];
+  groups: { kind: FoundKind; items: FoundRow[]; more: boolean }[];
+}
