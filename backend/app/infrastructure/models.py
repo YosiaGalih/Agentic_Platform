@@ -2503,6 +2503,79 @@ class Publication(Base):
     created_at: Mapped[datetime] = _ts()
     updated_at: Mapped[datetime] = _ts()
     version: Mapped[int] = mapped_column(Integer)
+    social_post_id: Mapped[uuid.UUID | None] = _uuid()
+    prices: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    people_confirmed: Mapped[bool] = mapped_column(Boolean)
+
+
+class PublicationFile(Base):
+    """One file of a publication, in order: a video as it is, or a photo through its copy."""
+
+    __tablename__ = "publication_files"
+
+    publication_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    position: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    asset_id: Mapped[uuid.UUID] = _uuid()
+    asset_version_id: Mapped[uuid.UUID] = _uuid()
+    file_sha256: Mapped[str] = mapped_column(CHAR(64))
+    photo_copy_id: Mapped[uuid.UUID | None] = _uuid()
+    copy_sha256: Mapped[str | None] = mapped_column(CHAR(64))
+
+
+class PhotoCopy(Base):
+    """What goes out for a photo: upright, at most 2160 px, without the place and the camera in it."""
+
+    __tablename__ = "photo_copies"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    asset_version_id: Mapped[uuid.UUID] = _uuid()
+    status: Mapped[str] = mapped_column(String(10))
+    storage_key: Mapped[str | None] = mapped_column(String(200))
+    sha256: Mapped[str | None] = mapped_column(CHAR(64))
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    width: Mapped[int | None] = mapped_column(Integer)
+    height: Mapped[int | None] = mapped_column(Integer)
+    error_code: Mapped[str | None] = mapped_column(String(60))
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+
+
+class SocialPost(Base):
+    """A post of the content calendar. How far it is, is said by its newest publication, never here."""
+
+    __tablename__ = "social_posts"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    status: Mapped[str] = mapped_column(String(5))
+    title: Mapped[str] = mapped_column(String(120))
+    note: Mapped[str | None] = mapped_column(String(500))
+    platform_key: Mapped[str | None] = mapped_column(String(20))
+    account_name: Mapped[str | None] = mapped_column(String(100))
+    planned_at: Mapped[datetime | None] = _ts()
+    product_id: Mapped[uuid.UUID | None] = _uuid()
+    caption: Mapped[str] = mapped_column(String(2200))
+    hashtags: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    visibility: Mapped[str] = mapped_column(String(10))
+    copied_from_id: Mapped[uuid.UUID | None] = _uuid()
+    created_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    updated_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    discarded_at: Mapped[datetime | None] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class SocialPostAsset(Base):
+    __tablename__ = "social_post_assets"
+
+    post_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    position: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    asset_id: Mapped[uuid.UUID] = _uuid()
+    asset_version_id: Mapped[uuid.UUID] = _uuid()
 
 
 class PublicationTransition(Base):

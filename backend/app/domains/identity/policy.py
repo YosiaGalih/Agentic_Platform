@@ -64,6 +64,10 @@ class Permission(StrEnum):
     STOCK_VIDEOS_GENERATE = "stock.videos.generate"
     # Phase 7: what leaves for Facebook or TikTok; ``social_posts.publish`` stays the simulation of Phase 1.
     SOCIAL_PUBLICATIONS_APPROVE = "social.publications.approve"
+    MARKETING_READ = "marketing.read"
+    MARKETING_EDIT = "marketing.edit"
+    MARKETING_COSTS_READ = "marketing.costs.read"
+    MARKETING_COSTS_RECORD = "marketing.costs.record"
     # Phase 4: client video services (docs/phase-4/DESIGN.md section 9).
     CLIENTS_SUMMARY_READ = "clients.summary.read"
     CLIENTS_READ = "clients.read"
@@ -289,6 +293,26 @@ PERMISSIONS: Mapping[Permission, PermissionDefinition] = MappingProxyType(
                 Permission.SOCIAL_PUBLICATIONS_APPROVE,
                 PermissionScope.BUSINESS_UNIT,
                 "Approve what is published on a social media account of a business unit.",
+            ),
+            PermissionDefinition(
+                Permission.MARKETING_READ,
+                PermissionScope.BUSINESS_UNIT,
+                "View the content calendar, posts, campaigns and how posts did.",
+            ),
+            PermissionDefinition(
+                Permission.MARKETING_EDIT,
+                PermissionScope.BUSINESS_UNIT,
+                "Plan posts and campaigns, ask to publish, upload what was approved, record how posts did.",
+            ),
+            PermissionDefinition(
+                Permission.MARKETING_COSTS_READ,
+                PermissionScope.BUSINESS_UNIT,
+                "View what campaigns cost.",
+            ),
+            PermissionDefinition(
+                Permission.MARKETING_COSTS_RECORD,
+                PermissionScope.BUSINESS_UNIT,
+                "Record and reverse campaign costs.",
             ),
             *(
                 PermissionDefinition(code, PermissionScope.BUSINESS_UNIT, description)
@@ -571,6 +595,12 @@ _KOPI_FINANCE = frozenset(
     }
 )
 
+# Phase 8 (docs/phase-8/DESIGN.md section 7): who writes a post never approves it
+# (social.publications.approve); an Administrator sees what campaigns cost and records nothing.
+_MARKETING_ALL = frozenset(p for p in Permission if p.value.startswith("marketing."))
+_MARKETING_VIEWER = frozenset({Permission.MARKETING_READ})
+_MARKETING_FINANCE = frozenset({Permission.MARKETING_COSTS_READ, Permission.MARKETING_COSTS_RECORD})
+
 ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
     {
         r.code: r
@@ -593,7 +623,7 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 privileged=True,
                 permissions=(
                     frozenset(Permission)
-                    - {Permission.ROLES_ASSIGN_PRIVILEGED}
+                    - {Permission.ROLES_ASSIGN_PRIVILEGED, Permission.MARKETING_COSTS_RECORD}
                     - _CLIENTS_ALL
                     - _KOPI_ALL
                     - _AUTONOMY_OWNER_ONLY
@@ -626,7 +656,11 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 requires_mfa=False,
                 global_only=False,
                 privileged=False,
-                permissions=_OPERATOR | {Permission.SOCIAL_POSTS_PUBLISH} | _MEDIA_VIEWER | _KOPI_CATALOG,
+                permissions=_OPERATOR
+                | {Permission.SOCIAL_POSTS_PUBLISH}
+                | _MEDIA_VIEWER
+                | _KOPI_CATALOG
+                | _MARKETING_ALL,
             ),
             RoleDefinition(
                 RoleCode.SALES_CS,
@@ -635,7 +669,11 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 requires_mfa=False,
                 global_only=False,
                 privileged=False,
-                permissions=_OPERATOR | {Permission.CLIENT_MESSAGES_SEND} | _CLIENTS_SALES | _KOPI_SALES,
+                permissions=_OPERATOR
+                | {Permission.CLIENT_MESSAGES_SEND}
+                | _CLIENTS_SALES
+                | _KOPI_SALES
+                | _MARKETING_VIEWER,
             ),
             RoleDefinition(
                 RoleCode.FINANCE,
@@ -648,7 +686,8 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 | _AGENT_OBSERVER
                 | _STOCK_FINANCE
                 | _CLIENTS_FINANCE
-                | _KOPI_FINANCE,
+                | _KOPI_FINANCE
+                | _MARKETING_FINANCE,
             ),
             RoleDefinition(
                 RoleCode.VIEWER_AUDITOR,
@@ -665,6 +704,7 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 | _STOCK_VIEWER
                 | _CLIENTS_SUMMARY
                 | _KOPI_CATALOG
+                | _MARKETING_VIEWER
                 | _AUTONOMY_OBSERVER,
             ),
         )

@@ -1,5 +1,6 @@
-"""Publishing a video on Facebook or TikTok by hand (docs/phase-7/DESIGN.md sections 5.8 and 11). Nothing here
-contacts a platform: a person uploads the approved file and records its address."""
+"""Publishing on Facebook, Instagram or TikTok by hand (docs/phase-7/DESIGN.md sections 5.8 and 11,
+docs/phase-8/DESIGN.md section 5). Nothing here contacts a platform: a person uploads the approved files and
+records the address. A post of the calendar is asked for in ``marketing_posts``."""
 
 from __future__ import annotations
 
@@ -13,16 +14,17 @@ from pydantic import BaseModel, Field
 from app.api.deps import PrincipalDep, ServicesDep, UowDep
 from app.api.v1.schemas import RequestModel, SignedUrlOut, UserRef
 from app.domains.assets.media_urls import UrlPurpose
+from app.domains.clients.pricing import rupiah_text
 from app.domains.publishing.platforms import SocialPlatform
 from app.domains.publishing.publications import NewPublication
 from app.domains.publishing.status import PublicationStatus, Visibility
 from app.domains.publishing.text import post_text
-from app.domains.publishing.views import Person, PublicationDetail, PublicationView
+from app.domains.publishing.views import FileView, Person, PublicationDetail, PublicationView
 
 router = APIRouter(prefix="/publications", tags=["publications"])
 
 IdempotencyKey = Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=100)]
-PlatformName = Literal["facebook", "tiktok"]
+PlatformName = Literal["facebook", "tiktok", "instagram"]
 StatusName = Literal["WAITING", "APPROVED", "DECLINED", "WITHDRAWN", "PUBLISHED", "REMOVED"]
 VisibilityName = Literal["PUBLIC", "PRIVATE"]
 
@@ -70,6 +72,7 @@ class PublicationRecord(RequestModel):
 
 class PublicationFileRequest(RequestModel):
     purpose: Literal["PLAY", "DOWNLOAD"]
+    position: Annotated[int, Field(ge=1, le=10)] = Field(default=1, description="Which of its files.")
 
 
 # ---------------------------------------------------------------------- answers
@@ -82,12 +85,31 @@ class PublicationTransitionOut(BaseModel):
     at: datetime
 
 
+class OutFileOut(BaseModel):
+    position: int
+    asset_id: uuid.UUID
+    asset_version_id: uuid.UUID
+    title: str
+    kind: Literal["VIDEO", "PHOTO"]
+    width: int | None = Field(description="Of a photo: what goes out, not what was uploaded.")
+    height: int | None
+    blocks: list[str]
+
+
+class PriceOut(BaseModel):
+    code: str
+    amount: str = Field(description="Rupiah, as it stands in the text.")
+
+
 class PublicationOut(BaseModel):
     id: uuid.UUID
     business_unit_id: uuid.UUID
-    asset_id: uuid.UUID
+    social_post_id: uuid.UUID | None = Field(description="The post of the calendar it was made from.")
+    title: str = Field(description="Of the post, or of the video when there is none.")
+    asset_id: uuid.UUID = Field(description="Of the first file.")
     asset_version_id: uuid.UUID
     asset_title: str
+    files: list[OutFileOut] = Field(description="In the order they are shown: one video or 1 to 10 photos.")
     platform: PlatformName
     account_name: str
     caption: str
@@ -95,6 +117,10 @@ class PublicationOut(BaseModel):
     post_text: str = Field(description="Caption and hashtags as they are pasted.")
     visibility: VisibilityName
     ai_label: bool = Field(description="The platform's AI label has to be switched on.")
+    prices: list[PriceOut] = Field(description="Prices in the text that came from the price list.")
+    people_confirmed: bool = Field(
+        description="Somebody promised that no customer's face or data is in it without consent."
+    )
     status: StatusName
     payload_hash: str
     requested_by: UserRef
@@ -140,8 +166,15 @@ class PublicationFileOut(SignedUrlOut):
     filename: str
 
 
-def _user(person: Person) -> UserRef:
+def user_ref(person: Person) -> UserRef:
     return UserRef(id=person.id, display_name=person.display_name)
+
+
+def file_out(file: FileView) -> OutFileOut:
+    return OutFileOut.model_validate(
+        {name: getattr(file, name) for name in OutFileOut.model_fields if name != "blocks"}
+        | {"blocks": [block.value for block in file.blocks]}
+    )
 
 
 def _fields(view: PublicationView) -> dict[str, Any]:
@@ -149,9 +182,12 @@ def _fields(view: PublicationView) -> dict[str, Any]:
     return {
         "id": p.id,
         "business_unit_id": p.business_unit_id,
+        "social_post_id": p.social_post_id,
+        "title": view.title,
         "asset_id": p.asset_id,
         "asset_version_id": p.asset_version_id,
-        "asset_title": view.asset_title,
+        "asset_title": view.files[0].title,
+        "files": [file_out(file) for file in view.files],
         "platform": p.platform_key,
         "account_name": p.account_name,
         "caption": p.caption,
@@ -159,10 +195,12 @@ def _fields(view: PublicationView) -> dict[str, Any]:
         "post_text": post_text(p.caption, p.hashtags),
         "visibility": p.visibility,
         "ai_label": p.ai_label,
+        "prices": [PriceOut(code=price.code, amount=rupiah_text(price.amount)) for price in view.prices],
+        "people_confirmed": p.people_confirmed,
         "status": p.status,
         "payload_hash": p.payload_hash,
-        "requested_by": _user(view.requested_by),
-        "approved_by": None if view.approved_by is None else _user(view.approved_by),
+        "requested_by": user_ref(view.requested_by),
+        "approved_by": None if view.approved_by is None else user_ref(view.approved_by),
         "approved_at": p.approved_at,
         "published_at": p.published_at,
         "post_url": p.post_url,
@@ -174,7 +212,7 @@ def _fields(view: PublicationView) -> dict[str, Any]:
     }
 
 
-def _detail(detail: PublicationDetail) -> PublicationDetailOut:
+def detail_out(detail: PublicationDetail) -> PublicationDetailOut:
     return PublicationDetailOut(
         **_fields(detail.view),
         published_before=detail.published_before,
@@ -182,7 +220,7 @@ def _detail(detail: PublicationDetail) -> PublicationDetailOut:
             PublicationTransitionOut(
                 from_status=step.from_status,
                 to_status=step.to_status,
-                by=_user(step.by),
+                by=user_ref(step.by),
                 note=step.note,
                 post_url=step.post_url,
                 at=step.at,
@@ -204,7 +242,8 @@ async def list_publications(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     cursor: Annotated[str | None, Query(max_length=200)] = None,
 ) -> PublicationPageOut:
-    """The last change first (``stock.read``)."""
+    """The last change first, of the units whose publications the person may read (``stock.read`` in Stock
+    Video, ``marketing.read`` in KOPI BUKA TUTUP)."""
     page = await services.publications.list(
         uow,
         principal,
@@ -264,7 +303,7 @@ async def request_publication(
     await uow.commit()
     if detail.replayed:
         response.headers["Idempotent-Replayed"] = "true"
-    return _detail(detail)
+    return detail_out(detail)
 
 
 @router.get("/{publication_id}", response_model=PublicationDetailOut)
@@ -273,7 +312,7 @@ async def get_publication(
 ) -> PublicationDetailOut:
     detail = await services.publications.get(uow, principal, publication_id)
     await uow.commit()
-    return _detail(detail)
+    return detail_out(detail)
 
 
 @router.post("/{publication_id}/approve", response_model=PublicationDetailOut)
@@ -291,7 +330,7 @@ async def approve_publication(
         uow, principal, publication_id, payload_hash=body.payload_hash
     )
     await uow.commit()
-    return _detail(detail)
+    return detail_out(detail)
 
 
 @router.post("/{publication_id}/decline", response_model=PublicationDetailOut)
@@ -304,7 +343,7 @@ async def decline_publication(
 ) -> PublicationDetailOut:
     detail = await services.publications.decline(uow, principal, publication_id, reason=body.reason)
     await uow.commit()
-    return _detail(detail)
+    return detail_out(detail)
 
 
 @router.post("/{publication_id}/withdraw", response_model=PublicationDetailOut)
@@ -315,10 +354,10 @@ async def withdraw_publication(
     services: ServicesDep,
     uow: UowDep,
 ) -> PublicationDetailOut:
-    """Before it is online (``stock.edit``)."""
+    """Before it is online (``stock.edit``, ``marketing.edit``)."""
     detail = await services.publications.withdraw(uow, principal, publication_id, reason=body.reason)
     await uow.commit()
-    return _detail(detail)
+    return detail_out(detail)
 
 
 @router.post("/{publication_id}/record", response_model=PublicationDetailOut)
@@ -329,8 +368,8 @@ async def record_publication(
     services: ServicesDep,
     uow: UowDep,
 ) -> PublicationDetailOut:
-    """Where a person put it, that this address was wrong, or that they took it down (``stock.edit``). Sending
-    the same again changes nothing. 409 ``POST_URL_TAKEN``."""
+    """Where a person put it, that this address was wrong, or that they took it down (``stock.edit``,
+    ``marketing.edit``). Sending the same again changes nothing. 409 ``POST_URL_TAKEN``."""
     if body.outcome == "REMOVED":
         detail = await services.publications.removed(uow, principal, publication_id, note=body.note)
     else:
@@ -342,7 +381,7 @@ async def record_publication(
             corrected=body.outcome == "CORRECTED",
         )
     await uow.commit()
-    return _detail(detail)
+    return detail_out(detail)
 
 
 @router.post("/{publication_id}/file-url", response_model=PublicationFileOut)
@@ -353,9 +392,13 @@ async def publication_file_url(
     services: ServicesDep,
     uow: UowDep,
 ) -> PublicationFileOut:
-    """A 5-minute signed URL of exactly this file: to watch (``stock.read``), or to save once it is approved
-    (``stock.edit``). It counts against the hourly quota. 409 ``NOT_APPROVED``, ``PUBLISHING_BLOCKED``."""
-    issued = await services.publications.file_url(uow, principal, publication_id, UrlPurpose(body.purpose))
+    """A 5-minute signed URL of exactly one of its files. To watch: with the unit's edit permission,
+    ``social.publications.approve`` or the permission to open the file in the library. To save: with the edit
+    permission, once it is approved. A photo is handed out as its copy, without the place and the camera in
+    it. It counts against the hourly quota. 409 ``NOT_APPROVED``, ``PUBLISHING_BLOCKED``."""
+    issued = await services.publications.file_url(
+        uow, principal, publication_id, UrlPurpose(body.purpose), body.position
+    )
     await uow.commit()
     return PublicationFileOut(
         url=issued.signed.url,

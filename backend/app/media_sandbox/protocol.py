@@ -341,6 +341,19 @@ class PreviewStep(_Message):
     timeout_s: int = Field(ge=60, le=7200)
 
 
+# ------------------------------------------------- a photo that goes out (docs/phase-8/DESIGN.md section 8)
+PHOTO_OUTPUT = "photo.jpg"
+
+
+class PhotoCopyStep(_Message):
+    """Draw the photo probed before it onto white as a JPEG, ``out/photo.jpg``: upright, at most 2160 px on
+    its longest side, with nothing of the original but its picture."""
+
+    op: Literal["photo_copy"]
+    input: SafeName
+    demuxer: Literal["png_pipe", "jpeg_pipe"]
+
+
 class SceneStillsStep(_Message):
     """Draw three moments of every scene of ``in/<input>`` onto one sheet, ``out/stills.jpg``, and report what
     is wrong with them (``app.media_sandbox.scene.measure``)."""
@@ -433,6 +446,7 @@ Step = Annotated[
     | RenderStep
     | QaStep
     | PreviewStep
+    | PhotoCopyStep
     | SceneStillsStep
     | SceneVideoStep
     | SoundtrackStep,
@@ -463,11 +477,21 @@ class JobEnvelope(_Message):
                 ):
                     return self
             raise ValueError("a preview is a job of its own: a probe of its version, then the preview")
+        if any(isinstance(step, PhotoCopyStep) for step in self.steps):
+            match self.steps:
+                case (ProbeStep() as probe, PhotoCopyStep() as copy) if (
+                    probe.input == copy.input
+                    and probe.demuxer == copy.demuxer
+                    and probe.expected_kind == "IMAGE"
+                ):
+                    return self
+            raise ValueError("a copy of a photo is a job of its own: a probe of the photo, then the copy")
         probed: dict[str, ProbeStep] = {}
         decoded: set[str] = set()
         for step in self.steps:
             if isinstance(
-                step, RenderStep | PreviewStep | SceneStillsStep | SceneVideoStep | SoundtrackStep
+                step,
+                RenderStep | PreviewStep | PhotoCopyStep | SceneStillsStep | SceneVideoStep | SoundtrackStep,
             ):  # their jobs were checked above
                 continue
             earlier = probed.get(step.input)
@@ -503,6 +527,7 @@ class StepResult(_Message):
         "render",
         "qa",
         "preview",
+        "photo_copy",
         "scene_stills",
         "scene_video",
         "soundtrack",

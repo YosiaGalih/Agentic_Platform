@@ -1,6 +1,7 @@
 # Phase 8 — Marketing & Social Media: Design
 
-- **Status:** Rancangan, **menunggu persetujuan pemilik produk**. Belum ada kode. Yang perlu dijawab ada di §13.
+- **Status:** **Disetujui pemilik produk pada 2026-12-31** ("Boleeh, jalankan pengembangan aplikasinya"), dengan rekomendasi di §13
+  sebagai jawabannya, termasuk izin barunya. Sedang dibangun; rencana kerja di `IMPLEMENTATION_PLAN.md`.
 - **Tanggal:** 2026-12-31
 - **Dasar:** permintaan pemilik 2026-12-31 ("lanjutkan semua fitur dan modul untuk dikembangkan kembali");
   `docs/END_TO_END_DESIGN.md` bagian F (kalender kampanye, ide, draf, teks, pratinjau, antrean persetujuan, jadwal, angka

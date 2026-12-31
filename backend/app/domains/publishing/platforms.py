@@ -1,4 +1,4 @@
-"""The platforms a video may go to and the addresses their posts have."""
+"""The platforms a post may go to and the addresses their posts have."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ POST_URL_MAX: Final = 500
 class SocialPlatform(StrEnum):
     FACEBOOK = "facebook"
     TIKTOK = "tiktok"
+    INSTAGRAM = "instagram"
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,7 @@ class PlatformRules:
     name: str
     hosts: frozenset[str]
     upload_pages: tuple[str, ...]  # open in the browser when a person copies an address: never a post
+    account_is_first: bool = False  # an address of one part is the page of an account
 
 
 PLATFORMS: Final[Mapping[SocialPlatform, PlatformRules]] = MappingProxyType(
@@ -37,6 +39,12 @@ PLATFORMS: Final[Mapping[SocialPlatform, PlatformRules]] = MappingProxyType(
             "TikTok",
             frozenset({"www.tiktok.com", "tiktok.com", "m.tiktok.com", "vt.tiktok.com", "vm.tiktok.com"}),
             ("/tiktokstudio", "/upload"),
+        ),
+        SocialPlatform.INSTAGRAM: PlatformRules(
+            "Instagram",
+            frozenset({"www.instagram.com", "instagram.com"}),
+            ("/create",),
+            account_is_first=True,
         ),
     }
 )
@@ -60,5 +68,7 @@ def clean_post_url(platform: SocialPlatform, value: str) -> str:
         raise refused
     path = parts.path.rstrip("/")
     if not path or any(path == page or path.startswith(page + "/") for page in rules.upload_pages):
+        raise refused
+    if rules.account_is_first and path.count("/") == 1:
         raise refused
     return parts._replace(netloc=host).geturl()

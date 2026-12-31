@@ -6,15 +6,24 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import NotFound
 from app.domains.assets.views import user_names
-from app.domains.publishing.gate import PublishBlock, publish_blocks, publish_facts
+from app.domains.publishing import prices
+from app.domains.publishing.files import OutFile, all_blocks, blocks_of, files_of, price_blocks
+from app.domains.publishing.gate import PublishBlock
 from app.domains.publishing.status import PublicationStatus
-from app.infrastructure.models import Asset, AssetVersion, Publication, PublicationTransition, VideoFinal
+from app.infrastructure.models import (
+    AssetVersion,
+    Publication,
+    PublicationFile,
+    PublicationTransition,
+    SocialPost,
+    VideoFinal,
+)
 
 
 @dataclass(frozen=True)
@@ -24,9 +33,42 @@ class Person:
 
 
 @dataclass(frozen=True)
+class FileView:
+    position: int
+    asset_id: uuid.UUID
+    asset_version_id: uuid.UUID
+    title: str
+    kind: str  # VIDEO or PHOTO
+    width: int | None  # of a photo's copy
+    height: int | None
+    blocks: list[PublishBlock]
+
+
+def file_view(file: OutFile, blocks: list[PublishBlock]) -> FileView:
+    return FileView(
+        position=file.position,
+        asset_id=file.asset.id,
+        asset_version_id=file.version.id,
+        title=file.asset.title,
+        kind="PHOTO" if file.is_photo else "VIDEO",
+        width=None if file.copy is None else file.copy.width,
+        height=None if file.copy is None else file.copy.height,
+        blocks=blocks,
+    )
+
+
+@dataclass(frozen=True)
+class PriceView:
+    code: str
+    amount: Decimal
+
+
+@dataclass(frozen=True)
 class PublicationView:
     publication: Publication
-    asset_title: str
+    title: str  # of the post, or of the video when there is none
+    files: list[FileView]
+    prices: list[PriceView]
     requested_by: Person
     approved_by: Person | None
     blocks: list[PublishBlock]  # why it may not be published now; empty once it ended
@@ -86,15 +128,24 @@ def same_account(name: str) -> ColumnElement[bool]:
     return func.lower(func.ltrim(Publication.account_name, "@")) == func.lower(func.ltrim(name, "@"))
 
 
+def with_asset(asset_id: uuid.UUID) -> ColumnElement[bool]:
+    """Whichever of its files the asset is."""
+    return (
+        select(PublicationFile.publication_id)
+        .where(PublicationFile.publication_id == Publication.id, PublicationFile.asset_id == asset_id)
+        .exists()
+    )
+
+
 _ENDED = frozenset({PublicationStatus.DECLINED, PublicationStatus.WITHDRAWN, PublicationStatus.REMOVED})
 
 
-async def file_of(session: AsyncSession, publication: Publication) -> tuple[Asset, AssetVersion]:
-    asset = await session.get(Asset, publication.asset_id, populate_existing=True)
-    version = await session.get(AssetVersion, publication.asset_version_id)
-    if asset is None or version is None:  # pragma: no cover - the foreign keys keep both
-        raise NotFound()
-    return asset, version
+async def _titles(session: AsyncSession, publications: Sequence[Publication]) -> dict[uuid.UUID, str]:
+    posts = {publication.social_post_id for publication in publications if publication.social_post_id}
+    if not posts:
+        return {}
+    rows = await session.execute(select(SocialPost.id, SocialPost.title).where(SocialPost.id.in_(posts)))
+    return dict(rows.all())
 
 
 async def publication_views(
@@ -102,18 +153,23 @@ async def publication_views(
 ) -> list[PublicationView]:
     people = {p.requested_by for p in publications} | {p.approved_by for p in publications if p.approved_by}
     names = await user_names(session, people)
+    files, titles = await files_of(session, publications), await _titles(session, publications)
     views = []
     for publication in publications:
-        asset, version = await file_of(session, publication)
         ended = publication.status in _ENDED
-        approver = publication.approved_by
+        shown = [
+            file_view(file, [] if ended else await blocks_of(session, file)) for file in files[publication.id]
+        ]
+        approver, post = publication.approved_by, publication.social_post_id
         views.append(
             PublicationView(
                 publication=publication,
-                asset_title=asset.title,
+                title=shown[0].title if post is None else titles[post],
+                files=shown,
+                prices=[PriceView(*row) for row in prices.read(publication.prices).items()],
                 requested_by=Person(publication.requested_by, names.get(publication.requested_by, "")),
                 approved_by=None if approver is None else Person(approver, names.get(approver, "")),
-                blocks=[] if ended else publish_blocks(await publish_facts(session, asset, version)),
+                blocks=all_blocks((file.blocks for file in shown), *await price_blocks(session, publication)),
             )
         )
     return views
@@ -168,7 +224,7 @@ async def published_of(session: AsyncSession, asset_id: uuid.UUID) -> list[Publi
     """Where this asset is now, the newest first."""
     rows = await session.execute(
         select(Publication)
-        .where(Publication.asset_id == asset_id, Publication.status == PublicationStatus.PUBLISHED.value)
+        .where(with_asset(asset_id), Publication.status == PublicationStatus.PUBLISHED.value)
         .order_by(Publication.published_at.desc())
         .limit(20)
     )

@@ -11,9 +11,16 @@ from tests.support.video import DAY, HASH, insert_row
 
 
 async def insert_publication(
-    conn: asyncpg.Connection, unit: uuid.UUID, person: uuid.UUID, file: uuid.UUID, **values: Any
+    conn: asyncpg.Connection,
+    unit: uuid.UUID,
+    person: uuid.UUID,
+    file: uuid.UUID,
+    *,
+    with_file: bool = True,
+    **values: Any,
 ) -> uuid.UUID:
-    """A request to publish this version of an asset; ``status`` brings what that state must also say."""
+    """A request to publish this version of an asset; ``status`` brings what that state must also say.
+    ``with_file`` is False before migration 0012."""
     publication = uuid.uuid4()
     source = await conn.fetchrow("SELECT asset_id, sha256 FROM app.asset_versions WHERE id = $1", file)
     assert source is not None
@@ -45,6 +52,19 @@ async def insert_publication(
             "post_url": f"https://www.tiktok.com/@kopibukatutup/video/{publication.int}",
         }
     await insert_row(conn, "publications", row | values)
+    if with_file and values.get("social_post_id") is None:  # a post's files are the test's to choose
+        await insert_row(
+            conn,
+            "publication_files",
+            {
+                "publication_id": publication,
+                "position": 1,
+                "business_unit_id": unit,
+                "asset_id": source["asset_id"],
+                "asset_version_id": file,
+                "file_sha256": source["sha256"],
+            },
+        )
     return publication
 
 

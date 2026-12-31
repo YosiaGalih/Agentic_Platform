@@ -8,6 +8,8 @@
   (``app.domains.clients.previews``) checks ``clients.previews.download`` and audits it.
 * So does an automatic video (``made_video_url``); its caller (``app.domains.video.projects``) checks
   ``stock.read`` and audits it as ``stock.video.watch_url_issued``.
+* And the file of a publication (``publication_url``); its caller (``app.domains.publishing.publications``)
+  checks who may have it and audits it as ``publication.file_url_issued``.
 * Every URL is signed for one GET of one object for ``signed_url_ttl_seconds`` (5 minutes). The response type
   is the MIME type the upload was validated as (or the fixed type of a derivative), and the disposition
   header is built by ``content_disposition`` whatever the stored file name contains.
@@ -60,6 +62,16 @@ _PERMISSION = {
     FullResolution.ORIGINAL: Permission.ASSETS_DOWNLOAD_ORIGINAL,
     FullResolution.RENDER_OUTPUT: Permission.CREATIVE_READ,
 }
+
+
+def full_resolution_permission(asset: Asset) -> Permission:
+    """What a person needs to open the file itself, not a preview of it."""
+    kind = FullResolution.RENDER_OUTPUT if asset.kind == "RENDER_OUTPUT" else FullResolution.ORIGINAL
+    return _PERMISSION[kind]
+
+
+def _disposition(purpose: UrlPurpose) -> Disposition:
+    return "inline" if purpose is UrlPurpose.PLAY else "attachment"
 
 
 def _not_ready() -> Conflict:
@@ -153,9 +165,8 @@ class MediaUrlService:
         if version is None or version.scan_status != "CLEAN" or version.storage_key is None:
             raise _not_ready()
         await self._take_quota(principal)
-        disposition: Disposition = "inline" if purpose is UrlPurpose.PLAY else "attachment"
         name = filename if filename is not None else asset.original_filename
-        signed = self._sign(version.storage_key, version.mime_type, disposition, name)
+        signed = self._sign(version.storage_key, version.mime_type, _disposition(purpose), name)
         uow.record(
             AuditEvent(
                 action="asset.media_url_issued",
@@ -198,6 +209,14 @@ class MediaUrlService:
         audits the URL; it takes one unit of the hourly quota like every original file."""
         await self._take_quota(principal)
         return self._sign(key, content_type, "attachment", filename)
+
+    async def publication_url(
+        self, principal: Principal, *, key: str, content_type: str, purpose: UrlPurpose, filename: str
+    ) -> SignedUrl:
+        """Exactly one file of a publication: its video, or the copy of its photo. The caller has checked that
+        the person may watch or upload it, and audits the URL; it takes one unit of the hourly quota."""
+        await self._take_quota(principal)
+        return self._sign(key, content_type, _disposition(purpose), filename)
 
     async def made_video_url(self, principal: Principal, *, key: str) -> SignedUrl:
         """An automatic video (``app.domains.video``), to be watched. The caller has checked ``stock.read``

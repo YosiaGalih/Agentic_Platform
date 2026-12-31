@@ -1,6 +1,7 @@
 # Phase 9 — Keuangan lintas unit, Knowledge Base, dan pencarian: Design
 
-- **Status:** Rancangan, **menunggu persetujuan pemilik produk**. Belum ada kode. Yang perlu dijawab ada di §10.
+- **Status:** **Disetujui pemilik produk pada 2026-12-31** ("Boleeh, jalankan pengembangan aplikasinya"), dengan rekomendasi di §10
+  sebagai jawabannya, termasuk izin barunya. Dibangun sesudah Phase 8.
 - **Tanggal:** 2026-12-31
 - **Dasar:** permintaan pemilik 2026-12-31 ("lanjutkan semua fitur dan modul untuk dikembangkan kembali");
   `docs/END_TO_END_DESIGN.md` bagian H, I, J dan §7.4; `CLAUDE.md` aturan 5, 6, 7.

@@ -2009,6 +2009,39 @@
         "title": "BusinessUnitOut",
         "type": "object"
       },
+      "CalendarOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PostRowOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "missed": {
+            "description": "All that should be online and are not, not only of these days.",
+            "title": "Missed",
+            "type": "integer"
+          },
+          "truncated": {
+            "description": "There are more than are shown.",
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "undated": {
+            "title": "Undated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "truncated",
+          "missed",
+          "undated"
+        ],
+        "title": "CalendarOut",
+        "type": "object"
+      },
       "CashFlowOut": {
         "properties": {
           "business_unit_id": {
@@ -10627,6 +10660,32 @@
         "title": "Music",
         "type": "object"
       },
+      "NamedPriceOut": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rupiah in the price list now; null when there is none.",
+            "title": "Amount"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "amount"
+        ],
+        "title": "NamedPriceOut",
+        "type": "object"
+      },
       "NotificationOut": {
         "properties": {
           "approval_id": {
@@ -12089,6 +12148,78 @@
         "title": "OriginalUrlIn",
         "type": "object"
       },
+      "OutFileOut": {
+        "properties": {
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "asset_version_id": {
+            "format": "uuid",
+            "title": "Asset Version Id",
+            "type": "string"
+          },
+          "blocks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "kind": {
+            "enum": [
+              "VIDEO",
+              "PHOTO"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a photo: what goes out, not what was uploaded.",
+            "title": "Width"
+          }
+        },
+        "required": [
+          "position",
+          "asset_id",
+          "asset_version_id",
+          "title",
+          "kind",
+          "width",
+          "height",
+          "blocks"
+        ],
+        "title": "OutFileOut",
+        "type": "object"
+      },
       "OverrideGrant": {
         "additionalProperties": false,
         "properties": {
@@ -12854,6 +12985,952 @@
         "title": "PipelineRowOut",
         "type": "object"
       },
+      "PostCopy": {
+        "additionalProperties": false,
+        "properties": {
+          "account_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Name"
+          },
+          "platform": {
+            "enum": [
+              "facebook",
+              "tiktok",
+              "instagram"
+            ],
+            "title": "Platform",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform"
+        ],
+        "title": "PostCopy",
+        "type": "object"
+      },
+      "PostCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "account_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Name"
+          },
+          "asset_ids": {
+            "description": "One video or 1 to 10 photos of the library, in this order.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Asset Ids",
+            "type": "array"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "caption": {
+            "default": "",
+            "description": "A price is written as ``{{harga:CODE}}``.",
+            "maxLength": 4400,
+            "title": "Caption",
+            "type": "string"
+          },
+          "hashtags": {
+            "items": {
+              "maxLength": 100,
+              "type": "string"
+            },
+            "maxItems": 30,
+            "title": "Hashtags",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "planned_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A reminder: nothing starts by itself.",
+            "title": "Planned At"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "enum": [
+                  "facebook",
+                  "tiktok",
+                  "instagram"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "product_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Id"
+          },
+          "status": {
+            "default": "DRAFT",
+            "enum": [
+              "IDEA",
+              "DRAFT"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "visibility": {
+            "default": "PUBLIC",
+            "enum": [
+              "PUBLIC",
+              "PRIVATE"
+            ],
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "title"
+        ],
+        "title": "PostCreate",
+        "type": "object"
+      },
+      "PostFileOut": {
+        "properties": {
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "asset_version_id": {
+            "format": "uuid",
+            "title": "Asset Version Id",
+            "type": "string"
+          },
+          "blocks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "copy_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "QUEUED",
+                  "READY",
+                  "FAILED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a photo: the copy that goes out. Choosing the photo again asks for a new one.",
+            "title": "Copy Status"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "kind": {
+            "enum": [
+              "VIDEO",
+              "PHOTO"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "outdated": {
+            "description": "The library has a newer file: choose it again.",
+            "title": "Outdated",
+            "type": "boolean"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a photo: what goes out, not what was uploaded.",
+            "title": "Width"
+          }
+        },
+        "required": [
+          "position",
+          "asset_id",
+          "asset_version_id",
+          "title",
+          "kind",
+          "width",
+          "height",
+          "blocks",
+          "copy_status",
+          "outdated"
+        ],
+        "title": "PostFileOut",
+        "type": "object"
+      },
+      "PostList": {
+        "enum": [
+          "OPEN",
+          "IDEAS",
+          "UNDATED",
+          "MISSED",
+          "WAITING",
+          "APPROVED",
+          "ONLINE",
+          "DISCARDED"
+        ],
+        "title": "PostList",
+        "type": "string"
+      },
+      "PostMove": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "description": "The post as the person read it.",
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "PostMove",
+        "type": "object"
+      },
+      "PostOut": {
+        "properties": {
+          "account_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Name"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "caption": {
+            "description": "As it was written, with its placeholders.",
+            "title": "Caption",
+            "type": "string"
+          },
+          "copied_from_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copied From Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/PostFileOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "hashtags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hashtags",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "missed": {
+            "title": "Missed",
+            "type": "boolean"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "planned_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned At"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "enum": [
+                  "facebook",
+                  "tiktok",
+                  "instagram"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "prices": {
+            "items": {
+              "$ref": "#/components/schemas/NamedPriceOut"
+            },
+            "title": "Prices",
+            "type": "array"
+          },
+          "product": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/app__api__v1__marketing_posts__ProductOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "publications": {
+            "description": "Every time it was sent, the newest first.",
+            "items": {
+              "$ref": "#/components/schemas/PostPublicationOut"
+            },
+            "title": "Publications",
+            "type": "array"
+          },
+          "state": {
+            "$ref": "#/components/schemas/PostState"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "As it would go online now, with the prices of today.",
+            "title": "Text"
+          },
+          "text_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it cannot go online as it is.",
+            "title": "Text Problem"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "updated_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "visibility": {
+            "enum": [
+              "PUBLIC",
+              "PRIVATE"
+            ],
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "state",
+          "missed",
+          "title",
+          "note",
+          "platform",
+          "account_name",
+          "planned_at",
+          "product",
+          "caption",
+          "hashtags",
+          "visibility",
+          "text",
+          "text_problem",
+          "prices",
+          "files",
+          "copied_from_id",
+          "publications",
+          "created_by",
+          "updated_by",
+          "created_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "PostOut",
+        "type": "object"
+      },
+      "PostPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PostRowOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "PostPageOut",
+        "type": "object"
+      },
+      "PostPublicationOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "needs_takedown": {
+            "title": "Needs Takedown",
+            "type": "boolean"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What was written with its last move.",
+            "title": "Note"
+          },
+          "post_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Post Url"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "status": {
+            "enum": [
+              "WAITING",
+              "APPROVED",
+              "DECLINED",
+              "WITHDRAWN",
+              "PUBLISHED",
+              "REMOVED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "requested_by",
+          "requested_at",
+          "published_at",
+          "post_url",
+          "needs_takedown",
+          "note"
+        ],
+        "title": "PostPublicationOut",
+        "type": "object"
+      },
+      "PostRowOut": {
+        "properties": {
+          "account_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Name"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "file_count": {
+            "title": "File Count",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "VIDEO",
+                  "PHOTO"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "missed": {
+            "description": "It should be online by now and is not.",
+            "title": "Missed",
+            "type": "boolean"
+          },
+          "planned_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned At"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "enum": [
+                  "facebook",
+                  "tiktok",
+                  "instagram"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "post_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Post Url"
+          },
+          "publication_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Id"
+          },
+          "state": {
+            "$ref": "#/components/schemas/PostState",
+            "description": "Read from its publication; a declined one is a draft again."
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "state",
+          "missed",
+          "title",
+          "platform",
+          "account_name",
+          "planned_at",
+          "file_count",
+          "kind",
+          "publication_id",
+          "post_url",
+          "updated_at",
+          "version"
+        ],
+        "title": "PostRowOut",
+        "type": "object"
+      },
+      "PostSend": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "description": "The post as the person read it.",
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "people_confirmed": {
+            "description": "No face or data of a customer is in it without their consent. Required.",
+            "title": "People Confirmed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "expected_version",
+          "people_confirmed"
+        ],
+        "title": "PostSend",
+        "type": "object"
+      },
+      "PostState": {
+        "enum": [
+          "IDEA",
+          "DRAFT",
+          "WAITING",
+          "APPROVED",
+          "PUBLISHED",
+          "REMOVED",
+          "DISCARDED"
+        ],
+        "title": "PostState",
+        "type": "string"
+      },
+      "PostUpdate": {
+        "additionalProperties": false,
+        "description": "Only the fields that are sent change.",
+        "properties": {
+          "account_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Name"
+          },
+          "asset_ids": {
+            "anyOf": [
+              {
+                "description": "One video or 1 to 10 photos of the library, in this order.",
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Ids"
+          },
+          "caption": {
+            "anyOf": [
+              {
+                "maxLength": 4400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "expected_version": {
+            "description": "The post as the person read it.",
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "hashtags": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                "maxItems": 30,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hashtags"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "planned_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned At"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "enum": [
+                  "facebook",
+                  "tiktok",
+                  "instagram"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "product_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Id"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "IDEA",
+                  "DRAFT"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 240,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "visibility": {
+            "anyOf": [
+              {
+                "enum": [
+                  "PUBLIC",
+                  "PRIVATE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visibility"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "PostUpdate",
+        "type": "object"
+      },
       "PreviewListOut": {
         "properties": {
           "items": {
@@ -13015,7 +14092,7 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/PriceOut"
+              "$ref": "#/components/schemas/app__api__v1__kopi_schemas__PriceOut"
             },
             "title": "Items",
             "type": "array"
@@ -13025,64 +14102,6 @@
           "items"
         ],
         "title": "PriceListOut",
-        "type": "object"
-      },
-      "PriceOut": {
-        "properties": {
-          "base_price": {
-            "title": "Base Price",
-            "type": "string"
-          },
-          "channel_prices": {
-            "items": {
-              "$ref": "#/components/schemas/ChannelPriceOut"
-            },
-            "title": "Channel Prices",
-            "type": "array"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "currency_code": {
-            "const": "IDR",
-            "title": "Currency Code",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "option_add_ons": {
-            "items": {
-              "$ref": "#/components/schemas/OptionAddOnOut"
-            },
-            "title": "Option Add Ons",
-            "type": "array"
-          },
-          "product_id": {
-            "format": "uuid",
-            "title": "Product Id",
-            "type": "string"
-          },
-          "version_number": {
-            "title": "Version Number",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "product_id",
-          "version_number",
-          "base_price",
-          "currency_code",
-          "channel_prices",
-          "option_add_ons",
-          "created_at"
-        ],
-        "title": "PriceOut",
         "type": "object"
       },
       "ProductCreate": {
@@ -13134,7 +14153,7 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/ProductOut"
+              "$ref": "#/components/schemas/app__api__v1__kopi_schemas__ProductOut"
             },
             "title": "Items",
             "type": "array"
@@ -13144,90 +14163,6 @@
           "items"
         ],
         "title": "ProductListOut",
-        "type": "object"
-      },
-      "ProductOut": {
-        "properties": {
-          "business_unit_id": {
-            "format": "uuid",
-            "title": "Business Unit Id",
-            "type": "string"
-          },
-          "code": {
-            "title": "Code",
-            "type": "string"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "kind": {
-            "enum": [
-              "RACIK",
-              "STOK"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "position": {
-            "title": "Position",
-            "type": "integer"
-          },
-          "status": {
-            "enum": [
-              "ACTIVE",
-              "ARCHIVED"
-            ],
-            "title": "Status",
-            "type": "string"
-          },
-          "stock_item_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The finished-goods item of a STOK product.",
-            "title": "Stock Item Id"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "title": "Updated At",
-            "type": "string"
-          },
-          "version": {
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "business_unit_id",
-          "code",
-          "name",
-          "kind",
-          "stock_item_id",
-          "position",
-          "status",
-          "created_at",
-          "updated_at",
-          "version"
-        ],
-        "title": "ProductOut",
         "type": "object"
       },
       "ProductUpdate": {
@@ -14101,7 +15036,8 @@
           "platform": {
             "enum": [
               "facebook",
-              "tiktok"
+              "tiktok",
+              "instagram"
             ],
             "title": "Platform",
             "type": "string"
@@ -14176,6 +15112,7 @@
             ]
           },
           "asset_id": {
+            "description": "Of the first file.",
             "format": "uuid",
             "title": "Asset Id",
             "type": "string"
@@ -14211,6 +15148,14 @@
             "title": "Created At",
             "type": "string"
           },
+          "files": {
+            "description": "In the order they are shown: one video or 1 to 10 photos.",
+            "items": {
+              "$ref": "#/components/schemas/OutFileOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
           "hashtags": {
             "items": {
               "type": "string"
@@ -14232,10 +15177,16 @@
             "title": "Payload Hash",
             "type": "string"
           },
+          "people_confirmed": {
+            "description": "Somebody promised that no customer's face or data is in it without consent.",
+            "title": "People Confirmed",
+            "type": "boolean"
+          },
           "platform": {
             "enum": [
               "facebook",
-              "tiktok"
+              "tiktok",
+              "instagram"
             ],
             "title": "Platform",
             "type": "string"
@@ -14255,6 +15206,14 @@
               }
             ],
             "title": "Post Url"
+          },
+          "prices": {
+            "description": "Prices in the text that came from the price list.",
+            "items": {
+              "$ref": "#/components/schemas/app__api__v1__publications__PriceOut"
+            },
+            "title": "Prices",
+            "type": "array"
           },
           "published_at": {
             "anyOf": [
@@ -14276,6 +15235,19 @@
           "requested_by": {
             "$ref": "#/components/schemas/UserRef"
           },
+          "social_post_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The post of the calendar it was made from.",
+            "title": "Social Post Id"
+          },
           "status": {
             "enum": [
               "WAITING",
@@ -14286,6 +15258,11 @@
               "REMOVED"
             ],
             "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "description": "Of the post, or of the video when there is none.",
+            "title": "Title",
             "type": "string"
           },
           "transitions": {
@@ -14316,9 +15293,12 @@
         "required": [
           "id",
           "business_unit_id",
+          "social_post_id",
+          "title",
           "asset_id",
           "asset_version_id",
           "asset_title",
+          "files",
           "platform",
           "account_name",
           "caption",
@@ -14326,6 +15306,8 @@
           "post_text",
           "visibility",
           "ai_label",
+          "prices",
+          "people_confirmed",
           "status",
           "payload_hash",
           "requested_by",
@@ -14377,6 +15359,14 @@
       "PublicationFileRequest": {
         "additionalProperties": false,
         "properties": {
+          "position": {
+            "default": 1,
+            "description": "Which of its files.",
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Position",
+            "type": "integer"
+          },
           "purpose": {
             "enum": [
               "PLAY",
@@ -14426,6 +15416,7 @@
             ]
           },
           "asset_id": {
+            "description": "Of the first file.",
             "format": "uuid",
             "title": "Asset Id",
             "type": "string"
@@ -14461,6 +15452,14 @@
             "title": "Created At",
             "type": "string"
           },
+          "files": {
+            "description": "In the order they are shown: one video or 1 to 10 photos.",
+            "items": {
+              "$ref": "#/components/schemas/OutFileOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
           "hashtags": {
             "items": {
               "type": "string"
@@ -14482,10 +15481,16 @@
             "title": "Payload Hash",
             "type": "string"
           },
+          "people_confirmed": {
+            "description": "Somebody promised that no customer's face or data is in it without consent.",
+            "title": "People Confirmed",
+            "type": "boolean"
+          },
           "platform": {
             "enum": [
               "facebook",
-              "tiktok"
+              "tiktok",
+              "instagram"
             ],
             "title": "Platform",
             "type": "string"
@@ -14506,6 +15511,14 @@
             ],
             "title": "Post Url"
           },
+          "prices": {
+            "description": "Prices in the text that came from the price list.",
+            "items": {
+              "$ref": "#/components/schemas/app__api__v1__publications__PriceOut"
+            },
+            "title": "Prices",
+            "type": "array"
+          },
           "published_at": {
             "anyOf": [
               {
@@ -14521,6 +15534,19 @@
           "requested_by": {
             "$ref": "#/components/schemas/UserRef"
           },
+          "social_post_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The post of the calendar it was made from.",
+            "title": "Social Post Id"
+          },
           "status": {
             "enum": [
               "WAITING",
@@ -14531,6 +15557,11 @@
               "REMOVED"
             ],
             "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "description": "Of the post, or of the video when there is none.",
+            "title": "Title",
             "type": "string"
           },
           "updated_at": {
@@ -14554,9 +15585,12 @@
         "required": [
           "id",
           "business_unit_id",
+          "social_post_id",
+          "title",
           "asset_id",
           "asset_version_id",
           "asset_title",
+          "files",
           "platform",
           "account_name",
           "caption",
@@ -14564,6 +15598,8 @@
           "post_text",
           "visibility",
           "ai_label",
+          "prices",
+          "people_confirmed",
           "status",
           "payload_hash",
           "requested_by",
@@ -14741,7 +15777,8 @@
           "platform": {
             "enum": [
               "facebook",
-              "tiktok"
+              "tiktok",
+              "instagram"
             ],
             "title": "Platform",
             "type": "string"
@@ -27110,6 +28147,191 @@
         ],
         "title": "WorkerStatusOut",
         "type": "object"
+      },
+      "app__api__v1__kopi_schemas__PriceOut": {
+        "properties": {
+          "base_price": {
+            "title": "Base Price",
+            "type": "string"
+          },
+          "channel_prices": {
+            "items": {
+              "$ref": "#/components/schemas/ChannelPriceOut"
+            },
+            "title": "Channel Prices",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "currency_code": {
+            "const": "IDR",
+            "title": "Currency Code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "option_add_ons": {
+            "items": {
+              "$ref": "#/components/schemas/OptionAddOnOut"
+            },
+            "title": "Option Add Ons",
+            "type": "array"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "product_id",
+          "version_number",
+          "base_price",
+          "currency_code",
+          "channel_prices",
+          "option_add_ons",
+          "created_at"
+        ],
+        "title": "PriceOut",
+        "type": "object"
+      },
+      "app__api__v1__kopi_schemas__ProductOut": {
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "RACIK",
+              "STOK"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "ARCHIVED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "stock_item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The finished-goods item of a STOK product.",
+            "title": "Stock Item Id"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "code",
+          "name",
+          "kind",
+          "stock_item_id",
+          "position",
+          "status",
+          "created_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "ProductOut",
+        "type": "object"
+      },
+      "app__api__v1__marketing_posts__ProductOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name"
+        ],
+        "title": "ProductOut",
+        "type": "object"
+      },
+      "app__api__v1__publications__PriceOut": {
+        "properties": {
+          "amount": {
+            "description": "Rupiah, as it stands in the text.",
+            "title": "Amount",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "amount"
+        ],
+        "title": "PriceOut",
+        "type": "object"
       }
     }
   },
@@ -38480,7 +39702,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProductOut"
+                  "$ref": "#/components/schemas/app__api__v1__kopi_schemas__ProductOut"
                 }
               }
             },
@@ -38533,7 +39755,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProductOut"
+                  "$ref": "#/components/schemas/app__api__v1__kopi_schemas__ProductOut"
                 }
               }
             },
@@ -38629,7 +39851,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PriceOut"
+                  "$ref": "#/components/schemas/app__api__v1__kopi_schemas__PriceOut"
                 }
               }
             },
@@ -40396,6 +41618,530 @@
         ]
       }
     },
+    "/api/v1/marketing/calendar": {
+      "get": {
+        "description": "What is planned in these days, earliest first.",
+        "operationId": "read_calendar_api_v1_marketing_calendar_get",
+        "parameters": [
+          {
+            "description": "A day in WIB.",
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "description": "A day in WIB.",
+              "format": "date",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Included; at most 42 days in all.",
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "description": "Included; at most 42 days in all.",
+              "format": "date",
+              "title": "To",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Calendar",
+        "tags": [
+          "marketing"
+        ]
+      }
+    },
+    "/api/v1/marketing/posts": {
+      "get": {
+        "description": "The last change first; the missed ones the longest forgotten first.",
+        "operationId": "list_posts_api_v1_marketing_posts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PostList",
+              "default": "OPEN"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Posts",
+        "tags": [
+          "marketing"
+        ]
+      },
+      "post": {
+        "description": "An idea or a draft.",
+        "operationId": "create_post_api_v1_marketing_posts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Post",
+        "tags": [
+          "marketing"
+        ]
+      }
+    },
+    "/api/v1/marketing/posts/{post_id}": {
+      "get": {
+        "operationId": "get_post_api_v1_marketing_posts__post_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Post",
+        "tags": [
+          "marketing"
+        ]
+      },
+      "patch": {
+        "description": "409 ``POST_IS_FROZEN`` once it was sent: then only the planned time may move, until it is online.",
+        "operationId": "update_post_api_v1_marketing_posts__post_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Post",
+        "tags": [
+          "marketing"
+        ]
+      }
+    },
+    "/api/v1/marketing/posts/{post_id}/copy": {
+      "post": {
+        "description": "The same post for another platform or account, as a draft of its own.",
+        "operationId": "copy_post_api_v1_marketing_posts__post_id__copy_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostCopy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Copy Post",
+        "tags": [
+          "marketing"
+        ]
+      }
+    },
+    "/api/v1/marketing/posts/{post_id}/discard": {
+      "post": {
+        "description": "Put away, never deleted.",
+        "operationId": "discard_post_api_v1_marketing_posts__post_id__discard_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discard Post",
+        "tags": [
+          "marketing"
+        ]
+      }
+    },
+    "/api/v1/marketing/posts/{post_id}/request": {
+      "post": {
+        "description": "Send a draft for approval. The prices are filled in from the price list. 409: ``PUBLISHING_BLOCKED``\nwith the reasons, ``FILE_CHANGED``, ``POST_ALREADY_REQUESTED``, ``POST_DISCARDED``, ``POST_IS_AN_IDEA``,\n``VERSION_CONFLICT``.",
+        "operationId": "request_post_api_v1_marketing_posts__post_id__request_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Post Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostSend"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Request Post",
+        "tags": [
+          "marketing"
+        ]
+      }
+    },
+    "/api/v1/marketing/posts/{post_id}/restore": {
+      "post": {
+        "operationId": "restore_post_api_v1_marketing_posts__post_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Post",
+        "tags": [
+          "marketing"
+        ]
+      }
+    },
     "/api/v1/me": {
       "get": {
         "operationId": "me_api_v1_me_get",
@@ -40705,7 +42451,7 @@
     },
     "/api/v1/publications": {
       "get": {
-        "description": "The last change first (``stock.read``).",
+        "description": "The last change first, of the units whose publications the person may read (``stock.read`` in Stock\nVideo, ``marketing.read`` in KOPI BUKA TUTUP).",
         "operationId": "list_publications_api_v1_publications_get",
         "parameters": [
           {
@@ -41073,7 +42819,7 @@
     },
     "/api/v1/publications/{publication_id}/file-url": {
       "post": {
-        "description": "A 5-minute signed URL of exactly this file: to watch (``stock.read``), or to save once it is approved\n(``stock.edit``). It counts against the hourly quota. 409 ``NOT_APPROVED``, ``PUBLISHING_BLOCKED``.",
+        "description": "A 5-minute signed URL of exactly one of its files. To watch: with the unit's edit permission,\n``social.publications.approve`` or the permission to open the file in the library. To save: with the edit\npermission, once it is approved. A photo is handed out as its copy, without the place and the camera in\nit. It counts against the hourly quota. 409 ``NOT_APPROVED``, ``PUBLISHING_BLOCKED``.",
         "operationId": "publication_file_url_api_v1_publications__publication_id__file_url_post",
         "parameters": [
           {
@@ -41127,7 +42873,7 @@
     },
     "/api/v1/publications/{publication_id}/record": {
       "post": {
-        "description": "Where a person put it, that this address was wrong, or that they took it down (``stock.edit``). Sending\nthe same again changes nothing. 409 ``POST_URL_TAKEN``.",
+        "description": "Where a person put it, that this address was wrong, or that they took it down (``stock.edit``,\n``marketing.edit``). Sending the same again changes nothing. 409 ``POST_URL_TAKEN``.",
         "operationId": "record_publication_api_v1_publications__publication_id__record_post",
         "parameters": [
           {
@@ -41181,7 +42927,7 @@
     },
     "/api/v1/publications/{publication_id}/withdraw": {
       "post": {
-        "description": "Before it is online (``stock.edit``).",
+        "description": "Before it is online (``stock.edit``, ``marketing.edit``).",
         "operationId": "withdraw_publication_api_v1_publications__publication_id__withdraw_post",
         "parameters": [
           {

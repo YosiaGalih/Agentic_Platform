@@ -40,7 +40,7 @@ from pydantic import ValidationError
 
 from app.core.logging import get_logger
 from app.domains.media.errors import SandboxResultInvalid, SandboxUnavailable, SpoolFull
-from app.media_sandbox import derivatives
+from app.media_sandbox import derivatives, photo
 from app.media_sandbox import preview as client_preview
 from app.media_sandbox.protocol import (
     CLAIM_FILE,
@@ -50,6 +50,7 @@ from app.media_sandbox.protocol import (
     MAX_RESULT_FILE_BYTES,
     MAX_STILLS_BYTES,
     OUTPUT_DIR,
+    PHOTO_OUTPUT,
     PREVIEW_OUTPUT,
     RENDER_OUTPUT,
     RESULT_FILE,
@@ -57,6 +58,7 @@ from app.media_sandbox.protocol import (
     DerivativesStep,
     JobEnvelope,
     JobResult,
+    PhotoCopyStep,
     PreviewStep,
     RenderStep,
     SceneStillsStep,
@@ -90,6 +92,7 @@ EXPECTED_OUTPUTS: Mapping[str, frozenset[str]] = MappingProxyType(
 )
 RENDER_OUTPUTS = frozenset({RENDER_OUTPUT})
 PREVIEW_OUTPUTS = frozenset({PREVIEW_OUTPUT})  # a client preview (Phase 4) reports its file alone
+PHOTO_OUTPUTS = frozenset({PHOTO_OUTPUT})  # and the copy of a photo that goes out (Phase 8)
 STILLS_OUTPUTS = frozenset({STILLS_OUTPUT})  # and so do the drawings of a scene document (Phase 7)
 # The most each output may weigh: the derivatives' own caps, and the render's (``-fs``).
 MAX_OUTPUT_BYTES: Mapping[str, int] = MappingProxyType(
@@ -98,6 +101,7 @@ MAX_OUTPUT_BYTES: Mapping[str, int] = MappingProxyType(
         RENDER_OUTPUT: OUTPUT_LIMIT_BYTES,
         PREVIEW_OUTPUT: client_preview.OUTPUT_LIMIT_BYTES,
         STILLS_OUTPUT: MAX_STILLS_BYTES,
+        PHOTO_OUTPUT: photo.OUTPUT_LIMIT_BYTES,
     }
 )
 # Room a job with derivatives needs besides its input: the derivatives and their private copies. A render
@@ -418,6 +422,8 @@ class SpoolClient:
                 expected = RENDER_OUTPUTS
             elif isinstance(asked, PreviewStep) and step.ok:
                 expected = PREVIEW_OUTPUTS
+            elif isinstance(asked, PhotoCopyStep) and step.ok:
+                expected = PHOTO_OUTPUTS
             elif isinstance(asked, SceneStillsStep) and step.ok:
                 expected = STILLS_OUTPUTS
             if len(names) != len(set(names)) or set(names) != expected:

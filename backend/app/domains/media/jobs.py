@@ -40,6 +40,7 @@ class MediaJobKind(StrEnum):
     DRAW_STILLS = "DRAW_STILLS"  # Phase 7: three pictures of every scene of a video version, and their checks
     DRAW_VIDEO = "DRAW_VIDEO"  # Phase 7: the video of a version whose scenes are settled
     FINALIZE_VIDEO = "FINALIZE_VIDEO"  # Phase 7: the file of a final video, with its music, in the library
+    COPY_PHOTO = "COPY_PHOTO"  # Phase 8: the copy of a photo that goes out, without the place and the camera
 
 
 class MediaJobStatus(StrEnum):

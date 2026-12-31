@@ -75,7 +75,9 @@ from app.domains.kopi.refunds import RefundService as KopiRefundService
 from app.domains.kopi.reports import ReportService as KopiReportService
 from app.domains.kopi.settings import KopiSettingsService
 from app.domains.kopi.waste import WasteService
+from app.domains.marketing.posts import PostService
 from app.domains.office.overview import OfficeOverviewService
+from app.domains.publishing.post_requests import PostRequestService
 from app.domains.publishing.publications import PublicationService
 from app.domains.stock.ideas import IdeaService
 from app.domains.stock.items import StockItemService
@@ -141,6 +143,8 @@ class Services:
     stock_submissions: SubmissionService
     stock_packages: PackageService
     publications: PublicationService
+    post_requests: PostRequestService
+    posts: PostService
     stock_royalties: RoyaltyService
     stock_reports: ReportService
     clients: ClientService
@@ -339,6 +343,8 @@ class Services:
                 media_urls=media_urls,
                 has_fresh_mfa=sessions.has_fresh_mfa,
             ),
+            post_requests=PostRequestService(authorizer=authorizer, clock=clock),
+            posts=PostService(authorizer=authorizer, clock=clock),
             stock_royalties=RoyaltyService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import secrets
+import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 from urllib.parse import urlsplit
@@ -30,6 +31,7 @@ from tests.conftest import (
     run_migrations,
 )
 from tests.support.creative import insert_asset
+from tests.support.marketing import insert_post
 from tests.support.publishing import insert_publication
 
 
@@ -587,9 +589,73 @@ async def test_0011_keeps_the_record_of_what_was_published(scratch_database: Tes
             "now(), now()) RETURNING id"
         )
         clip = await insert_asset(admin, unit, person, rights="CONFIRMED")
-        await insert_publication(admin, unit, person, clip.version_id, status="APPROVED")
+        await insert_publication(admin, unit, person, clip.version_id, with_file=False, status="APPROVED")
         with pytest.raises(DBAPIError, match="roll forward, or restore from backup"):
             await asyncio.to_thread(run_migrations, url, "0010_video_finals", downgrade=True)
         assert await admin.fetchval("SELECT count(*) FROM app.publications") == 1
     finally:
         await admin.close()
+
+
+TABLES_0012_EXTENDS = {"publications", "video_captions", "media_jobs"}
+
+
+async def test_0012_adds_posts_and_rolls_back(scratch_database: TestDatabase) -> None:
+    """A calendar of posts and the files of a publication; the publications of before get their file row."""
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0011_publications")
+    before = await _schema_of(admin_url)
+    before_objects = await _app_objects(admin_url)
+    before_guard = await _function_source(admin_url, "guard_publication")
+    untouched = set(before["tables"]) - TABLES_0012_EXTENDS
+    before_untouched = await _schema_of(admin_url, untouched)
+    admin = await asyncpg.connect(admin_url)
+    try:
+        unit, person = await _unit_and_person(admin)
+        clip = await insert_asset(admin, unit, person, rights="CONFIRMED")
+        publication = await insert_publication(
+            admin, unit, person, clip.version_id, with_file=False, status="PUBLISHED"
+        )
+
+        await asyncio.to_thread(run_migrations, url, "0012_marketing_posts")
+        assert await _schema_of(admin_url, untouched) == before_untouched
+        assert await _app_objects(admin_url) - before_objects == {
+            "social_posts",
+            "social_post_assets",
+            "photo_copies",
+            "publication_files",
+            "guard_social_post",
+            "guard_social_post_asset",
+            "guard_photo_copy",
+            "guard_publication_file",
+            "post_is_frozen",
+        }
+        [row] = await admin.fetch("SELECT * FROM app.publication_files")
+        assert (row["publication_id"], row["position"], row["asset_version_id"]) == (
+            publication,
+            1,
+            clip.version_id,
+        )
+        assert row["photo_copy_id"] is None
+
+        await asyncio.to_thread(run_migrations, url, "0011_publications", downgrade=True)
+        assert await _app_objects(admin_url) == before_objects
+        assert await _schema_of(admin_url) == before
+        assert await _function_source(admin_url, "guard_publication") == before_guard
+
+        await asyncio.to_thread(run_migrations, url, "0012_marketing_posts")
+        await insert_post(admin, unit, person)
+        with pytest.raises(DBAPIError, match="roll forward, or restore from backup"):
+            await asyncio.to_thread(run_migrations, url, "0011_publications", downgrade=True)
+    finally:
+        await admin.close()
+
+
+async def _unit_and_person(admin: asyncpg.Connection) -> tuple[uuid.UUID, uuid.UUID]:
+    unit = await admin.fetchval("SELECT id FROM app.business_units WHERE code = 'STOCK_VIDEO'")
+    person = await admin.fetchval(
+        "INSERT INTO app.users (id, email, display_name, status, identity_issuer, identity_subject, "
+        "created_at, updated_at) VALUES (gen_random_uuid(), 'a@example.test', 'A', 'ACTIVE', 'i', 's', "
+        "now(), now()) RETURNING id"
+    )
+    return unit, person

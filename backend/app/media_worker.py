@@ -1,11 +1,11 @@
 """Media worker (dispatcher): ``python -m app.media_worker``, service ``media-worker``, the API's image.
 
-It claims INGEST, RENDER, RENDER_PREVIEW, DRAW_STILLS, DRAW_VIDEO, FINALIZE_VIDEO, SCAN_DOCUMENT and PURGE
-jobs from ``media_jobs`` and runs them (``app.domains.media.ingest``, ``render``, ``preview``,
-``video_render``, ``video_final``, ``documents`` and ``purge``). It holds the media storage account and the
-``kbt_media`` database role, talks to clamd, and hands files to the network-less sandbox through the spool; it
-never runs FFmpeg itself. One worker per spool (docs/runbooks/MEDIA_OPERATIONS.md). SIGTERM stops it after the
-current job.
+It claims INGEST, RENDER, RENDER_PREVIEW, DRAW_STILLS, DRAW_VIDEO, FINALIZE_VIDEO, COPY_PHOTO, SCAN_DOCUMENT
+and PURGE jobs from ``media_jobs`` and runs them (``app.domains.media.ingest``, ``render``, ``preview``,
+``video_render``, ``video_final``, ``photo_copy``, ``documents`` and ``purge``). It holds the media storage
+account and the ``kbt_media`` database role, talks to clamd, and hands files to the network-less sandbox
+through the spool; it never runs FFmpeg itself. One worker per spool (docs/runbooks/MEDIA_OPERATIONS.md).
+SIGTERM stops it after the current job.
 
 Before claiming, the worker checks that clamd answers and that the sandbox's heartbeat is fresh; while either
 is down it claims only PURGE jobs, and SCAN_DOCUMENT jobs while clamd answers (scanning a proof needs neither
@@ -38,6 +38,7 @@ from app.domains.media.documents import DocumentScanner
 from app.domains.media.errors import LeaseLost, TransientMediaError
 from app.domains.media.ingest import IngestProcessor
 from app.domains.media.jobs import ClaimedMediaJob, MediaJobKind
+from app.domains.media.photo_copy import PhotoCopyProcessor
 from app.domains.media.preview import PreviewProcessor
 from app.domains.media.purge import PurgeService
 from app.domains.media.render import RenderProcessor
@@ -61,6 +62,7 @@ SANDBOX_READY = (
     MediaJobKind.DRAW_STILLS,
     MediaJobKind.DRAW_VIDEO,
     MediaJobKind.FINALIZE_VIDEO,
+    MediaJobKind.COPY_PHOTO,
     MediaJobKind.SCAN_DOCUMENT,
     MediaJobKind.PURGE,
 )
@@ -75,6 +77,7 @@ DEAD_JOB_CODES = {
     MediaJobKind.DRAW_STILLS: ("DRAWING_UNAVAILABLE", "WORKER_ERROR"),
     MediaJobKind.DRAW_VIDEO: ("DRAWING_UNAVAILABLE", "WORKER_ERROR"),
     MediaJobKind.FINALIZE_VIDEO: ("FINAL_UNAVAILABLE", "WORKER_ERROR"),
+    MediaJobKind.COPY_PHOTO: ("PHOTO_UNAVAILABLE", "PHOTO_ERROR"),
 }
 
 _NOT_CODE = re.compile(r"[^A-Z0-9_]")
@@ -95,6 +98,7 @@ class MediaWorker:
         self.preview = PreviewProcessor(ctx)
         self.drawing = VideoRenderProcessor(ctx)
         self.finals = VideoFinalProcessor(ctx)
+        self.photos = PhotoCopyProcessor(ctx)
         self.documents = DocumentScanner(ctx)
         self.purge = PurgeService(ctx)
         self.breaker = CircuitBreaker(name="media")
@@ -163,11 +167,14 @@ class MediaWorker:
         for unit_id, final_id in await self.finals.stranded():
             log.warning("media_final_stranded", final_id=str(final_id))
             await self._fail_target(MediaJobKind.FINALIZE_VIDEO, unit_id, final_id, transient=True)
+        for unit_id, copy_id in await self.photos.stranded():
+            log.warning("media_photo_copy_stranded", copy_id=str(copy_id))
+            await self._fail_target(MediaJobKind.COPY_PHOTO, unit_id, copy_id, transient=True)
 
     # ------------------------------------------------------------------ claiming
     async def ready_kinds(self) -> tuple[MediaJobKind, ...]:
-        """INGEST, RENDER, RENDER_PREVIEW and the video jobs need clamd, the sandbox and a safe spool;
-        SCAN_DOCUMENT needs clamd; PURGE needs none. Cached for a few seconds."""
+        """INGEST, RENDER, RENDER_PREVIEW, COPY_PHOTO and the video jobs need clamd, the sandbox and a safe
+        spool; SCAN_DOCUMENT needs clamd; PURGE needs none. Cached for a few seconds."""
         now = self._monotonic()
         if now >= self._ready_until:
             clamd_up = await self.ctx.clamd.ping()
@@ -258,6 +265,8 @@ class MediaWorker:
                 await self.drawing.video(job)
             elif job.kind is MediaJobKind.FINALIZE_VIDEO:
                 await self.finals.handle(job)
+            elif job.kind is MediaJobKind.COPY_PHOTO:
+                await self.photos.handle(job)
             elif job.kind is MediaJobKind.SCAN_DOCUMENT:
                 await self.documents.handle(job)
             elif job.kind is MediaJobKind.PURGE:
@@ -294,8 +303,8 @@ class MediaWorker:
     ) -> None:
         """Fail what a dead job was for: an upload's version is rejected, a render fails and its project goes
         back to EDITING (to REVIEW while its latest version is undecided), a client preview fails, a proof is
-        rejected, a video version fails and can be tried again, and so does a final video. PURGE jobs have no
-        target."""
+        rejected, a video version fails and can be tried again, and so does a final video; a copy
+        of a photo fails. PURGE jobs have no target."""
         codes = DEAD_JOB_CODES.get(kind)
         if codes is None or unit_id is None or target_id is None:
             return
@@ -311,6 +320,8 @@ class MediaWorker:
                 await self.drawing.fail(business_unit_id=unit_id, version_id=target_id, kind=kind, code=code)
             elif kind is MediaJobKind.FINALIZE_VIDEO:
                 await self.finals.fail(business_unit_id=unit_id, final_id=target_id, code=code)
+            elif kind is MediaJobKind.COPY_PHOTO:
+                await self.photos.fail(business_unit_id=unit_id, copy_id=target_id, code=code)
             else:
                 await self.preview.fail(business_unit_id=unit_id, preview_id=target_id, code=code)
         except Exception as exc:  # noqa: BLE001 - the next reclaim fails the target (``stranded``)

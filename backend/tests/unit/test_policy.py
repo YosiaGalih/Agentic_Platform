@@ -22,6 +22,7 @@ OPERATOR = {
     P.APPROVALS_READ,
     P.APPROVALS_DECIDE,
 }
+MARKETING_ALL = {P.MARKETING_READ, P.MARKETING_EDIT, P.MARKETING_COSTS_READ, P.MARKETING_COSTS_RECORD}
 OBSERVER = {P.AGENTS_READ, P.AGENT_RUNS_READ, P.APPROVALS_READ, P.AGENT_USAGE_READ}
 # Phase 2 (docs/phase-2/DESIGN.md section 10).
 MEDIA_PRODUCER = {
@@ -148,25 +149,34 @@ EXPECTED = {
     # Finance and the Owner (docs/phase-4/DESIGN.md section 9).
     # Phase 5: the same pattern for kopi.* (docs/phase-5/DESIGN.md section 9).
     RoleCode.ADMINISTRATOR: (
-        set(Permission) - {P.ROLES_ASSIGN_PRIVILEGED} - CLIENTS_ALL - KOPI_ALL - AUTONOMY_OWNER_ONLY
+        set(Permission)
+        - {P.ROLES_ASSIGN_PRIVILEGED, P.MARKETING_COSTS_RECORD}
+        - CLIENTS_ALL
+        - KOPI_ALL
+        - AUTONOMY_OWNER_ONLY
     )
     | {P.CLIENTS_SUMMARY_READ, P.KOPI_CATALOG_READ},
     RoleCode.CREATIVE_OPERATOR: OPERATOR
     | MEDIA_PRODUCER
     | {P.CLIENTS_SUMMARY_READ, P.CLIENTS_PREVIEWS_DOWNLOAD},
     RoleCode.STOCK_OPERATOR: OPERATOR | MEDIA_PRODUCER | STOCK_WORKER,
-    RoleCode.MARKETING_OPERATOR: OPERATOR | {P.SOCIAL_POSTS_PUBLISH} | MEDIA_VIEWER | {P.KOPI_CATALOG_READ},
-    RoleCode.SALES_CS: OPERATOR | {P.CLIENT_MESSAGES_SEND} | CLIENTS_SALES | KOPI_SALES,
+    RoleCode.MARKETING_OPERATOR: OPERATOR
+    | {P.SOCIAL_POSTS_PUBLISH}
+    | MEDIA_VIEWER
+    | {P.KOPI_CATALOG_READ}
+    | MARKETING_ALL,
+    RoleCode.SALES_CS: OPERATOR | {P.CLIENT_MESSAGES_SEND} | CLIENTS_SALES | KOPI_SALES | {P.MARKETING_READ},
     RoleCode.FINANCE: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ}
     | OBSERVER
     | STOCK_FINANCE
     | CLIENTS_FINANCE
-    | KOPI_FINANCE,
+    | KOPI_FINANCE
+    | {P.MARKETING_COSTS_READ, P.MARKETING_COSTS_RECORD},
     RoleCode.VIEWER_AUDITOR: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.AUDIT_READ}
     | OBSERVER
     | MEDIA_VIEWER
     | STOCK_VIEWER
-    | {P.CLIENTS_SUMMARY_READ, P.KOPI_CATALOG_READ}
+    | {P.CLIENTS_SUMMARY_READ, P.KOPI_CATALOG_READ, P.MARKETING_READ}
     | AUTONOMY_OBSERVER,
 }
 UNIT_A, UNIT_B, UNIT_C = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
@@ -468,3 +478,37 @@ def test_an_administrator_of_one_unit_neither_reads_nor_stops_automations() -> N
     scoped = _principal(_grant(RoleCode.ADMINISTRATOR, UNIT_A))
     assert not scoped.has_global(P.AUTOMATIONS_READ)
     assert not scoped.has_global(P.AUTOMATIONS_STOP)
+
+
+# Phase 8: every cell of the marketing matrix (docs/phase-8/DESIGN.md section 7), allowed and denied.
+MARKETING_MATRIX = {
+    P.MARKETING_READ: {_O, _A, _M, _S, _V},
+    P.MARKETING_EDIT: {_O, _A, _M},
+    P.MARKETING_COSTS_READ: {_O, _A, _M, _F},
+    P.MARKETING_COSTS_RECORD: {_O, _M, _F},
+}
+
+
+def test_marketing_matrix_covers_every_marketing_permission() -> None:
+    assert set(MARKETING_MATRIX) == MARKETING_ALL
+    assert {p for p in Permission if p.value.startswith("marketing.")} == MARKETING_ALL
+
+
+@pytest.mark.parametrize("permission", sorted(MARKETING_MATRIX))
+@pytest.mark.parametrize("role", sorted(RoleCode))
+def test_marketing_permission_cell(permission: Permission, role: RoleCode) -> None:
+    allowed = role in MARKETING_MATRIX[permission]
+    assert (permission in ROLES[role].permissions) is allowed, (role, permission)
+
+
+def test_marketing_permissions_are_business_unit_scoped() -> None:
+    from app.domains.identity.policy import PermissionScope, permission_scope
+
+    for permission in MARKETING_ALL:
+        assert permission_scope(permission) is PermissionScope.BUSINESS_UNIT, permission
+
+
+def test_who_writes_a_post_does_not_approve_it() -> None:
+    for code, role in ROLES.items():
+        if not role.privileged:
+            assert not {P.MARKETING_EDIT, P.SOCIAL_PUBLICATIONS_APPROVE} <= role.permissions, code

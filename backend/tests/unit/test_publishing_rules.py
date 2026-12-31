@@ -1,20 +1,25 @@
-"""Pure rules of publications (docs/phase-7/DESIGN.md section 5.8): text, addresses, moves, what an approval
-covers, and what may be published. Characters nobody sees are built from their numbers."""
+"""Pure rules of publications (docs/phase-7/DESIGN.md section 5.8, docs/phase-8/DESIGN.md section 5): text,
+prices in a text, addresses, moves, what an approval covers, and what may be published. Characters nobody sees
+are built from their numbers."""
 
 from __future__ import annotations
 
 import itertools
 import uuid
 from dataclasses import replace
+from decimal import Decimal
 
 import pytest
 from app.core.errors import Conflict
 from app.domains.publishing import text
 from app.domains.publishing.gate import InputFacts, PublishBlock, PublishFacts, publish_blocks
 from app.domains.publishing.platforms import PLATFORMS, SocialPlatform, clean_post_url
+from app.domains.publishing.prices import price_codes, with_prices
 from app.domains.publishing.status import (
     PUBLICATION_MOVES,
+    FileHash,
     Payload,
+    PostPayload,
     PublicationStatus,
     Visibility,
     require_move,
@@ -112,6 +117,9 @@ def test_the_whole_text_has_room_for_2200_characters() -> None:
         (SocialPlatform.FACEBOOK, "https://www.facebook.com/reel/1234567890"),
         (SocialPlatform.FACEBOOK, "https://fb.watch/abc123/"),
         (SocialPlatform.FACEBOOK, "https://www.facebook.com/watch/?v=123"),
+        (SocialPlatform.INSTAGRAM, "https://www.instagram.com/p/DAbc123_x-/"),
+        (SocialPlatform.INSTAGRAM, "https://instagram.com/reel/DAbc123/?igsh=abc"),
+        (SocialPlatform.INSTAGRAM, "https://www.instagram.com/kopibukatutup/p/DAbc123/"),
     ],
 )
 def test_an_address_of_the_platform_is_accepted(platform: SocialPlatform, address: str) -> None:
@@ -131,9 +139,13 @@ def test_an_address_begins_in_small_letters() -> None:
         (SocialPlatform.TIKTOK, "https://www.tiktok.com/upload?lang=id"),
         (SocialPlatform.FACEBOOK, "https://www.facebook.com/reels/create"),
         (SocialPlatform.FACEBOOK, "https://www.facebook.com/reels/create/?surface=PROFILE"),
+        (SocialPlatform.INSTAGRAM, "https://www.instagram.com/create/select/"),
+        # The page of the account itself: what a person copies when they do not open their post.
+        (SocialPlatform.INSTAGRAM, "https://www.instagram.com/kopibukatutup/"),
+        (SocialPlatform.INSTAGRAM, "https://www.instagram.com/kopibukatutup?igsh=abc"),
     ],
 )
-def test_the_page_to_upload_is_not_a_post(platform: SocialPlatform, address: str) -> None:
+def test_the_page_to_upload_or_of_the_account_is_not_a_post(platform: SocialPlatform, address: str) -> None:
     with pytest.raises(TextRejected) as refused:
         clean_post_url(platform, address)
     assert refused.value.code == "POST_URL_INVALID"
@@ -231,10 +243,69 @@ def test_an_approval_covers_everything_that_was_asked(change: dict[str, object])
     assert replace(PAYLOAD, **change).digest() != PAYLOAD.digest()  # type: ignore[arg-type]
 
 
+def test_requests_that_wait_since_before_there_were_posts_stay_valid() -> None:
+    """The value this very payload had in version 0011: an approval screen may still show one."""
+    assert PAYLOAD.digest() == "0d9673ca324d4efd58f964c1b3dd5b9e784c20f9c822a7d0498ccbbddd679c4b"
+
+
+PHOTOS = tuple(FileHash(uuid.UUID(int=n), "a" * 64, f"{n}" * 64) for n in (2, 3))
+OF_POST = replace(
+    PAYLOAD, post=PostPayload(uuid.UUID(int=5), files=PHOTOS, prices=(("KOPI_SUSU", Decimal(18000)),))
+)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"social_post_id": uuid.UUID(int=9)},
+        {"files": PHOTOS[::-1]},
+        {"files": PHOTOS[:1]},
+        {"files": (PHOTOS[0], replace(PHOTOS[1], copy_sha256="9" * 64))},
+        {"files": (PHOTOS[0], replace(PHOTOS[1], file_sha256="9" * 64))},
+        {"prices": ()},
+        {"prices": (("KOPI_SUSU", Decimal(19000)),)},
+    ],
+)
+def test_the_approval_of_a_post_covers_its_photos_in_order_and_its_prices(change: dict[str, object]) -> None:
+    assert OF_POST.post is not None
+    assert OF_POST.digest() != PAYLOAD.digest()
+    assert replace(OF_POST, post=replace(OF_POST.post, **change)).digest() != OF_POST.digest()  # type: ignore[arg-type]
+
+
+# ---------------------------------------------------------------------- prices in a text
+def test_a_price_is_written_as_the_code_of_its_product() -> None:
+    caption = "Kopi susu {{harga:KOPI_SUSU}}, botol {{harga:BOTOL_1L}}. Ya, {{harga:KOPI_SUSU}} saja!"
+    assert price_codes(caption) == ["KOPI_SUSU", "BOTOL_1L"]
+    assert with_prices(caption, {"KOPI_SUSU": Decimal("18000.00"), "BOTOL_1L": Decimal(95000)}) == (
+        "Kopi susu Rp 18.000, botol Rp 95.000. Ya, Rp 18.000 saja!"
+    )
+    assert price_codes("Harga {hemat} mulai Rp 18.000") == []
+
+
+@pytest.mark.parametrize(
+    "caption",
+    [
+        "{{harga:kopi_susu}}",
+        "{{harga: KOPI_SUSU}}",
+        "{{harga:KOPI_SUSU}",
+        "{{stok:KOPI_SUSU}}",
+        "{{harga}}",
+        "harga:KOPI_SUSU}}",
+        "{{{harga:KOPI_SUSU}}}",
+        "{{harga:{{harga:KOPI_SUSU}}}}",
+    ],
+)
+def test_anything_else_in_double_braces_is_named_before_it_goes_online(caption: str) -> None:
+    with pytest.raises(TextRejected) as refused:
+        price_codes(caption)
+    assert refused.value.code == "PLACEHOLDER_INVALID"
+
+
 # ---------------------------------------------------------------------- what may be published
 GOOD = PublishFacts(
-    is_video=True,
+    right_kind=True,
     has_file=True,
+    has_copy=True,
     archived=False,
     bound=False,
     rights_confirmed=True,
@@ -255,8 +326,9 @@ def test_a_clean_video_with_confirmed_rights_may_be_published() -> None:
 @pytest.mark.parametrize(
     ("change", "block"),
     [
-        ({"is_video": False}, PublishBlock.NOT_A_VIDEO),
+        ({"right_kind": False}, PublishBlock.NOT_A_VIDEO),
         ({"has_file": False}, PublishBlock.FILE_NOT_READY),
+        ({"has_copy": False}, PublishBlock.PHOTO_NOT_READY),
         ({"archived": True}, PublishBlock.ASSET_ARCHIVED),
         ({"bound": True}, PublishBlock.BOUND_TO_PROJECT),
         ({"rights_confirmed": False}, PublishBlock.RIGHTS_NOT_CONFIRMED),
