@@ -46,10 +46,11 @@ ORCHESTRATOR = AgentSpec(
     # 3: stock (docs/phase-3 section 10); 4: client drafts (docs/phase-4/DESIGN.md section 10);
     # 5: Kopi drafts (docs/phase-5/DESIGN.md section 10);
     # 6: what a stock idea may build on (docs/phase-6/DESIGN.md section 5.4);
-    # 7: Kopi posts and ideas, and no tool that publishes (docs/phase-8/DESIGN.md section 6)
-    version=7,
+    # 7: Kopi posts and ideas, and no tool that publishes (docs/phase-8/DESIGN.md section 6);
+    # 8: passages of the Knowledge Base (docs/phase-9/DESIGN.md section 6)
+    version=8,
     model_alias="planner",
-    prompt_version="orchestrator.v7",
+    prompt_version="orchestrator.v8",
     allowed_tools=(
         "create_subtask_draft",
         "draft_content_brief",

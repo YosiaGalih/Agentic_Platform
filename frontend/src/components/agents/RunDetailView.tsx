@@ -225,7 +225,7 @@ export function RunDetailView({ runId }: { runId: string }) {
     );
   }
 
-  const { steps, approvals, events, usage } = detail.data;
+  const { steps, approvals, events, usage, documents } = detail.data;
   return (
     <div className="space-y-6">
       <PageHeader
@@ -285,6 +285,31 @@ export function RunDetailView({ runId }: { runId: string }) {
           </ol>
         )}
       </Panel>
+
+      {documents.length > 0 ? (
+        <Panel title="Dokumen yang dibaca AI" titleId="run-documents-heading">
+          <p className="mb-2 text-sm text-slate-400">
+            Aplikasi memilih potongan ini dari Knowledge Base karena cocok dengan task. Isinya hanya bahan bacaan: dokumen tidak
+            bisa memberi AI izin apa pun.
+          </p>
+          <ul className="divide-y divide-white/5 text-sm" data-testid="run-documents">
+            {documents.map((read, index) => (
+              <li key={`${read.version_id}-${index}`} className="py-2">
+                <Link
+                  href={`/knowledge/${read.document_id}?version=${read.version_id}`}
+                  className="text-violet-300 underline-offset-2 hover:underline"
+                >
+                  {visibleText(read.title)}
+                </Link>{' '}
+                <span className="text-slate-400">
+                  versi {read.version}
+                  {read.heading ? ` · bagian “${visibleText(read.heading)}”` : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      ) : null}
 
       {approvals.length > 0 ? (
         <Panel title="Approval" titleId="run-approvals-heading">

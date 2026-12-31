@@ -319,12 +319,22 @@ export interface Approval {
   can_decide: boolean;
 }
 
+/** A part of a Knowledge Base document the model was shown, named as it was then. */
+export interface RunDocument {
+  document_id: string;
+  version_id: string;
+  version: number;
+  title: string;
+  heading: string;
+}
+
 export interface AgentRunDetail {
   run: AgentRun;
   steps: RunStep[];
   approvals: Approval[];
   events: RunEvent[];
   usage: ModelUsage[];
+  documents: RunDocument[];
 }
 
 export interface ToolInfo {

@@ -17,6 +17,7 @@ const SUITE_INFO: Record<string, { label: string; tool: string | null }> = {
   kopi_summary: { label: 'Ringkasan harian Kopi', tool: 'draft_kopi_daily_summary' },
   social_post: { label: 'Kiriman media sosial', tool: 'draft_social_post' },
   content_ideas: { label: 'Ide konten', tool: 'draft_content_ideas' },
+  company_documents: { label: 'Mengikuti dokumen perusahaan', tool: 'draft_social_post' },
   content_brief: { label: 'Content brief', tool: 'draft_content_brief' },
   creative_brief: { label: 'Brief kreatif', tool: 'draft_creative_brief' },
   storyboard: { label: 'Storyboard', tool: 'draft_storyboard' },

@@ -79,6 +79,7 @@ def snapshot(
     packages: Sequence[Mapping[str, Any]] = (),
     kopi_catalog: Mapping[str, Any] | None = None,
     marketing: Mapping[str, Any] | None = None,
+    company_documents: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     document: dict[str, Any] = {
         "task": {
@@ -102,6 +103,7 @@ def snapshot(
         "kopi_unit": unit_code == KOPI,
         "kopi_catalog": None if kopi_catalog is None else dict(kopi_catalog),
         "marketing": None if marketing is None else dict(marketing),
+        "company_documents": [dict(passage) for passage in company_documents],
     }
     if client is not None:  # never rendered; the handlers, which an evaluation never calls, read it
         document["client_link"] = {

@@ -421,6 +421,16 @@ def _client(snapshot: Mapping[str, Any]) -> list[ToolProposal]:
     ]
 
 
+def _house_phrase(snapshot: Mapping[str, Any]) -> str | None:
+    """The first short phrase in quotes in the passages of the Knowledge Base: so that a post made without a
+    model also shows that a document was read."""
+    for passage in snapshot.get("company_documents") or []:
+        quoted = re.search(r'"([^"\d{}#]{3,40})"', str(passage.get("text", "")))
+        if quoted:
+            return quoted[1]
+    return None
+
+
 def _marketing(snapshot: Mapping[str, Any], title: str) -> list[ToolProposal]:
     """For social media work of the coffee shop: ideas when the task asks for ideas, else one post. About the
     words of the task's title without its figures: a drafted text holds none."""
@@ -439,13 +449,15 @@ def _marketing(snapshot: Mapping[str, Any], title: str) -> list[ToolProposal]:
     product = next(iter(_named(shown.get("products") or [], asked)), None)
     campaign = next(iter(_named(shown.get("campaigns") or [], asked)), None)
     price = f" Mulai {{{{harga:{product['code']}}}}}." if product and "harga" in words else ""
+    house = _house_phrase(snapshot)
+    said = f" {house}." if house else ""
     return [
         ToolProposal(
             "draft_social_post",
             {
                 "title": subject,
                 "platform": next((name for name in _PLATFORMS if name in words), _PLATFORMS[0]),
-                "caption": f"{subject}. Kami tunggu di gerai, dan ceritakan harimu.{price}",
+                "caption": f"{subject}. Kami tunggu di gerai, dan ceritakan harimu.{price}{said}",
                 "hashtags": ["KopiBukaTutup"],
                 "picture": "Suasana gerai dengan cahaya alami.",
                 "product_code": product["code"] if product else None,

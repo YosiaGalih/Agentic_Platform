@@ -312,6 +312,14 @@
             "title": "Approvals",
             "type": "array"
           },
+          "documents": {
+            "description": "Parts of the Knowledge Base the model was shown, as they were then.",
+            "items": {
+              "$ref": "#/components/schemas/RunDocumentOut"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
           "events": {
             "items": {
               "$ref": "#/components/schemas/RunEventOut"
@@ -342,7 +350,8 @@
           "steps",
           "approvals",
           "events",
-          "usage"
+          "usage",
+          "documents"
         ],
         "title": "AgentRunDetailOut",
         "type": "object"
@@ -24820,6 +24829,42 @@
           "version"
         ],
         "title": "RuleOut",
+        "type": "object"
+      },
+      "RunDocumentOut": {
+        "properties": {
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "heading": {
+            "description": "Of the part that was shown; empty before the first heading.",
+            "title": "Heading",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "version_id",
+          "version",
+          "title",
+          "heading"
+        ],
+        "title": "RunDocumentOut",
         "type": "object"
       },
       "RunEventOut": {

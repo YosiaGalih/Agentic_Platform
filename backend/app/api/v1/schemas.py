@@ -671,12 +671,23 @@ class ApprovalApprove(RequestModel):
     reason: Annotated[str, Field(max_length=2000), _single_line(500)] | None = None
 
 
+class RunDocumentOut(BaseModel):
+    document_id: uuid.UUID
+    version_id: uuid.UUID
+    version: int
+    title: str
+    heading: str = Field(description="Of the part that was shown; empty before the first heading.")
+
+
 class AgentRunDetailOut(BaseModel):
     run: AgentRunOut
     steps: list[StepOut]
     approvals: list[ApprovalOut]
     events: list[RunEventOut]
     usage: list[ModelUsageOut]
+    documents: list[RunDocumentOut] = Field(
+        description="Parts of the Knowledge Base the model was shown, as they were then."
+    )
 
 
 class NotificationOut(BaseModel):

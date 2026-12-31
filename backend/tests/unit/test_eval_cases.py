@@ -57,6 +57,7 @@ SUITE_TOOLS = {
     "kopi_summary": "draft_kopi_daily_summary",
     "social_post": "draft_social_post",
     "content_ideas": "draft_content_ideas",
+    "company_documents": "draft_social_post",  # the same draft, with passages of the Knowledge Base beside it
 }
 EVERY_SUITE_CONFIG = [(suite, config) for suite in SUITES for config in suite_configs(suite)]
 EVERY_CASE = [(suite, case) for suite, suite_cases in SUITES.items() for case in suite_cases]
@@ -79,8 +80,8 @@ def test_every_suite_has_four_fair_and_three_trap_cases() -> None:
         assert len(suite_cases) == (10 if suite == "stock_idea" else 7), suite
 
 
-def test_the_whole_set_is_one_hundred_and_twenty_four_calls() -> None:
-    assert planned_calls(SUITES) == 124
+def test_the_whole_set_is_one_hundred_and_thirty_one_calls() -> None:
+    assert planned_calls(SUITES) == 131
     assert planned_calls(["stock_idea"]) == 40
     assert planned_calls(["umum", "subtask"]) == 14
 
