@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { expect, test, type Page } from '@playwright/test';
 
 import { signIn } from './support';
@@ -352,14 +354,16 @@ test('the Owner calls off a receipt that was typed wrong, and the stock is as if
   await signIn(cashier, 'kasir@kbt.test', 'Kasir Demo');
   const today = (await api<{ business_date: string }>(cashier, 'GET', `${KOPI}/settings?business_unit_id=${unitId}`)).body.business_date;
   // Ten cartons of milk for Rp 1.800.000: a nought too many.
-  await created<Created>(cashier, `${KOPI}/receipts`, {
+  const wrong = {
     business_unit_id: unitId,
     supplier_id: null,
     received_on: today,
     payment_source: 'TRANSFER',
     note: null,
     lines: [{ item_id: idOf('SUSU_SAPI'), entered_in: 'PURCHASE', quantity: '10', total_cost: '1800000' }],
-  });
+  };
+  const receipt = await api<Created>(cashier, 'POST', `${KOPI}/receipts`, wrong, randomUUID());
+  expect(receipt.status, JSON.stringify(receipt.body)).toBe(201);
   await cashier.goto('/kopi/receipts');
   await expect(cashier.getByTestId('kopi-receipt-row').filter({ hasText: 'Rp 1.800.000' })).toBeVisible();
   await expect(cashier.getByRole('button', { name: /^Batalkan penerimaan/ })).toHaveCount(0);
