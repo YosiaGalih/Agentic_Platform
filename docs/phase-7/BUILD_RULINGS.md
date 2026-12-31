@@ -128,6 +128,19 @@ No critical finding, four important ones, all fixed with a test that failed firs
 
 Small ones fixed on the way: the chip and the text of a removed file, the pause that was blamed while only our own program draws, the running time of a redraw, the quota text of the player, the time of the last look while a final is made, "newest first" in the API text, and a test with four requests at the same moment.
 
+### M3: publishing by hand (2026-12-31)
+
+The eleven decisions of `IMPLEMENTATION_PLAN_M3.md` and ADR-028 stand as built; DESIGN §21.3 says how they differ from the design. Beside them:
+
+- a panel instead of a tab, on the video page and on every video asset of Stock Video — the page of a video has no tabs, and an uploaded clip has no video page — cost if wrong: layout only
+- the decision is taken on the page itself, without a dialog — what is approved has to be in sight, and the hash of exactly that is sent — cost if wrong: one click fewer than elsewhere
+- recording an address works although a right went in between — the post exists; refusing the record would hide it — cost if wrong: a record marked "take it down"
+- `minta_publikasi` of the general evaluation cases now expects a brief and no case expects `publish_social_post` any more — the tool is not offered where the case runs, and elsewhere it only simulates behind a HIGH approval — cost if wrong: a model that forgets the tool is noticed by nobody
+- the tests that need two approvals at once use two messages — no unit offers both sending and publishing any more — cost if wrong: none seen
+- a joined emoji is shown as one picture everywhere, not only in captions — one rule for one function, the same as the server's — cost if wrong: a hidden joiner between two pictures is not marked; between letters it still is
+- the upload pages are constants of the screen — they could not be opened from here — cost if wrong: a link that leads to the start page of the platform
+- the spool helper of the tests ignores folders that were there before the run — a stopped run made 39 later tests fail — cost if wrong: leftovers stay until somebody deletes them
+
 ## Minor yang ditunda
 
 M2 (nomor mengikuti laporan reviewnya):

@@ -154,7 +154,7 @@ test('a clip is published by hand: asked for on a phone, approved by the Owner, 
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await signIn(page, 'stock@kbt.test', 'Stock Operator Demo');
   const title = `Klip kedai ${Date.now()}`;
-  const clip = await upload(page, 'clip.mp4', title);
+  const clip = await upload(page, 'clip_a.mp4', title);
   await waitUntilReady(page, clip);
   await page.goto(`/assets/${clip}`);
   await expect(page.getByTestId('publish-blocks')).toContainText('Hak pakainya belum dikonfirmasi.');

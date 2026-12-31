@@ -1,19 +1,19 @@
 # Threat Model - Phase 7 (Video Otomatis)
 
-- **Tanggal:** 2026-12-29, ditambah M2 2026-12-31 - **Metode:** STRIDE per batas kepercayaan, ditambah risiko agentic (perintah tersembunyi di
+- **Tanggal:** 2026-12-29, ditambah M2 dan M3 2026-12-31 - **Metode:** STRIDE per batas kepercayaan, ditambah risiko agentic (perintah tersembunyi di
   naskah, keluaran model sebagai data) dan risiko biaya
-- **Lingkup:** milestone M1 dan M2 Phase 7 di repo ini:
+- **Lingkup:** milestone M1, M2, dan M3 Phase 7 di repo ini:
   - data adegan bertipe, pembaca `path`, program gambar Skia di sandbox;
   - sutradara (Claude dan simulasi), langkah AI di worker agent, budget video;
   - versi, revisi, pekerjaan gambar di media worker;
   - perintah terminal `python -m app.cli video`;
-  - route API dan layar, final, musik, file di Aset, item stock, dan penghapusan file lama.
+  - route API dan layar, final, musik, file di Aset, item stock, dan penghapusan file lama;
+  - publikasi dengan tangan ke Facebook dan TikTok, dan draf teksnya.
 
   Kontrol Phase 0-6 (`THREAT_MODEL_PHASE0.md` sampai `THREAT_MODEL_PHASE6.md`) tetap berlaku dan tidak diulang.
-- **Di luar lingkup:** publikasi (M3); sambungan Facebook dan TikTok (M4);
-  platform produksi. Dokumen ini dilengkapi bersama milestone itu.
-- **Terkait:** `docs/phase-7/DESIGN.md` (bagian 7, 8, 9, dan 21), `docs/phase-7/SCENE_FORMAT.md`, ADR-026, ADR-027, addendum
-  ADR-011, `docs/runbooks/VIDEO_OPERATIONS.md`.
+- **Di luar lingkup:** sambungan Facebook dan TikTok (M4); platform produksi. Dokumen ini dilengkapi bersama milestone itu.
+- **Terkait:** `docs/phase-7/DESIGN.md` (bagian 7, 8, 9, dan 21), `docs/phase-7/SCENE_FORMAT.md`, ADR-026, ADR-027, ADR-028,
+  addendum ADR-011, `docs/runbooks/VIDEO_OPERATIONS.md`.
 
 ## 1. Aset baru
 
@@ -26,6 +26,8 @@
 | File video yang belum final | belum dinilai orang; tidak boleh beredar sebagai hasil jadi |
 | Janji orang saat menjadikan final | dasar bahwa seseorang menontonnya dan tidak melihat milik orang lain |
 | Tanda "dibuat dengan AI" pada file final | kewajiban ke marketplace dan media sosial; tidak boleh hilang di jalan |
+| Nama usaha di media sosial | sekali tayang, sebuah unggahan bisa disalin siapa saja dan tidak bisa benar-benar ditarik |
+| Persetujuan publikasi | bukti bahwa seseorang melihat tepat file dan teks yang diunggah |
 | Terminal host yang bisa bertindak atas nama orang | jalan masuk tanpa sesi login |
 
 ## 2. Aktor ancaman baru
@@ -36,6 +38,8 @@
 - **A42** Stock Operator, atau akun yang dicuri, yang menghabiskan budget;
 - **A43** orang yang bisa menjalankan perintah di host atau di kontainer `api`;
 - **A44** orang yang ingin menjual atau memakai hasil simulasi, video dengan musik tanpa izin, atau klip AI tanpa tandanya.
+- **A45** pemohon yang menukar file, teks, atau akun sesudah disetujui, atau menyetujui permintaannya sendiri;
+- **A46** orang yang mencatat alamat palsu supaya rekan yang mengekliknya sampai ke situs lain.
 
 Aktor A1-A38 tetap relevan.
 
@@ -49,6 +53,7 @@ Aktor A1-A38 tetap relevan.
 | B45 | worker agent <-> media worker | `media_jobs` jenis `DRAW_STILLS` dan `DRAW_VIDEO`, dijaga trigger |
 | B46 | terminal <-> layanan | `python -m app.cli video ...` di kontainer `api` |
 | B47 | browser <-> API video | `api/v1/stock_videos.py`: sesi, CSRF, izin, `Idempotency-Key` untuk yang memakai biaya |
+| B49 | permintaan <-> persetujuan <-> file yang keluar | `api/v1/publications.py`, `publishing/publications.py`; trigger di `0011_publications` |
 | B48 | video dan musik <-> file final | langkah `soundtrack` di sandbox, `media/video_final.py` |
 
 ## 4. Ancaman, kontrol, dan bukti
@@ -120,12 +125,29 @@ Kolom **Bukti** merujuk ke tes di `backend/tests/` (`integration/` dan `unit/`).
 | T-VFI-09 | Dua permintaan bersamaan, atau worker lama, menghasilkan dua file atau file yatim | satu final berjalan per proyek (indeks unik), lease per klaim, hasil dicatat dan file dipasang dalam satu transaksi | `test_of_two_requests_at_the_same_moment_one_makes_the_final`, `test_only_one_thing_happens_to_a_video_at_a_time`, `test_one_final_is_made_at_a_time_of_a_version_of_the_project`, `test_a_claim_that_lost_its_lease_files_nothing`, `test_a_stranded_final_is_picked_up` | - |
 | T-VFI-10 | Biaya video tersembunyi di antara biaya lain | tiga angka terpisah di halaman biaya dan ringkasan, tidak pernah dijumlahkan | `test_ai_cost_counts_the_month_and_keeps_evaluations_and_videos_apart` | - |
 
+### 4.7 Publikasi dengan tangan (M3)
+
+| ID | Ancaman | Kontrol | Bukti | Sisa risiko |
+|---|---|---|---|---|
+| T-PUB-01 | Yang diunggah bukan yang disetujui (A45) | hash atas semua isi, dibandingkan saat menyetujui; tidak ada kolom isi yang bisa diubah, juga oleh database; file yang keluar adalah versi yang disetujui | `test_another_person_approves_exactly_what_was_asked`, `test_an_approval_covers_everything_that_was_asked`, `test_what_was_asked_never_changes`, `test_the_file_is_the_one_the_person_saw` | orang mengunggah file atau teks lain dengan tangan |
+| T-PUB-02 | Pemohon menyetujui dirinya sendiri, atau sesi lama dipakai menyetujui (A45) | `social.publications.approve`, bukan pemohon kecuali Owner (tercatat), verifikasi ulang paling lama 15 menit | `test_nobody_but_the_owner_approves_their_own_request`, `test_approving_needs_a_fresh_second_factor`, `test_who_may_ask` | Owner sendirian menyetujui miliknya (diterima, tercatat) |
+| T-PUB-03 | Video tanpa hak, milik klien, belum dipindai, atau simulasi dipublikasikan | gerbang tetap di permintaan, persetujuan, dan pengambilan file; database hanya menerima file video bersih dari unit Stock | `test_what_may_not_be_published_is_not_asked_for`, `test_one_thing_wrong_is_one_reason`, `test_a_simulated_video_is_never_published`, `test_a_right_that_went_stops_the_approval_and_the_file`, `test_only_a_clean_video_of_the_stock_unit_is_published` | hak yang dikonfirmasi orang padahal tidak ada |
+| T-PUB-04 | Video buatan AI tayang tanpa label | label dihitung dari asal file, ikut di hash, dan menjadi langkah tersendiri saat mengunggah; asal yang berubah membatalkan persetujuan | `test_a_final_of_automatic_video_is_published_with_the_ai_label`, `test_a_label_that_changed_needs_another_request` | orang tidak menyalakannya di platform |
+| T-PUB-05 | Alamat palsu menipu rekan kerja, atau menjalankan skrip (A46) | hanya `https` di alamat platformnya, tanpa kredensial, port, atau karakter ganjil; layar menampilkan alamatnya dan hanya menautkan `https`; server tidak pernah membukanya | `test_any_other_address_is_refused`, `test_an_address_of_the_platform_is_accepted`, `publications.test.tsx` "never makes a link of an address that is not https" | alamat asli platform yang menunjuk unggahan orang lain |
+| T-PUB-06 | Karakter tak terlihat membuat teks yang disetujui berbeda dari yang tampil | ditolak saat diminta; penghubung hanya di dalam emoji; layar menandai yang lain | `test_a_caption_with_a_character_nobody_sees_is_refused`, `publications.test.tsx` "shows a joined emoji ..." | - |
+| T-PUB-07 | Agent atau perintah di naskah menerbitkan sesuatu | tidak ada tool yang meminta publikasi; `publish_social_post` tidak ditawarkan di Stock dan hanya simulasi di unit lain; draf teks hanya disimpan sebagai draf | `test_a_model_cannot_publish_from_a_stock_task`, `test_only_the_api_asks_to_publish`, `test_an_answer_that_cannot_be_used_is_paid_and_not_shown` | orang menyalin draf yang buruk |
+| T-PUB-08 | Draf teks menghabiskan uang | satu draf berjalan per versi, kuota per jam, biaya dicadangkan di dalam batas versi dan hari, kill switch | `test_one_draft_at_a_time`, `test_a_draft_stays_inside_the_limit_of_its_version`, `test_the_pause_and_a_lost_permission_stop_a_draft` | - |
+| T-PUB-09 | Dua permintaan atau dua keputusan bersamaan | kunci baris, indeks unik per file, platform, dan akun; tabel perpindahan status di layanan dan di database | `test_of_two_requests_at_the_same_moment_one_waits`, `test_a_publication_moves_only_along_its_state_machine` | - |
+| T-PUB-10 | Unit lain membaca atau mengunduh | `stock.read`, RLS, unduhan hanya dengan `stock.edit` sesudah disetujui; setiap alamat file diaudit dan memakai kuota | `test_another_unit_sees_none_of_it`, `test_the_approved_file_is_handed_out` | - |
+| T-PUB-11 | Riwayat diubah sesudahnya | perpindahan hanya bisa ditambah; siapa yang menyetujui dan di mana tayangnya tidak bisa ditulis ulang | `test_the_history_is_only_added_to`, `test_who_approved_it_and_where_it_went_stays` | - |
+
 ## 5. Asumsi
 
 - **[Pasti]** Semua bukti di dokumen ini memakai simulator atau penyedia tiruan. Uji dengan model asli berjalan di komputer
   pemilik sejak 2026-12-31 dan menilai mutu serta biaya, bukan keamanan.
 - **[Pasti]** Yang dikirim ke penyedia AI: naskah, perbaikan, pilihan, data adegan, dan satu lembar cuplikan. Tidak ada data
   klien, pelanggan, atau keuangan, kecuali orang menuliskannya di naskah.
+- **[Pasti]** Aplikasi tidak menghubungi Facebook atau TikTok sama sekali. Yang tayang di sana hanya diketahui dari catatan orang.
 - **[Kemungkinan Besar]** Orang menonton video sebelum mencentang janjinya. Kode tidak bisa membuktikannya.
 
 ## 6. Risiko sisa dan yang wajib ditangani sebelum produksi
@@ -134,6 +156,6 @@ Kolom **Bukti** merujuk ke tes di `backend/tests/` (`integration/` dan `unit/`).
 |---|---|---|
 | Mutu dan biaya model asli belum selesai diuji | terbuka | uji mutu berbayar sedang berjalan (DESIGN §17) |
 | Sandbox memakai kernel host yang sama | diterima (ADR-013) | runtime dengan isolasi lebih kuat bila dipasang online |
-| Kemiripan dengan tokoh atau merek orang lain tidak bisa dikenali kode | diterima | larangan di prompt, centang saat final, persetujuan sebelum publikasi (M3) |
+| Kemiripan dengan tokoh atau merek orang lain tidak bisa dikenali kode | diterima | larangan di prompt, centang saat final, persetujuan orang lain sebelum publikasi |
 | Tabel Phase 7 memakai `ENABLE` (bukan `FORCE`) row level security, seperti 0003-0008 | diterima | tidak ada proses aplikasi yang memakai role migrasi |
 | Phase 0-6 belum siap produksi (hosting, IdP dengan MFA, backup, alarm) | wajib sebelum produksi | `docs/phase-6/DESIGN.md` §2 |

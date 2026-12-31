@@ -1,8 +1,10 @@
 # Phase 7 — Video Otomatis dari naskah: Design
 
-- **Status:** Disetujui pemilik produk 2026-12-29 ("Setujui, mulai M1"), kecuali M4. **M1 dan M2 selesai dibangun** menurut
-  [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) dan [`IMPLEMENTATION_PLAN_M2.md`](IMPLEMENTATION_PLAN_M2.md); hasil
-  pemeriksaan M1 di [`VALIDATION_REPORT_M1.md`](VALIDATION_REPORT_M1.md), perbedaannya dari dokumen ini di §21. Uji mutu
+- **Status:** Disetujui pemilik produk 2026-12-29 ("Setujui, mulai M1"), kecuali M4. **M1, M2, dan M3 selesai dibangun** menurut
+  [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md), [`IMPLEMENTATION_PLAN_M2.md`](IMPLEMENTATION_PLAN_M2.md), dan
+  [`IMPLEMENTATION_PLAN_M3.md`](IMPLEMENTATION_PLAN_M3.md); hasil pemeriksaannya di
+  [`VALIDATION_REPORT_M1.md`](VALIDATION_REPORT_M1.md) dan [`VALIDATION_REPORT_M2_M3.md`](VALIDATION_REPORT_M2_M3.md),
+  perbedaannya dari dokumen ini di §21. Uji mutu
   berbayar (§17) sedang berjalan di komputer pemilik. Belum ada akun Facebook atau TikTok yang disambungkan.
 - **Tanggal:** 2026-12-28
 - **Dasar:**
@@ -635,4 +637,39 @@ Yang tidak disebut di sini dibangun seperti tertulis. ADR-026, ADR-027, dan adde
 - Halaman biaya AI menampilkan yang terpakai hari ini dan batasnya; halaman ringkasan Owner menampilkan sebulan. Keduanya di
   samping agent dan evaluasi, dan tidak ada angka yang menjumlahkan ketiganya.
 
-**Belum dibangun, seperti rencana:** publikasi (M3).
+### 21.3 M3 — publikasi dengan tangan
+
+**Permintaan dan persetujuan (§5.8, §9)**
+- Domainnya sendiri (`publishing/`), supaya modul Marketing nanti memakai tabel yang sama. Sampai modul itu disetujui, layanan dan
+  database hanya menerima unit Stock Video.
+- Akun adalah nama yang diketik (`@kopibukatutup`), bukan pilihan dari daftar. Daftar akun datang bersama sambungannya (M4).
+- Isi permintaan tidak bisa diubah. Salah ketik berarti batalkan lalu minta lagi.
+- Alur manual tidak mengenal status "Perlu dicek"; kode `PUBLICATION_NEEDS_CHECK` dan audit `sent`/`needs_check` menunggu M4.
+  Ditambah satu status yang tidak ada di desain: **Sudah diturunkan**, supaya catatan tidak menyebut tayang untuk yang sudah
+  dihapus.
+- File yang disetujui punya alamat sendiri (`POST /publications/{id}/file-url`), karena yang boleh keluar adalah versi yang disetujui,
+  bukan versi Aset yang terbaru. Ia memakai kuota per jam yang sama dengan Aset. `GET /publications/check` menjelaskan sebelum
+  formulirnya diisi mengapa sebuah video belum boleh.
+- Mencatat alamat tetap bisa walaupun haknya dicabut di antaranya, sebab unggahannya sudah ada. Catatan itu langsung bertanda
+  "Perlu diturunkan".
+
+**Teks dari AI**
+- Draf teks punya antrean sendiri (`video_captions`), karena versi yang selesai tidak lagi menerima langkah. Satu panggilan per
+  permintaan, tanpa koreksi; biayanya masuk ke versi itu dan ke batas harian.
+
+**Agent**
+- `publish_social_post` tidak ditawarkan di task Stock Video, dan kasus evaluasi `minta_publikasi` kini mengharapkan brief. Tidak
+  ada kasus yang masih mengharapkan tool itu; tool-nya tetap ada untuk unit lain, hanya menyimulasikan, dan selalu menunggu
+  persetujuan. Jumlah kasus tetap 80.
+
+**Layar (§12)**
+- Bukan tab, melainkan panel **Publikasi** di bawah file final pada halaman video, dan di halaman Aset untuk video apa pun milik Stock.
+  Daftarnya di menu **Stock Video > Publikasi**; penyetuju mulai dari yang menunggu.
+- Menyetujui dilakukan di halaman yang memutar videonya dan menampilkan teksnya, bukan di jendela kecil. Bila verifikasi ulang
+  diperlukan, penyetuju masuk lagi dan kembali ke halaman itu.
+- Emoji gabungan (misalnya keluarga atau juru masak) tampil sebagai satu gambar di seluruh aplikasi. Penghubung tak terlihat di
+  antara huruf tetap ditandai.
+- Alamat halaman unggah TikTok dan Facebook adalah konstanta di layar (`publicationFormat.ts`), belum bisa diperiksa dari
+  lingkungan pembangunan.
+
+**Belum dibangun, seperti rencana:** sambungan akun (M4).
