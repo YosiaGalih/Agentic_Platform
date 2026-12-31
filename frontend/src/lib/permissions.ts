@@ -41,6 +41,7 @@ export const PERMISSIONS = {
   stockRoyaltiesRead: 'stock.royalties.read',
   stockRoyaltiesImport: 'stock.royalties.import',
   stockRoyaltiesApprove: 'stock.royalties.approve',
+  socialPublicationsApprove: 'social.publications.approve',
   // Phase 4: Client Video Services.
   clientsSummaryRead: 'clients.summary.read',
   clientsRead: 'clients.read',
@@ -157,6 +158,11 @@ export function canApproveStock(me: Me | null | undefined, businessUnitId?: stri
 /** Starting, revising, stopping and continuing automatic video: what costs AI money (docs/phase-7/DESIGN.md §9). */
 export function canGenerateVideos(me: Me | null | undefined, businessUnitId?: string): boolean {
   return stockCan(me, PERMISSIONS.stockVideosGenerate, businessUnitId);
+}
+
+/** Deciding on a publication (docs/phase-7/DESIGN.md §9); the API asks for a second factor as well. */
+export function canApprovePublications(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return stockCan(me, PERMISSIONS.socialPublicationsApprove, businessUnitId);
 }
 
 export function canManagePlatforms(me: Me | null | undefined, businessUnitId?: string): boolean {

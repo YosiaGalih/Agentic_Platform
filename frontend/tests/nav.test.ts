@@ -188,12 +188,12 @@ describe('navigationFor', () => {
       return entry?.locked ? 'locked' : { href: entry?.href, children: (entry?.children ?? []).map((child) => child.href) };
     };
     const operator = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['stock.read', 'stock.edit'])] });
-    expect(stock(operator)).toEqual({ href: '/stock', children: ['/stock/videos', '/stock/ideas', '/stock/items'] });
+    expect(stock(operator)).toEqual({ href: '/stock', children: ['/stock/videos', '/publications', '/stock/ideas', '/stock/items'] });
     // Finance reads royalties only: the module opens with the royalty and report links, not the catalogue.
     const finance = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['stock.royalties.read', 'stock.royalties.approve'])] });
     expect(stock(finance)).toEqual({ href: '/stock', children: ['/stock/royalties', '/stock/reports'] });
     const both = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['stock.read', 'stock.royalties.read'])] });
-    expect(stock(both)).toEqual({ href: '/stock', children: ['/stock/videos', '/stock/ideas', '/stock/items', '/stock/royalties', '/stock/reports'] });
+    expect(stock(both)).toEqual({ href: '/stock', children: ['/stock/videos', '/publications', '/stock/ideas', '/stock/items', '/stock/royalties', '/stock/reports'] });
     // A Creative Operator holds no stock permission.
     const creative = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['creative.read', 'assets.read'])] });
     expect(stock(creative)).toBe('locked');

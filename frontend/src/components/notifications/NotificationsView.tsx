@@ -29,6 +29,7 @@ const KIND_LABELS: Record<string, string> = {
   BUDGET_WARNING: 'Budget AI',
   VIDEO_READY: 'Video siap',
   VIDEO_FAILED: 'Video gagal',
+  PUBLICATION_UPDATE: 'Publikasi',
 };
 
 /** The signed-in user's own in-app notifications (the API never returns anyone else's). */

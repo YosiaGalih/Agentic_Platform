@@ -7,6 +7,8 @@ import { signIn } from './support';
  * Phase 7 end-to-end scenarios against the real stack, the worker with the simulated director and the real
  * drawing sandbox (docs/phase-7/DESIGN.md section 16). Milestone 2: a Stock Operator types a script, watches the
  * video being made, plays it, asks for one change, gets a second version, makes it final with music and downloads it.
+ * Milestone 3: a clip goes to TikTok by hand: the operator asks on a phone, the Owner approves exactly that, the operator
+ * uploads it (outside) and records its address.
  */
 
 test.describe.configure({ mode: 'serial' });
@@ -118,6 +120,9 @@ test('the Owner confirms the right to the final video on its page, and it can be
   await final.locator('#rights-note').fill('Ditonton sampai selesai; tidak ada merek orang lain.');
   await final.getByRole('button', { name: 'Simpan keputusan' }).click();
   await expect(final.getByTestId('rights-status')).toHaveText('Dikonfirmasi');
+  // Its rights are fine now, but nobody publishes what the simulator drew.
+  await expect(page.getByTestId('publish-blocks')).toHaveText(/Video simulasi tidak boleh dipublikasikan\./);
+  await expect(page.getByRole('button', { name: 'Publikasikan…' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Buka lagi untuk diperbaiki' }).click();
   await expect(final.getByTestId('earlier-final')).toContainText('Hak pakai: Dikonfirmasi');
   await expect(page.getByRole('heading', { name: 'Perbaiki' })).toBeVisible();
@@ -136,4 +141,83 @@ test('a video that is being made can be stopped, and the page fits a phone', asy
   await expect(page.getByText('Dibatalkan', { exact: true })).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+async function fits(page: Page) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+}
+
+test('a clip is published by hand: asked for on a phone, approved by the Owner, uploaded and recorded', async ({ page, browser, context }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 375, height: 740 });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await signIn(page, 'stock@kbt.test', 'Stock Operator Demo');
+  const title = `Klip kedai ${Date.now()}`;
+  const clip = await upload(page, 'clip.mp4', title);
+  await waitUntilReady(page, clip);
+  await page.goto(`/assets/${clip}`);
+  await expect(page.getByTestId('publish-blocks')).toContainText('Hak pakainya belum dikonfirmasi.');
+
+  const office = await browser.newContext();
+  const owner = await office.newPage();
+  await signIn(owner, 'owner@kbt.test', 'Owner Demo');
+  await owner.goto(`/assets/${clip}`);
+  await owner.locator('#rights-note').fill('Rekaman sendiri di kedai.');
+  await owner.getByRole('button', { name: 'Simpan keputusan' }).click();
+  await expect(owner.getByTestId('rights-status')).toHaveText('Dikonfirmasi');
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Publikasikan…' }).click();
+  await page.getByLabel('Nama akun atau halaman').fill('@kopibukatutup');
+  const words = 'Pagi dimulai di sini. \u{1f469}\u{200d}\u{1f373}'; // a cook: two pictures and a joiner
+  await page.getByLabel('Teks unggahan').fill(words);
+  await page.getByLabel('Tagar (boleh kosong)').fill('#kopi pagi');
+  await fits(page);
+  await page.getByRole('button', { name: 'Minta persetujuan' }).click();
+  await page.waitForURL(/\/publications\/[0-9a-f-]{36}$/);
+  const address = new URL(page.url()).pathname;
+  await expect(page.getByTestId('publication-status')).toHaveText('Menunggu persetujuan');
+  await expect(page.getByText(/Menunggu Owner atau Administrator/)).toBeVisible();
+  await expect(page.getByTestId('upload-steps')).toHaveCount(0);
+
+  // The Owner finds it from the notification and approves what the page shows.
+  await owner.goto('/notifications');
+  await owner.getByRole('link', { name: /publikasi/i }).first().click();
+  await owner.goto('/publications');
+  await owner.getByRole('main').getByRole('link', { name: new RegExp(title) }).click();
+  await expect(owner).toHaveURL(new RegExp(`${address}$`));
+  await expect(owner.getByTestId('publication-text')).toHaveText(`${words}\n\n#kopi #pagi`);
+  await owner.getByRole('button', { name: 'Putar videonya' }).click();
+  const player = owner.getByTestId('video-player');
+  await expect.poll(() => player.evaluate((video: HTMLVideoElement) => video.duration)).toBeGreaterThan(0);
+  await owner.getByRole('button', { name: 'Setujui unggahan ini' }).click();
+  await expect(owner.getByText('Disetujui. Sekarang boleh diunggah.')).toBeVisible();
+  await office.close();
+
+  await page.reload();
+  const steps = page.getByTestId('upload-steps');
+  const saved = page.waitForEvent('download');
+  await steps.getByRole('button', { name: 'Unduh video' }).click();
+  expect((await saved).suggestedFilename()).toMatch(/\.mp4$/);
+  await steps.getByRole('button', { name: 'Salin teks' }).click();
+  await expect(steps.getByText('Teks tersalin.')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${words}\n\n#kopi #pagi`);
+  await expect(steps.getByRole('link', { name: 'Buka halaman unggah TikTok' })).toHaveAttribute('href', /^https:\/\/www\.tiktok\.com\//);
+  await fits(page);
+
+  const field = steps.getByLabel('Alamat unggahan');
+  await field.fill('https://contoh.example/video/1');
+  await steps.getByRole('button', { name: 'Simpan alamat' }).click();
+  await expect(steps.getByText(/Tempel alamat lengkap/)).toBeVisible();
+  const post = `https://www.tiktok.com/@kopibukatutup/video/${Date.now()}`;
+  await field.fill(post);
+  await steps.getByRole('button', { name: 'Simpan alamat' }).click();
+  await expect(page.getByTestId('publication-status')).toHaveText('Sudah tayang');
+  await expect(page.getByTestId('post-address')).toHaveAttribute('href', post);
+  await expect(page.getByTestId('publication-history').getByRole('listitem')).toHaveCount(3);
+
+  await page.getByLabel('Kenapa diturunkan (boleh kosong)').fill('Selesai mencoba.');
+  await page.getByRole('button', { name: 'Sudah saya turunkan' }).click();
+  await expect(page.getByTestId('publication-status')).toHaveText('Sudah diturunkan');
 });

@@ -1,0 +1,206 @@
+'use client';
+
+import Link from 'next/link';
+import { useState, type ReactNode } from 'react';
+
+import { api } from '@/lib/api';
+import { label } from '@/lib/assetFormat';
+import { formatDateTime } from '@/lib/format';
+import { useApiResource } from '@/lib/hooks';
+import { canApprovePublications, canEditStock, isGlobalOwner } from '@/lib/permissions';
+import { blockText, describePublicationError, PUBLICATION_STATUS_LABELS, socialPlatformLabel, VISIBILITY_LABELS } from '@/lib/publicationFormat';
+import { isUuid, visibleText } from '@/lib/safeText';
+import { useMe } from '@/lib/session';
+import type { PublicationDetail, SignedUrl } from '@/lib/types';
+
+import { VideoPlayer } from '../studio/VideoPlayer';
+import { ErrorBanner, LoadingState, PageHeader, Panel, SuccessBanner, UntrustedText } from '../ui';
+import { DecidePanel } from './DecidePanel';
+import { PostAddress, RemovedForm } from './PublishedPost';
+import { PublicationStatusChips } from './PublicationRow';
+import { UploadSteps } from './UploadSteps';
+import { WithdrawForm } from './WithdrawForm';
+
+function Fact({ term, children, testId }: { term: string; children: ReactNode; testId?: string }) {
+  return (
+    <div>
+      <dt className="text-xs uppercase tracking-wide text-slate-500">{term}</dt>
+      <dd className="break-words text-sm text-slate-100" data-testid={testId}>
+        {children}
+      </dd>
+    </div>
+  );
+}
+
+function BackLink() {
+  return (
+    <Link href="/publications" className="text-sm text-violet-200 underline underline-offset-2 hover:text-white">
+      Semua publikasi
+    </Link>
+  );
+}
+
+/** Why it may not be online now, and what that means for a person. */
+function Blocks({ publication }: { publication: PublicationDetail }) {
+  if (publication.blocks.length === 0) {
+    return null;
+  }
+  const online = publication.status === 'PUBLISHED';
+  return (
+    <div role="alert" className="rounded-lg border border-rose-400/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-100" data-testid="publication-blocks">
+      <p className="font-medium">
+        {online ? 'Turunkan unggahan ini dari platformnya, lalu catat di sini.' : 'Jangan diunggah: video ini sedang tidak boleh dipublikasikan.'}
+      </p>
+      <ul className="mt-1 list-disc pl-5">
+        {publication.blocks.map((block) => (
+          <li key={block}>{blockText(block)}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Everything the approval covers, as it will be pasted. */
+function Content({ publication }: { publication: PublicationDetail }) {
+  const approver = publication.approved_by;
+  return (
+    <Panel title="Isi unggahan" titleId="publication-content-heading">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
+        <VideoPlayer
+          playLabel="Putar videonya"
+          frameClass="h-[60vh] w-full"
+          fetchUrl={() => api.post<SignedUrl>(`/api/v1/publications/${publication.id}/file-url`, { purpose: 'PLAY' })}
+          describeError={describePublicationError}
+        />
+        <div className="space-y-4">
+          <dl className="grid gap-3 sm:grid-cols-2">
+            <Fact term="Diunggah ke">{socialPlatformLabel(publication.platform)}</Fact>
+            <Fact term="Akun" testId="publication-account">
+              {visibleText(publication.account_name)}
+            </Fact>
+            <Fact term="Siapa yang bisa melihat">{label(VISIBILITY_LABELS, publication.visibility)}</Fact>
+            <Fact term="Label konten AI">{publication.ai_label ? 'Wajib dinyalakan' : 'Tidak perlu: bukan buatan AI'}</Fact>
+            <Fact term="Diminta">
+              {visibleText(publication.requested_by.display_name)}, {formatDateTime(publication.created_at)}
+            </Fact>
+            {approver && publication.approved_at ? (
+              <Fact term="Disetujui">
+                {visibleText(approver.display_name)}, {formatDateTime(publication.approved_at)}
+              </Fact>
+            ) : null}
+          </dl>
+          <div>
+            <h3 className="mb-1 text-xs uppercase tracking-wide text-slate-500">Teks unggahan</h3>
+            <div className="rounded-lg border border-white/10 bg-slate-950/40 p-3">
+              <UntrustedText text={publication.post_text} testId="publication-text" />
+            </div>
+          </div>
+          {publication.published_before ? (
+            <p className="text-sm text-amber-200">Video ini pernah diunggah ke akun yang sama.</p>
+          ) : null}
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
+function History({ publication }: { publication: PublicationDetail }) {
+  return (
+    <Panel title="Riwayat" titleId="publication-history-heading">
+      <ol className="space-y-2 border-l border-white/10 pl-4" data-testid="publication-history">
+        {publication.transitions.map((step) => (
+          <li key={`${step.to_status}:${step.at}`} className="text-sm">
+            <p className="text-slate-100">{label(PUBLICATION_STATUS_LABELS, step.to_status)}</p>
+            <p className="break-words text-xs text-slate-400">
+              {visibleText(step.by.display_name)} · {formatDateTime(step.at)}
+              {step.note ? ` · ${visibleText(step.note)}` : ''}
+            </p>
+          </li>
+        ))}
+      </ol>
+    </Panel>
+  );
+}
+
+/**
+ * One publication: what is going to be posted, who decides, the steps to upload it by hand, and where it is online. The
+ * permissions here only choose what is shown; the API decides every action again.
+ */
+export function PublicationView({ publicationId }: { publicationId: string }) {
+  const me = useMe();
+  const valid = isUuid(publicationId);
+  const resource = useApiResource<PublicationDetail>(valid ? `/api/v1/publications/${publicationId}` : null, undefined, { keepPreviousData: true });
+  const [newer, setNewer] = useState<PublicationDetail | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const loaded = resource.data;
+  const publication = newer && (!loaded || newer.version >= loaded.version) ? newer : loaded;
+
+  if (!publication) {
+    return (
+      <>
+        <PageHeader title="Publikasi" actions={<BackLink />} />
+        {!valid ? (
+          <ErrorBanner message="Publikasi ini tidak ditemukan." />
+        ) : resource.error ? (
+          <ErrorBanner message={describePublicationError(resource.error)} />
+        ) : (
+          <LoadingState label="Memuat publikasi…" />
+        )}
+      </>
+    );
+  }
+
+  const unit = publication.business_unit_id;
+  const mayEdit = canEditStock(me, unit);
+  const mayDecide = canApprovePublications(me, unit);
+  // Another person approves a request; only the Owner may approve their own.
+  const own = me?.user.id === publication.requested_by.id && !isGlobalOwner(me);
+  const { status } = publication;
+  const changed = (result: PublicationDetail, text: string) => {
+    setNewer(result);
+    setMessage(text);
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title={visibleText(publication.asset_title)}
+        description={
+          <>
+            {socialPlatformLabel(publication.platform)} · {visibleText(publication.account_name)} ·{' '}
+            <Link href={`/assets/${publication.asset_id}`} className="underline underline-offset-2 hover:text-white">
+              buka videonya di Aset
+            </Link>
+          </>
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-3">
+            <PublicationStatusChips publication={publication} />
+            <BackLink />
+          </div>
+        }
+      />
+      {message ? <SuccessBanner message={message} /> : null}
+      <Blocks publication={publication} />
+      {status === 'APPROVED' && mayEdit ? <UploadSteps publication={publication} onRecorded={changed} /> : null}
+      {status === 'APPROVED' && !mayEdit ? <p className="text-sm text-slate-400">Sudah disetujui. Yang mengunggah adalah pengelola Stock Video.</p> : null}
+      {status === 'PUBLISHED' ? (
+        <Panel title="Unggahannya" titleId="publication-post-heading">
+          <div className="space-y-4">
+            <PostAddress publication={publication} />
+            {mayEdit ? <RemovedForm publication={publication} onRecorded={changed} /> : null}
+          </div>
+        </Panel>
+      ) : null}
+      <Content publication={publication} />
+      {status === 'WAITING' && mayDecide ? (
+        <DecidePanel publication={publication} own={own} onDecided={changed} onBehind={resource.reload} />
+      ) : null}
+      {status === 'WAITING' && !mayDecide ? (
+        <p className="text-sm text-slate-400">Menunggu Owner atau Administrator membaca dan menyetujuinya.</p>
+      ) : null}
+      {mayEdit && (status === 'WAITING' || status === 'APPROVED') ? <WithdrawForm publication={publication} onWithdrawn={changed} /> : null}
+      <History publication={publication} />
+    </div>
+  );
+}

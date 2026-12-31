@@ -93,6 +93,7 @@ export const NAV_MODULES: readonly NavModule[] = [
         href: '/stock/videos',
         requires: { stockUnitAnyOf: [PERMISSIONS.stockRead] },
       },
+      { key: 'publications', label: 'Publikasi', href: '/publications', requires: { stockUnitAnyOf: [PERMISSIONS.stockRead] } },
       { key: 'stock-ideas', label: 'Ide', href: '/stock/ideas', requires: { stockUnitAnyOf: [PERMISSIONS.stockRead] } },
       {
         key: 'stock-items',

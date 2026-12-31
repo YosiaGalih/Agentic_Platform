@@ -19,7 +19,7 @@ import {
 import { fieldErrorText } from '@/lib/fieldErrors';
 import { formatDateTime } from '@/lib/format';
 import { useFocusFirstInvalid, usePolledResource } from '@/lib/hooks';
-import { businessUnitName, isStockUnit, PERMISSIONS } from '@/lib/permissions';
+import { businessUnitName, canReadStock, isStockUnit, PERMISSIONS } from '@/lib/permissions';
 import { isUuid, visibleText } from '@/lib/safeText';
 import { useMe, useSession } from '@/lib/session';
 import type { Asset } from '@/lib/types';
@@ -38,6 +38,7 @@ import {
   UntrustedText,
 } from '../ui';
 import { describeAssetError } from './assetErrors';
+import { PublishPanel } from '../publications/PublishPanel';
 import { MakeStockItem } from '../stock/MakeStockItem';
 import { DownloadOriginal } from './DownloadOriginal';
 import { MediaPreview } from './MediaPreview';
@@ -504,6 +505,8 @@ export function AssetDetailView({ assetId }: { assetId: string }) {
           </Panel>
         ) : null}
       </div>
+
+      {(asset.kind === 'VIDEO' || asset.kind === 'RENDER_OUTPUT') && canReadStock(me, unit) ? <PublishPanel key={asset.version} assetId={asset.id} businessUnitId={unit} /> : null}
 
       {canArchive ? (
         <Panel title="Arsipkan aset" titleId="asset-archive-heading">

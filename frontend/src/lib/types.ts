@@ -992,6 +992,81 @@ export interface StockVideoEstimate {
   spent_today_usd: string;
 }
 
+/** Publishing by hand on Facebook or TikTok (docs/phase-7/DESIGN.md section 5.8; api/openapi.v1.json Publication*). */
+export const SOCIAL_PLATFORMS = ['tiktok', 'facebook'] as const;
+export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number];
+export const PUBLICATION_STATUSES = ['WAITING', 'APPROVED', 'PUBLISHED', 'DECLINED', 'WITHDRAWN', 'REMOVED'] as const;
+export type PublicationStatus = (typeof PUBLICATION_STATUSES)[number];
+export const VISIBILITIES = ['PUBLIC', 'PRIVATE'] as const;
+export type Visibility = (typeof VISIBILITIES)[number];
+
+export interface Publication {
+  id: string;
+  business_unit_id: string;
+  asset_id: string;
+  asset_version_id: string;
+  asset_title: string;
+  platform: SocialPlatform | string;
+  account_name: string;
+  caption: string;
+  hashtags: string[];
+  /** Caption and hashtags as they are pasted. */
+  post_text: string;
+  visibility: Visibility | string;
+  /** The platform's label for AI content has to be switched on. */
+  ai_label: boolean;
+  status: PublicationStatus | string;
+  payload_hash: string;
+  requested_by: UserRef;
+  approved_by: UserRef | null;
+  approved_at: string | null;
+  published_at: string | null;
+  post_url: string | null;
+  /** Why it may not be published now. */
+  blocks: string[];
+  /** It is online although it may not be. */
+  needs_takedown: boolean;
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+export interface PublicationTransition {
+  from_status: string | null;
+  to_status: string;
+  by: UserRef;
+  note: string | null;
+  at: string;
+}
+
+export interface PublicationDetail extends Publication {
+  /** This file already went to this account. */
+  published_before: boolean;
+  transitions: PublicationTransition[];
+}
+
+/** What a person has to know before they write the text. */
+export interface PublicationCheck {
+  asset_version_id: string | null;
+  ai_label: boolean;
+  blocks: string[];
+  /** The version of an automatic video whose script a text can be drafted from. */
+  caption_version_id: string | null;
+  published: { platform: string; account_name: string; published_at: string; post_url: string }[];
+}
+
+export interface VideoCaption {
+  id: string;
+  version_id: string;
+  platform: SocialPlatform | string;
+  status: 'PENDING' | 'RUNNING' | 'DONE' | 'FAILED' | string;
+  caption: string | null;
+  hashtags: string[];
+  error_code: string | null;
+  error: string | null;
+  created_at: string;
+}
+
 export const IDEA_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH'] as const;
 export type IdeaPriority = (typeof IDEA_PRIORITIES)[number];
 

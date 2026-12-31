@@ -17,6 +17,7 @@ import { describeAssetError } from '../../assets/assetErrors';
 import { DownloadOriginal } from '../../assets/DownloadOriginal';
 import { MediaPreview } from '../../assets/MediaPreview';
 import { RightsPanel } from '../../assets/RightsPanel';
+import { PublishPanel } from '../../publications/PublishPanel';
 import { buttonClass, Chip, ErrorBanner, LoadingState, Panel } from '../../ui';
 import { MakeStockItem } from '../MakeStockItem';
 
@@ -94,6 +95,7 @@ function FinalFile({ video, final, assetId, onChanged }: { video: StockVideo; fi
             onChanged();
           }}
         />
+        <PublishPanel key={asset.data.version} assetId={assetId} businessUnitId={unit} />
       </div>
     </div>
   );

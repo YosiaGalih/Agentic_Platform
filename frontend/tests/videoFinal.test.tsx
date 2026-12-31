@@ -13,6 +13,7 @@ import type { Asset, Me, StockVideo } from '@/lib/types';
 
 import { ASSET_ID, ASSET_VERSION_ID, assetFixture, assetVersion, BU, jsonResponse, makeMe, NO_NOTIFICATIONS, signed, stubApi, unit } from './fixtures';
 import { schemaErrors } from './openapiSchema';
+import { checkFixture } from './publicationFixtures';
 import { checklistFixture, ITEM_ID, itemFixture, STOCK_VIEWER_PERMISSIONS } from './stockFixtures';
 import {
   estimateFixture,
@@ -61,6 +62,8 @@ function open(me: Me, video: StockVideo | (() => StockVideo), routes: Parameters
     'POST /api/v1/stock/videos/estimate': () => jsonResponse(estimateFixture()),
     'GET /api/v1/assets': () => jsonResponse({ items: [], next_cursor: null }),
     [ASSET]: () => jsonResponse(file()),
+    'GET /api/v1/publications': () => jsonResponse({ items: [], next_cursor: null }),
+    'GET /api/v1/publications/check': () => jsonResponse(checkFixture({ blocks: ['RIGHTS_NOT_CONFIRMED'] })),
     ...routes,
   });
   render(
