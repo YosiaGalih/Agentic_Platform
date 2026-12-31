@@ -108,6 +108,9 @@ class PostRowOut(BaseModel):
     state: PostState = Field(description="Read from its publication; a declined one is a draft again.")
     missed: bool = Field(description="It should be online by now and is not.")
     title: str
+    idea: str | None = Field(
+        description="The note of an idea, which is what it is chosen by; null for others."
+    )
     platform: PlatformName | None
     account_name: str | None
     planned_at: datetime | None
@@ -238,6 +241,7 @@ def row_out(row: PostRow) -> PostRowOut:
             "state": row.state,
             "missed": row.missed,
             "title": post.title,
+            "idea": post.note or None if row.state is PostState.IDEA else None,
             "platform": post.platform_key,
             "account_name": post.account_name,
             "planned_at": post.planned_at,

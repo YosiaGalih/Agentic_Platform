@@ -301,6 +301,13 @@ async def test_ideas_are_only_titles_with_a_sentence(
             None,
         )
         assert post["agent_run_id"] == run_id
+    # Somebody picks from the list, so the sentence stands there too.
+    listed = await marketer.client.get(
+        "/api/v1/marketing/posts", params={"business_unit_id": str(marketer.unit), "view": "IDEAS"}
+    )
+    assert {row["title"]: row["idea"] for row in listed.json()["items"]} == {
+        idea["title"]: idea["sentence"] for idea in IDEAS["ideas"]
+    }
 
 
 async def test_a_copy_made_by_a_person_is_theirs(harness: Harness, marketer: Member, menu: SaleMenu) -> None:

@@ -184,3 +184,5 @@ No finding about money, isolation or permissions. Two were important, ten small;
 60. **On the page of a campaign only while the AI is shown that campaign** (53); otherwise the draft could not be tied to it.
 61. **The brand voice is one text with its history on one page.** Saving the same text again makes no new version. Somebody else's newer text is
     shown beside what was typed, never merged: two voices do not add up.
+62. **An idea shows its sentence in every list** (`idea` in a row of the calendar), because that is what it is chosen by; the note of any
+    other post stays on its page.

@@ -27,6 +27,7 @@ export const postRow = (overrides: Partial<PostRow> = {}): PostRow => ({
   state: 'DRAFT',
   missed: false,
   title: 'Kopi susu sore',
+  idea: null,
   platform: 'instagram',
   account_name: '@kopibukatutup',
   planned_at: '2026-12-31T10:00:00Z',

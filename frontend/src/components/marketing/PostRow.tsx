@@ -30,8 +30,8 @@ export function postPlace(post: Pick<Row, 'platform' | 'account_name'>): string 
     .join(' · ');
 }
 
-/** One post in a list; in the calendar its day is said already (`PostCard`). `detail` is one more line. */
-export function PostRow({ post, detail }: { post: Row; detail?: string }) {
+/** One post in a list; in the calendar its day is said already (`PostCard`). `detail` is one more line; an idea says what it is. */
+export function PostRow({ post, detail = post.idea === null ? undefined : visibleText(post.idea) }: { post: Row; detail?: string }) {
   return (
     <li data-testid="post-row">
       <Link

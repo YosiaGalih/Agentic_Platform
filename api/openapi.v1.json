@@ -2456,6 +2456,18 @@
             "title": "Id",
             "type": "string"
           },
+          "idea": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The note of an idea, which is what it is chosen by; null for others.",
+            "title": "Idea"
+          },
           "kind": {
             "anyOf": [
               {
@@ -2567,6 +2579,7 @@
           "state",
           "missed",
           "title",
+          "idea",
           "platform",
           "account_name",
           "planned_at",
@@ -14733,6 +14746,18 @@
             "title": "Id",
             "type": "string"
           },
+          "idea": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The note of an idea, which is what it is chosen by; null for others.",
+            "title": "Idea"
+          },
           "kind": {
             "anyOf": [
               {
@@ -14833,6 +14858,7 @@
           "state",
           "missed",
           "title",
+          "idea",
           "platform",
           "account_name",
           "planned_at",

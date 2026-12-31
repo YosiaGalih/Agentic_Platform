@@ -1105,6 +1105,8 @@ export interface PostRow {
   /** It should be online by now and is not. */
   missed: boolean;
   title: string;
+  /** The note of an idea, which is what it is chosen by; null for others. */
+  idea: string | null;
   platform: SocialPlatform | string | null;
   account_name: string | null;
   planned_at: string | null;

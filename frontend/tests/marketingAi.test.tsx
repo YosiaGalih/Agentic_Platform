@@ -7,6 +7,7 @@ import { AppShell } from '@/components/AppShell';
 import { BrandVoice } from '@/components/marketing/BrandVoice';
 import { CampaignView } from '@/components/marketing/CampaignView';
 import { MarketingCalendar } from '@/components/marketing/MarketingCalendar';
+import { PostRow } from '@/components/marketing/PostRow';
 import { PostView } from '@/components/marketing/PostView';
 import { PublicationView } from '@/components/publications/PublicationView';
 import { toolLabel } from '@/lib/agentFormat';
@@ -16,7 +17,7 @@ import { SessionProvider } from '@/lib/session';
 import type { BrandVoice as Voice, BrandVoiceVersion, Me } from '@/lib/types';
 
 import { BU, jsonResponse, makeMe, NO_NOTIFICATIONS, stubApi, unit } from './fixtures';
-import { CAMPAIGN_ID, campaignFixture, MARKETER, MARKETER_PERMISSIONS, POST_ID, postFixture } from './marketingFixtures';
+import { CAMPAIGN_ID, campaignFixture, MARKETER, MARKETER_PERMISSIONS, POST_ID, postFixture, postRow } from './marketingFixtures';
 import { schemaErrors } from './openapiSchema';
 import { PUBLICATION_ID, publicationDetail } from './publicationFixtures';
 
@@ -290,6 +291,14 @@ describe('what the AI wrote', () => {
     expect(screen.getByRole('link', { name: 'Lihat 2 idenya di kalender' })).toHaveAttribute('href', '/marketing?view=IDEAS');
     rerender(<DraftedPosts postIds={['../settings']} />);
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('shows the sentence of an idea in the list it is chosen from', () => {
+    const { rerender } = render(<PostRow post={postRow({ state: 'IDEA', idea: `Barista${RLO} menyeduh pesanan pertama.` })} />);
+    expect(screen.getByTestId('post-row')).toHaveTextContent('menyeduh pesanan pertama.');
+    expect(screen.getByTestId('post-row').textContent).not.toContain(RLO);
+    rerender(<PostRow post={postRow()} detail="3 dilihat" />);
+    expect(screen.getByTestId('post-row')).toHaveTextContent('3 dilihat');
   });
 
   it('has a name for each tool and each suite', () => {
