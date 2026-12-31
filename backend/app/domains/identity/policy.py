@@ -114,6 +114,9 @@ class Permission(StrEnum):
     FINANCE_EXPENSES_RECORD = "finance.expenses.record"
     FINANCE_EXPENSES_APPROVE = "finance.expenses.approve"
     FINANCE_PERIODS_CLOSE = "finance.periods.close"
+    KNOWLEDGE_READ = "knowledge.read"
+    KNOWLEDGE_EDIT = "knowledge.edit"
+    KNOWLEDGE_APPROVE = "knowledge.approve"
 
 
 @dataclass(frozen=True)
@@ -464,6 +467,17 @@ PERMISSIONS: Mapping[Permission, PermissionDefinition] = MappingProxyType(
                 PermissionScope.GLOBAL,
                 "Lock a month of the company for new costs.",
             ),
+            *(
+                PermissionDefinition(code, PermissionScope.BUSINESS_UNIT, description)
+                for code, description in (
+                    (Permission.KNOWLEDGE_READ, "Read and search the documents that are in force."),
+                    (Permission.KNOWLEDGE_EDIT, "Write documents and send them in for approval."),
+                    (
+                        Permission.KNOWLEDGE_APPROVE,
+                        "Approve a document another person wrote, or take one out of use.",
+                    ),
+                )
+            ),
         )
     }
 )
@@ -513,6 +527,9 @@ _OPERATOR = frozenset(
         Permission.AGENT_RUNS_CREATE,
         Permission.APPROVALS_READ,
         Permission.APPROVALS_DECIDE,
+        # Phase 9: whoever does the work writes down how; an Owner or Administrator approves it.
+        Permission.KNOWLEDGE_READ,
+        Permission.KNOWLEDGE_EDIT,
     }
 )
 # Read-only visibility of agents, runs, approvals and AI spend (no ability to start or decide anything).
@@ -700,7 +717,9 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 requires_mfa=False,
                 global_only=False,
                 privileged=False,
-                permissions=frozenset({Permission.OFFICE_OVERVIEW_READ, Permission.TASKS_READ})
+                permissions=frozenset(
+                    {Permission.OFFICE_OVERVIEW_READ, Permission.TASKS_READ, Permission.KNOWLEDGE_READ}
+                )
                 | _AGENT_OBSERVER
                 | _STOCK_FINANCE
                 | _CLIENTS_FINANCE
@@ -716,7 +735,12 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 global_only=False,
                 privileged=False,
                 permissions=frozenset(
-                    {Permission.OFFICE_OVERVIEW_READ, Permission.TASKS_READ, Permission.AUDIT_READ}
+                    {
+                        Permission.OFFICE_OVERVIEW_READ,
+                        Permission.TASKS_READ,
+                        Permission.AUDIT_READ,
+                        Permission.KNOWLEDGE_READ,
+                    }
                 )
                 | _AGENT_OBSERVER
                 | _MEDIA_VIEWER

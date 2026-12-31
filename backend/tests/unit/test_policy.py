@@ -21,10 +21,13 @@ OPERATOR = {
     P.AGENT_RUNS_CREATE,
     P.APPROVALS_READ,
     P.APPROVALS_DECIDE,
+    P.KNOWLEDGE_READ,
+    P.KNOWLEDGE_EDIT,
 }
 MARKETING_ALL = {P.MARKETING_READ, P.MARKETING_EDIT, P.MARKETING_COSTS_READ, P.MARKETING_COSTS_RECORD}
 # Phase 9 (docs/phase-9/DESIGN.md section 8).
 FINANCE_ALL = {P.FINANCE_READ, P.FINANCE_EXPENSES_RECORD, P.FINANCE_EXPENSES_APPROVE, P.FINANCE_PERIODS_CLOSE}
+KNOWLEDGE_ALL = {P.KNOWLEDGE_READ, P.KNOWLEDGE_EDIT, P.KNOWLEDGE_APPROVE}
 OBSERVER = {P.AGENTS_READ, P.AGENT_RUNS_READ, P.APPROVALS_READ, P.AGENT_USAGE_READ}
 # Phase 2 (docs/phase-2/DESIGN.md section 10).
 MEDIA_PRODUCER = {
@@ -165,14 +168,14 @@ EXPECTED = {
     RoleCode.STOCK_OPERATOR: OPERATOR | MEDIA_PRODUCER | STOCK_WORKER,
     RoleCode.MARKETING_OPERATOR: OPERATOR | MEDIA_VIEWER | {P.KOPI_CATALOG_READ} | MARKETING_ALL,
     RoleCode.SALES_CS: OPERATOR | {P.CLIENT_MESSAGES_SEND} | CLIENTS_SALES | KOPI_SALES | {P.MARKETING_READ},
-    RoleCode.FINANCE: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ}
+    RoleCode.FINANCE: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.KNOWLEDGE_READ}
     | OBSERVER
     | STOCK_FINANCE
     | CLIENTS_FINANCE
     | KOPI_FINANCE
     | {P.MARKETING_COSTS_READ, P.MARKETING_COSTS_RECORD}
     | {P.FINANCE_READ, P.FINANCE_EXPENSES_RECORD},
-    RoleCode.VIEWER_AUDITOR: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.AUDIT_READ}
+    RoleCode.VIEWER_AUDITOR: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.AUDIT_READ, P.KNOWLEDGE_READ}
     | OBSERVER
     | MEDIA_VIEWER
     | STOCK_VIEWER
@@ -558,3 +561,30 @@ def test_finance_of_one_unit_does_not_reach_another_and_months_are_locked_for_th
     assert permission_scope(P.FINANCE_PERIODS_CLOSE) is PermissionScope.GLOBAL
     scoped = _principal(_grant(RoleCode.FINANCE, UNIT_A))
     assert scoped.business_units_with(P.FINANCE_READ) == {UNIT_A}
+
+
+# Phase 9, milestone 2: who reads, writes and approves the documents of the Knowledge Base.
+KNOWLEDGE_MATRIX = {
+    P.KNOWLEDGE_READ: set(RoleCode),
+    P.KNOWLEDGE_EDIT: {_O, _A, _C, _M, _S, RoleCode.STOCK_OPERATOR},
+    P.KNOWLEDGE_APPROVE: {_O, _A},
+}
+
+
+def test_knowledge_matrix_covers_every_knowledge_permission() -> None:
+    assert set(KNOWLEDGE_MATRIX) == KNOWLEDGE_ALL
+    assert {p for p in Permission if p.value.startswith("knowledge.")} == KNOWLEDGE_ALL
+
+
+@pytest.mark.parametrize("permission", sorted(KNOWLEDGE_MATRIX))
+@pytest.mark.parametrize("role", sorted(RoleCode))
+def test_knowledge_permission_cell(permission: Permission, role: RoleCode) -> None:
+    allowed = role in KNOWLEDGE_MATRIX[permission]
+    assert (permission in ROLES[role].permissions) is allowed, (role, permission)
+
+
+def test_knowledge_permissions_are_business_unit_scoped() -> None:
+    from app.domains.identity.policy import PermissionScope, permission_scope
+
+    for permission in KNOWLEDGE_ALL:
+        assert permission_scope(permission) is PermissionScope.BUSINESS_UNIT, permission

@@ -19,6 +19,7 @@ from sqlalchemy import (
     Boolean,
     Date,
     DateTime,
+    FetchedValue,
     ForeignKey,
     Identity,
     Integer,
@@ -29,7 +30,7 @@ from sqlalchemy import (
     String,
     Text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, CIDR, INET, JSONB, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, CIDR, INET, JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 SCHEMA = "app"
@@ -2679,6 +2680,68 @@ class FinancePeriodLock(Base):
     locked_by: Mapped[uuid.UUID] = _uuid("app.users.id")
     locked_at: Mapped[datetime] = _ts()
     step_up_at: Mapped[datetime] = _ts()
+
+
+class KnowledgeDocument(Base):
+    """A document of the Knowledge Base, of a unit or of all of them (no unit). What it says is in its
+    versions."""
+
+    __tablename__ = "knowledge_documents"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID | None] = _uuid("app.business_units.id")
+    kind: Mapped[str] = mapped_column(String(12))
+    created_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
+    retired_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    retired_reason: Mapped[str | None] = mapped_column(String(300))
+
+
+class KnowledgeVersion(Base):
+    """What a document says. An approved version never changes; the highest approved one whose day has come is
+    in force."""
+
+    __tablename__ = "knowledge_versions"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    document_id: Mapped[uuid.UUID] = _uuid("app.knowledge_documents.id")
+    business_unit_id: Mapped[uuid.UUID | None] = _uuid("app.business_units.id")
+    version_number: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(10))
+    title: Mapped[str] = mapped_column(String(120))
+    body: Mapped[str] = mapped_column(String(20_000))
+    source: Mapped[str | None] = mapped_column(String(200))
+    effective_from: Mapped[date] = mapped_column(Date)
+    written_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    written_at: Mapped[datetime] = _ts()
+    submitted_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    returned_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    returned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    returned_reason: Mapped[str | None] = mapped_column(String(300))
+    decided_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    step_up_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    own_request: Mapped[bool | None] = mapped_column(Boolean)
+    revision: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = _ts()
+
+
+class KnowledgeSection(Base):
+    """A part of an approved version, as it is searched and shown to the AI."""
+
+    __tablename__ = "knowledge_sections"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    version_id: Mapped[uuid.UUID] = _uuid("app.knowledge_versions.id")
+    document_id: Mapped[uuid.UUID] = _uuid("app.knowledge_documents.id")
+    business_unit_id: Mapped[uuid.UUID | None] = _uuid("app.business_units.id")
+    position: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String(120))
+    heading: Mapped[str] = mapped_column(String(120))
+    text: Mapped[str] = mapped_column(String(1_200))
+    search: Mapped[str] = mapped_column(TSVECTOR, FetchedValue(), deferred=True)  # made by the database
 
 
 class PostMetric(Base):
