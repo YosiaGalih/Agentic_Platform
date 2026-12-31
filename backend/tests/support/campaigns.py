@@ -50,7 +50,11 @@ async def insert_expense(
         "recorded_at": DAY,
         "idempotency_key": str(expense),
         "request_fingerprint": HASH,
+        "status": "BOOKED",
+        "approval_required": False,
+        "version": 1,
     }
+    row["paid_on"] = values.get("spent_on", row["spent_on"])  # Phase 8 records what was paid already
     await insert_row(conn, "expenses", row | values)
     return expense
 

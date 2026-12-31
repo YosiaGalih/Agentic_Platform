@@ -162,21 +162,138 @@ def _key_reused() -> Conflict:
     return Conflict("This Idempotency-Key was used for a different request.", code="IDEMPOTENCY_KEY_REUSED")
 
 
+@dataclass(frozen=True, slots=True)
+class Checked:
+    """The bytes of a proof that may be taken in: what they are, and their digest."""
+
+    body: bytes
+    mime_type: str
+    sha256: str
+
+
+def check_body(body: bytes) -> Checked:
+    """400 without bytes, 413 above 5 MiB, 415 for anything but a JPEG, PNG or PDF."""
+    if not body:
+        raise ValidationFailed(field_errors=[FieldError(field="file", code="required")])
+    if len(body) > PROOF_MAX_BYTES:
+        raise PayloadTooLarge()
+    mime_type = document_type(body[:4096])
+    if mime_type is None:
+        raise UnsupportedMediaType("A proof is a JPEG, PNG or PDF file.")
+    return Checked(body, mime_type, hashlib.sha256(body).hexdigest())
+
+
+class ProofIntake:
+    """Takes a proof in: its row, its bytes for the scan, and the job that scans them. Whoever calls it has
+    checked who may send it and what it belongs to. The proofs of costs (``app.domains.finance.proofs``) come
+    in this way too."""
+
+    def __init__(self, *, clock: Clock, limiter: RateLimiter, uploads_per_hour: int) -> None:
+        self._clock = clock
+        self._limiter = limiter
+        self._uploads_per_hour = uploads_per_hour
+
+    async def replay(
+        self, session: AsyncSession, principal: Principal, idempotency_key: str, fingerprint: str
+    ) -> ClientDocumentFile | None:
+        existing: ClientDocumentFile | None = (
+            await session.execute(
+                select(ClientDocumentFile)
+                .where(
+                    ClientDocumentFile.uploaded_by == principal.user_id,
+                    ClientDocumentFile.idempotency_key == idempotency_key,
+                )
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+        if existing is not None and existing.request_fingerprint != fingerprint:
+            raise _key_reused()
+        return existing
+
+    async def take(
+        self,
+        uow: UnitOfWork,
+        principal: Principal,
+        checked: Checked,
+        *,
+        business_unit_id: uuid.UUID,
+        purpose: str,
+        idempotency_key: str,
+        fingerprint: str,
+    ) -> tuple[ClientDocumentFile, bool]:
+        """The file, and whether this call made it: a concurrent one with the same key may have."""
+        session = uow.session
+        await self._take_quota(principal)
+        now = self._clock.now()
+        file_id = uuid.uuid4()
+        file = ClientDocumentFile(
+            id=file_id,
+            business_unit_id=business_unit_id,
+            purpose=purpose,
+            storage_key=proof_key(business_unit_id, file_id),
+            mime_type=checked.mime_type,
+            sha256=checked.sha256,
+            size_bytes=len(checked.body),
+            scan_status=ScanStatus.SCANNING.value,
+            scanned_at=None,
+            uploaded_by=principal.user_id,
+            idempotency_key=idempotency_key,
+            request_fingerprint=fingerprint,
+            created_at=now,
+            updated_at=now,
+        )
+        try:
+            async with session.begin_nested():
+                session.add(file)
+                await session.flush()
+        except IntegrityError:
+            replayed = await self.replay(session, principal, idempotency_key, fingerprint)
+            if replayed is not None:
+                return replayed, False
+            raise
+        # A Core insert: the bytes never sit in the session's identity map.
+        await session.execute(
+            insert(ClientDocumentUpload).values(
+                file_id=file.id, business_unit_id=business_unit_id, content=checked.body, created_at=now
+            )
+        )
+        await enqueue_media_job(
+            session,
+            kind=MediaJobKind.SCAN_DOCUMENT,
+            business_unit_id=business_unit_id,
+            target_id=file.id,
+            now=now,
+        )
+        return file, True
+
+    async def _take_quota(self, principal: Principal) -> None:
+        """Proofs stored per person and hour: each is up to 5 MiB in PostgreSQL until its scan. Fails
+        closed."""
+        try:
+            decision = await self._limiter.hit(
+                _RATE_BUCKET,
+                str(principal.user_id),
+                limit=self._uploads_per_hour,
+                window_seconds=_RATE_WINDOW_SECONDS,
+            )
+        except RateLimiterUnavailable as exc:
+            log.error("proof_rate_limiter_unavailable", error=str(exc))
+            raise ServiceUnavailable() from exc
+        if not decision.allowed:
+            raise RateLimited(headers={"Retry-After": str(decision.retry_after_seconds)})
+
+
 class ProofService:
     def __init__(
         self,
         *,
         authorizer: Authorizer,
-        clock: Clock,
         media_urls: MediaUrlService,
-        limiter: RateLimiter,
-        uploads_per_hour: int,
+        intake: ProofIntake,
     ) -> None:
         self._authorizer = authorizer
-        self._clock = clock
         self._media_urls = media_urls
-        self._limiter = limiter
-        self._uploads_per_hour = uploads_per_hour
+        self._intake = intake
 
     # ------------------------------------------------------------------ upload
     async def upload(
@@ -199,87 +316,37 @@ class ProofService:
         )
         session = uow.session
         await require_client_unit(session, business_unit_id)
-        if not body:
-            raise ValidationFailed(field_errors=[FieldError(field="file", code="required")])
-        if len(body) > PROOF_MAX_BYTES:
-            raise PayloadTooLarge()
-        mime_type = document_type(body[:4096])
-        if mime_type is None:
-            raise UnsupportedMediaType("A proof is a JPEG, PNG or PDF file.")
-        sha256 = hashlib.sha256(body).hexdigest()
+        checked = check_body(body)
         fingerprint = payload_hash(
-            {"business_unit_id": str(business_unit_id), "purpose": purpose.value, "sha256": sha256}
+            {"business_unit_id": str(business_unit_id), "purpose": purpose.value, "sha256": checked.sha256}
         )
-        replay = await self._replay(session, principal, idempotency_key, fingerprint)
-        if replay is not None:
-            return replay
-        await self._take_quota(principal)
-        now = self._clock.now()
-        file_id = uuid.uuid4()
-        file = ClientDocumentFile(
-            id=file_id,
+        known = await self._intake.replay(session, principal, idempotency_key, fingerprint)
+        if known is not None:
+            return (await proof_views(session, [known]))[0]
+        file, made = await self._intake.take(
+            uow,
+            principal,
+            checked,
             business_unit_id=business_unit_id,
             purpose=purpose.value,
-            storage_key=proof_key(business_unit_id, file_id),
-            mime_type=mime_type,
-            sha256=sha256,
-            size_bytes=len(body),
-            scan_status=ScanStatus.SCANNING.value,
-            scanned_at=None,
-            uploaded_by=principal.user_id,
             idempotency_key=idempotency_key,
-            request_fingerprint=fingerprint,
-            created_at=now,
-            updated_at=now,
+            fingerprint=fingerprint,
         )
-        try:
-            async with session.begin_nested():
-                session.add(file)
-                await session.flush()
-        except IntegrityError:
-            # The same key committed by a concurrent request.
-            replay = await self._replay(session, principal, idempotency_key, fingerprint)
-            if replay is not None:
-                return replay
-            raise
-        # A Core insert: the bytes never sit in the session's identity map.
-        await session.execute(
-            insert(ClientDocumentUpload).values(
-                file_id=file.id, business_unit_id=business_unit_id, content=body, created_at=now
+        if made:
+            uow.record(
+                _event(
+                    principal,
+                    file,
+                    "client.document.uploaded",
+                    {
+                        "purpose": purpose.value,
+                        "mime_type": file.mime_type,
+                        "size_bytes": file.size_bytes,
+                        "sha256": file.sha256,
+                    },
+                )
             )
-        )
-        await enqueue_media_job(
-            session,
-            kind=MediaJobKind.SCAN_DOCUMENT,
-            business_unit_id=business_unit_id,
-            target_id=file.id,
-            now=now,
-        )
-        uow.record(
-            _event(
-                principal,
-                file,
-                "client.document.uploaded",
-                {"purpose": purpose.value, "mime_type": mime_type, "size_bytes": len(body), "sha256": sha256},
-            )
-        )
         return (await proof_views(session, [file]))[0]
-
-    async def _take_quota(self, principal: Principal) -> None:
-        """Proofs stored per person and hour: each is up to 5 MiB in PostgreSQL until its scan. Fails
-        closed."""
-        try:
-            decision = await self._limiter.hit(
-                _RATE_BUCKET,
-                str(principal.user_id),
-                limit=self._uploads_per_hour,
-                window_seconds=_RATE_WINDOW_SECONDS,
-            )
-        except RateLimiterUnavailable as exc:
-            log.error("proof_rate_limiter_unavailable", error=str(exc))
-            raise ServiceUnavailable() from exc
-        if not decision.allowed:
-            raise RateLimited(headers={"Retry-After": str(decision.retry_after_seconds)})
 
     # ------------------------------------------------------------------ download
     async def download_url(self, uow: UnitOfWork, principal: Principal, file_id: uuid.UUID) -> SignedUrl:
@@ -313,23 +380,3 @@ class ProofService:
         # The purpose only: never the URL or its signature (a bearer secret).
         uow.record(_event(principal, file, "client.document.downloaded", {"purpose": file.purpose}))
         return signed
-
-    @staticmethod
-    async def _replay(
-        session: AsyncSession, principal: Principal, idempotency_key: str, fingerprint: str
-    ) -> ProofView | None:
-        existing = (
-            await session.execute(
-                select(ClientDocumentFile)
-                .where(
-                    ClientDocumentFile.uploaded_by == principal.user_id,
-                    ClientDocumentFile.idempotency_key == idempotency_key,
-                )
-                .execution_options(populate_existing=True)
-            )
-        ).scalar_one_or_none()
-        if existing is None:
-            return None
-        if existing.request_fingerprint != fingerprint:
-            raise _key_reused()
-        return (await proof_views(session, [existing]))[0]

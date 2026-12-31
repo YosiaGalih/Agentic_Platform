@@ -109,6 +109,11 @@ class Permission(StrEnum):
     AUTOMATIONS_READ = "automations.read"
     AUTOMATIONS_ACTIVATE = "automations.activate"
     AUTOMATIONS_STOP = "automations.stop"
+    # Phase 9: money of the company over its units (docs/phase-9/DESIGN.md section 8).
+    FINANCE_READ = "finance.read"
+    FINANCE_EXPENSES_RECORD = "finance.expenses.record"
+    FINANCE_EXPENSES_APPROVE = "finance.expenses.approve"
+    FINANCE_PERIODS_CLOSE = "finance.periods.close"
 
 
 @dataclass(frozen=True)
@@ -443,6 +448,22 @@ PERMISSIONS: Mapping[Permission, PermissionDefinition] = MappingProxyType(
                     (Permission.AUTOMATIONS_STOP, "Stop one automation or all of them at once."),
                 )
             ),
+            *(
+                PermissionDefinition(code, PermissionScope.BUSINESS_UNIT, description)
+                for code, description in (
+                    (Permission.FINANCE_READ, "View costs, bills, results, cash flow and receivables."),
+                    (Permission.FINANCE_EXPENSES_RECORD, "Record costs, pay bills and take costs back."),
+                    (
+                        Permission.FINANCE_EXPENSES_APPROVE,
+                        "Approve or decline a cost above the limit that another person recorded.",
+                    ),
+                )
+            ),
+            PermissionDefinition(
+                Permission.FINANCE_PERIODS_CLOSE,
+                PermissionScope.GLOBAL,
+                "Lock a month of the company for new costs.",
+            ),
         )
     }
 )
@@ -595,6 +616,12 @@ _MARKETING_ALL = frozenset(p for p in Permission if p.value.startswith("marketin
 _MARKETING_VIEWER = frozenset({Permission.MARKETING_READ})
 _MARKETING_FINANCE = frozenset({Permission.MARKETING_COSTS_READ, Permission.MARKETING_COSTS_RECORD})
 
+# Phase 9 (docs/phase-9/DESIGN.md section 8): only the Owner approves a cost above the limit and locks a
+# month; an Administrator sees no money of the company.
+_FINANCE_ALL = frozenset(p for p in Permission if p.value.startswith("finance."))
+_FINANCE_VIEWER = frozenset({Permission.FINANCE_READ})
+_FINANCE_WORKER = frozenset({Permission.FINANCE_READ, Permission.FINANCE_EXPENSES_RECORD})
+
 ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
     {
         r.code: r
@@ -620,6 +647,7 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                     - {Permission.ROLES_ASSIGN_PRIVILEGED, Permission.MARKETING_COSTS_RECORD}
                     - _CLIENTS_ALL
                     - _KOPI_ALL
+                    - _FINANCE_ALL
                     - _AUTONOMY_OWNER_ONLY
                 )
                 | _CLIENTS_SUMMARY
@@ -677,7 +705,8 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 | _STOCK_FINANCE
                 | _CLIENTS_FINANCE
                 | _KOPI_FINANCE
-                | _MARKETING_FINANCE,
+                | _MARKETING_FINANCE
+                | _FINANCE_WORKER,
             ),
             RoleDefinition(
                 RoleCode.VIEWER_AUDITOR,
@@ -695,6 +724,7 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 | _CLIENTS_SUMMARY
                 | _KOPI_CATALOG
                 | _MARKETING_VIEWER
+                | _FINANCE_VIEWER
                 | _AUTONOMY_OBSERVER,
             ),
         )

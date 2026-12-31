@@ -18,6 +18,9 @@ from app.api.v1.marketing_posts import NumbersOut, PostRowOut, row_out
 from app.api.v1.publications import user_ref
 from app.api.v1.schemas import RequestModel, UserRef
 from app.domains.clients.pricing import rupiah_text
+from app.domains.finance.ledger import ExpenseStatus
+from app.domains.finance.limits import NOTE_MAX
+from app.domains.finance.views import ExpenseView
 from app.domains.marketing.campaigns import (
     GOAL_MAX,
     NAME_MAX,
@@ -25,7 +28,7 @@ from app.domains.marketing.campaigns import (
     CampaignRow,
     Phase,
 )
-from app.domains.marketing.costs import NOTE_MAX, CostInput, CostKind, CostView
+from app.domains.marketing.costs import CostInput, CostKind
 
 router = APIRouter(prefix="/marketing", tags=["marketing"])
 
@@ -88,6 +91,9 @@ class CampaignRowOut(BaseModel):
         description="Rupiah; null when none was planned, or it may not be known."
     )
     spent: str | None = Field(description="Rupiah; null for who may not know what campaigns cost.")
+    waiting: str | None = Field(
+        description="Rupiah above the limit that wait for the Owner, not in ``spent``; null like it."
+    )
     version: int
 
 
@@ -156,6 +162,10 @@ class CostOut(BaseModel):
     kind: Literal["IKLAN", "JASA", "BAHAN", "LAIN_LAIN"]
     spent_on: date
     amount: str = Field(description="Rupiah.")
+    status: ExpenseStatus = Field(
+        description="Only what is BOOKED counts; WAITING needs the Owner's decision."
+    )
+    approval_required: bool
     note: str | None
     recorded_by: UserRef
     recorded_at: datetime
@@ -166,6 +176,7 @@ class CostListOut(BaseModel):
     items: list[CostOut]
     truncated: bool
     spent: str = Field(description="Rupiah, without what was taken back.")
+    waiting: str = Field(description="Rupiah that wait for a decision, not in ``spent``.")
     planned_cost: str | None
 
 
@@ -182,6 +193,7 @@ def _row(row: CampaignRow) -> dict[str, Any]:
         "post_count": row.post_count,
         "planned_cost": _rupiah(row.planned_cost),
         "spent": _rupiah(row.spent),
+        "waiting": _rupiah(row.waiting),
     }
 
 
@@ -224,9 +236,9 @@ def _campaign(detail: CampaignDetail) -> CampaignOut:
     )
 
 
-def _cost(view: CostView) -> CostOut:
+def _cost(view: ExpenseView) -> CostOut:
     expense, back = view.expense, view.reversal
-    same = ("id", "campaign_id", "kind", "spent_on", "note", "recorded_at")
+    same = ("id", "campaign_id", "kind", "spent_on", "status", "approval_required", "note", "recorded_at")
     return CostOut.model_validate(
         {name: getattr(expense, name) for name in same}
         | {
@@ -333,6 +345,7 @@ async def list_costs(
         items=[_cost(view) for view in found.items],
         truncated=found.truncated,
         spent=rupiah_text(found.spent),
+        waiting=rupiah_text(found.waiting),
         planned_cost=_rupiah(found.planned_cost),
     )
 
@@ -347,7 +360,8 @@ async def record_cost(
     uow: UowDep,
     idempotency_key: IdempotencyKey,
 ) -> CostOut:
-    """Says what was paid; the application pays nothing."""
+    """Says what was paid; the application pays nothing. Above Rp 2,000,000, in one piece or several, it waits
+    for the Owner. 409 ``MONTH_LOCKED`` for a day in a locked month."""
     view = await services.campaign_costs.record(
         uow,
         principal,
@@ -361,6 +375,16 @@ async def record_cost(
     return _cost(view)
 
 
+@router.post("/costs/{cost_id}/withdraw", response_model=CostOut)
+async def withdraw_cost(
+    cost_id: uuid.UUID, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+) -> CostOut:
+    """Whoever wrote it, while it waits. 409 ``INVALID_EXPENSE_TRANSITION`` afterwards."""
+    view = await services.campaign_costs.withdraw(uow, principal, cost_id)
+    await uow.commit()
+    return _cost(view)
+
+
 @router.post("/costs/{cost_id}/reverse", response_model=CostOut)
 async def reverse_cost(
     cost_id: uuid.UUID,
@@ -371,7 +395,8 @@ async def reverse_cost(
     uow: UowDep,
     idempotency_key: IdempotencyKey,
 ) -> CostOut:
-    """Take a wrong cost back, once. It stays in the list with the reason. 409 ``COST_ALREADY_REVERSED``."""
+    """Take a wrong cost back, once. It stays in the list with the reason. 409 ``COST_ALREADY_REVERSED``.
+    What the Owner had to approve needs ``finance.expenses.approve`` and step-up."""
     view = await services.campaign_costs.reverse(
         uow, principal, cost_id, reason=body.reason, idempotency_key=idempotency_key
     )

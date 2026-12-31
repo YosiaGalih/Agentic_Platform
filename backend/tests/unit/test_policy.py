@@ -23,6 +23,8 @@ OPERATOR = {
     P.APPROVALS_DECIDE,
 }
 MARKETING_ALL = {P.MARKETING_READ, P.MARKETING_EDIT, P.MARKETING_COSTS_READ, P.MARKETING_COSTS_RECORD}
+# Phase 9 (docs/phase-9/DESIGN.md section 8).
+FINANCE_ALL = {P.FINANCE_READ, P.FINANCE_EXPENSES_RECORD, P.FINANCE_EXPENSES_APPROVE, P.FINANCE_PERIODS_CLOSE}
 OBSERVER = {P.AGENTS_READ, P.AGENT_RUNS_READ, P.APPROVALS_READ, P.AGENT_USAGE_READ}
 # Phase 2 (docs/phase-2/DESIGN.md section 10).
 MEDIA_PRODUCER = {
@@ -153,6 +155,7 @@ EXPECTED = {
         - {P.ROLES_ASSIGN_PRIVILEGED, P.MARKETING_COSTS_RECORD}
         - CLIENTS_ALL
         - KOPI_ALL
+        - FINANCE_ALL  # Phase 9: an Administrator sees no money of the company
         - AUTONOMY_OWNER_ONLY
     )
     | {P.CLIENTS_SUMMARY_READ, P.KOPI_CATALOG_READ},
@@ -167,12 +170,13 @@ EXPECTED = {
     | STOCK_FINANCE
     | CLIENTS_FINANCE
     | KOPI_FINANCE
-    | {P.MARKETING_COSTS_READ, P.MARKETING_COSTS_RECORD},
+    | {P.MARKETING_COSTS_READ, P.MARKETING_COSTS_RECORD}
+    | {P.FINANCE_READ, P.FINANCE_EXPENSES_RECORD},
     RoleCode.VIEWER_AUDITOR: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.AUDIT_READ}
     | OBSERVER
     | MEDIA_VIEWER
     | STOCK_VIEWER
-    | {P.CLIENTS_SUMMARY_READ, P.KOPI_CATALOG_READ, P.MARKETING_READ}
+    | {P.CLIENTS_SUMMARY_READ, P.KOPI_CATALOG_READ, P.MARKETING_READ, P.FINANCE_READ}
     | AUTONOMY_OBSERVER,
 }
 UNIT_A, UNIT_B, UNIT_C = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
@@ -514,3 +518,43 @@ def test_who_writes_a_post_does_not_approve_it() -> None:
     for code, role in ROLES.items():
         if not role.privileged:
             assert not {P.MARKETING_EDIT, P.SOCIAL_PUBLICATIONS_APPROVE} <= role.permissions, code
+
+
+# Phase 9: every cell of the finance matrix (docs/phase-9/DESIGN.md section 8), allowed and denied.
+FINANCE_MATRIX = {
+    P.FINANCE_READ: {_O, _F, _V},
+    P.FINANCE_EXPENSES_RECORD: {_O, _F},
+    P.FINANCE_EXPENSES_APPROVE: {_O},
+    P.FINANCE_PERIODS_CLOSE: {_O},
+}
+
+
+def test_finance_matrix_covers_every_finance_permission() -> None:
+    assert set(FINANCE_MATRIX) == FINANCE_ALL
+    assert {p for p in Permission if p.value.startswith("finance.")} == FINANCE_ALL
+
+
+@pytest.mark.parametrize("permission", sorted(FINANCE_MATRIX))
+@pytest.mark.parametrize("role", sorted(RoleCode))
+def test_finance_permission_cell(permission: Permission, role: RoleCode) -> None:
+    allowed = role in FINANCE_MATRIX[permission]
+    assert (permission in ROLES[role].permissions) is allowed, (role, permission)
+
+
+def test_who_records_or_approves_a_cost_also_sees_it() -> None:
+    for code, role in ROLES.items():
+        if P.FINANCE_EXPENSES_RECORD in role.permissions:
+            assert P.FINANCE_READ in role.permissions, code
+        if P.FINANCE_EXPENSES_APPROVE in role.permissions:
+            assert P.FINANCE_READ in role.permissions, code
+
+
+def test_finance_of_one_unit_does_not_reach_another_and_months_are_locked_for_the_company() -> None:
+    """Costs belong to a unit; a lock is one for the company, so only a global role holds it."""
+    from app.domains.identity.policy import PermissionScope, permission_scope
+
+    for permission in FINANCE_ALL - {P.FINANCE_PERIODS_CLOSE}:
+        assert permission_scope(permission) is PermissionScope.BUSINESS_UNIT, permission
+    assert permission_scope(P.FINANCE_PERIODS_CLOSE) is PermissionScope.GLOBAL
+    scoped = _principal(_grant(RoleCode.FINANCE, UNIT_A))
+    assert scoped.business_units_with(P.FINANCE_READ) == {UNIT_A}

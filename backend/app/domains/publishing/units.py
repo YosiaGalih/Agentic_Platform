@@ -15,7 +15,7 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Final
+from typing import Any, Final, Protocol
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -125,6 +125,16 @@ async def readable_units(
     return frozenset({requested})
 
 
+class UnitRow(Protocol):
+    """A record of a unit, or of the whole company, which nobody holds by a role in one unit."""
+
+    @property
+    def id(self) -> uuid.UUID: ...
+
+    @property
+    def business_unit_id(self) -> uuid.UUID | None: ...
+
+
 async def visible_row[Row: StockRow](
     session: AsyncSession,
     principal: Principal,
@@ -148,21 +158,22 @@ async def visible_row[Row: StockRow](
 
 async def require_in_unit(
     principal: Principal,
-    row: StockRow,
+    row: UnitRow,
     *permissions: Permission,
     resource_type: str,
     authorizer: Authorizer,
     action: str,
 ) -> None:
     """One of ``permissions`` in the unit of the record; the first is the one a denial names."""
-    if not any(principal.can_in_business_unit(held, row.business_unit_id) for held in permissions):
+    unit = row.business_unit_id
+    if unit is None or not any(principal.can_in_business_unit(held, unit) for held in permissions):
         raise await authorizer.deny(
             principal,
             action=action,
             reason="permission_denied",
             error=PermissionDenied(),
             permission=permissions[0],
-            business_unit_id=row.business_unit_id,
+            business_unit_id=unit,
             resource_type=resource_type,
             resource_id=str(row.id),
         )

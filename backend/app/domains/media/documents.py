@@ -49,7 +49,8 @@ from app.infrastructure.storage import BUCKETS, StorageUnavailable
 
 log = get_logger("kbt.media.documents")
 
-PROOF_PURPOSES = ("PAYMENT_PROOF", "WITHHOLDING_PROOF", "ACCEPTANCE_PROOF")
+# The last one belongs to a cost (app.domains.finance.proofs).
+PROOF_PURPOSES = ("PAYMENT_PROOF", "WITHHOLDING_PROOF", "ACCEPTANCE_PROOF", "EXPENSE_PROOF")
 RESOURCE_TYPE = "client_document_file"
 STRANDED_BATCH = 50
 

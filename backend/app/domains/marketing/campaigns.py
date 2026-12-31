@@ -19,7 +19,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any, Final
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import Clock
@@ -27,6 +27,8 @@ from app.core.errors import Conflict, FieldError, NotFound, PermissionDenied, Sc
 from app.domains.assets.views import user_names
 from app.domains.audit.unit_of_work import UnitOfWork
 from app.domains.clients.numbering import jakarta_today
+from app.domains.finance.ledger import ExpenseStatus
+from app.domains.finance.limits import COST_MAX, FIRST_DAY
 from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
@@ -44,8 +46,6 @@ from app.infrastructure.models import Campaign, Expense, KopiChannel, KopiChanne
 RESOURCE_TYPE: Final = "campaign"
 NAME_MAX: Final = 120
 GOAL_MAX: Final = 300
-COST_MAX: Final = Decimal(1_000_000_000)
-FIRST_DAY: Final = date(2020, 1, 1)
 AHEAD: Final = timedelta(days=2 * 366)
 PERIOD_MAX: Final = timedelta(days=365)
 LIST_LIMIT: Final = 100
@@ -72,6 +72,7 @@ class CampaignRow:
     post_count: int | None  # for who reads marketing
     planned_cost: Decimal | None  # for who may know what campaigns cost
     spent: Decimal | None
+    waiting: Decimal | None  # above the limit, not decided yet, and not in what was spent
 
 
 @dataclass(frozen=True)
@@ -165,14 +166,26 @@ async def visible_campaign(
     return campaign
 
 
-async def spent_of(session: AsyncSession, campaign_ids: Collection[uuid.UUID]) -> dict[uuid.UUID, Decimal]:
-    """What was taken back is below zero, so one sum is what is left."""
+@dataclass(frozen=True)
+class Costs:
+    spent: Decimal = Decimal(0)
+    waiting: Decimal = Decimal(0)
+
+
+async def costs_of(session: AsyncSession, campaign_ids: Collection[uuid.UUID]) -> dict[uuid.UUID, Costs]:
+    """What is booked, and what waits for a decision. What was taken back is below zero, so one sum is what is
+    left."""
+
+    def total(status: ExpenseStatus) -> ColumnElement[Decimal]:
+        return func.coalesce(func.sum(Expense.amount).filter(Expense.status == status.value), 0)
+
     rows = await session.execute(
-        select(Expense.campaign_id, func.sum(Expense.amount))
+        select(Expense.campaign_id, total(ExpenseStatus.BOOKED), total(ExpenseStatus.WAITING))
         .where(Expense.campaign_id.in_(campaign_ids))
         .group_by(Expense.campaign_id)
     )
-    return {id_: amount for id_, amount in rows if id_ is not None}
+    found = {id_: Costs(spent, waiting) for id_, spent, waiting in rows if id_ is not None}
+    return {id_: found.get(id_, Costs()) for id_ in campaign_ids}
 
 
 # ---------------------------------------------------------------------- what a person writes
@@ -403,7 +416,7 @@ class CampaignService:
         self, session: AsyncSession, principal: Principal, campaigns: Collection[Campaign]
     ) -> Sequence[CampaignRow]:
         ids, today = [campaign.id for campaign in campaigns], jakarta_today(self._clock)
-        spent = await spent_of(session, ids)
+        costs = await costs_of(session, ids)
         counted = await session.execute(
             select(SocialPost.campaign_id, func.count())
             .where(SocialPost.campaign_id.in_(ids), SocialPost.discarded_at.is_(None))
@@ -421,7 +434,8 @@ class CampaignService:
                     phase=phase_of(campaign, today),
                     post_count=posts.get(campaign.id, 0) if sees_posts else None,
                     planned_cost=campaign.planned_cost if sees_costs else None,
-                    spent=spent.get(campaign.id, Decimal(0)) if sees_costs else None,
+                    spent=costs[campaign.id].spent if sees_costs else None,
+                    waiting=costs[campaign.id].waiting if sees_costs else None,
                 )
             )
         return rows

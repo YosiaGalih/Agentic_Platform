@@ -67,7 +67,10 @@ def create_app(settings: Settings | None = None, *, services: Services | None = 
     app.add_middleware(
         BodySizeLimitMiddleware,
         max_bytes=settings.max_request_body_bytes,
-        overrides={("POST", "/api/v1/client-document-files"): PROOF_MAX_BYTES},
+        overrides={
+            ("POST", "/api/v1/client-document-files"): PROOF_MAX_BYTES,
+            ("POST", "/api/v1/finance/expense-proofs"): PROOF_MAX_BYTES,
+        },
     )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
     app.add_middleware(

@@ -31,7 +31,7 @@ from app.domains.clients.payments import PaymentService
 from app.domains.clients.previews import PreviewService
 from app.domains.clients.profile import ProfileService
 from app.domains.clients.project_service import ClientProjectService
-from app.domains.clients.proofs import ProofService
+from app.domains.clients.proofs import ProofIntake, ProofService
 from app.domains.clients.quotes import QuoteService
 from app.domains.clients.rate_card import RateCardService
 from app.domains.clients.receipts import ReceiptService
@@ -47,6 +47,9 @@ from app.domains.creative.storyboards import StoryboardService
 from app.domains.creative.versions import VersionService
 from app.domains.delivery.redeem import RedeemService
 from app.domains.delivery.service import DeliveryService
+from app.domains.finance.expenses import ExpenseService
+from app.domains.finance.months import MonthService
+from app.domains.finance.proofs import ExpenseProofService
 from app.domains.identity.admin import UserAdminService
 from app.domains.identity.authz import Authorizer
 from app.domains.identity.login import LoginService
@@ -153,6 +156,9 @@ class Services:
     campaigns: CampaignService
     brand_voice: BrandVoiceService
     campaign_costs: CostService
+    finance_expenses: ExpenseService
+    finance_proofs: ExpenseProofService
+    finance_months: MonthService
     stock_royalties: RoyaltyService
     stock_reports: ReportService
     clients: ClientService
@@ -237,6 +243,9 @@ class Services:
         )
         media_urls = MediaUrlService(
             authorizer=authorizer, storage=storage, clock=clock, settings=settings, limiter=limiter
+        )
+        proof_intake = ProofIntake(
+            clock=clock, limiter=limiter, uploads_per_hour=settings.client_proof_uploads_per_user_per_hour
         )
         asset_library = AssetLibrary(authorizer=authorizer, clock=clock, media_urls=media_urls)
         stock_items = StockItemService(authorizer=authorizer, clock=clock)
@@ -356,7 +365,18 @@ class Services:
             post_metrics=MetricsService(authorizer=authorizer, clock=clock),
             campaigns=CampaignService(authorizer=authorizer, clock=clock),
             brand_voice=BrandVoiceService(authorizer=authorizer, clock=clock),
-            campaign_costs=CostService(authorizer=authorizer, clock=clock),
+            campaign_costs=CostService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            finance_expenses=ExpenseService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            finance_proofs=ExpenseProofService(
+                authorizer=authorizer, clock=clock, media_urls=media_urls, intake=proof_intake
+            ),
+            finance_months=MonthService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
             stock_royalties=RoyaltyService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
@@ -383,13 +403,7 @@ class Services:
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
             client_previews=PreviewService(authorizer=authorizer, clock=clock, media_urls=media_urls),
-            client_files=ProofService(
-                authorizer=authorizer,
-                clock=clock,
-                media_urls=media_urls,
-                limiter=limiter,
-                uploads_per_hour=settings.client_proof_uploads_per_user_per_hour,
-            ),
+            client_files=ProofService(authorizer=authorizer, media_urls=media_urls, intake=proof_intake),
             client_invoices=InvoiceService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),

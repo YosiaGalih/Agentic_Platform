@@ -7,6 +7,7 @@ import json
 import secrets
 import uuid
 from collections.abc import AsyncIterator
+from datetime import date
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -33,6 +34,7 @@ from tests.conftest import (
 )
 from tests.support.campaigns import insert_campaign
 from tests.support.creative import insert_asset
+from tests.support.finance import insert_cost, insert_lock, insert_proof
 from tests.support.marketing import insert_brand_voice, insert_post, insert_run
 from tests.support.publishing import insert_publication
 
@@ -753,6 +755,90 @@ async def test_0014_keeps_what_was_written(scratch_database: TestDatabase, kept:
             await insert_post(admin, unit, person, created_by_run_id=await insert_run(admin, unit, person))
         with pytest.raises(DBAPIError, match="roll forward, or restore from backup"):
             await asyncio.to_thread(run_migrations, url, "0013_marketing_campaigns", downgrade=True)
+    finally:
+        await admin.close()
+
+
+TABLES_0015_EXTENDS = {"expenses", "client_document_files"}
+
+
+async def test_0015_widens_the_costs_and_rolls_back(scratch_database: TestDatabase) -> None:
+    """The costs of Phase 8 stay as they were, paid on their day; everything else of the schema stays too."""
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0014_marketing_ai")
+    before = await _schema_of(admin_url)
+    before_objects = await _app_objects(admin_url)
+    guards = ("guard_expense", "guard_client_document_upload_change")
+    before_guards = [await _function_source(admin_url, name) for name in guards]
+    untouched = set(before["tables"]) - TABLES_0015_EXTENDS
+    before_untouched = await _schema_of(admin_url, untouched)
+    admin = await asyncpg.connect(admin_url)
+    try:
+        _, person = await _unit_and_person(admin)
+        unit = await admin.fetchval("SELECT id FROM app.business_units WHERE code = 'KOPI_RETAIL'")
+        campaign = await insert_campaign(admin, unit, person)
+        cost = uuid.uuid4()
+        await admin.execute(  # as Phase 8 wrote it, above the limit that did not exist yet
+            "INSERT INTO app.expenses (id, business_unit_id, campaign_id, kind, spent_on, amount, "
+            "recorded_by, recorded_at, idempotency_key, request_fingerprint) "
+            "VALUES ($1, $2, $3, 'IKLAN', '2026-12-05', "
+            "3000000, $4, now(), 'biaya-0001', repeat('a', 64))",
+            cost,
+            unit,
+            campaign,
+            person,
+        )
+        kept = await admin.fetchrow("SELECT * FROM app.expenses")
+
+        await asyncio.to_thread(run_migrations, url, "0015_finance")
+        assert await _schema_of(admin_url, untouched) == before_untouched
+        assert await _app_objects(admin_url) - before_objects == {
+            "expense_events",
+            "expense_files",
+            "finance_period_locks",
+            "guard_expense_event",
+            "guard_expense_file",
+            "guard_finance_period_lock",
+            "finance_month_lock_key",
+            "finance_month_is_locked",
+            "finance_month_waits",
+            "sees_every_unit",
+        }
+        row = dict(await admin.fetchrow("SELECT * FROM app.expenses"))
+        assert row == dict(kept) | {
+            "payee": None,
+            "due_on": None,
+            "paid_on": date(2026, 12, 5),
+            "payment_method": None,  # nobody wrote it down
+            "status": "BOOKED",
+            "approval_required": False,
+            "version": 1,
+        }
+
+        await asyncio.to_thread(run_migrations, url, "0014_marketing_ai", downgrade=True)
+        assert await admin.fetchrow("SELECT * FROM app.expenses") == kept
+    finally:
+        await admin.close()
+    assert await _app_objects(admin_url) == before_objects
+    assert [await _function_source(admin_url, name) for name in guards] == before_guards
+    assert await _schema_of(admin_url) == before
+
+
+@pytest.mark.parametrize("kept", ["a cost of the company", "a locked month", "a proof"])
+async def test_0015_keeps_what_was_recorded(scratch_database: TestDatabase, kept: str) -> None:
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0015_finance")
+    admin = await asyncpg.connect(admin_url)
+    try:
+        unit, person = await _unit_and_person(admin)
+        if kept == "a cost of the company":
+            await insert_cost(admin, None, person)
+        elif kept == "a locked month":
+            await insert_lock(admin, person, date(2026, 11, 1))
+        else:
+            await insert_proof(admin, unit, person)
+        with pytest.raises(DBAPIError, match="roll forward, or restore from backup"):
+            await asyncio.to_thread(run_migrations, url, "0014_marketing_ai", downgrade=True)
     finally:
         await admin.close()
 

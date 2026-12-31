@@ -2615,15 +2615,22 @@ class BrandVoice(Base):
 
 
 class Expense(Base):
-    """What was spent. A wrong one is taken back by a second row with the amount below zero."""
+    """What was spent, by a unit or by the whole company (no unit). A wrong one is taken back by a second row
+    with the amount below zero."""
 
     __tablename__ = "expenses"
 
     id: Mapped[uuid.UUID] = _uuid(primary_key=True)
-    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    business_unit_id: Mapped[uuid.UUID | None] = _uuid("app.business_units.id")
     campaign_id: Mapped[uuid.UUID | None] = _uuid()
     kind: Mapped[str] = mapped_column(String(12))
+    payee: Mapped[str | None] = mapped_column(String(120))
     spent_on: Mapped[date] = mapped_column(Date)
+    due_on: Mapped[date | None] = mapped_column(Date)
+    paid_on: Mapped[date | None] = mapped_column(Date)
+    payment_method: Mapped[str | None] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(10))
+    approval_required: Mapped[bool] = mapped_column(Boolean)
     amount: Mapped[Decimal] = mapped_column(Numeric(14, 2))
     currency_code: Mapped[str] = mapped_column(CHAR(3))
     note: Mapped[str | None] = mapped_column(String(300))
@@ -2632,6 +2639,46 @@ class Expense(Base):
     recorded_at: Mapped[datetime] = _ts()
     idempotency_key: Mapped[str] = mapped_column(String(100))
     request_fingerprint: Mapped[str] = mapped_column(CHAR(64))
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class ExpenseEvent(Base):
+    """Who approved, declined, withdrew or paid a cost."""
+
+    __tablename__ = "expense_events"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID | None] = _uuid("app.business_units.id")
+    expense_id: Mapped[uuid.UUID] = _uuid("app.expenses.id")
+    kind: Mapped[str] = mapped_column(String(10))
+    note: Mapped[str | None] = mapped_column(String(300))
+    own_request: Mapped[bool | None] = mapped_column(Boolean)
+    step_up_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    actor_id: Mapped[uuid.UUID] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
+
+
+class ExpenseFile(Base):
+    """A proof of a cost: a file that went through the scan of Phase 4."""
+
+    __tablename__ = "expense_files"
+
+    file_id: Mapped[uuid.UUID] = _uuid("app.client_document_files.id", primary_key=True)
+    business_unit_id: Mapped[uuid.UUID | None] = _uuid("app.business_units.id")
+    expense_id: Mapped[uuid.UUID] = _uuid("app.expenses.id")
+    added_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    added_at: Mapped[datetime] = _ts()
+
+
+class FinancePeriodLock(Base):
+    """A month of the company that takes no cost and no payment any more."""
+
+    __tablename__ = "finance_period_locks"
+
+    month: Mapped[date] = mapped_column(Date, primary_key=True)
+    locked_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    locked_at: Mapped[datetime] = _ts()
+    step_up_at: Mapped[datetime] = _ts()
 
 
 class PostMetric(Base):

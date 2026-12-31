@@ -2375,6 +2375,18 @@
           "version": {
             "title": "Version",
             "type": "integer"
+          },
+          "waiting": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rupiah above the limit that wait for the Owner, not in ``spent``; null like it.",
+            "title": "Waiting"
           }
         },
         "required": [
@@ -2389,6 +2401,7 @@
           "post_count",
           "planned_cost",
           "spent",
+          "waiting",
           "version",
           "promo",
           "posts",
@@ -2596,6 +2609,25 @@
         "title": "CampaignPostOut",
         "type": "object"
       },
+      "CampaignRefOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "CampaignRefOut",
+        "type": "object"
+      },
       "CampaignRowOut": {
         "properties": {
           "archived": {
@@ -2673,6 +2705,18 @@
           "version": {
             "title": "Version",
             "type": "integer"
+          },
+          "waiting": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rupiah above the limit that wait for the Owner, not in ``spent``; null like it.",
+            "title": "Waiting"
           }
         },
         "required": [
@@ -2687,6 +2731,7 @@
           "post_count",
           "planned_cost",
           "spent",
+          "waiting",
           "version"
         ],
         "title": "CampaignRowOut",
@@ -3913,6 +3958,7 @@
         "type": "object"
       },
       "CostKind": {
+        "description": "The kinds a campaign has (``ledger.ExpenseKind`` has all of them).",
         "enum": [
           "IKLAN",
           "JASA",
@@ -3950,12 +3996,18 @@
           "truncated": {
             "title": "Truncated",
             "type": "boolean"
+          },
+          "waiting": {
+            "description": "Rupiah that wait for a decision, not in ``spent``.",
+            "title": "Waiting",
+            "type": "string"
           }
         },
         "required": [
           "items",
           "truncated",
           "spent",
+          "waiting",
           "planned_cost"
         ],
         "title": "CostListOut",
@@ -3967,6 +4019,10 @@
             "description": "Rupiah.",
             "title": "Amount",
             "type": "string"
+          },
+          "approval_required": {
+            "title": "Approval Required",
+            "type": "boolean"
           },
           "campaign_id": {
             "format": "uuid",
@@ -4022,6 +4078,10 @@
             "format": "date",
             "title": "Spent On",
             "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ExpenseStatus",
+            "description": "Only what is BOOKED counts; WAITING needs the Owner's decision."
           }
         },
         "required": [
@@ -4030,6 +4090,8 @@
           "kind",
           "spent_on",
           "amount",
+          "status",
+          "approval_required",
           "note",
           "recorded_by",
           "recorded_at",
@@ -6666,6 +6728,16 @@
         "title": "EvalSuitesOut",
         "type": "object"
       },
+      "EventKind": {
+        "enum": [
+          "APPROVED",
+          "DECLINED",
+          "WITHDRAWN",
+          "PAID"
+        ],
+        "title": "EventKind",
+        "type": "string"
+      },
       "EvidenceOut": {
         "description": "What the trial has shown, against what activation needs.",
         "properties": {
@@ -6724,6 +6796,542 @@
         ],
         "title": "EvidenceOut",
         "type": "object"
+      },
+      "ExpenseCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "description": "Whole rupiah above 0 as a string, e.g. \"25000\".",
+            "pattern": "^[1-9][0-9]{0,10}$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "business_unit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a cost of the whole company.",
+            "title": "Business Unit Id"
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a bill that is not paid yet.",
+            "title": "Due On"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ExpenseKind",
+            "description": "BAHAN is only for campaigns: goods of the shop are receipts."
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 600,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "paid_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day in WIB it was paid; not after today.",
+            "title": "Paid On"
+          },
+          "payee": {
+            "anyOf": [
+              {
+                "maxLength": 240,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payee"
+          },
+          "payment_method": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaymentMethod"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With ``paid_on``."
+          },
+          "spent_on": {
+            "description": "The day in WIB it belongs to: the month of the result.",
+            "format": "date",
+            "title": "Spent On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "kind",
+          "amount",
+          "spent_on"
+        ],
+        "title": "ExpenseCreate",
+        "type": "object"
+      },
+      "ExpenseEventOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EventKind"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "own_request": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Owner decided a cost of their own.",
+            "title": "Own Request"
+          }
+        },
+        "required": [
+          "kind",
+          "by",
+          "at",
+          "note",
+          "own_request"
+        ],
+        "title": "ExpenseEventOut",
+        "type": "object"
+      },
+      "ExpenseKind": {
+        "enum": [
+          "GAJI",
+          "SEWA",
+          "UTILITAS",
+          "LANGGANAN",
+          "IKLAN",
+          "PERALATAN",
+          "TRANSPORT",
+          "JASA",
+          "PAJAK_IZIN",
+          "BAHAN",
+          "LAIN_LAIN"
+        ],
+        "title": "ExpenseKind",
+        "type": "string"
+      },
+      "ExpenseListOut": {
+        "properties": {
+          "booked": {
+            "description": "Rupiah that count in this selection; what was taken back is subtracted.",
+            "title": "Booked",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExpenseOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "waiting": {
+            "description": "Rupiah that wait for a decision and do not count yet.",
+            "title": "Waiting",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "truncated",
+          "booked",
+          "waiting"
+        ],
+        "title": "ExpenseListOut",
+        "type": "object"
+      },
+      "ExpenseOut": {
+        "properties": {
+          "amount": {
+            "description": "Rupiah.",
+            "title": "Amount",
+            "type": "string"
+          },
+          "approval_required": {
+            "title": "Approval Required",
+            "type": "boolean"
+          },
+          "business_unit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a cost of the whole company.",
+            "title": "Business Unit Id"
+          },
+          "campaign": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CampaignRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "currency_code": {
+            "const": "IDR",
+            "title": "Currency Code",
+            "type": "string"
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due On"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/ExpenseEventOut"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ExpenseKind"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "paid_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid On"
+          },
+          "payee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payee"
+          },
+          "payment_method": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaymentMethod"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when it was not recorded."
+          },
+          "proofs": {
+            "items": {
+              "$ref": "#/components/schemas/ExpenseProofOut"
+            },
+            "title": "Proofs",
+            "type": "array"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "recorded_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "reversal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExpenseReversalOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "It was taken back."
+          },
+          "spent_on": {
+            "format": "date",
+            "title": "Spent On",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ExpenseStatus",
+            "description": "Only what is BOOKED counts."
+          }
+        },
+        "required": [
+          "id",
+          "business_unit_id",
+          "kind",
+          "amount",
+          "currency_code",
+          "spent_on",
+          "due_on",
+          "paid_on",
+          "payment_method",
+          "payee",
+          "note",
+          "status",
+          "approval_required",
+          "campaign",
+          "recorded_by",
+          "recorded_at",
+          "reversal",
+          "events",
+          "proofs"
+        ],
+        "title": "ExpenseOut",
+        "type": "object"
+      },
+      "ExpensePay": {
+        "additionalProperties": false,
+        "properties": {
+          "paid_on": {
+            "format": "date",
+            "title": "Paid On",
+            "type": "string"
+          },
+          "payment_method": {
+            "$ref": "#/components/schemas/PaymentMethod"
+          }
+        },
+        "required": [
+          "paid_on",
+          "payment_method"
+        ],
+        "title": "ExpensePay",
+        "type": "object"
+      },
+      "ExpenseProofAddedOut": {
+        "properties": {
+          "expense": {
+            "$ref": "#/components/schemas/ExpenseOut"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "expense"
+        ],
+        "title": "ExpenseProofAddedOut",
+        "type": "object"
+      },
+      "ExpenseProofOut": {
+        "properties": {
+          "added_at": {
+            "format": "date-time",
+            "title": "Added At",
+            "type": "string"
+          },
+          "added_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mime_type": {
+            "title": "Mime Type",
+            "type": "string"
+          },
+          "scan_status": {
+            "$ref": "#/components/schemas/ScanStatus"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "mime_type",
+          "size_bytes",
+          "scan_status",
+          "added_by",
+          "added_at"
+        ],
+        "title": "ExpenseProofOut",
+        "type": "object"
+      },
+      "ExpenseReason": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "ExpenseReason",
+        "type": "object"
+      },
+      "ExpenseReversalOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "paid_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid On"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "spent_on": {
+            "description": "Where it is taken out of the result: today when the month was locked.",
+            "format": "date",
+            "title": "Spent On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "by",
+          "at",
+          "reason",
+          "spent_on",
+          "paid_on"
+        ],
+        "title": "ExpenseReversalOut",
+        "type": "object"
+      },
+      "ExpenseReverse": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ExpenseReverse",
+        "type": "object"
+      },
+      "ExpenseStatus": {
+        "enum": [
+          "WAITING",
+          "BOOKED",
+          "DECLINED",
+          "WITHDRAWN"
+        ],
+        "title": "ExpenseStatus",
+        "type": "string"
       },
       "FeeCreate": {
         "additionalProperties": false,
@@ -11600,6 +12208,78 @@
         "title": "MoneyMonthOut",
         "type": "object"
       },
+      "MonthListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MonthOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "MonthListOut",
+        "type": "object"
+      },
+      "MonthOut": {
+        "properties": {
+          "locked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked At"
+          },
+          "locked_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "month": {
+            "description": "YYYY-MM",
+            "title": "Month",
+            "type": "string"
+          },
+          "over": {
+            "title": "Over",
+            "type": "boolean"
+          },
+          "waits": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A cost dated in it waits for a decision; null for who sees only some of the units.",
+            "title": "Waits"
+          }
+        },
+        "required": [
+          "month",
+          "over",
+          "waits",
+          "locked_by",
+          "locked_at"
+        ],
+        "title": "MonthOut",
+        "type": "object"
+      },
       "Music": {
         "additionalProperties": false,
         "description": "A music track under the whole video, cut at its end.",
@@ -13579,6 +14259,17 @@
         ],
         "title": "PaymentInvoiceRef",
         "type": "object"
+      },
+      "PaymentMethod": {
+        "enum": [
+          "TUNAI",
+          "TRANSFER",
+          "QRIS",
+          "KARTU",
+          "LAINNYA"
+        ],
+        "title": "PaymentMethod",
+        "type": "string"
       },
       "PaymentOut": {
         "properties": {
@@ -22954,6 +23645,16 @@
         ],
         "title": "SalesOut",
         "type": "object"
+      },
+      "ScanStatus": {
+        "enum": [
+          "SCANNING",
+          "CLEAN",
+          "INFECTED",
+          "REJECTED"
+        ],
+        "title": "ScanStatus",
+        "type": "string"
       },
       "Scene": {
         "additionalProperties": false,
@@ -38551,6 +39252,702 @@
         ]
       }
     },
+    "/api/v1/finance/expense-proofs": {
+      "post": {
+        "description": "A JPEG, PNG or PDF of at most 5 MiB (413, 415), at most five for a cost (409 ``TOO_MANY_PROOFS``). It\nis SCANNING until the media worker has looked at it.",
+        "operationId": "add_expense_proof_api_v1_finance_expense_proofs_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "expense_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Expense Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "description": "The proof's bytes: a JPEG, PNG or PDF of at most 5 MiB (5,242,880 bytes).",
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpenseProofAddedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Expense Proof",
+        "tags": [
+          "finance"
+        ]
+      }
+    },
+    "/api/v1/finance/expenses": {
+      "get": {
+        "description": "The newest day first, bills by the day they are due; at most 500. The sums are of the whole selection.\nWhat was taken back stays in the list.",
+        "operationId": "list_expenses_api_v1_finance_expenses_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Unit Id"
+            }
+          },
+          {
+            "description": "Only costs of the whole company.",
+            "in": "query",
+            "name": "company",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only costs of the whole company.",
+              "title": "Company",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "BILLS: not paid yet.",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "default": "ALL",
+              "description": "BILLS: not paid yet.",
+              "enum": [
+                "ALL",
+                "WAITING",
+                "BILLS"
+              ],
+              "title": "View",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ExpenseKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "description": "Included.",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Included.",
+              "title": "To"
+            }
+          },
+          {
+            "description": "Which day ``from`` and ``to`` are about.",
+            "in": "query",
+            "name": "by",
+            "required": false,
+            "schema": {
+              "default": "SPENT",
+              "description": "Which day ``from`` and ``to`` are about.",
+              "enum": [
+                "SPENT",
+                "PAID"
+              ],
+              "title": "By",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpenseListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Expenses",
+        "tags": [
+          "finance"
+        ]
+      },
+      "post": {
+        "description": "Paid (``paid_on`` and ``payment_method``) or a bill (``due_on``). Above Rp 2,000,000, in one piece or\nin several of the same day, kind and payee, it waits for the Owner.",
+        "operationId": "record_expense_api_v1_finance_expenses_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpenseCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpenseOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Expense",
+        "tags": [
+          "finance"
+        ]
+      }
+    },
+    "/api/v1/finance/expenses/{expense_id}": {
+      "get": {
+        "operationId": "get_expense_api_v1_finance_expenses__expense_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "expense_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Expense Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpenseOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Expense",
+        "tags": [
+          "finance"
+        ]
+      }
+    },
+    "/api/v1/finance/expenses/{expense_id}/approve": {
+      "post": {
+        "description": "With step-up, by somebody else than its writer (409 ``SELF_APPROVAL``); the global Owner may decide\ntheir own, and that is recorded. 409 ``INVALID_EXPENSE_TRANSITION`` when it does not wait any more.",
+        "operationId": "approve_expense_api_v1_finance_expenses__expense_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "expense_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Expense Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpenseOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Expense",
+        "tags": [
+          "finance"
+        ]
+      }
+    },
+    "/api/v1/finance/expenses/{expense_id}/decline": {
+      "post": {
+        "description": "Like approving, with a reason. It never counts.",
+        "operationId": "decline_expense_api_v1_finance_expenses__expense_id__decline_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "expense_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Expense Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpenseReason"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpenseOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decline Expense",
+        "tags": [
+          "finance"
+        ]
+      }
+    },
+    "/api/v1/finance/expenses/{expense_id}/pay": {
+      "post": {
+        "description": "Says that a bill was paid, once. The application pays nothing.",
+        "operationId": "pay_expense_api_v1_finance_expenses__expense_id__pay_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "expense_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Expense Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpensePay"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpenseOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pay Expense",
+        "tags": [
+          "finance"
+        ]
+      }
+    },
+    "/api/v1/finance/expenses/{expense_id}/proofs/{proof_id}/download-url": {
+      "post": {
+        "description": "A 5-minute URL that saves a CLEAN proof, for whoever reads the cost. 409 ``PROOF_NOT_CLEAN``\notherwise.",
+        "operationId": "expense_proof_url_api_v1_finance_expenses__expense_id__proofs__proof_id__download_url_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "expense_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Expense Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proof_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proof Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedUrlOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Expense Proof Url",
+        "tags": [
+          "finance"
+        ]
+      }
+    },
+    "/api/v1/finance/expenses/{expense_id}/reverse": {
+      "post": {
+        "description": "Take a wrong cost back, once (409 ``EXPENSE_ALREADY_REVERSED``); it stays in the list with the reason.\nWhat the Owner had to approve needs ``finance.expenses.approve`` and step-up. In a locked month it counts\nfrom today.",
+        "operationId": "reverse_expense_api_v1_finance_expenses__expense_id__reverse_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "expense_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Expense Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpenseReverse"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpenseOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reverse Expense",
+        "tags": [
+          "finance"
+        ]
+      }
+    },
+    "/api/v1/finance/expenses/{expense_id}/withdraw": {
+      "post": {
+        "description": "Whoever wrote it, while it waits.",
+        "operationId": "withdraw_expense_api_v1_finance_expenses__expense_id__withdraw_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "expense_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Expense Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpenseOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Withdraw Expense",
+        "tags": [
+          "finance"
+        ]
+      }
+    },
+    "/api/v1/finance/months": {
+      "get": {
+        "description": "The running month and the 23 before it, with ``finance.read``.",
+        "operationId": "list_months_api_v1_finance_months_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Months",
+        "tags": [
+          "finance"
+        ]
+      }
+    },
+    "/api/v1/finance/months/{month}/lock": {
+      "post": {
+        "description": "``finance.periods.close`` (the Owner) with step-up, for a month that is over (409 ``MONTH_NOT_OVER``)\nand in which nothing waits (409 ``MONTH_WAITS``). Nobody opens it again: later corrections count in the\nrunning month.",
+        "operationId": "lock_month_api_v1_finance_months__month__lock_post",
+        "parameters": [
+          {
+            "description": "YYYY-MM",
+            "in": "path",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "description": "YYYY-MM",
+              "maxLength": 7,
+              "minLength": 7,
+              "pattern": "^20[2-9][0-9]-(0[1-9]|1[0-2])$",
+              "title": "Month",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lock Month",
+        "tags": [
+          "finance"
+        ]
+      }
+    },
     "/api/v1/insights/overview": {
       "get": {
         "description": "One month (YYYY-MM, the running one by default) of the three units side by side, every figure from the\nunit's own report. 400 ``month`` ``in_future`` for a month that has not begun.",
@@ -43651,7 +45048,7 @@
         ]
       },
       "post": {
-        "description": "Says what was paid; the application pays nothing.",
+        "description": "Says what was paid; the application pays nothing. Above Rp 2,000,000, in one piece or several, it waits\nfor the Owner. 409 ``MONTH_LOCKED`` for a day in a locked month.",
         "operationId": "record_cost_api_v1_marketing_campaigns__campaign_id__costs_post",
         "parameters": [
           {
@@ -43769,7 +45166,7 @@
     },
     "/api/v1/marketing/costs/{cost_id}/reverse": {
       "post": {
-        "description": "Take a wrong cost back, once. It stays in the list with the reason. 409 ``COST_ALREADY_REVERSED``.",
+        "description": "Take a wrong cost back, once. It stays in the list with the reason. 409 ``COST_ALREADY_REVERSED``.\nWhat the Owner had to approve needs ``finance.expenses.approve`` and step-up.",
         "operationId": "reverse_cost_api_v1_marketing_costs__cost_id__reverse_post",
         "parameters": [
           {
@@ -43827,6 +45224,50 @@
           }
         },
         "summary": "Reverse Cost",
+        "tags": [
+          "marketing"
+        ]
+      }
+    },
+    "/api/v1/marketing/costs/{cost_id}/withdraw": {
+      "post": {
+        "description": "Whoever wrote it, while it waits. 409 ``INVALID_EXPENSE_TRANSITION`` afterwards.",
+        "operationId": "withdraw_cost_api_v1_marketing_costs__cost_id__withdraw_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cost_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Cost Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Withdraw Cost",
         "tags": [
           "marketing"
         ]

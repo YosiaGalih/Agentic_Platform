@@ -48,10 +48,11 @@ async def test_only_the_api_touches_them_and_only_for_kopi(
 ) -> None:
     for role in ("agent", "media", "scheduler"):
         for table in TABLES:
-            # The agent worker reads whether a campaign still takes posts (0014), never its plan or its money.
-            shown = role == "agent" and table == "campaigns"
+            # The agent worker reads whether a campaign still takes posts (0014), never its plan or its money;
+            # the scheduler reads which bills are due (0015), never what they were for.
+            hidden = {("agent", "campaigns"): "planned_cost", ("scheduler", "expenses"): "note"}
             with pytest.raises(Denied):
-                await roles[role].execute(f"SELECT {'planned_cost' if shown else 'id'} FROM app.{table}")
+                await roles[role].execute(f"SELECT {hidden.get((role, table), 'id')} FROM app.{table}")
     for code in ("STOCK_VIDEO", "CLIENT_SERVICES"):
         with pytest.raises(CheckFailed):
             await insert_campaign(roles["api"], business_units[code], owner)
@@ -99,7 +100,6 @@ async def test_a_cost_is_added_and_taken_back_once_and_never_changed(
         {"amount": -150_000},
         {"amount": 1_000_000_001},
         {"kind": "GAJI"},
-        {"campaign_id": None},
         {"currency_code": "USD"},
     ):
         with pytest.raises(CheckFailed):

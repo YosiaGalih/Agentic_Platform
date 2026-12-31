@@ -24,7 +24,7 @@ def event(
     action: str,
     resource_type: str,
     resource_id: uuid.UUID,
-    business_unit_id: uuid.UUID,
+    business_unit_id: uuid.UUID | None,
     metadata: dict[str, Any] | None = None,
 ) -> AuditEvent:
     return AuditEvent(
