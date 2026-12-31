@@ -55,14 +55,14 @@ export function Topbar({ me }: { me: Me }) {
             ))}
           </select>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           <SearchBox />
           <NotificationBell />
-          <div className="text-right">
-            <p className="text-sm font-medium text-white" data-testid="current-user-name">
+          <div className="min-w-0 text-right">
+            <p className="truncate text-sm font-medium text-white" data-testid="current-user-name">
               {me.user.display_name}
             </p>
-            <p className="text-xs text-slate-400">{me.user.email}</p>
+            <p className="truncate text-xs text-slate-400">{me.user.email}</p>
           </div>
           {me.session.mfa_authenticated ? (
             <Chip tone="success">MFA</Chip>

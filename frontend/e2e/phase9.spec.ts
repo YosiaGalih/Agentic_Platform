@@ -337,6 +337,8 @@ test('one question from the top bar finds a customer, an order and a document, e
 
   await other.setViewportSize({ width: 375, height: 760 });
   await other.goto('/');
+  await fits(other);
+  await expect(other.getByRole('button', { name: 'Keluar' })).toBeInViewport({ ratio: 1 });
   await other.getByRole('link', { name: 'Cari di seluruh kantor' }).click();
   await expect(other.getByRole('heading', { level: 1, name: 'Cari' })).toBeVisible();
   await fits(other);
