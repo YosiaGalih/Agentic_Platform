@@ -28,6 +28,16 @@ function overview(units: OfficeOverviewUnit[], agents: AgentsOverview = agentsOv
 const ownerMe = () =>
   makeMe({ business_units: [unit(BU.stock, OWNER_BU_PERMISSIONS), unit(BU.client, OWNER_BU_PERMISSIONS), unit(BU.kopi, OWNER_BU_PERMISSIONS)] });
 
+/** The Owner as the API describes them: every module of every unit. */
+const everything = () =>
+  makeMe({
+    business_units: [
+      unit(BU.stock, [...OWNER_BU_PERMISSIONS, 'stock.read', 'stock.edit', 'creative.read']),
+      unit(BU.client, [...OWNER_BU_PERMISSIONS, 'clients.summary.read', 'creative.read']),
+      unit(BU.kopi, [...OWNER_BU_PERMISSIONS, 'kopi.catalog.read', 'kopi.orders.read', 'kopi.dayclose.manage', 'marketing.read', 'marketing.edit']),
+    ],
+  });
+
 function activity(overrides: Partial<ActivityItem>): ActivityItem {
   return {
     seq: 1,
@@ -100,16 +110,35 @@ describe('Office dashboard', () => {
   });
 
   it('shows an idle office without fabricated activity or numbers', async () => {
-    renderOffice(overview([overviewUnit(BU.stock), overviewUnit(BU.client), overviewUnit(BU.kopi)]));
+    renderOffice(overview([overviewUnit(BU.stock), overviewUnit(BU.client), overviewUnit(BU.kopi)]), everything());
 
     const panel = await screen.findByTestId('agent-panel');
     expect(within(panel).getByTestId('roster-state')).toHaveTextContent('Idle');
     expect(within(panel).getByTestId('pending-count')).toHaveTextContent('Tidak ada approval tertunda');
     expect(within(panel).getByTestId('worker-status')).toHaveTextContent('Worker aktif');
     expect(await screen.findByText('Belum ada aktivitas agent.')).toBeInTheDocument();
-    // Department zones are labels with their phase, never invented workloads.
-    expect(panel).toHaveTextContent('Creative Studio');
-    expect(within(panel).getAllByText(/Phase [2-5]/).length).toBeGreaterThan(0);
+    // Department zones are doors to their module, never invented workloads.
+    const zones = within(panel).getByRole('list', { name: 'Zona departemen' });
+    expect(within(zones).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Creative Studio', '/studio'],
+      ['Stock Video', '/stock'],
+      ['Client Projects', '/clients'],
+      ['Marketing & Sosial', '/marketing'],
+      ['KOPI BUKA TUTUP', '/kopi'],
+      ['Sales & Finance', '/kopi/day-close'],
+    ]);
+    expect(panel).not.toHaveTextContent(/Phase|belum aktif/);
+  });
+
+  it('opens only the doors the viewer has a key for, in the list as well', async () => {
+    const user = userEvent.setup();
+    const viewer = makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['office.overview.read', 'marketing.read', 'marketing.edit'])] });
+    renderOffice(overview([overviewUnit(BU.kopi)]), viewer);
+    const zones = await screen.findByRole('list', { name: 'Zona departemen' });
+    expect(within(zones).getAllByRole('link').map((link) => link.textContent)).toEqual(['Marketing & Sosial']);
+    expect(within(zones).getByText('Creative Studio').closest('li')).toHaveTextContent('Bukan bagian Anda');
+    await user.click(screen.getByRole('button', { name: 'Tampilan daftar' }));
+    expect(within(screen.getByTestId('office-list')).getByRole('link', { name: 'Marketing & Sosial' })).toHaveAttribute('href', '/marketing');
   });
 
   it('says when the kill switch pauses every run, with the recorded reason', async () => {
@@ -343,14 +372,30 @@ describe('Office dashboard', () => {
     expect(within(card).queryByText(GROSS_PROFIT_NOTE)).toBeNull();
   });
 
-  it('greets the signed-in user and only enables the task draft quick action', async () => {
-    renderOffice(overview([]));
+  it('greets the signed-in user and leads to what they may do', async () => {
+    renderOffice(overview([]), everything());
 
     expect(await screen.findByRole('heading', { level: 1, name: /Owner Demo/ })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Buat Task Draft' })).toHaveAttribute('href', '/tasks#buat-task');
-    for (const label of ['Buat Motion Graphic', 'Siapkan Stock Submission', 'Lihat Keuangan']) {
-      expect(screen.getByRole('button', { name: new RegExp(label) })).toBeDisabled();
-    }
+    const actions = screen.getByRole('list', { name: 'Aksi cepat' });
+    expect(within(actions).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Buat Task Draft', '/tasks#buat-task'],
+      ['Buat Motion Graphic', '/stock/videos'],
+      ['Buat Video Promosi Produk', '/studio'],
+      ['Buat Client Project', '/clients/projects'],
+      ['Siapkan Stock Submission', '/stock/items'],
+      ['Buat Draft Konten Sosial', '/marketing/posts/new'],
+      ['Lihat Pesanan', '/kopi/orders'],
+      ['Lihat Keuangan', '/kopi/day-close'],
+    ]);
+    expect(within(actions).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('offers no quick action that ends at a closed door', async () => {
+    const cashier = makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['kopi.orders.read', 'marketing.read'])] });
+    renderOffice(overview([]), cashier);
+    const actions = await screen.findByRole('list', { name: 'Aksi cepat' });
+    // They may read the calendar, not write a post.
+    expect(within(actions).getAllByRole('link').map((link) => link.textContent)).toEqual(['Lihat Pesanan']);
   });
 
   it('does not request the overview or the activity feed without permission', async () => {

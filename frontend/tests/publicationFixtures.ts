@@ -1,4 +1,4 @@
-import type { Publication, PublicationCheck, PublicationDetail, VideoCaption } from '@/lib/types';
+import type { OutFile, Publication, PublicationCheck, PublicationDetail, VideoCaption } from '@/lib/types';
 
 import { ASSET_ID, ASSET_VERSION_ID, BU } from './fixtures';
 import { OPERATOR } from './stockFixtures';
@@ -6,12 +6,27 @@ import { VIDEO_VERSION_ID } from './videoFixtures';
 
 export const PUBLICATION_ID = '99999999-9999-4999-8999-999999999991';
 
+export const outFile = (overrides: Partial<OutFile> = {}): OutFile => ({
+  position: 1,
+  asset_id: ASSET_ID,
+  asset_version_id: ASSET_VERSION_ID,
+  title: 'Es kopi susu pagi',
+  kind: 'VIDEO',
+  width: null,
+  height: null,
+  blocks: [],
+  ...overrides,
+});
+
 export const publicationFixture = (overrides: Partial<Publication> = {}): Publication => ({
   id: PUBLICATION_ID,
   business_unit_id: BU.stock.id,
+  social_post_id: null,
+  title: 'Es kopi susu pagi',
   asset_id: ASSET_ID,
   asset_version_id: ASSET_VERSION_ID,
   asset_title: 'Es kopi susu pagi',
+  files: [outFile()],
   platform: 'tiktok',
   account_name: '@kopibukatutup',
   caption: 'Pagi dimulai di sini.',
@@ -19,6 +34,8 @@ export const publicationFixture = (overrides: Partial<Publication> = {}): Public
   post_text: 'Pagi dimulai di sini.\n\n#kopi #pagi',
   visibility: 'PUBLIC',
   ai_label: true,
+  prices: [],
+  people_confirmed: false,
   status: 'WAITING',
   payload_hash: 'a'.repeat(64),
   requested_by: OPERATOR,

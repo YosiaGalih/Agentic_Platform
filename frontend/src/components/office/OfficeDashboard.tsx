@@ -7,7 +7,8 @@ import { describeApiError } from '@/lib/api';
 import { useBusinessUnit } from '@/lib/businessUnit';
 import { formatDateTime, formatFullDate, greetingFor, TASK_STATUS_LABELS, TASK_STATUS_TONES } from '@/lib/format';
 import { useApiResource, usePolledResource } from '@/lib/hooks';
-import { businessUnitName, PERMISSIONS } from '@/lib/permissions';
+import { openPaths } from '@/lib/nav';
+import { businessUnitName, PERMISSIONS, publishingUnitsWith } from '@/lib/permissions';
 import { visibleText } from '@/lib/safeText';
 import { useMe, useSession } from '@/lib/session';
 import {
@@ -27,7 +28,6 @@ import {
   Forbidden,
   LoadingState,
   Panel,
-  PhaseBadge,
   UpdatedStamp,
 } from '../ui';
 import { TopRecommendations } from '../insights/TopRecommendations';
@@ -36,15 +36,17 @@ import { ActivityFeed } from './ActivityFeed';
 import { OfficeFloor } from './OfficeFloor';
 
 const OVERVIEW_POLL_MS = 10_000;
+const NEW_POST = '/marketing/posts/new';
 
-const QUICK_ACTIONS: ReadonlyArray<{ label: string; phase: number | null }> = [
-  { label: 'Buat Motion Graphic', phase: 2 },
-  { label: 'Buat Video Promosi Produk', phase: 5 },
-  { label: 'Buat Client Project', phase: 4 },
-  { label: 'Siapkan Stock Submission', phase: 3 },
-  { label: 'Buat Draft Konten Sosial', phase: null },
-  { label: 'Lihat Pesanan', phase: 5 },
-  { label: 'Lihat Keuangan', phase: 5 },
+/** Shortcuts of the blueprint (docs/END_TO_END_DESIGN.md) */
+const QUICK_ACTIONS: ReadonlyArray<{ label: string; href: string }> = [
+  { label: 'Buat Motion Graphic', href: '/stock/videos' },
+  { label: 'Buat Video Promosi Produk', href: '/studio' },
+  { label: 'Buat Client Project', href: '/clients/projects' },
+  { label: 'Siapkan Stock Submission', href: '/stock/items' },
+  { label: 'Buat Draft Konten Sosial', href: NEW_POST },
+  { label: 'Lihat Pesanan', href: '/kopi/orders' },
+  { label: 'Lihat Keuangan', href: '/kopi/day-close' },
 ];
 
 // Each count is null when the viewer may not see it (the API decides); a null count is not shown.
@@ -168,6 +170,8 @@ export function OfficeDashboard() {
   const canReadRuns =
     selected === 'all' ? hasAnyBu(PERMISSIONS.agentRunsRead) : hasInBu(PERMISSIONS.agentRunsRead, selected);
   const canOpenApprovals = hasAnyBu(PERMISSIONS.approvalsRead);
+  const open = openPaths(me);
+  const shortcuts = QUICK_ACTIONS.filter((action) => (action.href === NEW_POST ? publishingUnitsWith(me, 'edit').length > 0 : open.has(action.href)));
 
   const overview = usePolledResource<OfficeOverview>(
     canOverview ? '/api/v1/office/overview' : null,
@@ -268,30 +272,28 @@ export function OfficeDashboard() {
       </div>
 
       <Panel title="Aksi cepat" titleId="quick-actions-heading">
-        <ul className="flex flex-wrap gap-2">
-          <li>
+        {canCreateTasks || shortcuts.length > 0 ? (
+          <ul className="flex flex-wrap gap-2" aria-labelledby="quick-actions-heading">
             {canCreateTasks ? (
-              <Link href="/tasks#buat-task" className={buttonClass.primary}>
-                Buat Task Draft
-              </Link>
-            ) : (
-              <button type="button" className={buttonClass.primary} disabled>
-                Buat Task Draft
-              </button>
-            )}
-          </li>
-          {QUICK_ACTIONS.map((action) => (
-            <li key={action.label}>
-              <button type="button" className={buttonClass.secondary} disabled aria-describedby="qa-note">
-                {action.label}
-                <PhaseBadge phase={action.phase} />
-              </button>
-            </li>
-          ))}
-        </ul>
-        <p id="qa-note" className="mt-3 text-xs text-slate-500">
-          Buka sebuah task untuk menjalankan AI Orchestrator. Aksi lain akan aktif sesuai roadmap fase; semua aksi
-          eksternal tetap memerlukan approval.
+              <li>
+                <Link href="/tasks#buat-task" className={buttonClass.primary}>
+                  Buat Task Draft
+                </Link>
+              </li>
+            ) : null}
+            {shortcuts.map((action) => (
+              <li key={action.href}>
+                <Link href={action.href} className={buttonClass.secondary}>
+                  {action.label}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState>Belum ada yang bisa Anda buat dari sini. Hubungi Owner bila Anda memerlukan akses.</EmptyState>
+        )}
+        <p className="mt-3 text-xs text-slate-500">
+          Untuk menjalankan AI Orchestrator, buka sebuah task. Yang keluar dari aplikasi tetap menunggu persetujuan orang.
         </p>
       </Panel>
     </div>

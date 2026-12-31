@@ -29,8 +29,8 @@ describe('NAV_MODULES', () => {
     ]);
   });
 
-  it('marks the modules of Phases 0 to 5 as live and the rest as not scheduled', () => {
-    expect(CURRENT_PHASE).toBe(6);
+  it('marks the modules that are built as live and the rest as not scheduled', () => {
+    expect(CURRENT_PHASE).toBe(8);
     const phases = Object.fromEntries(NAV_MODULES.map((module) => [module.key, module.phase]));
     expect(phases).toEqual({
       office: 0,
@@ -39,8 +39,7 @@ describe('NAV_MODULES', () => {
       stock: 3,
       client: 4,
       kopi: 5,
-      // docs/phase-6/DESIGN.md section 12: its own stage later, without a date.
-      marketing: null,
+      marketing: 8,
       orders: 5,
       finance: 5,
       reports: 5,
@@ -57,6 +56,7 @@ describe('NAV_MODULES', () => {
       'stock',
       'client',
       'kopi',
+      'marketing',
       'orders',
       'finance',
       'reports',
@@ -188,12 +188,12 @@ describe('navigationFor', () => {
       return entry?.locked ? 'locked' : { href: entry?.href, children: (entry?.children ?? []).map((child) => child.href) };
     };
     const operator = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['stock.read', 'stock.edit'])] });
-    expect(stock(operator)).toEqual({ href: '/stock', children: ['/stock/videos', '/publications', '/stock/ideas', '/stock/items'] });
+    expect(stock(operator)).toEqual({ href: '/stock', children: ['/stock/videos', '/stock/ideas', '/stock/items'] });
     // Finance reads royalties only: the module opens with the royalty and report links, not the catalogue.
     const finance = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['stock.royalties.read', 'stock.royalties.approve'])] });
     expect(stock(finance)).toEqual({ href: '/stock', children: ['/stock/royalties', '/stock/reports'] });
     const both = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['stock.read', 'stock.royalties.read'])] });
-    expect(stock(both)).toEqual({ href: '/stock', children: ['/stock/videos', '/publications', '/stock/ideas', '/stock/items', '/stock/royalties', '/stock/reports'] });
+    expect(stock(both)).toEqual({ href: '/stock', children: ['/stock/videos', '/stock/ideas', '/stock/items', '/stock/royalties', '/stock/reports'] });
     // A Creative Operator holds no stock permission.
     const creative = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['creative.read', 'assets.read'])] });
     expect(stock(creative)).toBe('locked');
@@ -202,6 +202,22 @@ describe('navigationFor', () => {
     expect(stock(elsewhere)).toBe('locked');
     expect(stock(makeMe({ global_permissions: ['stock.read'], business_units: [] }))).toBe('locked');
     expect(stock(null)).toBe('locked');
+  });
+
+  it('opens Marketing for who reads the calendar of a unit that publishes, and nobody else', () => {
+    const marketing = (me: Me | null) => {
+      const entry = navigationFor(me).find((module) => module.key === 'marketing');
+      return entry?.locked ? 'locked' : { href: entry?.href, children: (entry?.children ?? []).map((child) => child.href) };
+    };
+    const shown = { href: '/marketing', children: ['/publications'] };
+    const of = (...units: Me['business_units']) => makeMe({ global_permissions: [], business_units: units });
+    expect(marketing(of(unit(BU.stock, ['stock.read'])))).toEqual(shown);
+    expect(marketing(of(unit(BU.kopi, ['marketing.read'])))).toEqual(shown);
+    // Each unit has its own permission for it, and client work has no calendar.
+    expect(marketing(of(unit(BU.stock, ['marketing.read']), unit(BU.kopi, ['stock.read'])))).toBe('locked');
+    expect(marketing(of(unit(BU.client, ['marketing.read', 'stock.read'])))).toBe('locked');
+    expect(marketing(makeMe({ global_permissions: ['marketing.read', 'stock.read'], business_units: [] }))).toBe('locked');
+    expect(marketing(null)).toBe('locked');
   });
 
   it('opens the Kopi menus each role needs in a KOPI_RETAIL unit, and none elsewhere', () => {

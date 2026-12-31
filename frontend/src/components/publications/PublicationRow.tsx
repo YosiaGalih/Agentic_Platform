@@ -29,7 +29,7 @@ export function PublicationRow({ publication, titled }: { publication: Publicati
         className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-slate-950/40 px-4 py-3 hover:bg-white/5"
       >
         <span className="min-w-0">
-          <span className="block break-words font-medium text-white">{titled ? visibleText(publication.asset_title) : place}</span>
+          <span className="block break-words font-medium text-white">{titled ? visibleText(publication.title) : place}</span>
           <span className="mt-1 block text-xs text-slate-400">
             {titled ? `${place} · ` : ''}diminta {visibleText(publication.requested_by.display_name)}, {formatDateTime(publication.created_at)}
           </span>

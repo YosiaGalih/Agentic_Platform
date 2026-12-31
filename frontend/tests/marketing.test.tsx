@@ -1,0 +1,383 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { AppShell } from '@/components/AppShell';
+import { MarketingCalendar } from '@/components/marketing/MarketingCalendar';
+import { NewPost } from '@/components/marketing/NewPost';
+import { PostView } from '@/components/marketing/PostView';
+import { setCsrfToken } from '@/lib/api';
+import { SessionProvider } from '@/lib/session';
+import type { Me, Post } from '@/lib/types';
+
+import { ASSET_ID, assetFixture, BU, jsonResponse, makeMe, NO_NOTIFICATIONS, signed, stubApi, unit } from './fixtures';
+import { MARKETER_PERMISSIONS, photoFile, POST_ID, postFixture, postRow } from './marketingFixtures';
+import { schemaErrors } from './openapiSchema';
+import { PUBLICATION_ID, publicationDetail } from './publicationFixtures';
+import { VIDEO_OPERATOR_PERMISSIONS } from './videoFixtures';
+
+const push = vi.hoisted(() => vi.fn());
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push }), usePathname: () => '/marketing' }));
+
+const NOW = new Date('2026-12-31T05:00:00Z'); // a Thursday, noon in WIB
+const CALENDAR = 'GET /api/v1/marketing/calendar';
+const POSTS = '/api/v1/marketing/posts';
+const ONE = `${POSTS}/${POST_ID}`;
+const SECOND = '66666666-6666-4666-8666-666666666662';
+const CLIP = '66666666-6666-4666-8666-666666666663';
+const PRODUCT = { id: '44444444-4444-4444-8444-444444444441', business_unit_id: BU.kopi.id, code: 'KOPI_SUSU', name: 'Kopi Susu', kind: 'RACIK', position: 1, status: 'ACTIVE', stock_item_id: null, version: 1, created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z' };
+
+const marketer = makeMe({ global_permissions: [], business_units: [unit(BU.kopi, MARKETER_PERMISSIONS)] });
+const reader = makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['marketing.read', 'assets.read', 'kopi.catalog.read'])] });
+const both = makeMe({ global_permissions: [], business_units: [unit(BU.stock, VIDEO_OPERATOR_PERMISSIONS), unit(BU.kopi, MARKETER_PERMISSIONS)] });
+
+type Routes = Parameters<typeof stubApi>[0];
+const errorResponse = (status: number, code: string, fields: { field: string; code: string }[] = []) =>
+  jsonResponse({ code, message: 'x', request_id: 'r1', field_errors: fields.map((one) => ({ ...one, message: 'x' })) }, { status });
+const page = (items: unknown[] = []) => jsonResponse({ items, next_cursor: null });
+const photo = (id: string, title: string) =>
+  assetFixture({ id, title, kind: 'IMAGE', business_unit_id: BU.kopi.id, rights_status: 'CONFIRMED', thumbnail: signed(`thumb/${id}.jpg`) });
+
+function open(me: Me, view: React.ReactNode, routes: Routes = {}) {
+  const api = stubApi({
+    'GET /api/v1/me': () => jsonResponse(me),
+    'GET /api/v1/notifications/summary': () => jsonResponse(NO_NOTIFICATIONS),
+    'GET /api/v1/kopi/products': () => jsonResponse({ items: [PRODUCT] }),
+    [CALENDAR]: () => jsonResponse({ items: [], truncated: false, missed: 0, undated: 0 }),
+    [`GET /api/v1/assets/${ASSET_ID}`]: () => jsonResponse(photo(ASSET_ID, 'Gelas kopi susu')),
+    [`GET /api/v1/assets/${SECOND}`]: () => jsonResponse(photo(SECOND, 'Biji kopi')),
+    [`GET /api/v1/assets/${CLIP}`]: () => jsonResponse(assetFixture({ id: CLIP, title: 'Klip pendek' })),
+    ...routes,
+  });
+  render(
+    <SessionProvider>
+      <AppShell>{view}</AppShell>
+    </SessionProvider>,
+  );
+  return api;
+}
+type Api = ReturnType<typeof stubApi>;
+const bodies = (api: Api, method: string, path: string) =>
+  api.calls.filter((call) => call.method === method && call.url.pathname === path).map((call) => (call.init?.body ? (JSON.parse(String(call.init.body)) as Record<string, unknown>) : undefined));
+const asked = (api: Api, path: string) => api.calls.filter((call) => call.method === 'GET' && call.url.pathname === path).at(-1)?.url.searchParams;
+const openPost = (me: Me, post: Post | (() => Post), routes: Routes = {}) =>
+  open(me, <PostView postId={POST_ID} />, { [`GET ${ONE}`]: () => jsonResponse(typeof post === 'function' ? post() : post), ...routes });
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+  setCsrfToken('csrf');
+});
+afterEach(() => {
+  vi.useRealTimers();
+  setCsrfToken(null);
+  push.mockReset();
+  vi.restoreAllMocks();
+});
+
+describe('the calendar', () => {
+  it('puts every post on its day in WIB, with its hour and how far it is', async () => {
+    const api = open(marketer, <MarketingCalendar />, {
+      [CALENDAR]: () =>
+        jsonResponse({
+          items: [
+            postRow({ id: `${POST_ID.slice(0, -1)}2`, title: 'Biji baru', planned_at: '2026-12-29T23:30:00Z', missed: true }),
+            postRow({ state: 'APPROVED', publication_id: PUBLICATION_ID }),
+          ],
+          truncated: false,
+          missed: 4,
+          undated: 2,
+        }),
+    });
+    const wednesday = await screen.findByRole('listitem', { name: 'Rabu, 30 Des 2026' });
+    expect(await within(wednesday).findByRole('link', { name: /Biji baru/ })).toHaveTextContent('06.30');
+    expect(within(wednesday).getByRole('link', { name: 'Kiriman baru untuk Rabu, 30 Des 2026' })).toHaveAttribute('href', '/marketing/posts/new?day=2026-12-30');
+    expect(wednesday).toHaveTextContent('Terlewat');
+    const today = screen.getByRole('listitem', { name: 'Kamis, 31 Des 2026, hari ini' });
+    expect(within(today).getByRole('link', { name: /Kopi susu sore/ })).toHaveAttribute('href', `/marketing/posts/${POST_ID}`);
+    expect(today).toHaveTextContent('17.00');
+    expect(today).toHaveTextContent('Siap diunggah');
+    expect(asked(api, '/api/v1/marketing/calendar')?.toString()).toBe('from=2026-12-28&to=2027-01-03');
+  });
+
+  it('turns to the next week and back to this one', async () => {
+    const user = userEvent.setup();
+    const api = open(marketer, <MarketingCalendar />);
+    await user.click(await screen.findByRole('button', { name: 'Minggu berikutnya' }));
+    await waitFor(() => expect(asked(api, '/api/v1/marketing/calendar')?.get('from')).toBe('2027-01-04'));
+    expect(screen.getByText('4 Jan 2027 – 10 Jan 2027')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Minggu ini' }));
+    await waitFor(() => expect(asked(api, '/api/v1/marketing/calendar')?.get('from')).toBe('2026-12-28'));
+  });
+
+  it('leads from what was missed to the list of it', async () => {
+    const user = userEvent.setup();
+    const api = open(marketer, <MarketingCalendar />, {
+      [CALENDAR]: () => jsonResponse({ items: [], truncated: true, missed: 3, undated: 1 }),
+      [`GET ${POSTS}`]: () => page([postRow({ missed: true })]),
+    });
+    expect(await screen.findByText(/hanya sebagian yang tampil/)).toBeVisible();
+    expect(screen.getByRole('button', { name: '1 belum ada tanggal' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: '3 terlewat' }));
+    expect(await screen.findByTestId('post-row')).toHaveTextContent('Kamis, 31 Des 2026, 17.00 WIB');
+    expect(asked(api, POSTS)?.get('view')).toBe('MISSED');
+    expect(screen.getByLabelText('Tampilkan')).toHaveValue('MISSED');
+    await user.selectOptions(screen.getByLabelText('Tampilkan'), 'IDEAS');
+    await waitFor(() => expect(asked(api, POSTS)?.get('view')).toBe('IDEAS'));
+  });
+
+  it('offers a new post only to who may write one', async () => {
+    open(reader, <MarketingCalendar />);
+    expect(await screen.findByText('28 Des 2026 – 3 Jan 2027')).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Kiriman baru' })).not.toBeInTheDocument();
+  });
+
+  it('is closed to who reads the calendar of no unit', async () => {
+    const api = open(makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['marketing.read', 'assets.read'])] }), <MarketingCalendar />);
+    expect(await screen.findByRole('heading', { name: 'Akses ditolak' })).toBeVisible();
+    expect(api.calls.some((call) => call.url.pathname.startsWith('/api/v1/marketing'))).toBe(false);
+  });
+
+  it('shows all units together, or one of them', async () => {
+    const user = userEvent.setup();
+    const api = open(both, <MarketingCalendar />);
+    await screen.findByText('28 Des 2026 – 3 Jan 2027');
+    expect(asked(api, '/api/v1/marketing/calendar')?.get('business_unit_id')).toBeNull();
+    await user.selectOptions(screen.getByLabelText('Unit yang ditampilkan'), 'KOPI BUKA TUTUP');
+    await waitFor(() => expect(asked(api, '/api/v1/marketing/calendar')?.get('business_unit_id')).toBe(BU.kopi.id));
+  });
+});
+
+describe('writing a post', () => {
+  const library = {
+    'GET /api/v1/assets': ({ url }: { url: URL }) =>
+      page(url.searchParams.get('kind') === 'IMAGE' ? [photo(ASSET_ID, 'Gelas kopi susu'), photo(SECOND, 'Biji kopi')] : [assetFixture({ id: CLIP, title: 'Klip pendek', business_unit_id: BU.kopi.id })]),
+  };
+
+  it('sends what the API declares: photos in their order, the hour in WIB, the price as a tag', async () => {
+    const user = userEvent.setup();
+    const api = open(marketer, <NewPost />, { ...library, [`POST ${POSTS}`]: () => jsonResponse(postFixture(), { status: 201 }) });
+    await user.type(await screen.findByLabelText('Judul'), 'Kopi susu sore');
+    await user.selectOptions(screen.getByLabelText('Diunggah ke'), 'instagram');
+    await user.type(screen.getByLabelText('Nama akun atau halaman'), '@kopibukatutup');
+    await user.type(screen.getByLabelText('Tanggal'), '2027-01-01');
+    await user.type(screen.getByLabelText('Jam (WIB)'), '06:30');
+    await user.selectOptions(await screen.findByLabelText('Produk yang diangkat (boleh kosong)'), 'Kopi Susu');
+    await user.type(screen.getByLabelText('Teks unggahan'), 'Cuma ');
+    await user.click(screen.getByRole('button', { name: 'Sisipkan harga Kopi Susu' }));
+    expect(screen.getByLabelText('Teks unggahan')).toHaveValue('Cuma {{harga:KOPI_SUSU}}');
+    await user.type(screen.getByLabelText('Tagar (boleh kosong)'), '#kopi');
+
+    await user.click(screen.getByRole('button', { name: 'Pilih dari Aset…' }));
+    await user.click(await screen.findByRole('button', { name: 'Pilih Gelas kopi susu' }));
+    await user.click(screen.getByRole('button', { name: 'Pilih Biji kopi' }));
+    await user.click(screen.getByRole('button', { name: 'Majukan Biji kopi' }));
+    await user.click(screen.getByRole('button', { name: 'Simpan draf' }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith(`/marketing/posts/${POST_ID}`));
+
+    const [sent] = bodies(api, 'POST', POSTS);
+    expect(sent).toEqual({
+      business_unit_id: BU.kopi.id,
+      status: 'DRAFT',
+      title: 'Kopi susu sore',
+      note: null,
+      platform: 'instagram',
+      account_name: '@kopibukatutup',
+      planned_at: '2026-12-31T23:30:00.000Z',
+      product_id: PRODUCT.id,
+      caption: 'Cuma {{harga:KOPI_SUSU}}',
+      hashtags: ['#kopi'],
+      visibility: 'PUBLIC',
+      asset_ids: [SECOND, ASSET_ID],
+    });
+    expect(schemaErrors('PostCreate', sent)).toEqual([]);
+  });
+
+  it('keeps an idea with nothing but a title', async () => {
+    const user = userEvent.setup();
+    const api = open(marketer, <NewPost day="2027-01-02" />, { [`POST ${POSTS}`]: () => jsonResponse(postFixture({ state: 'IDEA' }), { status: 201 }) });
+    expect(await screen.findByLabelText('Tanggal')).toHaveValue('2027-01-02'); // from the day of the calendar
+    expect(screen.getByRole('button', { name: 'Simpan sebagai ide' })).toBeDisabled();
+    await user.type(screen.getByLabelText('Judul'), 'Resep baru');
+    await user.clear(screen.getByLabelText('Tanggal'));
+    await user.click(screen.getByRole('button', { name: 'Simpan sebagai ide' }));
+    await waitFor(() => expect(bodies(api, 'POST', POSTS)[0]).toMatchObject({ status: 'IDEA', title: 'Resep baru', platform: null, planned_at: null, asset_ids: [] }));
+  });
+
+  it('asks for the other half of a day without an hour', async () => {
+    const user = userEvent.setup();
+    open(marketer, <NewPost />, {});
+    await user.type(await screen.findByLabelText('Judul'), 'Resep baru');
+    await user.type(screen.getByLabelText('Tanggal'), '2027-01-01');
+    expect(screen.getByLabelText('Jam (WIB)')).toHaveAccessibleDescription(/Isi tanggal dan jamnya, atau kosongkan keduanya/);
+    expect(screen.getByRole('button', { name: 'Simpan draf' })).toBeDisabled();
+  });
+
+  it('takes one video or photos, never both, and has no products in the Stock unit', async () => {
+    const user = userEvent.setup();
+    open(both, <NewPost unitId={BU.stock.id} />, library);
+    await user.click(await screen.findByRole('button', { name: 'Pilih dari Aset…' }));
+    expect(screen.queryByLabelText('Produk yang diangkat (boleh kosong)')).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Pilih Gelas kopi susu' }));
+    await user.selectOptions(screen.getByLabelText('Jenis file'), 'VIDEO');
+    await user.click(await screen.findByRole('button', { name: 'Pilih Klip pendek' }));
+    const chosen = screen.getByRole('list', { name: 'File yang dipilih' });
+    expect(within(chosen).getAllByRole('listitem')).toHaveLength(1);
+    expect(chosen).toHaveTextContent('Klip pendek');
+    await user.selectOptions(screen.getByLabelText('Untuk unit bisnis'), 'KOPI BUKA TUTUP');
+    expect(await screen.findByLabelText('Produk yang diangkat (boleh kosong)')).toBeVisible();
+    expect(screen.queryByRole('list', { name: 'File yang dipilih' })).not.toBeInTheDocument(); // the files stay in their unit
+  });
+
+  it('puts a refusal at its field', async () => {
+    const user = userEvent.setup();
+    open(marketer, <NewPost />, {
+      [`POST ${POSTS}`]: () => errorResponse(400, 'VALIDATION_FAILED', [{ field: 'title', code: 'TOO_LONG' }, { field: 'hashtags', code: 'HASHTAG_INVALID' }]),
+    });
+    await user.type(await screen.findByLabelText('Judul'), 'Resep baru');
+    await user.click(screen.getByRole('button', { name: 'Simpan draf' }));
+    await waitFor(() => expect(screen.getByLabelText('Judul')).toHaveAccessibleDescription(/Terlalu panjang/));
+    expect(screen.getByLabelText('Tagar (boleh kosong)')).toHaveAccessibleDescription(/Tagar hanya boleh huruf/);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('a draft', () => {
+  it('shows the text as it would go online and changes only what was changed', async () => {
+    const user = userEvent.setup();
+    let post = postFixture();
+    const api = openPost(marketer, () => post, {
+      [`PATCH ${ONE}`]: () => {
+        post = postFixture({ title: 'Kopi susu malam', version: 2 });
+        return jsonResponse(post);
+      },
+    });
+    expect(await screen.findByTestId('post-text')).toHaveTextContent('Rp 18.000 saja');
+    await user.click(screen.getByRole('button', { name: 'Ubah' }));
+    const title = screen.getByLabelText('Judul');
+    await user.clear(title);
+    await user.type(title, 'Kopi susu malam');
+    await user.click(screen.getByRole('button', { name: 'Simpan perubahan' }));
+    expect(await screen.findByRole('heading', { name: 'Kopi susu malam' })).toBeVisible();
+    const [sent] = bodies(api, 'PATCH', ONE);
+    expect(sent).toEqual({ expected_version: 1, title: 'Kopi susu malam' });
+    expect(schemaErrors('PostUpdate', sent)).toEqual([]);
+  });
+
+  it('is sent once the promise about people is made, once however often the button is pressed', async () => {
+    const user = userEvent.setup();
+    let refuse = true;
+    const api = openPost(marketer, postFixture(), {
+      [`POST ${ONE}/request`]: () => (refuse ? errorResponse(503, 'SERVICE_UNAVAILABLE') : jsonResponse(publicationDetail(), { status: 201 })),
+    });
+    const send = await screen.findByRole('button', { name: 'Minta persetujuan' });
+    expect(send).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: /wajah atau data pelanggan/ }));
+    await user.click(send);
+    expect(await screen.findByRole('alert')).toBeVisible();
+    refuse = false;
+    await user.click(send);
+    await waitFor(() => expect(push).toHaveBeenCalledWith(`/publications/${PUBLICATION_ID}`));
+    const sent = bodies(api, 'POST', `${ONE}/request`);
+    expect(sent[1]).toEqual({ expected_version: 1, people_confirmed: true });
+    expect(schemaErrors('PostSend', sent[1])).toEqual([]);
+    const keys = api.calls.filter((call) => call.url.pathname === `${ONE}/request`).map((call) => new Headers(call.init?.headers).get('Idempotency-Key'));
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it('says what is missing, what is wrong with a price, and why a file is not free', async () => {
+    openPost(marketer, postFixture({ planned_at: null, account_name: null, text: null, text_problem: 'PRICE_UNKNOWN', files: [photoFile({ blocks: ['RIGHTS_NOT_CONFIRMED'] })] }));
+    const send = await screen.findByTestId('send-post');
+    expect(send).toHaveTextContent('Masih kurang: akun, tanggal dan jam.');
+    expect(send).toHaveTextContent('daftar harga');
+    expect(send).toHaveTextContent('Gelas kopi susu: Hak pakainya belum dikonfirmasi.');
+    expect(within(send).queryByRole('button', { name: 'Minta persetujuan' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('post-text')).toHaveTextContent('{{harga:KOPI_SUSU}}');
+  });
+
+  it('asks again for the copy of a photo that failed', async () => {
+    const user = userEvent.setup();
+    let post = postFixture({ files: [photoFile({ copy_status: 'FAILED', blocks: ['PHOTO_NOT_READY'], width: null, height: null })] });
+    const api = openPost(marketer, () => post, {
+      [`PATCH ${ONE}`]: () => {
+        post = postFixture({ files: [photoFile({ copy_status: 'QUEUED', blocks: ['PHOTO_NOT_READY'] })] });
+        return jsonResponse(post);
+      },
+    });
+    expect(await screen.findByText(/Salinan untuk diunggah gagal dibuat/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Buat lagi salinannya' }));
+    expect(await screen.findByText(/Salinan untuk diunggah sedang dibuat/)).toBeVisible();
+    expect(bodies(api, 'PATCH', ONE)).toEqual([{ expected_version: 1, asset_ids: [ASSET_ID] }]);
+  });
+
+  it('can be copied for another platform and put away', async () => {
+    const user = userEvent.setup();
+    const copyId = `${POST_ID.slice(0, -1)}9`;
+    const api = openPost(marketer, postFixture(), {
+      [`POST ${ONE}/copy`]: () => jsonResponse(postFixture({ id: copyId }), { status: 201 }),
+      [`POST ${ONE}/discard`]: () => jsonResponse(postFixture({ state: 'DISCARDED', version: 2 })),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Salin ke platform lain…' }));
+    await user.selectOptions(screen.getByLabelText('Salin ke'), 'tiktok');
+    await user.click(screen.getByRole('button', { name: 'Buat salinannya' }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith(`/marketing/posts/${copyId}`));
+    expect(bodies(api, 'POST', `${ONE}/copy`)).toEqual([{ platform: 'tiktok', account_name: null }]);
+    await user.click(screen.getByRole('button', { name: 'Sisihkan' }));
+    expect(await screen.findByRole('button', { name: 'Pakai lagi' })).toBeVisible();
+    expect(screen.queryByTestId('send-post')).not.toBeInTheDocument();
+  });
+
+  it('is only read by who may not write', async () => {
+    openPost(reader, postFixture());
+    expect(await screen.findByTestId('post-text')).toBeVisible();
+    for (const name of ['Ubah', 'Sisihkan', 'Salin ke platform lain…', 'Minta persetujuan']) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+  });
+
+  it('says that somebody else changed it and loads theirs', async () => {
+    const user = userEvent.setup();
+    let post = postFixture();
+    openPost(marketer, () => post, {
+      [`POST ${ONE}/discard`]: () => {
+        post = postFixture({ title: 'Judul orang lain', version: 5 });
+        return errorResponse(409, 'VERSION_CONFLICT');
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Sisihkan' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('diubah orang lain');
+    await user.click(screen.getByRole('button', { name: 'Muat yang terbaru' }));
+    expect(await screen.findByRole('heading', { name: 'Judul orang lain' })).toBeVisible();
+  });
+});
+
+describe('a post that was sent', () => {
+  const sent = (overrides: Partial<Post> = {}) =>
+    postFixture({
+      state: 'APPROVED',
+      publications: [{ id: PUBLICATION_ID, status: 'APPROVED', requested_by: { id: 'x', display_name: 'Kopi Marketing Demo' }, requested_at: '2026-12-30T04:00:00Z', published_at: null, post_url: null, needs_takedown: false, note: null }],
+      ...overrides,
+    });
+
+  it('leads to its publication, and only its hour can still move', async () => {
+    const user = userEvent.setup();
+    const api = openPost(marketer, sent(), { [`PATCH ${ONE}`]: () => jsonResponse(sent({ planned_at: '2027-01-01T01:00:00Z', version: 2 })) });
+    expect(await screen.findByRole('link', { name: 'Buka langkah mengunggahnya' })).toHaveAttribute('href', `/publications/${PUBLICATION_ID}`);
+    expect(screen.queryByRole('button', { name: 'Ubah' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Pindahkan jamnya…' }));
+    await user.clear(screen.getByLabelText('Tanggal'));
+    await user.type(screen.getByLabelText('Tanggal'), '2027-01-01');
+    await user.clear(screen.getByLabelText('Jam (WIB)'));
+    await user.type(screen.getByLabelText('Jam (WIB)'), '08:00');
+    await user.click(screen.getByRole('button', { name: 'Simpan jamnya' }));
+    expect(await screen.findByText('Jumat, 1 Jan 2027, 08.00 WIB')).toBeVisible();
+    expect(bodies(api, 'PATCH', ONE)).toEqual([{ expected_version: 1, planned_at: '2027-01-01T01:00:00.000Z' }]);
+  });
+
+  it('tells why it came back', async () => {
+    openPost(marketer, sent({ state: 'DRAFT', publications: [{ ...sent().publications[0]!, status: 'DECLINED', note: 'Fotonya buram.' }] }));
+    expect(await screen.findByText(/Fotonya buram\./)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Ubah' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Minta persetujuan' })).toBeVisible();
+  });
+});

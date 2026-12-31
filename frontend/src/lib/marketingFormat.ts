@@ -1,0 +1,161 @@
+import { ApiError, fieldErrorFor } from './api';
+import { formatDate, jakartaToday } from './clientFormat';
+import { isCalendarDate, shiftDate, type Tone } from './format';
+import { describePublicationError, publicationFieldError } from './publicationFormat';
+import { visibleText } from './safeText';
+import { own } from './studioFormat';
+import type { Post, PostListName, PostState } from './types';
+
+/**
+ * Indonesian labels, days and messages of the content calendar (docs/phase-8/DESIGN.md section 4). Its days and hours are
+ * WIB, also in a browser that stands on another clock. Lookups fall back to the raw value, shown as text.
+ */
+
+const POST_STATE_LABELS: Record<PostState, string> = {
+  IDEA: 'Ide',
+  DRAFT: 'Draf',
+  WAITING: 'Menunggu persetujuan',
+  APPROVED: 'Siap diunggah',
+  PUBLISHED: 'Tayang',
+  REMOVED: 'Sudah diturunkan',
+  DISCARDED: 'Disisihkan',
+};
+
+export const postStateLabel = (state: string) => own(POST_STATE_LABELS, state) ?? visibleText(state);
+
+export const POST_STATE_TONES: Record<string, Tone> = {
+  IDEA: 'violet',
+  DRAFT: 'neutral',
+  WAITING: 'warning',
+  APPROVED: 'info',
+  PUBLISHED: 'success',
+  REMOVED: 'neutral',
+  DISCARDED: 'neutral',
+};
+
+export const POST_LIST_LABELS: Record<PostListName, string> = {
+  OPEN: 'Semua kiriman',
+  IDEAS: 'Ide',
+  UNDATED: 'Belum ada tanggal',
+  MISSED: 'Terlewat',
+  WAITING: 'Menunggu persetujuan',
+  APPROVED: 'Siap diunggah',
+  ONLINE: 'Sudah tayang',
+  DISCARDED: 'Disisihkan',
+};
+
+/** What is said when a list has nothing in it. */
+export const POST_LIST_EMPTY: Record<PostListName, string> = {
+  OPEN: 'Belum ada kiriman. Mulai dengan “Kiriman baru”.',
+  IDEAS: 'Belum ada ide.',
+  UNDATED: 'Semua kiriman sudah punya tanggal.',
+  MISSED: 'Tidak ada yang terlewat.',
+  WAITING: 'Tidak ada yang menunggu persetujuan.',
+  APPROVED: 'Tidak ada yang menunggu diunggah.',
+  ONLINE: 'Belum ada yang tayang.',
+  DISCARDED: 'Tidak ada yang disisihkan.',
+};
+
+// ---------------------------------------------------------------- days, in WIB
+const DAY_NAMES = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+
+const weekday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay();
+
+export const dayName = (day: string) => DAY_NAMES[weekday(day)] ?? '';
+
+/** The Monday of the week `day` is in. */
+export const mondayOf = (day: string) => shiftDate(day, -((weekday(day) + 6) % 7));
+
+/** The seven days of the week `day` is in, Monday first. */
+export function weekOf(day: string): string[] {
+  const monday = mondayOf(day);
+  return DAY_NAMES.map((_, index) => shiftDate(monday, index));
+}
+
+/** The day in WIB of a moment of the API. */
+export const plannedDay = (moment: string) => jakartaToday(new Date(moment));
+
+const hour = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+/** `19.00`, in WIB. */
+export const plannedTime = (moment: string) => hour.format(new Date(moment)).replace(':', '.');
+
+export function plannedText(moment: string | null): string {
+  if (moment === null) {
+    return 'Belum ada tanggal';
+  }
+  const day = plannedDay(moment);
+  return `${dayName(day)}, ${formatDate(day)}, ${plannedTime(moment)} WIB`;
+}
+
+/** A day and an hour somebody typed, as the moment the API takes; null while one of them is missing. */
+export function plannedAt(day: string, time: string): string | null {
+  return isCalendarDate(day) && /^\d{2}:\d{2}$/.test(time) ? new Date(`${day}T${time}:00+07:00`).toISOString() : null;
+}
+
+// ---------------------------------------------------------------------- content
+/** The API fills it in with the price of the day the post is sent. */
+export const priceTag = (code: string) => `{{harga:${code}}}`;
+
+/** What has to be filled in before it can be sent; the API asks for the same. */
+export function missingPieces(post: Post): string[] {
+  const missing: string[] = [];
+  if (!post.platform) missing.push('platform');
+  if (!post.account_name) missing.push('akun');
+  if (!post.planned_at) missing.push('tanggal dan jam');
+  if (post.caption.trim() === '') missing.push('teks unggahan');
+  if (post.files.length === 0) missing.push('video atau foto');
+  return missing;
+}
+
+// --------------------------------------------------------------------- refusals
+const ERRORS: Record<string, string> = {
+  POST_IS_FROZEN: 'Kiriman ini sudah dikirim untuk disetujui, jadi isinya tidak bisa diubah. Batalkan dulu permintaannya di halaman publikasi.',
+  POST_ALREADY_REQUESTED: 'Kiriman ini sudah dikirim untuk disetujui. Muat ulang halaman ini.',
+  POST_IS_AN_IDEA: 'Ini masih ide. Jadikan draf dulu.',
+  POST_IS_A_DRAFT: 'Draf tidak bisa dijadikan ide lagi.',
+  POST_DISCARDED: 'Kiriman ini sudah disisihkan. Pakai lagi dulu.',
+  POST_NOT_DISCARDED: 'Kiriman ini tidak sedang disisihkan. Muat ulang halaman ini.',
+  VERSION_CONFLICT: 'Kiriman ini baru saja diubah orang lain. Muat ulang untuk melihat yang terbaru.',
+  FILE_CHANGED: 'Salah satu filenya sudah diganti di Aset. Buka “Ubah”, pilih lagi file yang terbaru, lalu kirim.',
+  PUBLISHING_BLOCKED: 'Kiriman ini belum boleh dipublikasikan.',
+  NOT_FOUND: 'Kiriman ini tidak ditemukan, atau bukan milik unit Anda.',
+};
+
+export function describePostError(error: unknown): string {
+  if (error instanceof ApiError && Object.hasOwn(ERRORS, error.code)) {
+    const base = ERRORS[error.code] as string;
+    return error.requestId ? `${base} (ID permintaan: ${error.requestId})` : base;
+  }
+  return describePublicationError(error);
+}
+
+const PRICE_PROBLEMS: Record<string, string> = {
+  PRICE_UNKNOWN: 'Ada kode produk yang tidak ada di daftar harga, atau belum punya harga.',
+  PLACEHOLDER_INVALID: 'Harga otomatis harus ditulis persis {{harga:KODE_PRODUK}}.',
+  TOO_LONG: 'Teksnya terlalu panjang.',
+};
+
+/** Why the text of a draft cannot go online as it is (`text_problem`). */
+export const textProblem = (code: string) => own(PRICE_PROBLEMS, code) ?? visibleText(code);
+
+const FIELD_ERRORS: Record<string, Record<string, string>> = {
+  caption: PRICE_PROBLEMS,
+  asset_ids: {
+    TOO_MANY: 'Paling banyak 10 foto.',
+    DUPLICATE: 'Ada foto yang terpilih dua kali.',
+    NOT_FOUND: 'Ada file yang tidak ditemukan di unit ini.',
+    NOT_USABLE: 'Ada file yang tidak bisa dipakai: masih dipindai, sudah diarsipkan, atau bukan foto dan video.',
+    MIXED: 'Pilih satu video, atau 1 sampai 10 foto; tidak bisa dicampur.',
+    EMPTY: 'Pilih video atau fotonya.',
+  },
+  planned_at: { OUT_OF_RANGE: 'Pilih tanggal paling jauh dua tahun ke depan.' },
+  product_id: { NOT_FOUND: 'Produk ini tidak ditemukan, atau sudah diarsipkan.' },
+  people_confirmed: { MUST_BE_CONFIRMED: 'Centang dulu pernyataannya.' },
+};
+
+export function postFieldError(error: unknown, name: string): string | undefined {
+  const code = fieldErrorFor(error, name);
+  const words = Object.hasOwn(FIELD_ERRORS, name) ? FIELD_ERRORS[name] : undefined;
+  return (code === undefined || words === undefined ? undefined : own(words, code)) ?? publicationFieldError(error, name);
+}

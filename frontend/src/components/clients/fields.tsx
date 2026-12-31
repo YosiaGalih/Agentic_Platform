@@ -72,7 +72,7 @@ export function TextField({
   multiline?: boolean;
   rows?: number;
   maxLength?: number;
-  type?: 'text' | 'email' | 'tel' | 'date';
+  type?: 'text' | 'email' | 'tel' | 'date' | 'time';
   inputMode?: 'numeric' | 'text' | 'tel' | 'email';
   required?: boolean;
   disabled?: boolean;

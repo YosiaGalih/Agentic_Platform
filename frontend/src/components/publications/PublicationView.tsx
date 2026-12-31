@@ -7,8 +7,9 @@ import { api } from '@/lib/api';
 import { label } from '@/lib/assetFormat';
 import { formatDateTime } from '@/lib/format';
 import { useApiResource } from '@/lib/hooks';
-import { canApprovePublications, canEditStock, canPlayOriginals, isGlobalOwner } from '@/lib/permissions';
-import { blockText, describePublicationError, PUBLICATION_STATUS_LABELS, socialPlatformLabel, VISIBILITY_LABELS } from '@/lib/publicationFormat';
+import { canApprovePublications, canEditPosts, canWatchPublication, isGlobalOwner } from '@/lib/permissions';
+import { formatRupiah } from '@/lib/clientFormat';
+import { blockText, describePublicationError, filesWord, PUBLICATION_STATUS_LABELS, socialPlatformLabel, VISIBILITY_LABELS } from '@/lib/publicationFormat';
 import { isUuid, visibleText } from '@/lib/safeText';
 import { useMe } from '@/lib/session';
 import type { PublicationDetail, SignedUrl } from '@/lib/types';
@@ -16,6 +17,7 @@ import type { PublicationDetail, SignedUrl } from '@/lib/types';
 import { VideoPlayer } from '../studio/VideoPlayer';
 import { ErrorBanner, LoadingState, PageHeader, Panel, SuccessBanner, UntrustedText } from '../ui';
 import { DecidePanel } from './DecidePanel';
+import { PhotoViewer } from './PhotoViewer';
 import { CorrectAddress, PostAddress, RemovedForm } from './PublishedPost';
 import { PublicationStatusChips } from './PublicationRow';
 import { UploadSteps } from './UploadSteps';
@@ -40,6 +42,12 @@ function BackLink() {
   );
 }
 
+/** Each reason once, with the name of its file when there are several. */
+function reasonsOf({ files, blocks }: PublicationDetail): string[] {
+  const ofFiles = files.flatMap((file) => file.blocks.map((block) => ({ block, text: files.length > 1 ? `${visibleText(file.title)}: ${blockText(block)}` : blockText(block) })));
+  return [...ofFiles.map((one) => one.text), ...blocks.filter((block) => !ofFiles.some((one) => one.block === block)).map(blockText)];
+}
+
 /** Why it may not be online now, and what that means for a person. A post stays when only its asset was put away. */
 function Blocks({ publication }: { publication: PublicationDetail }) {
   const online = publication.status === 'PUBLISHED';
@@ -49,11 +57,11 @@ function Blocks({ publication }: { publication: PublicationDetail }) {
   return (
     <div role="alert" className="rounded-lg border border-rose-400/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-100" data-testid="publication-blocks">
       <p className="font-medium">
-        {online ? 'Turunkan unggahan ini dari platformnya, lalu catat di sini.' : 'Jangan diunggah: video ini sedang tidak boleh dipublikasikan.'}
+        {online ? 'Turunkan unggahan ini dari platformnya, lalu catat di sini.' : `Jangan diunggah: ${filesWord(publication.files)} sedang tidak boleh dipublikasikan.`}
       </p>
       <ul className="mt-1 list-disc pl-5">
-        {publication.blocks.map((block) => (
-          <li key={block}>{blockText(block)}</li>
+        {reasonsOf(publication).map((reason) => (
+          <li key={reason}>{reason}</li>
         ))}
       </ul>
     </div>
@@ -63,10 +71,13 @@ function Blocks({ publication }: { publication: PublicationDetail }) {
 /** Everything the approval covers, as it will be pasted. */
 function Content({ publication, mayPlay }: { publication: PublicationDetail; mayPlay: boolean }) {
   const approver = publication.approved_by;
+  const photos = publication.files.some((file) => file.kind === 'PHOTO');
   return (
     <Panel title="Isi unggahan" titleId="publication-content-heading">
       <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-        {mayPlay ? (
+        {mayPlay && photos ? (
+          <PhotoViewer publication={publication} />
+        ) : mayPlay ? (
           <VideoPlayer
             playLabel="Putar videonya"
             frameClass="h-[60vh] w-full"
@@ -74,7 +85,7 @@ function Content({ publication, mayPlay }: { publication: PublicationDetail; may
             describeError={describePublicationError}
           />
         ) : (
-          <p className="text-sm text-slate-400">Tonton videonya di halaman asetnya, lewat tautan di atas.</p>
+          <p className="text-sm text-slate-400">Lihat {filesWord(publication.files)} di halaman asetnya, lewat tautan di atas.</p>
         )}
         <div className="space-y-4">
           <dl className="grid gap-3 sm:grid-cols-2">
@@ -84,6 +95,7 @@ function Content({ publication, mayPlay }: { publication: PublicationDetail; may
             </Fact>
             <Fact term="Siapa yang bisa melihat">{label(VISIBILITY_LABELS, publication.visibility)}</Fact>
             <Fact term="Label konten AI">{publication.ai_label ? 'Wajib dinyalakan' : 'Tidak perlu: bukan buatan AI'}</Fact>
+            {publication.people_confirmed ? <Fact term="Janji yang meminta">Tidak ada wajah atau data pelanggan, atau sudah ada izinnya</Fact> : null}
             <Fact term="Diminta">
               {visibleText(publication.requested_by.display_name)}, {formatDateTime(publication.created_at)}
             </Fact>
@@ -98,9 +110,15 @@ function Content({ publication, mayPlay }: { publication: PublicationDetail; may
             <div className="rounded-lg border border-white/10 bg-slate-950/40 p-3">
               <UntrustedText text={publication.post_text} testId="publication-text" />
             </div>
+            {publication.prices.length > 0 ? (
+              <p className="mt-1 text-xs text-slate-500" data-testid="publication-prices">
+                Harga dari daftar harga, dikunci saat diminta:{' '}
+                {publication.prices.map((price) => `${visibleText(price.code)} ${formatRupiah(price.amount)}`).join(', ')}.
+              </p>
+            ) : null}
           </div>
           {publication.published_before ? (
-            <p className="text-sm text-amber-200">Video ini pernah diunggah ke akun yang sama.</p>
+            <p className="text-sm text-amber-200">{photos ? 'Foto' : 'Video'} ini pernah diunggah ke akun yang sama.</p>
           ) : null}
         </div>
       </div>
@@ -163,7 +181,7 @@ export function PublicationView({ publicationId }: { publicationId: string }) {
   }
 
   const unit = publication.business_unit_id;
-  const mayEdit = canEditStock(me, unit);
+  const mayEdit = canEditPosts(me, unit);
   const mayDecide = canApprovePublications(me, unit);
   // Another person approves a request; only the Owner may approve their own.
   const own = me?.user.id === publication.requested_by.id && !isGlobalOwner(me);
@@ -176,13 +194,19 @@ export function PublicationView({ publicationId }: { publicationId: string }) {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={visibleText(publication.asset_title)}
+        title={visibleText(publication.title)}
         description={
           <>
             {socialPlatformLabel(publication.platform)} · {visibleText(publication.account_name)} ·{' '}
-            <Link href={`/assets/${publication.asset_id}`} className="underline underline-offset-2 hover:text-white">
-              buka videonya di Aset
-            </Link>
+            {publication.social_post_id === null ? (
+              <Link href={`/assets/${publication.asset_id}`} className="underline underline-offset-2 hover:text-white">
+                buka videonya di Aset
+              </Link>
+            ) : (
+              <Link href={`/marketing/posts/${publication.social_post_id}`} className="underline underline-offset-2 hover:text-white">
+                buka kirimannya di kalender
+              </Link>
+            )}
           </>
         }
         actions={
@@ -195,7 +219,7 @@ export function PublicationView({ publicationId }: { publicationId: string }) {
       {message ? <SuccessBanner ref={said} message={message} /> : null}
       <Blocks publication={publication} />
       {status === 'APPROVED' && mayEdit ? <UploadSteps publication={publication} onRecorded={changed} /> : null}
-      {status === 'APPROVED' && !mayEdit ? <p className="text-sm text-slate-400">Sudah disetujui. Yang mengunggah adalah pengelola Stock Video.</p> : null}
+      {status === 'APPROVED' && !mayEdit ? <p className="text-sm text-slate-400">Sudah disetujui. Yang mengunggah adalah pengelola unitnya.</p> : null}
       {status === 'PUBLISHED' ? (
         <Panel title="Unggahannya" titleId="publication-post-heading">
           <div className="space-y-4">
@@ -205,7 +229,7 @@ export function PublicationView({ publicationId }: { publicationId: string }) {
           </div>
         </Panel>
       ) : null}
-      <Content publication={publication} mayPlay={canPlayOriginals(me, unit)} />
+      <Content publication={publication} mayPlay={canWatchPublication(me, unit)} />
       {status === 'WAITING' && mayDecide ? (
         <DecidePanel publication={publication} own={own} onDecided={changed} onBehind={resource.reload} />
       ) : null}

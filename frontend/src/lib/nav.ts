@@ -1,4 +1,4 @@
-import { clientUnitsWith, hasAnyBu, hasGlobal, kopiUnitsWith, PERMISSIONS, stockUnitsWith } from './permissions';
+import { clientUnitsWith, hasAnyBu, hasGlobal, kopiUnitsWith, PERMISSIONS, publishingUnitsWith, stockUnitsWith } from './permissions';
 import type { Me } from './types';
 
 /**
@@ -9,8 +9,8 @@ import type { Me } from './types';
  * hiding a link is presentation only: the API authorizes every request again.
  */
 
-/** The phase this build delivers (docs/phase-6/DESIGN.md). */
-export const CURRENT_PHASE = 6;
+/** The phase this build delivers (docs/phase-8/DESIGN.md). */
+export const CURRENT_PHASE = 8;
 
 export interface NavRequirement {
   /** Permission that must be granted through a GLOBAL grant. */
@@ -23,6 +23,8 @@ export interface NavRequirement {
   clientUnitAnyOf?: readonly string[];
   /** At least one of these permissions, granted in a KOPI_RETAIL unit (the only units with Kopi data). */
   kopiUnitAnyOf?: readonly string[];
+  /** May read the calendar and the publications of at least one unit that publishes. */
+  publishingUnit?: true;
 }
 
 export interface NavLink {
@@ -93,7 +95,6 @@ export const NAV_MODULES: readonly NavModule[] = [
         href: '/stock/videos',
         requires: { stockUnitAnyOf: [PERMISSIONS.stockRead] },
       },
-      { key: 'publications', label: 'Publikasi', href: '/publications', requires: { stockUnitAnyOf: [PERMISSIONS.stockRead] } },
       { key: 'stock-ideas', label: 'Ide', href: '/stock/ideas', requires: { stockUnitAnyOf: [PERMISSIONS.stockRead] } },
       {
         key: 'stock-items',
@@ -264,8 +265,15 @@ export const NAV_MODULES: readonly NavModule[] = [
       },
     ],
   },
-  // Its own stage later, without a date (docs/phase-6/DESIGN.md section 12).
-  { key: 'marketing', label: 'Marketing & Social Media', phase: null },
+  {
+    // docs/phase-8/DESIGN.md section 9: the calendar and the publications of every unit that publishes.
+    key: 'marketing',
+    label: 'Marketing & Social Media',
+    href: '/marketing',
+    phase: 8,
+    requires: { publishingUnit: true },
+    children: [{ key: 'publications', label: 'Publikasi', href: '/publications', requires: { publishingUnit: true } }],
+  },
   // docs/phase-5/IMPLEMENTATION_PLAN.md decision 15: orders, finance and reports are shortcuts to the Kopi pages
   // (the orders list, the day close, the reports).
   {
@@ -363,7 +371,7 @@ export function meetsRequirement(me: Me | null | undefined, requirement: NavRequ
   ) {
     return false;
   }
-  return true;
+  return !requirement.publishingUnit || publishingUnitsWith(me, 'read').length > 0;
 }
 
 export function isLive(module: NavModule): boolean {
@@ -387,4 +395,14 @@ export function navigationFor(me: Me | null | undefined, modules: readonly NavMo
     }
     return entry;
   });
+}
+
+/** Every address of the menu this person can open, for links elsewhere that must not end at a closed door. */
+export function openPaths(me: Me | null | undefined): ReadonlySet<string> {
+  return new Set(
+    navigationFor(me)
+      .filter(isLive)
+      .flatMap((module) => [module.href, ...(module.children ?? []).map((child) => child.href)])
+      .filter((href) => href !== undefined),
+  );
 }

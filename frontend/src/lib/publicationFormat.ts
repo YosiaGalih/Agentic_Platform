@@ -8,19 +8,34 @@ import type { PublicationStatus, SocialPlatform, Visibility } from './types';
 import { describeVideoError } from './videoFormat';
 
 /**
- * Indonesian labels and messages of publishing by hand (docs/phase-7/DESIGN.md section 5.8). Lookups fall back
- * to the raw value, shown as text, so a new state or code of the API never breaks a page.
+ * Indonesian labels and messages of publishing by hand (docs/phase-7/DESIGN.md section 5.8, docs/phase-8/DESIGN.md
+ * section 5). Lookups fall back to the raw value, shown as text, so a new state or code of the API never breaks a page.
  */
 
-export const SOCIAL_PLATFORM_LABELS: Record<SocialPlatform, string> = { tiktok: 'TikTok', facebook: 'Facebook' };
+export const SOCIAL_PLATFORM_LABELS: Record<SocialPlatform, string> = { instagram: 'Instagram', tiktok: 'TikTok', facebook: 'Facebook' };
 
 export const socialPlatformLabel = (key: string) => own(SOCIAL_PLATFORM_LABELS as Record<string, string>, key) ?? visibleText(key);
 
-/** Where a person uploads a video. Only a convenience: the platforms may move these pages. */
-export const UPLOAD_PAGES: Record<SocialPlatform, string> = {
-  tiktok: 'https://www.tiktok.com/tiktokstudio/upload',
-  facebook: 'https://www.facebook.com/reels/create',
+/** Where a person uploads. Only a convenience: the platforms may move these pages. */
+const UPLOAD_PAGES: Record<SocialPlatform, { video: string; photo: string }> = {
+  // Instagram has no page of its own for it: the plus sign on its first page.
+  instagram: { video: 'https://www.instagram.com/', photo: 'https://www.instagram.com/' },
+  tiktok: { video: 'https://www.tiktok.com/tiktokstudio/upload', photo: 'https://www.tiktok.com/tiktokstudio/upload' },
+  facebook: { video: 'https://www.facebook.com/reels/create', photo: 'https://www.facebook.com/' },
 };
+
+export function uploadPage(platform: string, photos: boolean): string | undefined {
+  const pages = Object.hasOwn(UPLOAD_PAGES, platform) ? UPLOAD_PAGES[platform as SocialPlatform] : undefined;
+  return photos ? pages?.photo : pages?.video;
+}
+
+/** What goes out, in a sentence: `videonya`, `fotonya`, `3 fotonya`. */
+export function filesWord(files: readonly { kind: string }[]): string {
+  if (files.every((file) => file.kind !== 'PHOTO')) {
+    return 'videonya';
+  }
+  return files.length === 1 ? 'fotonya' : `${files.length} fotonya`;
+}
 
 export const PUBLICATION_STATUS_LABELS: Record<PublicationStatus, string> = {
   WAITING: 'Menunggu persetujuan',
@@ -43,14 +58,16 @@ export const PUBLICATION_STATUS_TONES: Record<string, Tone> = {
 export const VISIBILITY_LABELS: Record<Visibility, string> = { PUBLIC: 'Publik', PRIVATE: 'Pribadi (tidak tampil untuk umum)' };
 
 const BLOCKS: Record<string, string> = {
-  NOT_A_VIDEO: 'Aset ini bukan video.',
+  NOT_A_VIDEO: 'Aset ini bukan video atau foto yang bisa diunggah.',
   FILE_NOT_READY: 'Filenya tidak tersedia: masih dipindai, ditolak, atau sudah dihapus.',
+  PHOTO_NOT_READY: 'Salinan foto untuk diunggah belum jadi. Tunggu sebentar, atau pilih lagi fotonya kalau gagal.',
   ASSET_ARCHIVED: 'Asetnya sudah diarsipkan.',
-  BOUND_TO_PROJECT: 'Video ini milik proyek seorang klien.',
+  BOUND_TO_PROJECT: 'File ini milik proyek seorang klien.',
   RIGHTS_NOT_CONFIRMED: 'Hak pakainya belum dikonfirmasi.',
   VERSION_NOT_APPROVED: 'Versi ini belum disetujui di Creative Studio.',
   INPUT_RIGHTS_NOT_CONFIRMED: 'Hak pakai bahannya (musik, gambar, atau klip) belum dikonfirmasi.',
   SIMULATED_ONLY: 'Video simulasi tidak boleh dipublikasikan.',
+  PRICE_CHANGED: 'Harga di teksnya sudah berubah di daftar harga. Batalkan, lalu kirim lagi supaya harganya benar.',
 };
 
 export const blockText = (code: string) => own(BLOCKS, code) ?? visibleText(code);

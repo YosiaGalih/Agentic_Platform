@@ -992,20 +992,42 @@ export interface StockVideoEstimate {
   spent_today_usd: string;
 }
 
-/** Publishing by hand on Facebook or TikTok (docs/phase-7/DESIGN.md section 5.8; api/openapi.v1.json Publication*). */
-export const SOCIAL_PLATFORMS = ['tiktok', 'facebook'] as const;
+/**
+ * Publishing by hand on a social media account (docs/phase-7/DESIGN.md section 5.8, docs/phase-8/DESIGN.md section 5;
+ * api/openapi.v1.json Publication*).
+ */
+export const SOCIAL_PLATFORMS = ['instagram', 'tiktok', 'facebook'] as const;
 export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number];
 export const PUBLICATION_STATUSES = ['WAITING', 'APPROVED', 'PUBLISHED', 'DECLINED', 'WITHDRAWN', 'REMOVED'] as const;
 export type PublicationStatus = (typeof PUBLICATION_STATUSES)[number];
 export const VISIBILITIES = ['PUBLIC', 'PRIVATE'] as const;
 export type Visibility = (typeof VISIBILITIES)[number];
 
+/** One file of a publication, in the order they are shown. */
+export interface OutFile {
+  position: number;
+  asset_id: string;
+  asset_version_id: string;
+  title: string;
+  kind: 'VIDEO' | 'PHOTO' | string;
+  /** Of a photo: the copy that goes out, not what was uploaded. */
+  width: number | null;
+  height: number | null;
+  blocks: string[];
+}
+
 export interface Publication {
   id: string;
   business_unit_id: string;
+  /** The post of the calendar it was made from. */
+  social_post_id: string | null;
+  /** Of the post, or of the video when there is none. */
+  title: string;
   asset_id: string;
   asset_version_id: string;
   asset_title: string;
+  /** One video, or 1 to 10 photos. */
+  files: OutFile[];
   platform: SocialPlatform | string;
   account_name: string;
   caption: string;
@@ -1015,6 +1037,10 @@ export interface Publication {
   visibility: Visibility | string;
   /** The platform's label for AI content has to be switched on. */
   ai_label: boolean;
+  /** Prices in the text that came from the price list when it was asked for. */
+  prices: { code: string; amount: string }[];
+  /** Somebody promised that no customer is in it without their consent. */
+  people_confirmed: boolean;
   status: PublicationStatus | string;
   payload_hash: string;
   requested_by: UserRef;
@@ -1055,6 +1081,89 @@ export interface PublicationCheck {
   /** The version of an automatic video whose script a text can be drafted from. */
   caption_version_id: string | null;
   published: { platform: string; account_name: string; published_at: string; post_url: string }[];
+}
+
+/** The content calendar (docs/phase-8/DESIGN.md sections 4 and 9; api/openapi.v1.json Post*). */
+export type PostState = 'IDEA' | 'DRAFT' | 'WAITING' | 'APPROVED' | 'PUBLISHED' | 'REMOVED' | 'DISCARDED';
+export const POST_LISTS = ['OPEN', 'IDEAS', 'UNDATED', 'MISSED', 'WAITING', 'APPROVED', 'ONLINE', 'DISCARDED'] as const;
+export type PostListName = (typeof POST_LISTS)[number];
+
+export interface PostRow {
+  id: string;
+  business_unit_id: string;
+  /** Read from its publication; a declined one is a draft again. */
+  state: PostState | string;
+  /** It should be online by now and is not. */
+  missed: boolean;
+  title: string;
+  platform: SocialPlatform | string | null;
+  account_name: string | null;
+  planned_at: string | null;
+  file_count: number;
+  kind: 'VIDEO' | 'PHOTO' | string | null;
+  publication_id: string | null;
+  post_url: string | null;
+  updated_at: string;
+  version: number;
+}
+
+export interface PostCalendar {
+  items: PostRow[];
+  truncated: boolean;
+  /** Of all time, not only of the days asked for. */
+  missed: number;
+  undated: number;
+}
+
+export interface PostFile extends OutFile {
+  /** Of a photo: the copy that goes out. Choosing the photo again asks for a new one. */
+  copy_status: 'QUEUED' | 'READY' | 'FAILED' | string | null;
+  /** The library has a newer file. */
+  outdated: boolean;
+}
+
+export interface PostPublication {
+  id: string;
+  status: PublicationStatus | string;
+  requested_by: UserRef;
+  requested_at: string;
+  published_at: string | null;
+  post_url: string | null;
+  needs_takedown: boolean;
+  /** What was written with its last move. */
+  note: string | null;
+}
+
+export interface Post {
+  id: string;
+  business_unit_id: string;
+  state: PostState | string;
+  missed: boolean;
+  title: string;
+  note: string | null;
+  platform: SocialPlatform | string | null;
+  account_name: string | null;
+  planned_at: string | null;
+  product: { id: string; code: string; name: string } | null;
+  /** As it was written, with its price tags. */
+  caption: string;
+  hashtags: string[];
+  visibility: Visibility | string;
+  /** As it would go online now, with the prices of today. */
+  text: string | null;
+  /** Why it cannot go online as it is. */
+  text_problem: string | null;
+  /** Rupiah in the price list now; null when there is none. */
+  prices: { code: string; amount: string | null }[];
+  files: PostFile[];
+  copied_from_id: string | null;
+  /** Every time it was sent, the newest first. */
+  publications: PostPublication[];
+  created_by: UserRef;
+  updated_by: UserRef;
+  created_at: string;
+  updated_at: string;
+  version: number;
 }
 
 export interface VideoCaption {

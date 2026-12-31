@@ -24,12 +24,12 @@ function disabledEntry(label: string): HTMLElement {
   return entry;
 }
 
-describe('Sidebar modules in Phase 6', () => {
-  it('says that marketing is not scheduled, and locks Sales & Finance for a reader without the Kopi day close', () => {
+describe('Sidebar modules in Phase 8', () => {
+  it('says that the Knowledge Base is not scheduled, and locks Sales & Finance for a reader without the Kopi day close', () => {
     render(<NavList me={makeMe()} />);
 
-    expect(disabledEntry('Marketing & Social Media')).toHaveAttribute('title', 'Belum terjadwal di roadmap');
-    expect(disabledEntry('Marketing & Social Media')).toHaveTextContent('Belum terjadwal');
+    expect(disabledEntry('Knowledge Base')).toHaveAttribute('title', 'Belum terjadwal di roadmap');
+    expect(disabledEntry('Knowledge Base')).toHaveTextContent('Belum terjadwal');
     expect(disabledEntry('Sales & Finance')).toHaveAttribute('title', 'Anda tidak memiliki akses ke modul ini');
   });
 

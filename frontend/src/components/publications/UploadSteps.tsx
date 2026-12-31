@@ -9,12 +9,12 @@ import {
   blocksOf,
   blockText,
   describePublicationError,
+  filesWord,
   socialPlatformLabel,
-  UPLOAD_PAGES,
+  uploadPage,
   VISIBILITY_LABELS,
 } from '@/lib/publicationFormat';
 import { visibleText } from '@/lib/safeText';
-import { own } from '@/lib/studioFormat';
 import type { PublicationDetail, SignedUrl } from '@/lib/types';
 
 import { CopyText } from '../CopyText';
@@ -35,7 +35,7 @@ function Step({ number, title, children }: { number: number; title: string; chil
   );
 }
 
-function DownloadFile({ publicationId }: { publicationId: string }) {
+function DownloadFile({ publicationId, position, name }: { publicationId: string; position: number; name: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
   const [refused, setRefused] = useState(false);
@@ -45,7 +45,7 @@ function DownloadFile({ publicationId }: { publicationId: string }) {
     setError(undefined);
     setRefused(false);
     try {
-      const signed = await api.post<SignedUrl>(`/api/v1/publications/${publicationId}/file-url`, { purpose: 'DOWNLOAD' });
+      const signed = await api.post<SignedUrl>(`/api/v1/publications/${publicationId}/file-url`, { purpose: 'DOWNLOAD', position });
       setRefused(!openSignedUrl(signed.url));
     } catch (caught) {
       setError(caught);
@@ -57,7 +57,7 @@ function DownloadFile({ publicationId }: { publicationId: string }) {
   return (
     <>
       <button type="button" className={buttonClass.primary} onClick={() => void download()} disabled={busy}>
-        {busy ? 'Menyiapkan unduhan…' : 'Unduh video'}
+        {busy ? 'Menyiapkan unduhan…' : `Unduh ${name}`}
       </button>
       {refused ? <ErrorBanner message="Tautan unduhan tidak valid. Muat ulang halaman lalu coba lagi." /> : null}
       {error ? <ErrorBanner message={[describePublicationError(error), ...blocksOf(error).map(blockText)].join(' ')} /> : null}
@@ -66,7 +66,7 @@ function DownloadFile({ publicationId }: { publicationId: string }) {
 }
 
 /**
- * How a person puts an approved video online by hand, in five steps (docs/phase-7/DESIGN.md section 5.8). While something
+ * How a person puts approved files online by hand, in five steps (docs/phase-7/DESIGN.md section 5.8). While something
  * stands in the way only the record is left, for the post that is already online.
  */
 export function UploadSteps({
@@ -77,7 +77,9 @@ export function UploadSteps({
   onRecorded: (result: PublicationDetail, message: string) => void;
 }) {
   const platform = socialPlatformLabel(publication.platform);
-  const page = own(UPLOAD_PAGES, publication.platform);
+  const { files } = publication;
+  const photos = files.some((file) => file.kind === 'PHOTO');
+  const page = uploadPage(publication.platform, photos);
   if (publication.blocks.length > 0) {
     return (
       <Panel title="Kalau sudah terlanjur diunggah" titleId="publication-steps-heading" data-testid="upload-steps">
@@ -88,15 +90,30 @@ export function UploadSteps({
   return (
     <Panel title={`Unggah ke ${platform}, lima langkah`} titleId="publication-steps-heading" data-testid="upload-steps">
       <ol className="space-y-6">
-        <Step number={1} title="Unduh videonya">
-          <DownloadFile publicationId={publication.id} />
+        <Step number={1} title={`Unduh ${filesWord(files)}`}>
+          <div className="space-y-2">
+            {files.map((file) => (
+              <div key={file.position} className="space-y-2">
+                <DownloadFile
+                  publicationId={publication.id}
+                  position={file.position}
+                  name={photos ? (files.length > 1 ? `foto ${file.position}` : 'foto') : 'video'}
+                />
+              </div>
+            ))}
+            {photos ? (
+              <p className="text-xs text-slate-500">
+                Ini salinan yang sudah dibersihkan dari data lokasi dan kamera; unggah yang ini{files.length > 1 ? ', dengan urutan yang sama' : ''}.
+              </p>
+            ) : null}
+          </div>
         </Step>
         <Step number={2} title="Salin teksnya">
           <CopyText text={publication.post_text} label="Salin teks" done="Teks tersalin." />
         </Step>
-        <Step number={3} title={`Buka ${platform} dan unggah videonya`}>
+        <Step number={3} title={`Buka ${platform} dan unggah ${filesWord(files)}`}>
           <p className="break-words text-sm text-slate-300">
-            Masuk sebagai <strong className="text-white">{visibleText(publication.account_name)}</strong>, pilih video yang baru diunduh, lalu tempel
+            Masuk sebagai <strong className="text-white">{visibleText(publication.account_name)}</strong>, pilih {photos ? 'foto' : 'video'} yang baru diunduh, lalu tempel
             teksnya. Atur siapa yang bisa melihat: {label(VISIBILITY_LABELS, publication.visibility)}.
           </p>
           {page ? (
@@ -108,8 +125,8 @@ export function UploadSteps({
         <Step number={4} title={publication.ai_label ? 'Nyalakan label “konten AI”' : 'Label AI tidak perlu'}>
           <p className="text-sm text-slate-300">
             {publication.ai_label
-              ? 'Video ini dibuat dengan AI. Cari pilihannya di pengaturan unggahan sebelum menekan tombol posting.'
-              : 'Video ini tercatat bukan buatan AI.'}
+              ? `${photos ? 'Foto' : 'Video'} ini dibuat dengan AI. Cari pilihannya di pengaturan unggahan sebelum menekan tombol posting.`
+              : `${photos ? 'Foto' : 'Video'} ini tercatat bukan buatan AI.`}
           </p>
         </Step>
         <Step number={5} title="Posting, lalu tempel alamatnya di sini">

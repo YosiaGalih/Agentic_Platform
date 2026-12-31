@@ -15,11 +15,13 @@ import { SessionProvider } from '@/lib/session';
 import type { Me, PublicationCheck, PublicationDetail } from '@/lib/types';
 
 import { ASSET_ID, ASSET_VERSION_ID, assetFixture, BU, jsonResponse, makeMe, NO_NOTIFICATIONS, signed, stubApi, unit } from './fixtures';
+import { MARKETER_PERMISSIONS, POST_ID } from './marketingFixtures';
 import { schemaErrors } from './openapiSchema';
 import {
   approvedPublication,
   captionFixture,
   checkFixture,
+  outFile,
   PUBLICATION_ID,
   publicationDetail,
   publicationFixture,
@@ -339,7 +341,7 @@ describe('uploading by hand', () => {
 
     await user.click(within(steps).getByRole('button', { name: 'Unduh video' }));
     await waitFor(() => expect(opened).toHaveBeenCalledTimes(1));
-    expect(bodies(api, `${ONE}/file-url`)).toEqual([{ purpose: 'DOWNLOAD' }]);
+    expect(bodies(api, `${ONE}/file-url`)).toEqual([{ purpose: 'DOWNLOAD', position: 1 }]);
 
     await user.click(within(steps).getByRole('button', { name: 'Salin teks' }));
     expect(write).toHaveBeenCalledWith('Pagi dimulai di sini.\n\n#kopi #pagi');
@@ -484,22 +486,105 @@ describe('a video in the library', () => {
 });
 
 describe('the list', () => {
+  const asked = (api: ReturnType<typeof stubApi>) => api.calls.filter((call) => call.url.pathname === '/api/v1/publications').at(-1)?.url.searchParams;
+
   it('starts an approver with what waits for them, and everybody else with everything', async () => {
     const user = userEvent.setup();
-    const api = open(approver, <PublicationQueue />, { [LIST]: () => page([publicationFixture()]) });
+    const api = open(approver, <PublicationQueue />, { [LIST]: () => page([publicationFixture({ title: 'Kopi susu sore' })]) });
     const row = await screen.findByTestId('publication-row');
     expect(within(row).getByRole('link')).toHaveAttribute('href', `/publications/${PUBLICATION_ID}`);
-    expect(row).toHaveTextContent('Es kopi susu pagi');
-    const asked = () => api.calls.filter((call) => call.url.pathname === '/api/v1/publications').at(-1)?.url.searchParams;
-    expect(asked()?.get('status')).toBe('WAITING');
-    expect(asked()?.get('business_unit_id')).toBe(BU.stock.id);
+    expect(row).toHaveTextContent('Kopi susu sore');
+    expect(asked(api)?.get('status')).toBe('WAITING');
     await user.selectOptions(screen.getByLabelText('Status publikasi'), '');
-    await waitFor(() => expect(asked()?.get('status')).toBeNull());
+    await waitFor(() => expect(asked(api)?.get('status')).toBeNull());
   });
 
   it('shows an operator every publication and says when there is none', async () => {
     const api = open(operator, <PublicationQueue />);
     expect(await screen.findByText('Belum ada publikasi di sini.')).toBeVisible();
-    expect(api.calls.filter((call) => call.url.pathname === '/api/v1/publications').at(-1)?.url.searchParams.get('status')).toBeNull();
+    expect(asked(api)?.get('status')).toBeNull();
+  });
+
+  it('is open to who reads the calendar of the coffee shop, all units together or one', async () => {
+    const user = userEvent.setup();
+    const both = makeMe({ global_permissions: [], business_units: [unit(BU.stock, VIDEO_OPERATOR_PERMISSIONS), unit(BU.kopi, MARKETER_PERMISSIONS)] });
+    const api = open(both, <PublicationQueue />);
+    await screen.findByText('Belum ada publikasi di sini.');
+    expect(asked(api)?.get('business_unit_id')).toBeNull();
+    await user.selectOptions(screen.getByLabelText('Unit yang ditampilkan'), 'KOPI BUKA TUTUP');
+    await waitFor(() => expect(asked(api)?.get('business_unit_id')).toBe(BU.kopi.id));
+  });
+});
+
+describe('photos of a post', () => {
+  const marketer = makeMe({ global_permissions: [], business_units: [unit(BU.kopi, MARKETER_PERMISSIONS)] });
+  const photos = (overrides: Partial<PublicationDetail> = {}) =>
+    approvedPublication({
+      business_unit_id: BU.kopi.id,
+      social_post_id: POST_ID,
+      title: 'Kopi susu sore',
+      platform: 'instagram',
+      ai_label: false,
+      people_confirmed: true,
+      prices: [{ code: 'KOPI_SUSU', amount: '18000' }],
+      files: [outFile({ kind: 'PHOTO', title: 'Gelas', width: 1080, height: 1350 }), outFile({ position: 2, kind: 'PHOTO', title: 'Biji', width: 1080, height: 1350 })],
+      ...overrides,
+    });
+  const fileUrl = (name: string) => () => jsonResponse({ ...signed(`/media/${name}`), filename: name });
+
+  it('are looked at one by one, each asked for only when it is looked at', async () => {
+    const user = userEvent.setup();
+    const api = openOne(marketer, photos(), { [`POST ${ONE}/file-url`]: fileUrl('foto.jpg') });
+    expect(await screen.findByRole('heading', { name: 'Kopi susu sore' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'buka kirimannya di kalender' })).toHaveAttribute('href', `/marketing/posts/${POST_ID}`);
+    expect(bodies(api, `${ONE}/file-url`)).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Lihat fotonya' }));
+    expect(await screen.findByRole('img', { name: 'Foto 1 dari 2: Gelas' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Foto berikutnya' }));
+    expect(await screen.findByRole('img', { name: 'Foto 2 dari 2: Biji' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Foto sebelumnya' }));
+    expect(await screen.findByRole('img', { name: 'Foto 1 dari 2: Gelas' })).toBeVisible();
+    // Going back does not ask again: every address given out is counted.
+    expect(bodies(api, `${ONE}/file-url`)).toEqual([
+      { purpose: 'PLAY', position: 1 },
+      { purpose: 'PLAY', position: 2 },
+    ]);
+  });
+
+  it('never load from another place than this application', async () => {
+    const user = userEvent.setup();
+    openOne(marketer, photos(), { [`POST ${ONE}/file-url`]: () => jsonResponse({ url: 'https://lain.example/x.jpg', expires_at: '2027-01-01T00:00:00Z', filename: 'x.jpg' }) });
+    await user.click(await screen.findByRole('button', { name: 'Lihat fotonya' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Fotonya tidak bisa ditampilkan');
+    expect(screen.queryByRole('img', { name: /Foto 1/ })).not.toBeInTheDocument();
+  });
+
+  it('are saved one by one, in the order they go online', async () => {
+    const user = userEvent.setup();
+    const opened = vi.spyOn(media, 'openSignedUrl').mockReturnValue(true);
+    const api = openOne(marketer, photos(), { [`POST ${ONE}/file-url`]: fileUrl('foto.jpg') });
+    const steps = await screen.findByTestId('upload-steps');
+    expect(steps).toHaveTextContent('Unduh 2 fotonya');
+    expect(steps).toHaveTextContent('Foto ini tercatat bukan buatan AI.');
+    await user.click(within(steps).getByRole('button', { name: 'Unduh foto 2' }));
+    await waitFor(() => expect(opened).toHaveBeenCalledTimes(1));
+    expect(bodies(api, `${ONE}/file-url`)).toEqual([{ purpose: 'DOWNLOAD', position: 2 }]);
+    expect(within(steps).getByRole('link', { name: 'Buka halaman unggah Instagram' })).toHaveAttribute('href', 'https://www.instagram.com/');
+  });
+
+  it('tells the approver which price was locked and what was promised about people', async () => {
+    openOne(marketer, photos({ status: 'WAITING', approved_by: null, approved_at: null }));
+    expect(await screen.findByTestId('publication-prices')).toHaveTextContent('KOPI_SUSU Rp 18.000');
+    expect(screen.getByText('Tidak ada wajah atau data pelanggan, atau sudah ada izinnya')).toBeVisible();
+    expect(screen.getByText(/Menunggu Owner atau Administrator/)).toBeVisible();
+  });
+
+  it('say which photo stands in the way', async () => {
+    const stopped = outFile({ position: 2, kind: 'PHOTO', title: 'Biji', blocks: ['RIGHTS_NOT_CONFIRMED'] });
+    openOne(marketer, photos({ blocks: ['RIGHTS_NOT_CONFIRMED', 'PRICE_CHANGED'], files: [outFile({ kind: 'PHOTO', title: 'Gelas' }), stopped] }));
+    const blocks = await screen.findByTestId('publication-blocks');
+    expect(blocks).toHaveTextContent('Biji: Hak pakainya belum dikonfirmasi.');
+    expect(blocks).toHaveTextContent('Harga di teksnya sudah berubah');
+    expect(within(blocks).getAllByRole('listitem')).toHaveLength(2);
   });
 });

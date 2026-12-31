@@ -11,19 +11,21 @@ import {
   runStatusLabel,
 } from '@/lib/agentFormat';
 import { formatDateTime } from '@/lib/format';
+import { openPaths } from '@/lib/nav';
 import { visibleText } from '@/lib/safeText';
+import { useMe } from '@/lib/session';
 import type { AgentsOverview, RosterEntry, WorkerStatus } from '@/lib/types';
 
-import { buttonClass, Chip, cx, PhaseBadge } from '../ui';
+import { buttonClass, Chip } from '../ui';
 
-/** Department zones of the office. They are labels only: no agent works there before its phase. */
-const ZONES: ReadonlyArray<{ key: string; label: string; phase: number | null }> = [
-  { key: 'creative', label: 'Creative Studio', phase: 2 },
-  { key: 'stock', label: 'Stock Video', phase: 3 },
-  { key: 'client', label: 'Client Projects', phase: 4 },
-  { key: 'marketing', label: 'Marketing & Sosial', phase: null },
-  { key: 'kopi', label: 'KOPI BUKA TUTUP', phase: 5 },
-  { key: 'finance', label: 'Sales & Finance', phase: 5 },
+/** Department zones of the office: the way to each module. */
+const ZONES: ReadonlyArray<{ key: string; label: string; href: string }> = [
+  { key: 'creative', label: 'Creative Studio', href: '/studio' },
+  { key: 'stock', label: 'Stock Video', href: '/stock' },
+  { key: 'client', label: 'Client Projects', href: '/clients' },
+  { key: 'marketing', label: 'Marketing & Sosial', href: '/marketing' },
+  { key: 'kopi', label: 'KOPI BUKA TUTUP', href: '/kopi' },
+  { key: 'finance', label: 'Sales & Finance', href: '/kopi/day-close' },
 ];
 
 const VIEW_STORAGE_KEY = 'kbt.officeView';
@@ -121,12 +123,25 @@ function PendingApprovals({ count, canOpen }: { count: number; canOpen: boolean 
   );
 }
 
+function ZoneDoor({ zone, open }: { zone: (typeof ZONES)[number]; open: boolean }) {
+  return open ? (
+    <Link href={zone.href} className="block text-slate-200 underline-offset-4 hover:text-white hover:underline">
+      {zone.label}
+    </Link>
+  ) : (
+    <span className="flex flex-wrap items-center justify-between gap-2">
+      <span>{zone.label}</span> <span>Bukan bagian Anda</span>
+    </span>
+  );
+}
+
 /**
- * The 2D office: department zones (labelled with their phase), the desks of the real agents with the
+ * The 2D office: department zones (doors to the modules), the desks of the real agents with the
  * state the API derives from stored runs, the approval room and the worker. Animation is limited to a
  * busy desk and disabled by `prefers-reduced-motion`; "Tampilan daftar" shows the same facts as a list.
  */
 export function OfficeFloor({ agents, canOpenApprovals }: { agents: AgentsOverview; canOpenApprovals: boolean }) {
+  const open = openPaths(useMe());
   const [view, setView] = useState<View>(() => (typeof window === 'undefined' ? 'floor' : readView()));
 
   function toggle() {
@@ -166,8 +181,8 @@ export function OfficeFloor({ agents, canOpenApprovals }: { agents: AgentsOvervi
             <WorkerFacts worker={agents.worker} />
           </li>
           {ZONES.map((zone) => (
-            <li key={zone.key} className="flex items-center justify-between py-2 text-sm text-slate-400">
-              {zone.label}: belum aktif <PhaseBadge phase={zone.phase} />
+            <li key={zone.key} className="py-2 text-sm text-slate-400">
+              <ZoneDoor zone={zone} open={open.has(zone.href)} />
             </li>
           ))}
         </ul>
@@ -198,14 +213,8 @@ export function OfficeFloor({ agents, canOpenApprovals }: { agents: AgentsOvervi
         </div>
         <ul className="grid gap-2" aria-label="Zona departemen">
           {ZONES.map((zone) => (
-            <li
-              key={zone.key}
-              className={cx(
-                'flex items-center justify-between rounded-lg border border-dashed border-white/10 px-3 py-2 text-xs text-slate-500',
-              )}
-            >
-              <span>{zone.label}</span>
-              <PhaseBadge phase={zone.phase} />
+            <li key={zone.key} className="rounded-lg border border-dashed border-white/10 px-3 py-2 text-xs text-slate-500">
+              <ZoneDoor zone={zone} open={open.has(zone.href)} />
             </li>
           ))}
         </ul>

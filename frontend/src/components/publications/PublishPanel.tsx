@@ -59,7 +59,7 @@ export function PublishPanel({
     >
       <div className="space-y-4">
         <p className="text-sm text-slate-400">
-          Ke Facebook atau TikTok, dengan tangan: minta persetujuan dulu, lalu unggah sendiri dan catat alamatnya di sini.
+          Ke Instagram, TikTok, atau Facebook, dengan tangan: minta persetujuan dulu, lalu unggah sendiri dan catat alamatnya di sini.
         </p>
         {check.error ? <ErrorBanner message={describePublicationError(check.error)} /> : null}
         {found && found.blocks.length > 0 ? (

@@ -42,6 +42,11 @@ export const PERMISSIONS = {
   stockRoyaltiesImport: 'stock.royalties.import',
   stockRoyaltiesApprove: 'stock.royalties.approve',
   socialPublicationsApprove: 'social.publications.approve',
+  // Phase 8: Marketing & Social Media.
+  marketingRead: 'marketing.read',
+  marketingEdit: 'marketing.edit',
+  marketingCostsRead: 'marketing.costs.read',
+  marketingCostsRecord: 'marketing.costs.record',
   // Phase 4: Client Video Services.
   clientsSummaryRead: 'clients.summary.read',
   clientsRead: 'clients.read',
@@ -158,16 +163,6 @@ export function canApproveStock(me: Me | null | undefined, businessUnitId?: stri
 /** Starting, revising, stopping and continuing automatic video: what costs AI money (docs/phase-7/DESIGN.md §9). */
 export function canGenerateVideos(me: Me | null | undefined, businessUnitId?: string): boolean {
   return stockCan(me, PERMISSIONS.stockVideosGenerate, businessUnitId);
-}
-
-/** Deciding on a publication (docs/phase-7/DESIGN.md §9); the API asks for a second factor as well. */
-export function canApprovePublications(me: Me | null | undefined, businessUnitId?: string): boolean {
-  return stockCan(me, PERMISSIONS.socialPublicationsApprove, businessUnitId);
-}
-
-/** Playing the file itself. Who may not sees the library's own preview of it. */
-export function canPlayOriginals(me: Me | null | undefined, businessUnitId?: string): boolean {
-  return stockCan(me, PERMISSIONS.assetsDownloadOriginal, businessUnitId);
 }
 
 export function canManagePlatforms(me: Me | null | undefined, businessUnitId?: string): boolean {
@@ -295,4 +290,42 @@ export function kopiUnitsWith(me: Me | null | undefined, permission: string): Me
 export function canKopi(me: Me | null | undefined, permission: string, businessUnitId?: string): boolean {
   const units = kopiUnitsWith(me, permission);
   return businessUnitId === undefined ? units.length > 0 : units.some((bu) => bu.id === businessUnitId);
+}
+
+/**
+ * The units that publish, each with its own permissions (docs/phase-8/DESIGN.md section 5): one of them counts only in
+ * the unit it is for, so `marketing.edit` in the Stock unit opens nothing. Client Services publishes nothing.
+ */
+const PUBLISHING: Readonly<Record<string, { read: string; edit: string }>> = {
+  [STOCK_UNIT_CODE]: { read: PERMISSIONS.stockRead, edit: PERMISSIONS.stockEdit },
+  [KOPI_UNIT_CODE]: { read: PERMISSIONS.marketingRead, edit: PERMISSIONS.marketingEdit },
+};
+
+const publishingRules = (code: string) => (Object.hasOwn(PUBLISHING, code) ? PUBLISHING[code] : undefined);
+
+/** Units whose calendar and publications the user may read, or write. */
+export function publishingUnitsWith(me: Me | null | undefined, action: 'read' | 'edit'): MeBusinessUnit[] {
+  return (me?.business_units ?? []).filter((bu) => {
+    const rules = publishingRules(bu.code);
+    return rules !== undefined && bu.permissions.includes(rules[action]);
+  });
+}
+
+/** Planning posts, asking to publish them, uploading what was approved and recording its address. */
+export function canEditPosts(me: Me | null | undefined, businessUnitId: string): boolean {
+  return publishingUnitsWith(me, 'edit').some((bu) => bu.id === businessUnitId);
+}
+
+/** Deciding on a publication (docs/phase-7/DESIGN.md §9); the API asks for a second factor as well. */
+export function canApprovePublications(me: Me | null | undefined, businessUnitId: string): boolean {
+  return busWith(me, PERMISSIONS.socialPublicationsApprove).some((bu) => bu.id === businessUnitId && publishingRules(bu.code) !== undefined);
+}
+
+/** Watching the very file that goes out. Who may not sees the library's own preview of it. */
+export function canWatchPublication(me: Me | null | undefined, businessUnitId: string): boolean {
+  return (
+    canEditPosts(me, businessUnitId) ||
+    canApprovePublications(me, businessUnitId) ||
+    hasInBu(me, PERMISSIONS.assetsDownloadOriginal, businessUnitId)
+  );
 }

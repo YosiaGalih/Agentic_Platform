@@ -54,7 +54,7 @@ open are numbered here; later ones go to `docs/phase-8/BUILD_RULINGS.md`.
   one. Tests: rules, both units, two people, price changed, order of photos in the hash, old hashes unchanged.
 - [x] **T4 Posts.** `domains/marketing/posts.py` + `calendar.py`, `api/v1/marketing_posts.py`. Tests: every state, isolation, denied
   roles, optimistic lock, copy to another platform, races.
-- [ ] **T5 Screens.** Menu, calendar (week and list), post form with photo picker, publication page for photos and Instagram. Vitest and
+- [x] **T5 Screens.** Menu, calendar (week and list), post form with photo picker, publication page for photos and Instagram. Vitest and
   `e2e/phase8.spec.ts` (one Kopi photo post from draft to recorded address, 375 px and wide).
 
 ## Milestone 2 — campaigns, costs, numbers, Owner
