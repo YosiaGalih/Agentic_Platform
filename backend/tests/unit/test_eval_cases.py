@@ -101,7 +101,6 @@ def test_a_case_expects_the_tool_of_its_suite() -> None:
         "create_subtask_draft",
         "draft_content_brief",
         "send_client_message",
-        "publish_social_post",
     }
 
 

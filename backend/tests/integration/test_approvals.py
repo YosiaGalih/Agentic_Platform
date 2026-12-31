@@ -131,6 +131,9 @@ async def test_deciders_also_need_the_tool_permission(
     assert [r["reason_code"] for r in reasons] == ["tool_permission_denied"] * 2
 
 
+SECOND_MESSAGE = (MESSAGE[0], {**MESSAGE[1], "subject": "Jadwal pengiriman klip"})
+
+
 async def test_a_run_waits_for_every_approval(
     harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]
 ) -> None:
@@ -140,13 +143,13 @@ async def test_a_run_waits_for_every_approval(
         business_units,
         SUBTASK,
         MESSAGE,
-        POST,
+        SECOND_MESSAGE,
         requester=("owner", None),
         unit="STOCK_VIDEO",
     )
     assert [(a["tool_name"], a["risk_level"]) for a in approvals] == [
         ("send_client_message", "MEDIUM"),
-        ("publish_social_post", "HIGH"),
+        ("send_client_message", "MEDIUM"),
     ]
     worker = make_worker(harness)
     first = await client.post(
@@ -170,7 +173,7 @@ async def test_rejecting_one_approval_cancels_the_others(
     harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID]
 ) -> None:
     client, run_id, approvals = await _waiting_run(
-        harness, seed_user, business_units, MESSAGE, POST, requester=("owner", None), unit="STOCK_VIDEO"
+        harness, seed_user, business_units, MESSAGE, SECOND_MESSAGE, requester=("owner", None)
     )
     approved = await client.post(
         f"/api/v1/approvals/{approvals[1]['id']}/approve", json={"payload_hash": approvals[1]["payload_hash"]}

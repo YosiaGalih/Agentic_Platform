@@ -43,6 +43,7 @@ CREATIVE_TOOLS = {"draft_creative_brief", "draft_storyboard"}
 STOCK_TOOLS = {"create_stock_idea_draft", "draft_stock_metadata"}
 CLIENT_TOOLS = {"draft_client_intake", "draft_client_message"}
 KOPI_TOOLS = {"request_hpp_preview", "draft_kopi_daily_summary"}
+PUBLISHING = {"publish_social_post"}  # never from a Stock task, and ``_task`` is one
 UNIT = uuid.UUID(int=7)
 
 
@@ -559,20 +560,22 @@ def test_a_run_is_offered_only_the_tools_its_snapshot_allows() -> None:
     assert names == [
         name
         for name in ORCHESTRATOR.allowed_tools
-        if name not in CREATIVE_TOOLS | STOCK_TOOLS | CLIENT_TOOLS | KOPI_TOOLS
+        if name not in CREATIVE_TOOLS | STOCK_TOOLS | CLIENT_TOOLS | KOPI_TOOLS | PUBLISHING
     ]
     assert names == list(
         offered_tools(ORCHESTRATOR.allowed_tools, plain, requester=EVERYTHING, business_unit_id=UNIT)
     )
     assert "Video projects:" not in system
     assert "Stock video:" not in system
-    # A snapshot frozen before Phase 2 has no creative or stock keys at all: the same four tools.
+    # A snapshot frozen before Phase 2 has no creative or stock keys at all: the same three tools.
     assert _run_prompt(_task())[1] == names
 
     creative = _task() | _project()
     system, names = _run_prompt(creative)
     assert names == [
-        name for name in ORCHESTRATOR.allowed_tools if name not in STOCK_TOOLS | CLIENT_TOOLS | KOPI_TOOLS
+        name
+        for name in ORCHESTRATOR.allowed_tools
+        if name not in STOCK_TOOLS | CLIENT_TOOLS | KOPI_TOOLS | PUBLISHING
     ]
     assert "Video projects:" in system
 
@@ -583,7 +586,9 @@ def test_a_run_is_offered_only_the_tools_its_snapshot_allows() -> None:
     assert "Stock video:" not in system
     system, names = _run_prompt(creative | _stock())
     # Client drafting tools need a task linked to a client, Kopi tools a Kopi catalog (tests below).
-    assert names == [name for name in ORCHESTRATOR.allowed_tools if name not in CLIENT_TOOLS | KOPI_TOOLS]
+    assert names == [
+        name for name in ORCHESTRATOR.allowed_tools if name not in CLIENT_TOOLS | KOPI_TOOLS | PUBLISHING
+    ]
     assert "Stock video:" in system
     tools = run_prompt(ORCHESTRATOR, creative, requester=EVERYTHING, business_unit_id=UNIT)[1]
     assert all(tool["strict"] is True for tool in tools)
@@ -591,6 +596,7 @@ def test_a_run_is_offered_only_the_tools_its_snapshot_allows() -> None:
 
 def test_a_run_is_offered_only_the_tools_its_requester_may_use() -> None:
     creative = _task() | _project()
+    creative["business_unit"] = {"id": str(UNIT), "code": "KOPI_RETAIL", "name": "Kopi"}
     operator = (Permission.TASKS_CREATE, Permission.AGENT_RUNS_CREATE)
     # Marketing Operator: may read the project and its assets, not edit it.
     system, names = _run_prompt(

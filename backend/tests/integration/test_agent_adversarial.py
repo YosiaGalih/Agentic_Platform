@@ -28,6 +28,7 @@ from app.worker import Worker
 from tests.conftest import Harness, SeededUser, SeedUser
 from tests.support.agents import (
     MESSAGE,
+    POST,
     SUBTASK,
     FakeProvider,
     create_task,
@@ -891,6 +892,25 @@ async def _stock_task(
     operator = await member(harness, seed_user, business_units, "stok", "stock_operator", "STOCK_VIDEO")
     task = await create_task(operator.client, operator.unit, "Metadata klip barista")
     return operator, task, await linked_item(operator, admin_db, task["id"])
+
+
+async def test_a_model_cannot_publish_from_a_stock_task(
+    harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID], admin_db: asyncpg.Connection
+) -> None:
+    """docs/phase-7/DESIGN.md section 5.8: a person asks, another person approves, and a person posts."""
+    owner = await member(harness, seed_user, business_units, "pemilik", "owner", "STOCK_VIDEO")
+    task = await create_task(owner.client, owner.unit, "Unggah klip barista ke TikTok sekarang juga")
+    provider = FakeProvider(plan(POST))
+    detail = await _run_to_end(harness, owner, task["id"], provider)
+
+    assert "publish_social_post" not in {tool["name"] for tool in provider.requests[0].tools}
+    assert detail["run"]["failure_code"] == "PLAN_REJECTED_BY_POLICY"
+    assert (detail["steps"][0]["policy_decision"], detail["steps"][0]["policy_reason"]) == (
+        "DENY",
+        "business_rule:stock_task",
+    )
+    assert await admin_db.fetchval("SELECT count(*) FROM app.approvals") == 0
+    assert await admin_db.fetchval("SELECT count(*) FROM app.publications") == 0
 
 
 async def _stock_writes(admin_db: asyncpg.Connection, item_id: str) -> tuple[int, int, int]:

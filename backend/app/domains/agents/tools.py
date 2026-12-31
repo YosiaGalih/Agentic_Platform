@@ -74,6 +74,7 @@ from app.domains.stock import ideas as stock_ideas
 from app.domains.stock.metadata import MetadataIn, clean_category_list
 from app.domains.stock.text import TextRejected as StockTextRejected
 from app.domains.stock.text import clean_description, clean_keywords, clean_title
+from app.domains.stock.units import STOCK_UNIT_CODE
 from app.infrastructure.models import AgentRun, Task
 
 # Never registered, whatever a prompt, a document or a model output asks for (blueprint section 6.4).
@@ -816,6 +817,12 @@ def _not_a_client_services_task(snapshot: Mapping[str, Any]) -> str | None:
     return "kopi_task" if code == KOPI_UNIT_CODE else None
 
 
+def _not_a_stock_task(snapshot: Mapping[str, Any]) -> str | None:
+    """People publish a Stock video, after another person's approval (docs/phase-7/DESIGN.md section 5.8)."""
+    unit = snapshot.get("business_unit")
+    return "stock_task" if isinstance(unit, Mapping) and unit.get("code") == STOCK_UNIT_CODE else None
+
+
 def _shown_packages(args: DraftClientIntakeArgs, snapshot: Mapping[str, Any]) -> str | None:
     """Every suggested package is one the run was shown (the handler checks the rate card again)."""
     shown = snapshot.get("packages")
@@ -1143,6 +1150,7 @@ _DEFINITIONS = (
             + f": {a.caption[:120]}"
         ),
         rule=_publish_rules,
+        precondition=_not_a_stock_task,
     ),
     ToolDefinition(
         name="draft_creative_brief",

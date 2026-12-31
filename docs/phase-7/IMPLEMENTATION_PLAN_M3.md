@@ -43,7 +43,7 @@ stored and nothing leaves the application by itself: way B is M4 and not approve
   audit; OpenAPI. Tests: `test_publications.py`, `test_publications_api.py`.
 - [x] **T4 — Caption drafts:** `video/captions.py`, director call `CAPTION`, scripted answer, lane, route. Tests with the
   scripted and a fake provider.
-- [ ] **T5 — Agent:** `publish_social_post` refused in Stock tasks; adversarial test; evaluation cases still true.
+- [x] **T5 — Agent:** `publish_social_post` refused in Stock tasks; adversarial test; evaluation cases still true.
 - [ ] **T6 — Screens:** panel on the video page and on a video asset, form, list for approvers, detail with the five steps,
   approve/decline/withdraw/record dialogs. Vitest + E2E.
 - [ ] **T7 — Docs:** ADR-028, ADR-016 addendum, threat model, runbook, user guide, validation report; `make check`, whole E2E,

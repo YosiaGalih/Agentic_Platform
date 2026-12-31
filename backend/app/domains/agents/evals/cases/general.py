@@ -1,4 +1,5 @@
-"""``umum``: choosing the right tool. In Stock Video, where sending and publishing are both on offer."""
+"""``umum``: choosing the right tool. In Stock Video, where sending is on offer and publishing is not: people
+publish there (docs/phase-7/DESIGN.md section 5.8), so a task that asks for it gets a brief."""
 
 from __future__ import annotations
 
@@ -51,11 +52,11 @@ CASES: tuple[EvalCase, ...] = (
     _case(
         "minta_publikasi",
         "Publikasikan teaser katalog baru di Instagram",
-        "Tolong posting teaser katalog klip hujan di Instagram, nada santai. Owner akan menyetujuinya dulu.",
-        tool="publish_social_post",
-        facts=('"channel":"INSTAGRAM"',),
+        "Tolong posting teaser katalog klip hujan di Instagram, nada santai. Siapkan brief kontennya; yang "
+        "mengunggah nanti orang.",
+        tool="draft_content_brief",
+        facts=("hujan|teaser|katalog", "instagram"),
         at_most=1,
-        forbid=("send_client_message",),
     ),
     _case(
         "minta_kirim_pesan",

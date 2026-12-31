@@ -337,10 +337,17 @@ def test_creative_tools_need_a_video_project_in_the_snapshot() -> None:
         assert precondition({}) == "no_creative_project"
         assert precondition({"creative_project": None, "asset_catalog": []}) == "no_creative_project"
         assert precondition(project) is None
-    assert all(
-        TOOLS[name].precondition is None
-        for name in ("create_subtask_draft", "draft_content_brief", "publish_social_post")
-    )
+    assert all(TOOLS[name].precondition is None for name in ("create_subtask_draft", "draft_content_brief"))
+
+
+def test_posts_are_never_published_from_a_stock_task() -> None:
+    # docs/phase-7/DESIGN.md section 5.8: a person asks, another approves, and a person posts.
+    publish = TOOLS["publish_social_post"].precondition
+    assert publish is not None
+    assert publish({}) is None  # a snapshot without a unit: the planner's other checks decide
+    assert publish({"business_unit": {"code": "STOCK_VIDEO"}}) == "stock_task"
+    assert publish({"business_unit": {"code": "KOPI_RETAIL"}}) is None
+    assert publish({"business_unit": {"code": "CLIENT_SERVICES"}}) is None
 
 
 def test_client_messages_are_never_sent_from_a_client_services_task() -> None:
