@@ -28,6 +28,8 @@ _PRICE: Final = re.compile(r"\{\{harga:(" + PRODUCT_CODE_PATTERN.pattern + r")\}
 _FOUND: Final = "\x00"  # no text holds it
 # One brace, a full-width one, a space or capitals: meant as a price all the same.
 _ALMOST: Final = re.compile(r"[{\uff5b]\s*harga\b|\bharga\s*:\s*\w+\s*[}\uff5d]", re.IGNORECASE)
+# What fills it in says "Rp 18.000" itself: "Rp Rp 18.000" and "Rp 18.000rb" are not meant.
+_SAID_TWICE: Final = re.compile(rf"\brp\.?\s*{_FOUND}|{_FOUND}\w", re.IGNORECASE)
 
 
 def price_codes(caption: str) -> list[str]:
@@ -35,7 +37,7 @@ def price_codes(caption: str) -> list[str]:
     a price, are a mistake somebody would read online: ``PLACEHOLDER_INVALID``."""
     rest = _PRICE.sub(_FOUND, caption)
     doubled = any(part in rest for part in ("{{", "}}", "{" + _FOUND, _FOUND + "}"))
-    if doubled or _ALMOST.search(rest):
+    if doubled or _ALMOST.search(rest) or _SAID_TWICE.search(rest):
         raise TextRejected("PLACEHOLDER_INVALID")
     return list(dict.fromkeys(_PRICE.findall(caption)))
 

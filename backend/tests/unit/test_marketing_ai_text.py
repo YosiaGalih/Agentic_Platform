@@ -21,6 +21,11 @@ NAMES = ("Kopi Susu Gula Aren", "Kopi Botol 1L", "Es Kopi 9", "Dua Rasa", "77")
         "Mampir, harganya {{harga:KOPI_SUSU}}.",
         "#KopiBotol1L",
         "Es Kopi 9 untuk siang yang terik",
+        # Nothing counted: an empty stomach, an empty table, words that only hold a number's letters.
+        "Perut kosong? Mampir dulu.",
+        "Meja kosong di pojok menunggumu.",
+        "Tim kesebelasan kampung bersatu lagi di sini.",
+        "Pempek dan es kopi, kedua sahabat sore.",
     ],
 )
 def test_words_names_and_prices_from_the_list_are_fine(text: str) -> None:
@@ -42,6 +47,24 @@ def test_words_names_and_prices_from_the_list_are_fine(text: str) -> None:
         "Setengah harga sampai malam",
         "77 tamu pertama",  # a name of figures alone hides nothing
         "Kopi {{harga:KOPI_SUSU}} jadi 12.000",
+        # Spelled together, as in a hashtag.
+        "#DiskonLimaPuluhPersen",
+        "#CumaLimaRibu",
+        "#diskonlimapuluhpersen",
+        "#DISKONSEPULUHPERSEN",
+        "#promo_dua_gratis_satu",
+        "hanya duapuluhribu",
+        "cuma sepuluhribu",
+        "Diskon \uff05",  # full width
+        "Diskon \u066a",  # Arabic
+        # English and what people say.
+        "Buy one get one",
+        "Half price sampai malam",
+        "separo harga",
+        "seperlima harga",
+        "Cuma goceng!",
+        "mulai serebu",
+        "\uff11\uff18 ribu",
     ],
 )
 def test_a_figure_of_its_own_is_found(text: str) -> None:
@@ -65,6 +88,10 @@ def test_every_field_that_says_a_figure_is_named() -> None:
         ("Sudah halal dan BPOM", Claim.CERTIFIED, "halal"),
         ("Beli sekarang, GRATIS roti", Claim.OFFER, "gratis"),
         ("diskon buat kamu", Claim.OFFER, "diskon"),
+        ("Buy one get one untuk semua", Claim.OFFER, "buy one get one"),
+        ("Free ongkir", Claim.OFFER, "free"),
+        ("Pakai voucher ini", Claim.OFFER, "voucher"),
+        ("Tukar kuponmu", Claim.OFFER, "kuponmu"),
     ],
 )
 def test_what_a_person_should_check_is_marked_with_its_words(text: str, kind: Claim, words: str) -> None:

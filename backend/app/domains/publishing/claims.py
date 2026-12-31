@@ -77,17 +77,25 @@ _PATTERNS: Final = (
             r"hadiah",
             r"undian",
             r"giveaway",
+            r"voucher",
+            r"voucer",
+            r"kupon(?:mu)?",
+            r"buy one get one",
+            r"free",
         ),
     ),
 )
 _INNER_CAPITAL: Final = re.compile(r"(?<=[^\W\d_])(?=[A-Z][a-z])")
 
 
+def words_apart(text: str) -> str:
+    """The words of a hashtag one by one, written ``#KopiTerbaik`` or ``#kopi_terbaik``."""
+    return _INNER_CAPITAL.sub(" ", unicodedata.normalize("NFKC", text)).replace("_", " ")
+
+
 def claims_in(text: str) -> list[FoundClaim]:
-    """In the order of ``Claim``. The words of a hashtag count, written ``#KopiTerbaik`` or
-    ``#kopi_terbaik``."""
-    plain = unicodedata.normalize("NFKC", text)
-    readable = _INNER_CAPITAL.sub(" ", plain).replace("_", " ").casefold()
+    """In the order of ``Claim``. The words of a hashtag count."""
+    readable = words_apart(text).casefold()
     found = []
     for kind, pattern in _PATTERNS:
         words = dict.fromkeys(match[0] for match in pattern.finditer(readable))

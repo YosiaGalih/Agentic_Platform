@@ -193,7 +193,7 @@ export const describeVoiceError = (error: unknown) => describe(VOICE_ERRORS, err
 
 const PRICE_PROBLEMS: Record<string, string> = {
   PRICE_UNKNOWN: 'Ada kode produk yang tidak ada di daftar harga, atau belum punya harga.',
-  PLACEHOLDER_INVALID: 'Harga otomatis harus ditulis persis {{harga:KODE_PRODUK}}.',
+  PLACEHOLDER_INVALID: 'Harga otomatis harus ditulis persis {{harga:KODE_PRODUK}}, tanpa “Rp” di depannya dan tanpa huruf atau angka yang menempel di belakangnya.',
   TOO_LONG: 'Teksnya terlalu panjang.',
 };
 

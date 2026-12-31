@@ -297,6 +297,12 @@ def test_a_price_is_written_as_the_code_of_its_product() -> None:
         "{ Harga : KOPI_SUSU",
         "harga:KOPI_SUSU }",
         "\uff5b\uff5bharga:KOPI_SUSU\uff5d\uff5d",
+        # Filled in these would read "Rp 18.000rb" and "Rp Rp 18.000".
+        "{{harga:KOPI_SUSU}}rb",
+        "{{harga:KOPI_SUSU}}000",
+        "Rp {{harga:KOPI_SUSU}}",
+        "rp{{harga:KOPI_SUSU}}",
+        "Rp. {{harga:KOPI_SUSU}}",
     ],
 )
 def test_anything_else_in_double_braces_is_named_before_it_goes_online(caption: str) -> None:

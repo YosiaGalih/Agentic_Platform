@@ -304,6 +304,7 @@ async def marketing_snapshot(
         business_unit_id=unit,
         can_draft=principal.can_in_business_unit(Permission.MARKETING_EDIT, unit),
         today=today,
+        asked=f"{task.title}\n{task.description or ''}",
     )
 
 

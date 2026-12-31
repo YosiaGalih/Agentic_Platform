@@ -14,7 +14,7 @@ import { useMe } from '@/lib/session';
 import type { Campaign } from '@/lib/types';
 
 import { buttonClass, EmptyState, ErrorBanner, LoadingState, PageHeader, Panel, SuccessBanner } from '../ui';
-import { AskAi, canAskAi } from './AskAi';
+import { AskAi, AskButton, canAskAi, useAsking, type AskButtonProps } from './AskAi';
 import { CampaignCosts } from './CampaignCosts';
 import { CampaignForm } from './CampaignForm';
 import { CampaignChips } from './CampaignList';
@@ -54,7 +54,7 @@ function Facts({ campaign }: { campaign: Campaign }) {
   );
 }
 
-function Posts({ campaign, writable, onAsk }: { campaign: Campaign; writable: boolean; onAsk: (() => void) | null }) {
+function Posts({ campaign, writable, ask }: { campaign: Campaign; writable: boolean; ask: AskButtonProps | null }) {
   const { posts, numbers, posts_truncated: truncated } = campaign;
   if (posts === null || numbers === null) {
     return null;
@@ -66,11 +66,7 @@ function Posts({ campaign, writable, onAsk }: { campaign: Campaign; writable: bo
       actions={
         writable && !campaign.archived ? (
           <div className="flex flex-wrap gap-2">
-            {onAsk === null ? null : (
-              <button type="button" className={buttonClass.secondary} onClick={onAsk}>
-                Minta AI
-              </button>
-            )}
+            {ask === null ? null : <AskButton {...ask} />}
             <Link href={`/marketing/posts/new?campaign=${campaign.id}`} className={buttonClass.secondary}>
               Kiriman baru untuk kampanye ini
             </Link>
@@ -127,7 +123,7 @@ export function CampaignView({ campaignId }: { campaignId: string }) {
   const valid = isUuid(campaignId);
   const resource = useApiResource<Campaign>(valid ? path : null, undefined, { keepPreviousData: true });
   const [editing, setEditing] = useState(false);
-  const [asking, setAsking] = useState(false);
+  const ask = useAsking();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
   const [message, setMessage] = useState<string | null>(null);
@@ -248,8 +244,8 @@ export function CampaignView({ campaignId }: { campaignId: string }) {
           </div>
         )}
       </Panel>
-      {asking ? <AskAi unitId={unit} campaign={campaign.name} onCancel={() => setAsking(false)} /> : null}
-      <Posts campaign={campaign} writable={mayEdit} onAsk={!asking && isShownToAi(campaign) && canAskAi(me, unit) ? () => setAsking(true) : null} />
+      {ask.asking ? <AskAi unitId={unit} campaign={campaign.name} onCancel={ask.cancel} /> : null}
+      <Posts campaign={campaign} writable={mayEdit} ask={!ask.asking && isShownToAi(campaign) && canAskAi(me, unit) ? ask.button : null} />
       {canKopi(me, PERMISSIONS.kopiReportsRead, unit) ? <Sales campaign={campaign} /> : null}
       {canKopi(me, PERMISSIONS.marketingCostsRead, unit) ? (
         <CampaignCosts campaignId={campaign.id} writable={canKopi(me, PERMISSIONS.marketingCostsRecord, unit)} onChanged={resource.reload} />

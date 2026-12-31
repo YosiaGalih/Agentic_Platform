@@ -10,7 +10,7 @@ import { MarketingCalendar } from '@/components/marketing/MarketingCalendar';
 import { PostRow } from '@/components/marketing/PostRow';
 import { PostView } from '@/components/marketing/PostView';
 import { PublicationView } from '@/components/publications/PublicationView';
-import { toolLabel } from '@/lib/agentFormat';
+import { policyReasonLabel, toolLabel } from '@/lib/agentFormat';
 import { setCsrfToken } from '@/lib/api';
 import { suiteLabel, suiteTool } from '@/lib/evalFormat';
 import { SessionProvider } from '@/lib/session';
@@ -146,6 +146,7 @@ describe('the brand voice', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('baru saja diubah orang lain');
     await userEvent.click(screen.getByRole('button', { name: 'Muat yang terbaru' }));
     expect(await screen.findByTestId('voice-newest')).toHaveTextContent('Ramah.');
+    expect(screen.getByTestId('voice-history')).toHaveTextContent('Formal.'); // the page knows the newest too
     expect(screen.getByLabelText('Gaya bahasa')).toHaveValue('Santai.');
     await userEvent.click(screen.getByRole('button', { name: 'Simpan gaya bahasa' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Gaya bahasa tersimpan');
@@ -224,6 +225,31 @@ describe('asking the AI from the calendar', () => {
     expect(new Set(keysOf(api, runs)).size).toBe(2);
   });
 
+  it('is not there for a unit without a shop, whatever the Owner may do in it', async () => {
+    const everything = [...MARKETER_PERMISSIONS, 'stock.read', 'stock.edit', 'tasks.create', 'agent_runs.create'];
+    const ownerMe = makeMe({ global_permissions: [], business_units: [unit(BU.stock, everything), unit(BU.kopi, everything)] });
+    const api = open(ownerMe, <MarketingCalendar unit={BU.stock.id} />, {
+      [`POST ${tasks}`]: () => jsonResponse({ id: TASK }, { status: 201 }),
+      [`POST ${runs}`]: () => jsonResponse({ id: RUN }, { status: 202 }),
+    });
+    expect(await screen.findByRole('link', { name: 'Kiriman baru' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Minta AI' })).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText('Unit yang ditampilkan'), '');
+    await userEvent.click(await screen.findByRole('button', { name: 'Minta AI' }));
+    await userEvent.type(screen.getByLabelText('Tentang apa'), 'Kedai sore');
+    await userEvent.click(screen.getByRole('button', { name: 'Minta sekarang' }));
+    await waitFor(() => expect(push).toHaveBeenCalled());
+    expect(bodies(api, tasks)[0]).toMatchObject({ business_unit_id: BU.kopi.id });
+  });
+
+  it('puts the keyboard in the form it opens and back on the button when it closes', async () => {
+    open(marketer, <MarketingCalendar />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Minta AI' }));
+    expect(screen.getByRole('radio', { name: /Satu draf kiriman/ })).toHaveFocus();
+    await userEvent.click(screen.getByRole('button', { name: 'Batal' }));
+    expect(screen.getByRole('button', { name: 'Minta AI' })).toHaveFocus();
+  });
+
   it('is there only for who may draft posts, make tasks and start the agent in the coffee shop', async () => {
     open(of(...MARKETER_PERMISSIONS, 'tasks.create'), <MarketingCalendar />);
     expect(await screen.findByRole('link', { name: 'Kiriman baru' })).toBeInTheDocument();
@@ -284,13 +310,31 @@ describe('what the AI wrote', () => {
     expect(await screen.findByTestId('claims')).toHaveTextContent('Janji hadiah atau potongan: “gratis”');
   });
 
-  it('links to the one post, or to the ideas', () => {
-    const { rerender } = render(<DraftedPosts postIds={[POST_ID]} />);
-    expect(screen.getByRole('link')).toHaveAttribute('href', `/marketing/posts/${POST_ID}`);
-    rerender(<DraftedPosts postIds={[POST_ID, TASK]} />);
-    expect(screen.getByRole('link', { name: 'Lihat 2 idenya di kalender' })).toHaveAttribute('href', '/marketing?view=IDEAS');
-    rerender(<DraftedPosts postIds={['../settings']} />);
-    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  it('links to the one post, or to the ideas of the shop, for who reads its calendar', async () => {
+    open(
+      marketer,
+      <>
+        <DraftedPosts postIds={[POST_ID]} />
+        <DraftedPosts postIds={[POST_ID, TASK]} />
+        <DraftedPosts postIds={['../settings']} />
+      </>,
+    );
+    expect(await screen.findByRole('link', { name: 'Buka drafnya di kalender' })).toHaveAttribute('href', `/marketing/posts/${POST_ID}`);
+    expect(screen.getByRole('link', { name: 'Lihat 2 idenya di kalender' })).toHaveAttribute('href', `/marketing?view=IDEAS&unit=${BU.kopi.id}`);
+    expect(screen.getAllByRole('link', { name: /di kalender/ })).toHaveLength(2);
+  });
+
+  it('leads nobody to a calendar that is closed to them', async () => {
+    open(of('tasks.read', 'agent_runs.read'), <DraftedPosts postIds={[POST_ID]} />);
+    await screen.findAllByRole('navigation', { name: 'Navigasi utama' });
+    expect(screen.queryByRole('link', { name: 'Buka drafnya di kalender' })).not.toBeInTheDocument();
+  });
+
+  it('says why a draft was refused in words, and what to do', () => {
+    expect(policyReasonLabel('business_rule:figure_in_caption')).toBe('AI menulis angka di teks kiriman. Coba minta lagi.');
+    expect(policyReasonLabel('invalid_arguments:PLACEHOLDER_INVALID')).toBe('AI menulis harga dengan cara yang salah. Coba minta lagi.');
+    expect(policyReasonLabel('business_rule:unknown_product')).toBe('AI menyebut produk yang tidak ada di menu. Coba minta lagi.');
+    expect(policyReasonLabel('tool_not_allowed')).toBe('tool_not_allowed');
   });
 
   it('shows the sentence of an idea in the list it is chosen from', () => {

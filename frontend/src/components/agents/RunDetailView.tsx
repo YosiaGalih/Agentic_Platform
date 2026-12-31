@@ -12,6 +12,7 @@ import {
   formatUsd,
   isActiveRun,
   policyLabel,
+  policyReasonLabel,
   riskLabel,
   riskTone,
   runModeLabel,
@@ -146,7 +147,7 @@ function StepRow({ runId, step }: { runId: string; step: RunStep }) {
           </p>
           <p className="text-xs text-slate-400">
             Policy: {policyLabel(step.policy_decision)}
-            {step.policy_reason ? ` (${visibleText(step.policy_reason)})` : ''}
+            {step.policy_reason ? ` (${visibleText(policyReasonLabel(step.policy_reason))})` : ''}
             {step.error_code ? ` · error ${visibleText(step.error_code)}` : ''}
           </p>
         </div>

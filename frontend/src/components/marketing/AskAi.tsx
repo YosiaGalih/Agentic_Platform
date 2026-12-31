@@ -1,10 +1,10 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { api, describeApiError } from '@/lib/api';
-import { hasInBu, PERMISSIONS } from '@/lib/permissions';
+import { canKopi, PERMISSIONS } from '@/lib/permissions';
 import { socialPlatformLabel } from '@/lib/publicationFormat';
 import { visibleText } from '@/lib/safeText';
 import { SOCIAL_PLATFORMS, type AgentRun, type Me, type Task } from '@/lib/types';
@@ -15,9 +15,38 @@ import { buttonClass, ErrorBanner, inputClass, labelClass, Panel } from '../ui';
 const ABOUT_MAX = 160;
 const MORE_MAX = 2_000;
 
-/** Drafting is work for the agent on a task, so who asks needs both permissions besides `marketing.edit`. */
+/**
+ * Drafting is work for the agent on a task, so who asks needs both permissions besides `marketing.edit`. Only the coffee
+ * shop has posts an AI may draft; the Owner holds every permission in the other units too.
+ */
 export const canAskAi = (me: Me | null | undefined, unitId: string) =>
-  [PERMISSIONS.marketingEdit, PERMISSIONS.tasksCreate, PERMISSIONS.agentRunsCreate].every((permission) => hasInBu(me, permission, unitId));
+  [PERMISSIONS.marketingEdit, PERMISSIONS.tasksCreate, PERMISSIONS.agentRunsCreate].every((permission) => canKopi(me, permission, unitId));
+
+/** Whether the form is open. The keyboard goes into the form, and back to the button that opened it on "Batal". */
+export function useAsking() {
+  const [state, setState] = useState<'CLOSED' | 'OPEN' | 'CANCELLED'>('CLOSED');
+  return {
+    asking: state === 'OPEN',
+    cancel: () => setState('CANCELLED'),
+    button: { returned: state === 'CANCELLED', onOpen: () => setState('OPEN'), onReturned: () => setState('CLOSED') },
+  };
+}
+
+export type AskButtonProps = ReturnType<typeof useAsking>['button'];
+
+export function AskButton({ returned, onOpen, onReturned }: AskButtonProps) {
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (returned) {
+      button.current?.focus();
+    }
+  }, [returned]);
+  return (
+    <button ref={button} type="button" className={buttonClass.secondary} onFocus={onReturned} onClick={onOpen}>
+      Minta AI
+    </button>
+  );
+}
 
 type Kind = 'POST' | 'IDEAS';
 const KINDS: readonly { kind: Kind; label: string; hint: string }[] = [
@@ -39,6 +68,8 @@ export function AskAi({ unitId, campaign, onCancel }: { unitId: string; campaign
   const [key, renewKey] = useIntentKey();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
+  const first = useRef<HTMLInputElement>(null);
+  useEffect(() => first.current?.focus(), []);
   const change =
     <T,>(set: (value: T) => void) =>
     (value: T) => {
@@ -72,12 +103,14 @@ export function AskAi({ unitId, campaign, onCancel }: { unitId: string; campaign
   return (
     <Panel title="Minta AI menulis draf" titleId="ask-ai-heading">
       <form className="space-y-4" onSubmit={(event) => void submit(event)} noValidate data-testid="ask-ai">
-        <p className="text-sm text-slate-400">AI hanya menulis draf di kalender. Tidak ada yang dikirim atau tayang tanpa orang. Jangan menulis nama atau nomor pelanggan di sini.</p>
+        <p className="text-sm text-slate-400">
+          AI hanya menulis draf: kiriman di kalender, kadang juga catatan atau sub-task. Tidak ada yang dikirim atau tayang tanpa orang. Jangan menulis nama atau nomor pelanggan di sini.
+        </p>
         <fieldset className="space-y-2">
           <legend className={labelClass}>Yang diminta</legend>
-          {KINDS.map((one) => (
+          {KINDS.map((one, index) => (
             <label key={one.kind} className="flex items-start gap-2 text-sm text-slate-200">
-              <input type="radio" name="ask-kind" className="mt-1" checked={kind === one.kind} onChange={() => change(setKind)(one.kind)} />
+              <input ref={index === 0 ? first : undefined} type="radio" name="ask-kind" className="mt-1" checked={kind === one.kind} onChange={() => change(setKind)(one.kind)} />
               <span>
                 <span className="font-medium">{one.label}</span>
                 <span className="block text-xs text-slate-400">{one.hint}</span>

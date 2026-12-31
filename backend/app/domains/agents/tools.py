@@ -448,6 +448,13 @@ def _drafted_caption(value: str) -> str:
     return caption
 
 
+def _suggested_picture(value: str) -> str:
+    note = clean_note(value, max_length=marketing_drafts.PICTURE_MAX)
+    if note is None:
+        raise StockTextRejected("EMPTY")
+    return note
+
+
 # The platforms of ``publishing.platforms`` (a unit test holds the two together).
 SocialPlatformName = Literal["instagram", "facebook", "tiktok"]
 _PostTitle = Annotated[
@@ -469,7 +476,7 @@ class DraftSocialPostArgs(ToolArgs):
     picture: Annotated[
         str,
         Field(max_length=4000),
-        _stock_text(lambda value: clean_note(value, max_length=marketing_drafts.PICTURE_MAX)),
+        _stock_text(_suggested_picture),
     ]
     product_code: Annotated[str | None, Field(max_length=100)]
     campaign_ref: Annotated[str | None, Field(max_length=10)]
@@ -1578,8 +1585,9 @@ _DEFINITIONS = (
             f"line of at most {POST_TITLE_MAX} characters; caption with its hashtags at most 2200; "
             "up to 10 hashtags, one word each; picture: what to photograph or film, in words, at most "
             f"{marketing_drafts.PICTURE_MAX} characters. product_code and campaign_ref from "
-            "<marketing_context> only, or null. No digit or numeral and no number or percentage in words "
-            "(satu, dua, separuh, persen, %) anywhere, except inside a product's own name. A price is only "
+            "<marketing_context> only, or null. No digit or numeral and no number, fraction or percentage in "
+            "words, in any language or as a figure of speech (satu, setengah, seribu, belasan, one, persen, "
+            "%) anywhere, hashtags too, except inside a product's own name. A price is only "
             "{{harga:CODE}} in the caption, CODE a product code."
         ),
         risk=RiskLevel.LOW,
@@ -1609,7 +1617,8 @@ _DEFINITIONS = (
             "of KOPI BUKA TUTUP on its content calendar, for about one week; a person decides which becomes "
             f"a post. title: one line of at most {POST_TITLE_MAX} characters, each different; sentence: what "
             f"the post shows or tells, one line of at most {marketing_drafts.SENTENCE_MAX} characters. No "
-            "digit or numeral, no number or percentage in words and no price."
+            "digit or numeral, no number, fraction or percentage in words (satu, setengah, seribu) and no "
+            "price."
         ),
         risk=RiskLevel.LOW,
         permission=Permission.MARKETING_EDIT,

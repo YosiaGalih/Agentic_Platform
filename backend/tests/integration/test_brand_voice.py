@@ -67,6 +67,14 @@ async def test_every_version_stays_and_the_newest_counts(
     assert "Singkat dan hangat" not in await all_audit_text(admin_db)
 
 
+async def test_a_save_whose_answer_was_lost_may_be_sent_again(owner: Member) -> None:
+    """The text is what is in force already: nobody else changed it, and there is no second version."""
+    assert (await write(owner)).status_code == 201
+    again = await write(owner)
+    assert again.status_code == 201, again.text
+    assert [row["version"] for row in again.json()["history"]] == [1]
+
+
 async def test_two_people_cannot_write_over_each_other(owner: Member, marketer: Member) -> None:
     assert (await write(owner)).status_code == 201
     assert error_of(await write(marketer, "Lain.", 0)) == (409, "VERSION_CONFLICT")

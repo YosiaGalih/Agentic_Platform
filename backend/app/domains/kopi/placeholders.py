@@ -9,11 +9,11 @@ Text is refused, never rewritten:
 * ``UNKNOWN_PLACEHOLDER``: ``{{...}}`` that is not exactly one of the ten names, or a stray ``{{`` or ``}}``.
 * ``MONEY_IN_TEXT``: any figure outside a placeholder: a character with a numeric value in any script
   (decimal digits, circled and Roman numerals, fractions, CJK numerals), a number or a percentage written in
-  Indonesian words (``dua puluh``, ``seratus``, ``separuh``, ``persen``; ``salah satu`` and ordinals such as
-  ``kedua`` stay), ``%``, or anything the Phase 4 filter reads as an amount
-  (``clients.placeholders.MONEY_PATTERN``: a currency, a number with a magnitude such as ``lima juta``).
-  Stricter than the client message filter on purpose: every figure of the day is in the report, so the
-  narrative needs none of its own.
+  Indonesian words, also spelled together (``dua puluh``, ``seratus``, ``limapuluh``, ``separuh``,
+  ``persen``; ``salah satu`` and ordinals such as ``kedua`` stay), ``%``, or anything the Phase 4 filter
+  reads as an amount (``clients.placeholders.MONEY_PATTERN``: a currency, a number with a magnitude such as
+  ``lima juta``). Stricter than the client message filter on purpose: every figure of the day is in the
+  report, so the narrative needs none of its own.
 * ``EMPTY``, and ``TOO_LONG`` above ``SUMMARY_MAX`` characters or ``SUMMARY_MAX_LINES`` lines.
 """
 
@@ -55,14 +55,19 @@ _PLACEHOLDER = re.compile(r"\{\{([a-z_]+)\}\}")
 # Whole words, any case: counts, magnitudes, fractions and percentages in Indonesian. "satu" stays in
 # "salah satu" ("one of"), which states no figure; ordinals ("kedua", "ketiga") are other words.
 _NUMBER_WORDS = re.compile(
-    r"(?<![^\W_])(?:(?<!salah )(?<!salah\t)satu|nol|kosong|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan"
+    r"(?<![^\W_])(?:(?<!salah )(?<!salah\t)satu|nol|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan"
     r"|sepuluh|sebelas|belas(?:an)?|puluh(?:an)?|ratus(?:an)?|ribu(?:an)?|juta(?:an)?|mil[iy]ar(?:an)?"
     r"|triliun(?:an)?|seratus|seribu|sejuta|semiliar|setengah|separuh|sepertiga|seperempat|selusin|lusin(?:an)?"
-    r"|persen|percent"
+    r"|[^\W_]*persen(?:an)?|percent"
     r"|(?:satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|se)(?:belas|puluh|ratus|ribu|juta)(?:an)?)"
-    r"(?![^\W_])",
+    r"(?![^\W_])"
+    # Spelled together, wherever it stands: "duapuluhribu", "diskonlimapuluh".
+    r"|(?:satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan)(?:belas|puluh|ratus|ribu|juta)"
+    r"|(?:puluh|ratus)(?:ribu|juta)",
     re.IGNORECASE,
 )
+_NOTHING = re.compile(r"(?<![^\W_])kosong(?![^\W_])", re.IGNORECASE)
+_PERCENT_SIGNS = frozenset("%\u066a\u2030\u2031\ufe6a\uff05")  # Arabic, per mille, small and full width
 
 
 def _has_numeral(text: str) -> bool:
@@ -70,9 +75,16 @@ def _has_numeral(text: str) -> bool:
     return any(unicodedata.numeric(char, None) is not None for char in text)
 
 
-def says_a_figure(text: str) -> bool:
-    """A digit or numeral of any script, a number or percentage in words, ``%``, or an amount."""
-    return bool(_has_numeral(text) or "%" in text or _NUMBER_WORDS.search(text) or MONEY_PATTERN.search(text))
+def says_a_figure(text: str, *, nothing_counts: bool = True) -> bool:
+    """A digit or numeral of any script, a number or percentage in words, ``%``, or an amount.
+    ``nothing_counts``: "kosong" is a count too, as in a report of the stock."""
+    return bool(
+        _has_numeral(text)
+        or not _PERCENT_SIGNS.isdisjoint(text)
+        or _NUMBER_WORDS.search(text)
+        or MONEY_PATTERN.search(text)
+        or (nothing_counts and _NOTHING.search(text))
+    )
 
 
 def check_summary_text(text: str) -> str:

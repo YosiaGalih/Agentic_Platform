@@ -186,3 +186,31 @@ No finding about money, isolation or permissions. Two were important, ten small;
     shown beside what was typed, never merged: two voices do not add up.
 62. **An idea shows its sentence in every list** (`idea` in a row of the calendar), because that is what it is chosen by; the note of any
     other post stays on its page.
+
+### After the independent review of the third milestone
+
+The review found nothing critical and four important things; all four are fixed, with tests that failed first: "Minta AI" offered for the Stock unit,
+a blank picture suggestion that lost the record of a paid call, figures that passed the filter (joined words, hashtags, English, what people
+say for money), and "kosong" refused.
+
+63. **A figure of speech with a number is refused too** ("seribu cerita", "setengah hari"). Code cannot tell it from an offer, so the prompt names
+    these words and the person asks again. *If wrong:* a few more refused drafts; a person may type any of them.
+64. **The filter finds figures as people write them, not as someone hides them.** Look-alike letters, Roman numerals written as letters, emoji
+    digits and "satu meja" are not hunted. The writer is a model that was told the rule, and a person reads every draft before it is asked for.
+65. **A rule that breaks refuses its step** (`rule_failed`) and the run keeps its record and its cost. Before, a mistake in a rule would have
+    rolled back the row that says a model was paid.
+66. **The campaign named in the request is always among the three shown**; the others follow by date. The name is compared as text, so a campaign
+    called "Sore" is also found in "sore hari". *If wrong:* one of the other two is not offered.
+67. **A price stands alone**: "Rp" before it, or a letter or digit right after it, is refused as `PLACEHOLDER_INVALID`, for people and for the AI,
+    because filled in it would read "Rp Rp 18.000" or "Rp 18.000rb".
+68. **Sending the same brand voice again is success, whichever version the page had read.** Nothing would change, and it may be the same person
+    whose answer was lost.
+69. **A task may be made twice when the answer of the network is lost.** `POST /tasks` has no idempotency key, as in every other screen that makes
+    tasks. The run is never started twice for one task and one intent. *If wrong:* a second task to close.
+70. **Who may read runs reads the text of a draft there**, also without `marketing.read`, as with every other agent draft (T-MAI-10). The link to the
+    calendar is hidden from them.
+71. **An idea that was used and put away later counts as "not used".** The last thing a person said counts, as for every rating.
+72. **The list of claims stays short**: gifts and vouchers were added, "best seller", "#1" and "melancarkan pencernaan" were not. The list helps the
+    person who approves; it does not replace reading. *If wrong:* one line in `publishing/claims.py` with its test.
+73. **The code of one product beside the name of another is not noticed.** The picture of the finished text, with prices filled in, is what is
+    approved.

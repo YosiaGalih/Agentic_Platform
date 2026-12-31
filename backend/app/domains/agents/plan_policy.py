@@ -14,6 +14,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
+from app.core.logging import get_logger
 from app.core.text import strip_unsafe
 from app.domains.agents.pricing import SCRIPTED_MODEL_ID, estimate_input_tokens, worst_case_cost
 from app.domains.agents.providers.base import PlanRequest, ToolProposal
@@ -23,6 +24,8 @@ from app.domains.agents.states import PolicyDecision
 from app.domains.agents.tools import PROHIBITED_TOOL_NAMES, TOOLS, ToolArgsInvalid, ToolDefinition
 from app.domains.audit.service import sanitize_metadata
 from app.domains.identity.principal import Actor
+
+log = get_logger("kbt.agents.policy")
 
 MAX_RECORDED_STEPS = 50  # tool_executions.step_index upper bound
 STOP_REASONS_OK = frozenset({"end_turn", "tool_use", "stop_sequence"})
@@ -72,9 +75,13 @@ def evaluate(
     normalized = args.model_dump(mode="json")
     if actor is None or not all(actor.can_in_business_unit(p, business_unit_id) for p in tool.permissions):
         return Evaluation(name, tool, normalized, PolicyDecision.DENY, "requester_lacks_permission", None)
-    violation = tool.precondition(snapshot) if tool.precondition is not None else None
-    if not violation and tool.snapshot_rule is not None:  # e.g. a package the run was not shown
-        violation = tool.snapshot_rule(args, snapshot)
+    try:
+        violation = tool.precondition(snapshot) if tool.precondition is not None else None
+        if not violation and tool.snapshot_rule is not None:  # e.g. a package the run was not shown
+            violation = tool.snapshot_rule(args, snapshot)
+    except Exception as exc:  # noqa: BLE001 - a rule that fails refuses, and the paid call stays recorded
+        log.error("policy_rule_failed", tool=name, error=type(exc).__name__)
+        return Evaluation(name, tool, normalized, PolicyDecision.DENY, "rule_failed", None)
     if violation:  # e.g. a drafting tool for a task without a creative project
         return Evaluation(name, tool, normalized, PolicyDecision.DENY, f"business_rule:{violation}", None)
     decision = PolicyDecision.REQUIRES_APPROVAL if tool.requires_approval else PolicyDecision.ALLOW

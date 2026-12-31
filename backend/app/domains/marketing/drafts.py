@@ -60,9 +60,10 @@ def _name(value: str, max_length: int = NAME_MAX) -> str:
 
 # ---------------------------------------------------------------------- what the agent is shown
 async def marketing_context(
-    session: AsyncSession, *, business_unit_id: uuid.UUID, can_draft: bool, today: date
+    session: AsyncSession, *, business_unit_id: uuid.UUID, can_draft: bool, today: date, asked: str = ""
 ) -> dict[str, Any]:
-    """``marketing``: what a draft may be about, for who writes posts in the Kopi unit; else null."""
+    """``marketing``: what a draft may be about, for who writes posts in the Kopi unit; else null. ``asked``:
+    the words of the task; a campaign it names is among those shown."""
     if not can_draft or await unit_code(session, business_unit_id) != KOPI_UNIT_CODE:
         return {"marketing": None}
     voice = await current_voice(session, business_unit_id)
@@ -74,7 +75,7 @@ async def marketing_context(
             else strip_invisible(voice.text, max_length=len(voice.text), single_line=False),
             "products": await _products(session, business_unit_id),
             "promo_channels": await _promo_channels(session, business_unit_id, today),
-            "campaigns": await _campaigns(session, business_unit_id, today),
+            "campaigns": await _campaigns(session, business_unit_id, today, asked),
         }
     }
 
@@ -86,11 +87,11 @@ async def _products(session: AsyncSession, unit: uuid.UUID) -> list[dict[str, st
             select(KopiProduct.id, KopiProduct.code, KopiProduct.name)
             .where(KopiProduct.business_unit_id == unit, KopiProduct.status == RecordStatus.ACTIVE.value)
             .order_by(KopiProduct.position, KopiProduct.code)
-            .limit(PRODUCTS_MAX)
         )
     ).all()
     priced = await current_prices(session, [row.id for row in rows])
-    return [{"code": row.code, "name": _name(row.name)} for row in rows if row.id in priced]
+    shown = [{"code": row.code, "name": _name(row.name)} for row in rows if row.id in priced]
+    return shown[:PRODUCTS_MAX]
 
 
 async def _promo_channels(session: AsyncSession, unit: uuid.UUID, today: date) -> list[str]:
@@ -110,9 +111,10 @@ async def _promo_channels(session: AsyncSession, unit: uuid.UUID, today: date) -
     return [_name(name) for name in names]
 
 
-async def _campaigns(session: AsyncSession, unit: uuid.UUID, today: date) -> list[dict[str, Any]]:
-    """Running, or starting within two weeks. The model names one by its short ``ref``."""
-    rows = await session.scalars(
+async def _campaigns(session: AsyncSession, unit: uuid.UUID, today: date, asked: str) -> list[dict[str, Any]]:
+    """Running, or starting within two weeks; those the request names first. The model names one by its short
+    ``ref``."""
+    found = await session.scalars(
         select(Campaign)
         .where(
             Campaign.business_unit_id == unit,
@@ -121,8 +123,9 @@ async def _campaigns(session: AsyncSession, unit: uuid.UUID, today: date) -> lis
             Campaign.ends_on >= today,
         )
         .order_by(Campaign.starts_on, Campaign.created_at, Campaign.id)
-        .limit(CAMPAIGNS_MAX)
     )
+    words = asked.casefold()
+    rows = sorted(found, key=lambda row: row.name.casefold() not in words)[:CAMPAIGNS_MAX]  # keeps the order
     return [
         {
             "ref": f"K{number}",

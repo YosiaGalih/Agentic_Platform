@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import uuid
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, get_args
 
 import pytest
+from app.domains.agents import plan_policy
 from app.domains.agents.canonical import canonical_json, payload_hash
+from app.domains.agents.providers.base import ToolProposal
 from app.domains.agents.registry import AGENTS, ORCHESTRATOR, check_registry, resolve_model
+from app.domains.agents.states import PolicyDecision
 from app.domains.agents.tools import (
     PROHIBITED_TOOL_NAMES,
     TOOLS,
@@ -388,6 +393,9 @@ def test_marketing_drafts_need_the_marketing_context_and_name_only_what_it_shows
     assert shown(campaign_ref="K2") == "unknown_campaign"
     assert shown(title="Harga {{harga:KOPI_SUSU}}") == "placeholder_in_title"
     assert shown(picture="Papan {harga}") == "placeholder_in_picture"
+    for nothing in ("", "   ", "\n"):  # refused like any other answer, never an error of the planner
+        with pytest.raises(ToolArgsInvalid, match="invalid_arguments:EMPTY"):
+            shown(picture=nothing)
     # No context left at all (never offered then): everything named is unknown.
     assert post.snapshot_rule is not None
     args = post.validate_args(VALID["draft_social_post"], NOW)
@@ -919,3 +927,28 @@ def test_intake_formats_are_the_render_profiles_in_order() -> None:
     from app.domains.creative.profiles import RenderProfile
 
     assert list(get_args(IntakeFormat)) == [profile.value for profile in RenderProfile]
+
+
+def test_a_rule_that_breaks_refuses_the_step_instead_of_losing_the_plan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The model call is paid for: its record must not roll back because of a mistake in a rule."""
+
+    def broken(*_: Any) -> str | None:
+        raise TypeError("secret text of the model")
+
+    class Requester:
+        def can_in_business_unit(self, *_: Any) -> bool:
+            return True
+
+    tool = replace(TOOLS["create_subtask_draft"], snapshot_rule=broken)
+    monkeypatch.setattr(plan_policy, "TOOLS", {tool.name: tool})
+    [checked] = plan_policy.evaluate_plan(
+        [ToolProposal(tool.name, VALID[tool.name])],
+        spec=ORCHESTRATOR,
+        actor=Requester(),  # type: ignore[arg-type]
+        business_unit_id=uuid.uuid4(),
+        now=NOW,
+        snapshot={},
+    )
+    assert (checked.decision, checked.reason) == (PolicyDecision.DENY, "rule_failed")

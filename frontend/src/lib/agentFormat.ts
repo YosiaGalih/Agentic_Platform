@@ -265,6 +265,24 @@ const TOOL_LABELS: Record<string, string> = {
 };
 export const toolLabel = (name: string) => TOOL_LABELS[name] ?? name;
 
+const AGAIN = 'Coba minta lagi.';
+const POLICY_REASON_LABELS: Record<string, string> = {
+  'business_rule:figure_in_title': `AI menulis angka di judul kiriman. ${AGAIN}`,
+  'business_rule:figure_in_caption': `AI menulis angka di teks kiriman. ${AGAIN}`,
+  'business_rule:figure_in_hashtags': `AI menulis angka di tagar. ${AGAIN}`,
+  'business_rule:figure_in_picture': `AI menulis angka di saran gambar. ${AGAIN}`,
+  'business_rule:figure_in_ideas': `AI menulis angka di idenya. ${AGAIN}`,
+  'business_rule:placeholder_in_title': `AI menulis harga di judul kiriman. ${AGAIN}`,
+  'business_rule:placeholder_in_picture': `AI menulis harga di saran gambar. ${AGAIN}`,
+  'business_rule:placeholder_in_ideas': `AI menulis harga di idenya. ${AGAIN}`,
+  'business_rule:unknown_product': `AI menyebut produk yang tidak ada di menu. ${AGAIN}`,
+  'business_rule:unknown_campaign': `AI menyebut kampanye yang tidak ada. ${AGAIN}`,
+  'invalid_arguments:PLACEHOLDER_INVALID': `AI menulis harga dengan cara yang salah. ${AGAIN}`,
+  rule_failed: 'Aplikasi gagal memeriksa langkah ini, jadi langkahnya ditolak. Beri tahu yang mengurus aplikasi.',
+};
+/** Why a step was refused; the code itself when there are no words for it. */
+export const policyReasonLabel = (reason: string) => POLICY_REASON_LABELS[reason] ?? reason;
+
 const DRAFT_VERDICT_LABELS: Record<DraftVerdict, string> = { USED: 'Dipakai', NOT_USED: 'Tidak dipakai' };
 export const draftVerdictLabel = (verdict: string | null | undefined) => lookup(DRAFT_VERDICT_LABELS, verdict);
 export const draftVerdictTone = (verdict: string | null | undefined): Tone => (verdict === 'USED' ? 'success' : 'neutral');
@@ -281,7 +299,7 @@ const DRAFT_REASON_LABELS: Record<DraftReason, string> = {
 export const draftReasonLabel = (reason: string | null | undefined) => lookup(DRAFT_REASON_LABELS, reason);
 
 const FAILURE_LABELS: Record<string, string> = {
-  PLAN_REJECTED_BY_POLICY: 'Rencana ditolak policy: ada tindakan di luar izin atau di luar batas.',
+  PLAN_REJECTED_BY_POLICY: 'Rencana ditolak policy: ada langkah di luar izin, di luar batas, atau melanggar aturan. Alasannya ada pada langkahnya.',
   BUDGET_EXCEEDED: 'Budget AI tidak cukup untuk panggilan model berikutnya.',
   AGENTS_PAUSED: 'Kill switch aktif saat run berjalan.',
   AGENT_DISABLED: 'Agent dinonaktifkan saat run berjalan.',

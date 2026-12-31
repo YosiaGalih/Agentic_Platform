@@ -20,7 +20,7 @@ const TEXT_MAX = 1_500;
 const writtenBy = (version: BrandVoiceVersion) => `Ditulis ${visibleText(version.written_by.display_name)}, ${formatDateTime(version.written_at)}`;
 
 /** Saves against the version the person read: the page may know a newer one, but the person who types does not. */
-function VoiceForm({ unitId, voice, onSaved, newest }: { unitId: string; voice: Voice; onSaved: (voice: Voice) => void; newest: () => Promise<Voice> }) {
+function VoiceForm({ unitId, voice, onSaved, reloadVoice }: { unitId: string; voice: Voice; onSaved: (voice: Voice) => void; reloadVoice: () => Promise<Voice> }) {
   const [read, setRead] = useState(voice.current);
   const [text, setText] = useState(voice.current?.text ?? '');
   const [replaced, setReplaced] = useState(false);
@@ -54,7 +54,7 @@ function VoiceForm({ unitId, voice, onSaved, newest }: { unitId: string; voice: 
   };
   const reload = () =>
     void attempt(async () => {
-      setRead((await newest()).current);
+      setRead((await reloadVoice()).current);
       setReplaced(true);
     });
 
@@ -105,14 +105,19 @@ export function BrandVoice() {
   const mayEdit = kopiUnitsWith(me, PERMISSIONS.marketingEdit).some((one) => one.id === unit?.id);
   const query = { business_unit_id: unit?.id };
   const resource = useApiResource<Voice>(unit ? PATH : null, query);
-  const [saved, setSaved] = useState<Voice | null>(null);
+  const [newer, setNewer] = useState<{ voice: Voice; saved: boolean } | null>(null); // than what the page opened with
   const said = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (saved !== null) {
+    if (newer?.saved) {
       said.current?.focus();
     }
-  }, [saved]);
-  const voice = saved ?? resource.data;
+  }, [newer]);
+  const voice = newer?.voice ?? resource.data;
+  const reloadVoice = async () => {
+    const voice = await api.get<Voice>(PATH, query);
+    setNewer({ voice, saved: false });
+    return voice;
+  };
 
   if (!unit) {
     return (
@@ -126,14 +131,14 @@ export function BrandVoice() {
   return (
     <div className="space-y-6">
       <PageHeader title="Gaya bahasa" description="Cara KOPI BUKA TUTUP berbicara. AI membacanya sebelum menulis draf kiriman. Isinya soal gaya saja; harga dan promo diambil dari aplikasi." />
-      {saved !== null ? <SuccessBanner ref={said} message="Gaya bahasa tersimpan. Draf berikutnya memakainya." /> : null}
+      {newer?.saved ? <SuccessBanner ref={said} message="Gaya bahasa tersimpan. Draf berikutnya memakainya." /> : null}
       <Panel title="Yang dipakai sekarang" titleId="voice-heading">
         {resource.error ? <ErrorBanner message={describeVoiceError(resource.error)} /> : null}
         {resource.loading && !voice ? <LoadingState label="Memuat gaya bahasa…" /> : null}
         {voice ? (
           <div className="space-y-3">
             {mayEdit ? (
-              <VoiceForm unitId={unit.id} voice={voice} onSaved={setSaved} newest={() => api.get<Voice>(PATH, query)} />
+              <VoiceForm unitId={unit.id} voice={voice} onSaved={(voice) => setNewer({ voice, saved: true })} reloadVoice={reloadVoice} />
             ) : voice.current ? (
               <UntrustedText text={voice.current.text} testId="voice-current" />
             ) : (

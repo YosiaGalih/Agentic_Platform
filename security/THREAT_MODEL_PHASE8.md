@@ -31,7 +31,7 @@ Aktor A1-A46 tetap relevan.
 
 | ID | Batas | Titik masuk |
 |---|---|---|
-| B50 | browser <-> API marketing | `api/v1/marketing_posts.py`, `marketing_campaigns.py`, `marketing_costs.py`, `marketing_voice.py` |
+| B50 | browser <-> API marketing | `api/v1/marketing_posts.py`, `marketing_campaigns.py`, `marketing_voice.py` |
 | B51 | foto <-> sandbox <-> salinan yang keluar | pekerjaan `COPY_PHOTO`, `media/photo_copy.py`, langkah `photo` |
 | B52 | teks orang <-> model | `marketing/drafts.py`, blok `<marketing_context>` |
 | B53 | keluaran model <-> kalender | `draft_social_post`, `draft_content_ideas`; kebijakan sisip di `0014_marketing_ai` |
@@ -65,15 +65,16 @@ Kolom **Bukti** merujuk ke tes di `backend/tests/` (`integration/` dan `unit/`).
 
 | ID | Ancaman | Kontrol | Bukti | Sisa risiko |
 |---|---|---|---|---|
-| T-MAI-01 | Perintah tersembunyi membuat AI menerbitkan, menyetujui, atau mengubah harga (A47) | tidak ada tool untuk itu; teks orang di-escape di blok data; keluarannya hanya draf | `test_commands_hidden_in_the_context_change_nothing_but_drafts`, `test_a_model_cannot_publish_from_a_stock_task` | draf yang aneh, dibaca orang |
+| T-MAI-01 | Perintah tersembunyi membuat AI menerbitkan, menyetujui, atau mengubah harga (A47) | tidak ada tool untuk itu; teks orang di-escape di blok data; keluarannya hanya draf | `test_a_model_that_obeys_hidden_commands_gets_nothing_done`, `test_commands_hidden_in_the_context_change_nothing_but_drafts`, `test_a_model_cannot_publish_from_a_stock_task` | draf yang aneh, dibaca orang |
 | T-MAI-02 | AI menulis harga, potongan, atau jumlah yang salah (A48) | angka, bilangan, dan persen dalam kata ditolak di setiap field; harga hanya kode produk yang dijual | `test_a_post_that_breaks_a_rule_is_never_written`, `test_ideas_that_break_a_rule_are_never_written`, `test_every_field_that_says_a_figure_is_named` | janji tanpa angka ("murah") |
 | T-MAI-03 | AI mengaku khasiat, keunggulan, atau sertifikat (A48) | dilarang di prompt; ditandai kode di halaman kiriman dan halaman persetujuan | `test_what_a_person_should_check_is_marked_with_its_words`, `test_a_claim_is_found_however_it_is_dressed_and_said_once` | klaim dengan kata yang tidak ada di daftar |
 | T-MAI-04 | Orang yang tidak berhak memakai tool | hanya unit Kopi dan `marketing.edit`; diperiksa saat rencana dan saat dikerjakan | `test_nobody_else_is_offered_them` | - |
-| T-MAI-05 | Worker agent yang dikuasai menulis atau membaca lebih | grant per kolom dan kebijakan sisip: draf run-nya sendiri, atas nama pemintanya; tidak bisa membaca kiriman | `test_the_agent_adds_drafts_of_a_run_and_nothing_else`, `test_a_draft_names_a_run_of_its_own_unit_and_who_asked_for_it` | nama dan gaya bahasa terbaca |
+| T-MAI-05 | Worker agent yang dikuasai menulis atau membaca lebih | grant per kolom dan kebijakan sisip: hanya draf di unit Kopi, yang menyebut sebuah run dan atas nama peminta run itu; tidak bisa membaca kiriman | `test_the_agent_adds_drafts_of_a_run_and_nothing_else`, `test_a_draft_names_a_run_of_its_own_unit_and_who_asked_for_it` | nama dan gaya bahasa terbaca |
 | T-MAI-06 | Tulisan AI dikira tulisan orang, atau sebaliknya | asalnya dicatat database; API tidak bisa mengakuinya; halaman menyebutnya | `test_the_api_never_says_a_run_wrote_a_post`, `test_a_copy_made_by_a_person_is_theirs` | penonton di media sosial tidak diberi tahu bahwa teksnya draf AI |
 | T-MAI-07 | Harga, HPP, stok, atau pelanggan sampai ke penyedia AI | tidak pernah dimasukkan ke bahan run | `test_who_writes_posts_is_offered_both_and_shown_names_only`, `test_a_promo_is_named_by_its_channel_and_never_by_its_percentage` | yang diketik orang di permintaannya sendiri |
 | T-MAI-08 | Gaya bahasa diganti diam-diam | setiap versi tetap ada dengan nama penulisnya; dua orang tidak saling menimpa | `test_every_version_stays_and_the_newest_counts`, `test_two_people_cannot_write_over_each_other`, `test_a_brand_voice_is_added_and_never_changed` | - |
 | T-MAI-09 | Bahan yang panjang melewati batas biaya | daftar dan nama dipotong; cadangan dihitung sebelum memanggil | `tests/unit/test_agent_prompts_pricing.py` | uraian sangat panjang ditolak (`BUDGET_EXCEEDED`) |
+| T-MAI-10 | Teks draf dibaca orang yang tidak boleh membuka kalender | halaman run dan task memuat teks draf bagi siapa pun yang boleh membaca run (`agent_runs.read`) atau task di unit itu, seperti semua draf agent lain; tautan ke kalender tidak muncul bagi mereka | `marketingAi.test.tsx` ("leads nobody to a calendar that is closed to them") | teks draf terbaca oleh rekan satu unit; tidak ada harga, angka, atau data pelanggan di dalamnya |
 
 ## 5. Asumsi
 

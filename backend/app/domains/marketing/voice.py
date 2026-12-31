@@ -87,8 +87,8 @@ class BrandVoiceService:
         value: str,
         expected_version: int,
     ) -> VoiceHistory:
-        """A new version; the same text again is none. ``expected_version``: the one the person read, 0 when
-        there was none."""
+        """A new version; the text that is in force already is none, also when it is sent again because its
+        answer was lost. ``expected_version``: the one the person read, 0 when there was none."""
         session = uow.session
         await self._authorizer.units_for(
             principal, Permission.MARKETING_EDIT, business_unit_id, action="marketing.brand_voice.save"
@@ -100,9 +100,9 @@ class BrandVoiceService:
             {"key": f"brand_voice:{business_unit_id}"},
         )
         current = await current_voice(session, business_unit_id)
-        if (0 if current is None else current.version_number) != expected_version:
-            raise version_conflict()
         if current is None or current.text != written:
+            if (0 if current is None else current.version_number) != expected_version:
+                raise version_conflict()
             voice = BrandVoice(
                 id=uuid.uuid4(),
                 business_unit_id=business_unit_id,

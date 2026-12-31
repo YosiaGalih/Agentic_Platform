@@ -27,8 +27,8 @@ tersambung, jadi angka hasil hanya bisa diketik orang. Tool agent lama `publish_
 5. **AI menulis draf, bukan menerbitkan.** Dua tool LOW: `draft_social_post` (satu draf) dan `draft_content_ideas` (3-7 ide). Keduanya
    hanya untuk task unit Kopi dan orang yang punya `marketing.edit`. Tidak ada tanggal, akun, atau file di dalamnya; orang yang
    melengkapinya dan meminta persetujuan.
-6. **Database menjaga hal yang sama.** Role worker agent hanya bisa menambah kiriman `DRAFT` atau `IDEA` milik run-nya sendiri, atas
-   nama orang yang memintanya, di unit Kopi. Ia tidak bisa membaca kiriman, dan API tidak bisa mengaku bahwa sebuah run yang
+6. **Database menjaga hal yang sama.** Role worker agent hanya bisa menambah kiriman `DRAFT` atau `IDEA` di unit Kopi, yang menyebut
+   sebuah run dan ditulis atas nama orang yang meminta run itu. Database tidak tahu run mana yang sedang dikerjakan; itu dijaga kode. Ia tidak bisa membaca kiriman, dan API tidak bisa mengaku bahwa sebuah run yang
    menulis sebuah kiriman.
 7. **Yang diperlihatkan ke model** hanya nama: produk yang dijual, kanal yang sedang promo, kampanye yang berjalan atau mulai dalam
    dua minggu beserta tujuannya, dan gaya bahasa. Tidak pernah harga, persen, HPP, stok, pesanan, pelanggan, atau angka hasil.

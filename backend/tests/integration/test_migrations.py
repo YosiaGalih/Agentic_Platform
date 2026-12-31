@@ -704,6 +704,13 @@ async def test_0014_adds_a_brand_voice_and_rolls_back(scratch_database: TestData
     """One table, who wrote a post, and the drafts of the agent worker; everything else stays."""
     url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
     await asyncio.to_thread(run_migrations, url, "0013_marketing_campaigns")
+    admin = await asyncpg.connect(admin_url)
+    try:
+        _, person = await _unit_and_person(admin)
+        unit = await admin.fetchval("SELECT id FROM app.business_units WHERE code = 'KOPI_RETAIL'")
+        post = await insert_post(admin, unit, person)  # written before the agent could write any
+    finally:
+        await admin.close()
     before = await _schema_of(admin_url)
     before_objects = await _app_objects(admin_url)
     untouched = set(before["tables"]) - TABLES_0014_EXTENDS
@@ -719,6 +726,7 @@ async def test_0014_adds_a_brand_voice_and_rolls_back(scratch_database: TestData
         ("social_posts", "social_posts_api_writes_for_people"),
         ("social_posts", "social_posts_agent_writes_its_drafts"),
     }
+    assert await _authors_of_posts(admin_url) == [(post, None)]
 
     await asyncio.to_thread(run_migrations, url, "0013_marketing_campaigns", downgrade=True)
     assert await _app_objects(admin_url) == before_objects
@@ -745,6 +753,15 @@ async def test_0014_keeps_what_was_written(scratch_database: TestDatabase, kept:
             await insert_post(admin, unit, person, created_by_run_id=await insert_run(admin, unit, person))
         with pytest.raises(DBAPIError, match="roll forward, or restore from backup"):
             await asyncio.to_thread(run_migrations, url, "0013_marketing_campaigns", downgrade=True)
+    finally:
+        await admin.close()
+
+
+async def _authors_of_posts(admin_url: str) -> list[tuple[uuid.UUID, uuid.UUID | None]]:
+    admin = await asyncpg.connect(admin_url)
+    try:
+        rows = await admin.fetch("SELECT id, created_by_run_id FROM app.social_posts")
+        return [(row["id"], row["created_by_run_id"]) for row in rows]
     finally:
         await admin.close()
 
