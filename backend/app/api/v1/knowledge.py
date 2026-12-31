@@ -326,6 +326,7 @@ async def approve_draft(
 async def return_draft(
     document_id: uuid.UUID, body: KnowledgeReturn, principal: PrincipalDep, services: ServicesDep, uow: UowDep
 ) -> KnowledgeDocumentOut:
+    """Back to its author with a reason. 401 ``STEP_UP_REQUIRED``."""
     view = await services.knowledge.return_draft(
         uow, principal, document_id, revision=body.revision, reason=body.reason
     )
@@ -337,7 +338,7 @@ async def return_draft(
 async def retire_document(
     document_id: uuid.UUID, body: KnowledgeRetire, principal: PrincipalDep, services: ServicesDep, uow: UowDep
 ) -> KnowledgeDocumentOut:
-    """Out of use for good. 409 ``DOCUMENT_HAS_DRAFT`` while somebody writes on it."""
+    """Out of use for good. 409 ``DOCUMENT_HAS_DRAFT`` while it has a draft; 401 ``STEP_UP_REQUIRED``."""
     view = await services.knowledge.retire(uow, principal, document_id, reason=body.reason)
     await uow.commit()
     return document_out(view)

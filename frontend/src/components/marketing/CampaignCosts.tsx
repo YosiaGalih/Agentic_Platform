@@ -7,7 +7,7 @@ import { formatDate, formatRupiah, jakartaToday, parseRupiahInput, rupiahPreview
 import { formatDateTime, type Tone } from '@/lib/format';
 import { useApiResource, useFocusFirstInvalid } from '@/lib/hooks';
 import { COST_KIND_LABELS, costKindLabel, describeCampaignError, postFieldError, spentText } from '@/lib/marketingFormat';
-import { canFinance, PERMISSIONS } from '@/lib/permissions';
+import { canForUnit, PERMISSIONS } from '@/lib/permissions';
 import { visibleText } from '@/lib/safeText';
 import { useMe } from '@/lib/session';
 import { CAMPAIGN_COST_KINDS, type CampaignCost, type CampaignCostKind, type CampaignCosts as Costs } from '@/lib/types';
@@ -136,7 +136,7 @@ const STATES: Record<string, { label: string; tone: Tone }> = {
 /** What a campaign cost. Nothing is edited or deleted; `onChanged` lets the page read its sum again. */
 export function CampaignCosts({ campaignId, unitId, writable, onChanged }: { campaignId: string; unitId: string; writable: boolean; onChanged: () => void }) {
   const me = useMe();
-  const decides = canFinance(me, PERMISSIONS.financeExpensesApprove, unitId);
+  const decides = canForUnit(me, PERMISSIONS.financeExpensesApprove, unitId);
   const path = `/api/v1/marketing/campaigns/${campaignId}/costs`;
   const costs = useApiResource<Costs>(path, undefined, { keepPreviousData: true });
   const [reversing, setReversing] = useState<CampaignCost | null>(null);

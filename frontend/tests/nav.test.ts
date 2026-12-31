@@ -29,7 +29,7 @@ describe('NAV_MODULES', () => {
     ]);
   });
 
-  it('marks the modules that are built as live and the rest as not scheduled', () => {
+  it('marks every module as live', () => {
     expect(CURRENT_PHASE).toBe(9);
     const phases = Object.fromEntries(NAV_MODULES.map((module) => [module.key, module.phase]));
     expect(phases).toEqual({
@@ -44,26 +44,11 @@ describe('NAV_MODULES', () => {
       finance: 9,
       reports: 5,
       assets: 2,
-      // Not scheduled by the roadmap (END_TO_END_DESIGN §13); a non-goal of Phases 1 and 2.
-      knowledge: null,
+      knowledge: 9,
       approvals: 1,
       settings: 0,
     });
-    expect(NAV_MODULES.filter(isLive).map((module) => module.key)).toEqual([
-      'office',
-      'agents',
-      'creative',
-      'stock',
-      'client',
-      'kopi',
-      'marketing',
-      'orders',
-      'finance',
-      'reports',
-      'assets',
-      'approvals',
-      'settings',
-    ]);
+    expect(NAV_MODULES.every(isLive)).toBe(true);
     expect(NAV_MODULES.find((module) => module.key === 'kopi')?.href).toBe('/kopi');
     expect(NAV_MODULES.find((module) => module.key === 'stock')?.href).toBe('/stock');
     expect(NAV_MODULES.find((module) => module.key === 'client')?.href).toBe('/clients');
@@ -71,10 +56,7 @@ describe('NAV_MODULES', () => {
     expect(NAV_MODULES.find((module) => module.key === 'approvals')?.href).toBe('/approvals');
     expect(NAV_MODULES.find((module) => module.key === 'assets')?.href).toBe('/assets');
     expect(NAV_MODULES.find((module) => module.key === 'creative')?.href).toBe('/studio');
-    for (const entry of NAV_MODULES.filter((candidate) => !isLive(candidate))) {
-      expect(entry.href).toBeUndefined();
-      expect(entry.children).toBeUndefined();
-    }
+    expect(NAV_MODULES.find((module) => module.key === 'knowledge')?.href).toBe('/knowledge');
   });
 });
 

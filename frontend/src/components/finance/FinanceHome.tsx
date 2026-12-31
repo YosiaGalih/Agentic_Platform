@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { formatMonth, formatRupiah, monthsBefore } from '@/lib/clientFormat';
 import { COMPANY, describeFinanceError, expenseKindLabel } from '@/lib/financeFormat';
 import { useApiResource } from '@/lib/hooks';
-import { canFinance, hasAnyBu, hasGlobal, PERMISSIONS } from '@/lib/permissions';
+import { canForUnit, hasAnyBu, hasGlobal, PERMISSIONS } from '@/lib/permissions';
 import { visibleText } from '@/lib/safeText';
 import { useMe } from '@/lib/session';
 import type { FinanceKindAmount, FinanceMonth, FinanceStatement, FinanceWaiting, UnitStatement } from '@/lib/types';
@@ -125,7 +125,7 @@ export function FinanceHome() {
         <>
           {data.running ? <p className="text-sm text-amber-200">{`${formatMonth(month)} belum selesai, jadi jangan dibandingkan langsung dengan sebulan penuh.`}</p> : null}
           {data.units.map((unit) => (
-            <UnitResult key={unit.business_unit_id} unit={unit} month={month} mayRecord={canFinance(me, PERMISSIONS.financeExpensesRecord, unit.business_unit_id)} onAsk={setAsked} />
+            <UnitResult key={unit.business_unit_id} unit={unit} month={month} mayRecord={canForUnit(me, PERMISSIONS.financeExpensesRecord, unit.business_unit_id)} onAsk={setAsked} />
           ))}
           {data.units.length > 1 ? <p className="text-sm text-slate-400">Hasil ketiga unit tidak dijumlahkan karena cara menghitung penjualannya berbeda. Uang masuk dan keluar gabungan ada di Arus Kas.</p> : null}
           {data.company ? (

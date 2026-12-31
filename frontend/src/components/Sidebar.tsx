@@ -15,11 +15,8 @@ function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-/** Why a module has no link: planned for a later phase, not scheduled, or live but its page is not built yet. */
+/** Why a module has no link: planned for a later phase, or live but its page is not built yet. */
 function unavailableTitle(module: NavModule): string {
-  if (module.phase === null) {
-    return 'Belum terjadwal di roadmap';
-  }
   return isLive(module) ? `Sedang dibangun pada Phase ${module.phase}` : `Tersedia pada Phase ${module.phase}`;
 }
 

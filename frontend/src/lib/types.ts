@@ -3691,3 +3691,65 @@ export interface FinanceReceivables {
     truncated: boolean;
   } | null;
 }
+
+// ------------------------------------------------------------ Knowledge Base (docs/phase-9/DESIGN.md section 6)
+export const KNOWLEDGE_KINDS = ['SOP', 'MEREK', 'PRODUK', 'EKSPOR_VIDEO', 'MARKETPLACE', 'LAYANAN'] as const;
+export type KnowledgeKind = (typeof KNOWLEDGE_KINDS)[number];
+/** What a version is worth today; the API derives it from its approval and its first day. */
+export type KnowledgeStanding = 'DRAFT' | 'WAITING' | 'UPCOMING' | 'IN_FORCE' | 'REPLACED' | 'RETIRED' | 'DISCARDED';
+
+export interface KnowledgeSigned {
+  by: UserRef;
+  at: string;
+}
+
+export interface KnowledgeVersion {
+  id: string;
+  number: number;
+  standing: KnowledgeStanding;
+  title: string;
+  source: string | null;
+  effective_from: string;
+  revision: number;
+  written: KnowledgeSigned;
+  submitted: KnowledgeSigned | null;
+  returned: (KnowledgeSigned & { reason: string }) | null;
+  decided: (KnowledgeSigned & { own_request: boolean }) | null;
+}
+
+export interface KnowledgeText extends KnowledgeVersion {
+  body: string;
+}
+
+export interface KnowledgeDocument {
+  id: string;
+  /** Null: for every unit. */
+  business_unit_id: string | null;
+  kind: KnowledgeKind;
+  created: KnowledgeSigned;
+  retired: (KnowledgeSigned & { reason: string }) | null;
+  /** In force, else the next to come, else the last of a document out of use. */
+  current: KnowledgeText | null;
+  /** The draft; null for who only reads. */
+  open: KnowledgeText | null;
+  versions: KnowledgeVersion[];
+}
+
+export interface KnowledgeRow {
+  id: string;
+  business_unit_id: string | null;
+  kind: KnowledgeKind;
+  title: string;
+  standing: KnowledgeStanding;
+  effective_from: string;
+  open: KnowledgeStanding | null;
+}
+
+export interface KnowledgeFound {
+  document_id: string;
+  business_unit_id: string | null;
+  kind: KnowledgeKind;
+  title: string;
+  heading: string;
+  excerpt: string;
+}

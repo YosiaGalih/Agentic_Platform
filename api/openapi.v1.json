@@ -42584,6 +42584,7 @@
     },
     "/api/v1/knowledge/documents/{document_id}/draft/return": {
       "post": {
+        "description": "Back to its author with a reason. 401 ``STEP_UP_REQUIRED``.",
         "operationId": "return_draft_api_v1_knowledge_documents__document_id__draft_return_post",
         "parameters": [
           {
@@ -42744,7 +42745,7 @@
     },
     "/api/v1/knowledge/documents/{document_id}/retire": {
       "post": {
-        "description": "Out of use for good. 409 ``DOCUMENT_HAS_DRAFT`` while somebody writes on it.",
+        "description": "Out of use for good. 409 ``DOCUMENT_HAS_DRAFT`` while it has a draft; 401 ``STEP_UP_REQUIRED``.",
         "operationId": "retire_document_api_v1_knowledge_documents__document_id__retire_post",
         "parameters": [
           {

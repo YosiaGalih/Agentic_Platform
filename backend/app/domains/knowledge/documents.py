@@ -337,9 +337,11 @@ class KnowledgeService:
     async def return_draft(
         self, uow: UnitOfWork, principal: Principal, document_id: uuid.UUID, *, revision: int, reason: str
     ) -> DocumentView:
-        document = await self._decidable(uow.session, principal, document_id, "knowledge.version.return")
+        action = "knowledge.version.return"
+        document = await self._decidable(uow.session, principal, document_id, action)
         cleaned = clean_reason(reason)
         version = await self._step(uow.session, document, VersionStatus.WAITING, revision)
+        self._fresh(principal, action)
         self._back_to_draft(version)
         version.returned_by, version.returned_at = principal.user_id, self._clock.now()
         version.returned_reason = cleaned
@@ -355,6 +357,7 @@ class KnowledgeService:
             raise Conflict("Put its draft away first.", code="DOCUMENT_HAS_DRAFT")
         if not await self._ever_approved(session, document):
             raise _moved()
+        self._fresh(principal, action)
         document.retired_by, document.retired_at = principal.user_id, self._clock.now()
         document.retired_reason = cleaned
         await session.flush()

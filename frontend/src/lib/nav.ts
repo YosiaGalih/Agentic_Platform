@@ -4,7 +4,7 @@ import type { Me } from './types';
 /**
  * Sidebar model: the 14 modules of the blueprint (END_TO_END_DESIGN §3.1) in
  * order. Modules of the current phase or earlier are live; the rest are listed
- * as disabled with the phase in which they are planned (or as not scheduled).
+ * as disabled with the phase in which they are planned.
  * A live module that has no page yet is listed as being built. Showing or
  * hiding a link is presentation only: the API authorizes every request again.
  */
@@ -39,11 +39,8 @@ export interface NavModule {
   label: string;
   /** Present only for live modules that have a page of their own. */
   href?: string;
-  /**
-   * Phase in which the module becomes available (live when <= CURRENT_PHASE); null when the roadmap
-   * (END_TO_END_DESIGN §13) does not schedule it yet.
-   */
-  phase: number | null;
+  /** Phase in which the module becomes available (live when <= CURRENT_PHASE). */
+  phase: number;
   /** Permission needed to open the module's own page. */
   requires?: NavRequirement;
   /** Set by `navigationFor`: the module is live but the user lacks `requires` (no link is rendered). */
@@ -314,9 +311,13 @@ export const NAV_MODULES: readonly NavModule[] = [
     phase: 2,
     requires: { anyBusinessUnit: PERMISSIONS.assetsRead },
   },
-  // Knowledge base / RAG is a non-goal of Phases 1 and 2 (docs/phase-2/DESIGN.md §2), and the roadmap
-  // (END_TO_END_DESIGN §13) gives it no phase, so none is invented here.
-  { key: 'knowledge', label: 'Knowledge Base', phase: null },
+  {
+    key: 'knowledge',
+    label: 'Knowledge Base',
+    href: '/knowledge',
+    phase: 9,
+    requires: { anyBusinessUnit: PERMISSIONS.knowledgeRead },
+  },
   {
     key: 'approvals',
     label: 'Approvals',
@@ -385,7 +386,7 @@ export function meetsRequirement(me: Me | null | undefined, requirement: NavRequ
 }
 
 export function isLive(module: NavModule): boolean {
-  return module.phase !== null && module.phase <= CURRENT_PHASE;
+  return module.phase <= CURRENT_PHASE;
 }
 
 /**

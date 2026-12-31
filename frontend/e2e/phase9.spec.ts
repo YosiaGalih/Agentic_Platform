@@ -9,6 +9,8 @@ import { signIn } from './support';
  * Phase 9 end-to-end scenarios against the real stack (docs/phase-9/DESIGN.md section 12). Milestone 1: Finance writes
  * down a cost of the coffee shop with its receipt and a large bill for the whole company, the Owner approves the bill,
  * Finance pays it, the figures follow and open their records, and the Owner locks an old month that then takes nothing.
+ * Milestone 2: the operator writes a document, the Owner sends it back once and then approves it, a colleague finds it
+ * by its words while another unit does not, and the AI follows it and says so.
  */
 
 test.describe.configure({ mode: 'serial' });
@@ -23,6 +25,10 @@ const day = (ahead: number) => new Date(Date.now() + 7 * 3_600_000 + ahead * 86_
 const thisMonth = () => day(0).slice(0, 7);
 
 let billPath = '';
+let documentPath = '';
+const GUIDE = `Kiriman teman ngopi ${RUN}`;
+/** The scripted provider ends its caption with what a document puts in quotes, so the page shows that it was read. */
+const CLOSING = 'Sampai jumpa di kedai';
 
 async function fits(page: Page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -192,4 +198,106 @@ test('the Auditor reads without writing, and an operator finds the door closed',
   await operator.goto(billPath);
   await expect(operator.getByText('Biaya terbuka bagi Owner, Finance, dan Auditor.')).toBeVisible();
   await desk.close();
+});
+
+test('the operator writes a document on a phone and sends it for approval', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 375, height: 740 });
+  await signIn(page, 'kopi@kbt.test', 'Kopi Marketing Demo');
+  await page.goto('/knowledge');
+  await fits(page);
+  await page.getByRole('link', { name: 'Tulis dokumen' }).click();
+  await page.getByLabel('Judul').fill(GUIDE);
+  await page.getByLabel('Jenis').selectOption('MEREK');
+  await page.getByLabel('Isi').fill(`# Penutup\nKiriman untuk teman ngopi ditutup dengan "${CLOSING}".\n\n# Sapaan\n- Sapa dengan kamu\n- <b>Jangan</b> huruf besar semua`);
+  await page.getByText('Lihat hasilnya').click();
+  await expect(page.getByRole('heading', { name: 'Penutup' })).toBeVisible();
+  await fits(page);
+  await page.getByRole('button', { name: 'Simpan draf' }).click();
+  await page.waitForURL(/\/knowledge\/[0-9a-f-]{36}\?saved=1$/);
+  documentPath = new URL(page.url()).pathname;
+  await expect(page.getByText('Draf tersimpan. Belum berlaku: kirim dulu untuk disetujui.')).toBeVisible();
+  await expect(page.getByText('<b>Jangan</b> huruf besar semua')).toBeVisible();
+  await fits(page);
+  await page.getByRole('button', { name: 'Kirim untuk disetujui…' }).click();
+  await fits(page);
+  await page.getByRole('dialog').getByRole('button', { name: 'Kirim' }).click();
+  await expect(page.getByText('Draf dikirim dan menunggu persetujuan.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Setujui…' })).toHaveCount(0);
+});
+
+test('the Owner sends it back once, then approves what was corrected', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  await signIn(page, 'owner@kbt.test', 'Owner Demo');
+  await page.goto('/knowledge?state=WAITING');
+  await page.getByRole('link', { name: new RegExp(GUIDE) }).click();
+  await page.getByRole('button', { name: 'Kembalikan…' }).click();
+  await page.getByRole('dialog').getByLabel('Alasan').fill('Sapaannya ditulis lengkap');
+  await page.getByRole('dialog').getByRole('button', { name: 'Kembalikan' }).click();
+  await expect(page.getByText('Draf dikembalikan kepada penulisnya.')).toBeVisible();
+
+  const desk = await browser.newContext();
+  const writer = await desk.newPage();
+  await signIn(writer, 'kopi@kbt.test', 'Kopi Marketing Demo');
+  await writer.goto(documentPath);
+  await expect(writer.getByText(/^Dikembalikan oleh Owner Demo/)).toContainText('Sapaannya ditulis lengkap');
+  await writer.getByRole('link', { name: 'Ubah draf' }).click();
+  await writer.getByLabel('Isi').fill(`# Penutup\nKiriman untuk teman ngopi ditutup dengan "${CLOSING}".\n\n# Sapaan\nSapa pembaca dengan kamu, seperti teman satu meja.`);
+  await writer.getByRole('button', { name: 'Simpan draf' }).click();
+  await writer.getByRole('button', { name: 'Kirim untuk disetujui…' }).click();
+  await writer.getByRole('dialog').getByRole('button', { name: 'Kirim' }).click();
+  await expect(writer.getByText('Draf dikirim dan menunggu persetujuan.')).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByText('Sapa pembaca dengan kamu, seperti teman satu meja.')).toBeVisible();
+  await page.getByRole('button', { name: 'Setujui…' }).click();
+  await expect(page.getByRole('dialog')).toContainText('langsung berlaku');
+  await page.getByRole('dialog').getByRole('button', { name: 'Setujui' }).click();
+  await expect(page.getByText('Versi 1 disetujui.')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Yang berlaku sekarang' })).toContainText('Berlaku');
+  await writer.reload();
+  await expect(writer.getByRole('region', { name: 'Yang berlaku sekarang' })).toBeVisible();
+  await desk.close();
+});
+
+test('a colleague finds it by its words, and another unit does not', async ({ page, browser }) => {
+  test.setTimeout(90_000);
+  await signIn(page, 'finance@kbt.test', 'Finance Demo');
+  await page.goto('/knowledge');
+  await expect(page.getByRole('link', { name: 'Tulis dokumen' })).toHaveCount(0);
+  await page.getByLabel('Cari di dokumen yang berlaku').fill(`teman ngopi ${RUN}`);
+  await page.getByRole('button', { name: 'Cari', exact: true }).click();
+  await page.getByRole('link', { name: new RegExp(GUIDE) }).click();
+  await expect(page.getByRole('heading', { level: 1, name: GUIDE })).toBeVisible();
+  await expect(page.getByTestId('knowledge-actions')).toHaveCount(0);
+
+  const desk = await browser.newContext();
+  const other = await desk.newPage();
+  await signIn(other, 'stock@kbt.test', 'Stock Operator Demo');
+  await other.goto(`/knowledge?q=${RUN}`);
+  await expect(other.getByText(`Tidak ada dokumen berlaku yang memuat “${RUN}”.`)).toBeVisible();
+  await other.goto(documentPath);
+  await expect(other.getByText('Dokumen ini tidak ditemukan.')).toBeVisible();
+  await desk.close();
+});
+
+test('the AI follows the document in its draft and says which one it read', async ({ page }) => {
+  test.setTimeout(120_000);
+  await signIn(page, 'kopi@kbt.test', 'Kopi Marketing Demo');
+  await page.goto('/marketing');
+  await page.getByRole('button', { name: 'Minta AI' }).click();
+  const form = page.getByTestId('ask-ai');
+  await form.getByLabel('Tentang apa').fill('Teman ngopi petang');
+  await form.getByRole('button', { name: 'Minta sekarang' }).click();
+  await page.waitForURL(/\/agents\/runs\/[0-9a-f-]{36}$/);
+  const run = new URL(page.url()).pathname;
+  await expect(page.getByTestId('run-status')).toHaveText('Selesai', { timeout: 60_000 });
+  const read = page.getByRole('region', { name: 'Dokumen yang dibaca AI' }).getByRole('link', { name: new RegExp(GUIDE) });
+  await expect(read).toBeVisible();
+  await page.getByRole('link', { name: 'Buka drafnya di kalender' }).click();
+  await expect(page.getByTestId('post-state')).toHaveText('Draf');
+  await expect(page.getByLabel('Teks unggahan')).toHaveValue(new RegExp(CLOSING));
+  await page.goto(run);
+  await read.click();
+  await expect(page.getByRole('region', { name: 'Yang berlaku sekarang' })).toContainText(CLOSING);
 });

@@ -9,7 +9,7 @@ import { describeFinanceError, expenseEventLabel, expenseKindLabel, expenseMetho
 import { formatDateTime } from '@/lib/format';
 import { useApiResource } from '@/lib/hooks';
 import { openPaths } from '@/lib/nav';
-import { canFinance, hasAnyBu, isGlobalOwner, PERMISSIONS } from '@/lib/permissions';
+import { canForUnit, hasAnyBu, isGlobalOwner, PERMISSIONS } from '@/lib/permissions';
 import { isUuid, visibleText } from '@/lib/safeText';
 import { useMe } from '@/lib/session';
 import type { Expense, Me } from '@/lib/types';
@@ -25,7 +25,7 @@ const STEPS: readonly Step[] = ['approve', 'decline', 'withdraw', 'pay', 'revers
 
 /** What this person can do with the cost as it is now. The API checks all of it again. */
 function stepsFor(me: Me, expense: Expense): Set<Step> {
-  const may = (permission: string) => canFinance(me, permission, expense.business_unit_id);
+  const may = (permission: string) => canForUnit(me, permission, expense.business_unit_id);
   const records = may(PERMISSIONS.financeExpensesRecord);
   const decides = may(PERMISSIONS.financeExpensesApprove);
   const own = expense.recorded_by.id === me.user.id;
@@ -130,7 +130,7 @@ export function ExpenseView({ id }: { id: string }) {
   }
   const state = expenseState(expense, jakartaToday());
   const steps = stepsFor(me, expense);
-  const mayRecord = canFinance(me, PERMISSIONS.financeExpensesRecord, expense.business_unit_id);
+  const mayRecord = canForUnit(me, PERMISSIONS.financeExpensesRecord, expense.business_unit_id);
   const dialog = {
     expense,
     onClose: () => setStep(''),

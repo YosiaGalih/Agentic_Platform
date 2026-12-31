@@ -94,6 +94,9 @@ export const PERMISSIONS = {
   financeExpensesRecord: 'finance.expenses.record',
   financeExpensesApprove: 'finance.expenses.approve',
   financePeriodsClose: 'finance.periods.close',
+  knowledgeRead: 'knowledge.read',
+  knowledgeEdit: 'knowledge.edit',
+  knowledgeApprove: 'knowledge.approve',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -132,10 +135,12 @@ const COMPANY_ROLES: Readonly<Record<string, readonly string[]>> = {
   [PERMISSIONS.financeRead]: ['owner', 'finance', 'viewer_auditor'],
   [PERMISSIONS.financeExpensesRecord]: ['owner', 'finance'],
   [PERMISSIONS.financeExpensesApprove]: ['owner'],
+  [PERMISSIONS.knowledgeEdit]: ['owner', 'administrator'],
+  [PERMISSIONS.knowledgeApprove]: ['owner'],
 };
 
-/** A finance permission for costs of one unit, or for those of the whole company (`null`, "Bersama"). */
-export function canFinance(me: Me | null | undefined, permission: string, businessUnitId: string | null): boolean {
+/** A permission for records of one unit, or for those of the whole company (`null`: "Bersama" in finance, "Semua unit" in the Knowledge Base). */
+export function canForUnit(me: Me | null | undefined, permission: string, businessUnitId: string | null): boolean {
   if (businessUnitId !== null) {
     return hasInBu(me, permission, businessUnitId);
   }

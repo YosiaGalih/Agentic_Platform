@@ -406,6 +406,23 @@ async def test_a_document_is_taken_out_of_use_once_and_for_good(
     )
 
 
+async def test_every_decision_asks_who_signed_in_long_ago_to_sign_in_again(
+    harness: Harness, owner: Member, writer: Member
+) -> None:
+    waiting = await made(await start(writer), 201)
+    await made(await step(writer, waiting["id"], "submit", 1))
+    in_force = await approved(writer, owner)
+    old = Member(owner.user, await stale(harness, owner), owner.unit)
+    for answer in (
+        await step(old, waiting["id"], "approve", 2),
+        await step(old, waiting["id"], "return", 2, reason="Belum lengkap"),
+        await old.client.post(f"{DOCUMENTS}/{in_force['id']}/retire", json={"reason": "Sudah lama"}),
+    ):
+        assert error_of(answer) == (401, "STEP_UP_REQUIRED")
+    assert (await made(await read(owner, waiting["id"])))["open"]["standing"] == "WAITING"
+    assert (await made(await read(owner, in_force["id"])))["retired"] is None
+
+
 async def test_the_list_is_asked_by_unit_kind_and_state(
     owner: Member, admin: Member, writer: Member, business_units: dict[str, uuid.UUID]
 ) -> None:

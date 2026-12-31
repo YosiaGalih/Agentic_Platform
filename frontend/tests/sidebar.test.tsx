@@ -25,11 +25,10 @@ function disabledEntry(label: string): HTMLElement {
 }
 
 describe('Sidebar modules in Phase 8', () => {
-  it('says that the Knowledge Base is not scheduled, and locks Sales & Finance for a reader without the Kopi day close', () => {
+  it('locks Sales & Finance and the Knowledge Base for who may read neither', () => {
     render(<NavList me={makeMe()} />);
 
-    expect(disabledEntry('Knowledge Base')).toHaveAttribute('title', 'Belum terjadwal di roadmap');
-    expect(disabledEntry('Knowledge Base')).toHaveTextContent('Belum terjadwal');
+    expect(disabledEntry('Knowledge Base')).toHaveAttribute('title', 'Anda tidak memiliki akses ke modul ini');
     expect(disabledEntry('Sales & Finance')).toHaveAttribute('title', 'Anda tidak memiliki akses ke modul ini');
   });
 
@@ -101,13 +100,13 @@ describe('Sidebar modules in Phase 8', () => {
     expect(disabledEntry('Creative Studio')).toHaveAttribute('title', 'Anda tidak memiliki akses ke modul ini');
   });
 
-  it('does not invent a phase for the Knowledge Base', () => {
-    render(<NavList me={makeMe()} />);
+  it('links the Knowledge Base for who may read it in any unit', () => {
+    pathname.current = `/knowledge/${ASSET_ID}/edit`;
+    render(<NavList me={makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['knowledge.read'])] })} />);
 
-    const entry = disabledEntry('Knowledge Base');
-    expect(entry).toHaveAttribute('title', 'Belum terjadwal di roadmap');
-    expect(entry).toHaveTextContent('Belum terjadwal');
-    expect(entry).not.toHaveTextContent(/Phase \d/);
+    const link = screen.getByRole('link', { name: 'Knowledge Base' });
+    expect(link).toHaveAttribute('href', '/knowledge');
+    expect(link).toHaveAttribute('aria-current', 'page');
   });
 
   it('links the Asset Library for a reader and marks it current on an asset page', () => {
