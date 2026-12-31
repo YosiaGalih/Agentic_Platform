@@ -251,28 +251,34 @@ alamatnya. Tidak ada akun yang disambungkan dan tidak ada kunci yang disimpan.
 2. Owner atau Administrator membuka **Stock Video > Publikasi**, menonton, membaca, lalu **Setujui** atau **Tolak**. Verifikasi
    ulang diminta bila login terakhirnya lebih dari 15 menit. Tidak ada yang menyetujui permintaannya sendiri kecuali Owner.
 3. Pengelola mengikuti lima langkah di halaman itu: unduh, salin teks, buka halaman unggah, label AI, tempel alamat.
-4. Bila unggahannya dihapus, catat **Sudah saya turunkan**.
+4. Bila alamatnya salah tempel, tekan **Alamatnya salah…** di halaman yang sama dan tempel yang benar. Kedua alamat tetap
+   tertulis di riwayat.
+5. Bila unggahannya dihapus, catat **Sudah saya turunkan**. Alamatnya lalu bebas dipakai lagi.
 
 Yang menahan sebuah video (layar menyebutkan semuanya):
 
 | Kode | Arti | Tindakan |
 |---|---|---|
 | `NOT_A_VIDEO`, `FILE_NOT_READY` | bukan video, atau belum selesai dipindai | tunggu, atau pilih file lain |
-| `ASSET_ARCHIVED` | asetnya diarsipkan | pakai aset lain |
-| `BOUND_TO_PROJECT` | terikat proyek klien | jangan diakali; pakai **Pengiriman** di Creative Studio |
+| `ASSET_ARCHIVED` | asetnya diarsipkan | pakai aset lain. Yang sudah tayang tidak perlu diturunkan karena ini |
+| `BOUND_TO_PROJECT` | videonya, atau rekaman di dalamnya, milik proyek klien | jangan diakali; pakai **Pengiriman** di Creative Studio |
 | `RIGHTS_NOT_CONFIRMED`, `INPUT_RIGHTS_NOT_CONFIRMED` | hak pakai video, musik, atau bahannya belum dikonfirmasi | konfirmasi di Aset setelah izinnya memang ada |
 | `VERSION_NOT_APPROVED` | render Creative Studio yang belum disetujui | setujui versinya di Studio |
 | `SIMULATED_ONLY` | dibuat simulator | tidak pernah bisa; buat dengan mesin asli |
 
 | Gejala | Tindakan |
 |---|---|
-| "Perlu diturunkan" pada yang sudah tayang | hak atau asetnya berubah. Hapus di platformnya **sekarang**, lalu catat |
+| "Perlu diturunkan" pada yang sudah tayang | hak pakainya berubah. Hapus di platformnya **sekarang**, lalu catat |
 | "Keadaan videonya berubah sejak permintaan ini dibuat" (`FACTS_CHANGED`) | asal bahannya, dan karena itu label AI-nya, berubah: tolak, lalu minta lagi |
-| "Alamat itu sudah dicatat untuk publikasi lain" (`POST_URL_TAKEN`) | alamat yang salah ditempel, atau permintaan lain sudah mencatatnya |
-| Alamat ditolak padahal benar | hanya `facebook.com`, `fb.watch`, dan `tiktok.com` beserta alamat pendek resminya. Buka tautannya di browser, lalu salin alamat lengkapnya |
+| "Alamat itu sudah dicatat untuk publikasi lain" (`POST_URL_TAKEN`) | cari publikasi yang mencatatnya. Bila di sana yang salah tempel, perbaiki di sana dulu (**Alamatnya salah…**), lalu catat di sini |
+| Alamat yang dicatat orang lain sudah ada (`INVALID_PUBLICATION_TRANSITION`) | videonya terunggah dua kali: hapus salah satunya di platformnya, lalu bila perlu perbaiki alamatnya |
+| Alamat ditolak padahal benar | hanya `facebook.com`, `fb.watch`, dan `tiktok.com` beserta alamat pendek resminya, dan bukan halaman unggahnya (TikTok Studio, `/upload`, `/reels/create`). Buka unggahannya di browser, lalu salin alamat lengkapnya |
 | Tombol "Buka halaman unggah" membuka halaman lain | platformnya memindahkan halaman itu: cari tombol unggah di sana; perbaiki `UPLOAD_PAGES` di `frontend/src/lib/publicationFormat.ts` |
 | Draf teks AI gagal | `CAPTION_INVALID`: minta lagi atau tulis sendiri; batas biaya: §5; AI dijeda: `AGENT_OPERATIONS.md` |
 | Terlanjur diunggah tanpa persetujuan | turunkan, lalu minta persetujuan seperti biasa. Jangan mencatatnya di permintaan lain |
 
 Audit: `publication.requested`, `approved`, `declined`, `withdrawn`, `recorded`, dan `file_url_issued`; penolakan izin tercatat sebagai
-penolakan. Teks unggahan tidak ditulis ke log.
+penolakan. Teks dan alamat unggahan tidak ditulis ke log; perbaikan alamat tercatat sebagai `recorded` dengan `corrected`.
+
+Rollback migrasi `0011_publications` menolak berjalan begitu ada publikasi yang pernah disetujui: itu catatan yang harus tetap ada.
+Majukan dengan migrasi perbaikan, atau pulihkan dari cadangan.

@@ -506,7 +506,7 @@ export function AssetDetailView({ assetId }: { assetId: string }) {
         ) : null}
       </div>
 
-      {(asset.kind === 'VIDEO' || asset.kind === 'RENDER_OUTPUT') && canReadStock(me, unit) ? <PublishPanel key={asset.version} assetId={asset.id} businessUnitId={unit} /> : null}
+      {(asset.kind === 'VIDEO' || asset.kind === 'RENDER_OUTPUT') && canReadStock(me, unit) ? <PublishPanel key={asset.latest_version?.id} assetId={asset.id} businessUnitId={unit} assetVersion={asset.version} /> : null}
 
       {canArchive ? (
         <Panel title="Arsipkan aset" titleId="asset-archive-heading">

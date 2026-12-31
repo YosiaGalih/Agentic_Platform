@@ -141,7 +141,26 @@ The eleven decisions of `IMPLEMENTATION_PLAN_M3.md` and ADR-028 stand as built; 
 - the upload pages are constants of the screen — they could not be opened from here — cost if wrong: a link that leads to the start page of the platform
 - the spool helper of the tests ignores folders that were there before the run — a stopped run made 39 later tests fail — cost if wrong: leftovers stay until somebody deletes them
 
+### M3: independent review (2026-12-31)
+
+No Critical, 4 Important, 15 Minor. Fixed, each with a test that failed first:
+
+- Important: a client's footage could be published inside a render; a wrong address stayed for good; putting an asset away ordered a takedown; no test proved that the approved file, and not the newest one, is handed out
+- Minor: a stored plan that cannot be read held up the caption queue; five pictures Unicode does not call symbols; the same account written with and without "@"; upload pages taken for posts; a reader without the right to play saw a player that refused; a half-written text was lost when the asset was edited beside it; a draft replaced typed text without saying so and hid its own error; the approver was not told of a withdrawal; focus was lost after a decision; bare domains and telephone numbers in a draft; the downgrade that refuses had no test; wording of the threat model, the runbook and the plan
+
+Decided on the way:
+
+- correcting an address is a command of its own (`CORRECTED`) and a second plain "it is online" with another address stays 409 — otherwise two people who both uploaded it overwrite each other unseen — cost if wrong: one more choice in the API
+- the unique address counts only what is online now — a post that is gone cannot be confused with another — cost if wrong: two records of different times name the same address
+- somebody without the right to play the original is sent to the library's preview — the refusal of the server was right, the button was not — cost if wrong: who may only see renders (`creative.read`) opens one page more
+
 ## Minor yang ditunda
+
+M3:
+
+- nobody is notified when a right behind a live post goes, and the list has no "Perlu diturunkan" filter; it is seen when the page or the list is opened (planned with the calendar of Phase 8)
+- addresses of the platforms' own redirect pages (`facebook.com/l.php`, `tiktok.com/link/v2`) pass the check of the host
+- "AI sedang menulis…" stays on the screen while all AI is paused; the draft fails by itself later
 
 M2 (nomor mengikuti laporan reviewnya):
 

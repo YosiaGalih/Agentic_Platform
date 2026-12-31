@@ -16,16 +16,17 @@ stored and nothing leaves the application by itself: way B is M4 and not approve
    whether the AI label is needed, the file version and its SHA-256. None of these can be changed; a change is a new request.
 3. **The account is a name a person types** (`@kopibukatutup`); a table of accounts comes with the connections of M4.
 4. **What may be published:** a video asset of the unit whose current version is clean and has a file, not archived, not bound
-   to a client's project, rights `CONFIRMED`; every recorded input (music, material of a render) `CONFIRMED` too; a render
-   needs its approval; a simulated final never. Asked at the request, at the approval, when the file is handed out, and shown
-   on a published one as "take it down".
+   to a client's project, rights `CONFIRMED`; every recorded input (music, material of a render) `CONFIRMED` and no client's
+   either; a render needs its approval; a simulated final never. Asked at the request, at the approval, when the file is
+   handed out, and shown on a published one as "take it down" (not for an asset that was only archived).
 5. **AI label:** derived from the material (`derived_ai`), never typed by a person.
 6. States `WAITING → APPROVED → PUBLISHED → REMOVED`, beside `DECLINED` and `WITHDRAWN`. One open request per file version,
-   platform and account; a repeat of a published one is allowed and warned about.
-7. The file of an approved publication has its own signed link (`GET /publications/{id}/file-url`) because it is the approved
+   platform and account (whatever its capitals or leading "@"); a repeat of a published one is allowed and warned about.
+7. The file of an approved publication has its own signed link (`POST /publications/{id}/file-url`) because it is the approved
    version, not whatever the asset holds now. It takes one unit of the same hourly quota.
 8. **The post address** is accepted only as `https` on a host of that platform, without credentials or port, and is shown as
-   text with a link that opens outside; the server never opens it.
+   text with a link that opens outside; the server never opens it. A wrong one is corrected on purpose (`CORRECTED`) while the
+   post is online, and the history keeps every address.
 9. **Text:** emoji are allowed with the joiners they need and only there; every other invisible character is refused. Limits
    2,200 characters with the hashtags, ten hashtags: ours, below what third parties report for both platforms.
 10. **Caption drafts** are a queue of their own (`video_captions`), because a finished version takes no steps. One call per

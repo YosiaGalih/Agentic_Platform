@@ -2,9 +2,9 @@
 and when the file is handed out; for a published one a reason means that it has to be taken down.
 
 A video of the library that was scanned, is not archived, belongs to no client's project and whose rights a
-person confirmed; and the same confirmation for everything it was made of (the music of a final, the material
-of a render, and what that was made of). A render needs its approval in Creative Studio. A clip of the
-simulator is never published, also not inside a render. What cannot be read counts against it."""
+person confirmed; and the same for everything it was made of (the music of a final, the material of a render,
+and what that was made of): confirmed, and no client's. A render needs its approval in Creative Studio. A
+clip of the simulator is never published, also not inside a render. What cannot be read counts against it."""
 
 from __future__ import annotations
 
@@ -41,6 +41,7 @@ class PublishBlock(StrEnum):
 class InputFacts:
     rights_confirmed: bool
     simulated: bool
+    bound: bool  # a client's material
 
 
 @dataclass(frozen=True)
@@ -63,7 +64,10 @@ def publish_blocks(facts: PublishFacts) -> list[PublishBlock]:
         (PublishBlock.NOT_A_VIDEO, not facts.is_video),
         (PublishBlock.FILE_NOT_READY, not facts.has_file),
         (PublishBlock.ASSET_ARCHIVED, facts.archived),
-        (PublishBlock.BOUND_TO_PROJECT, facts.bound),
+        (
+            PublishBlock.BOUND_TO_PROJECT,
+            facts.bound or any(item is not None and item.bound for item in inputs),
+        ),
         (PublishBlock.RIGHTS_NOT_CONFIRMED, not facts.rights_confirmed),
         (PublishBlock.VERSION_NOT_APPROVED, facts.needs_approval and not facts.approved),
         (PublishBlock.INPUT_RIGHTS_NOT_CONFIRMED, unconfirmed or (facts.needs_approval and not inputs)),
@@ -96,6 +100,7 @@ async def publish_facts(session: AsyncSession, asset: Asset, version: AssetVersi
             else InputFacts(
                 rights_confirmed=source.rights_status == CONFIRMED,
                 simulated=row.input_version_id in origins and origins[row.input_version_id].simulated,
+                bound=source.bound_project_id is not None,
             )
             for row, source in material
         ),

@@ -35,6 +35,8 @@ COUPLE = "\U0001f469" + ZWJ + "\U0001f33e"  # a woman farmer: two pictures and a
         "Cinta kopi \u2764" + VS16,
         "Nomor 1" + VS16 + KEYCAP + " di hati",
         "\U0001f44d\U0001f3fd mantap",
+        "Belum ngopi? \U0001f642" + ZWJ + "\u2194" + VS16,  # a head that shakes
+        "\u2139" + VS16 + " Buka jam 7 \u25fb" + VS16 + "\u25fc" + VS16,
     ],
 )
 def test_a_caption_with_emoji_is_kept_as_written(caption: str) -> None:
@@ -116,6 +118,27 @@ def test_an_address_of_the_platform_is_accepted(platform: SocialPlatform, addres
     assert clean_post_url(platform, f"  {address} ") == address
 
 
+def test_an_address_begins_in_small_letters() -> None:
+    """A telephone writes the first letter as a capital; the path keeps its letters."""
+    found = clean_post_url(SocialPlatform.TIKTOK, "Https://WWW.TikTok.com/@Kopi/video/1?Lang=id")
+    assert found == "https://www.tiktok.com/@Kopi/video/1?Lang=id"
+
+
+@pytest.mark.parametrize(
+    ("platform", "address"),
+    [
+        (SocialPlatform.TIKTOK, "https://www.tiktok.com/tiktokstudio/upload"),
+        (SocialPlatform.TIKTOK, "https://www.tiktok.com/upload?lang=id"),
+        (SocialPlatform.FACEBOOK, "https://www.facebook.com/reels/create"),
+        (SocialPlatform.FACEBOOK, "https://www.facebook.com/reels/create/?surface=PROFILE"),
+    ],
+)
+def test_the_page_to_upload_is_not_a_post(platform: SocialPlatform, address: str) -> None:
+    with pytest.raises(TextRejected) as refused:
+        clean_post_url(platform, address)
+    assert refused.value.code == "POST_URL_INVALID"
+
+
 @pytest.mark.parametrize(
     "address",
     [
@@ -159,6 +182,7 @@ def test_a_publication_moves_only_forward() -> None:
         (status.WAITING, status.WITHDRAWN),
         (status.APPROVED, status.WITHDRAWN),
         (status.APPROVED, status.PUBLISHED),
+        (status.PUBLISHED, status.PUBLISHED),  # its address is corrected
         (status.PUBLISHED, status.REMOVED),
     }
     assert {
@@ -166,11 +190,11 @@ def test_a_publication_moves_only_forward() -> None:
     } == allowed
     for old, new in itertools.product(status, status):
         if (old, new) in allowed:
-            require_move(old, new)
-            continue
-        with pytest.raises(Conflict) as refused:
-            require_move(old, new)
-        assert refused.value.code == "INVALID_PUBLICATION_TRANSITION"
+            require_move(old, new, corrected=old is new)
+        for corrected in {True, False} - ({old is new} if (old, new) in allowed else set()):
+            with pytest.raises(Conflict) as refused:
+                require_move(old, new, corrected=corrected)
+            assert refused.value.code == "INVALID_PUBLICATION_TRANSITION"
 
 
 PAYLOAD = Payload(
@@ -219,7 +243,7 @@ GOOD = PublishFacts(
     simulated=False,
     inputs=(),
 )
-FINE = InputFacts(rights_confirmed=True, simulated=False)
+FINE = InputFacts(rights_confirmed=True, simulated=False, bound=False)
 
 
 def test_a_clean_video_with_confirmed_rights_may_be_published() -> None:
@@ -240,6 +264,7 @@ def test_a_clean_video_with_confirmed_rights_may_be_published() -> None:
         ({"inputs": (FINE, None)}, PublishBlock.INPUT_RIGHTS_NOT_CONFIRMED),
         ({"inputs": (replace(FINE, rights_confirmed=False),)}, PublishBlock.INPUT_RIGHTS_NOT_CONFIRMED),
         ({"inputs": (replace(FINE, simulated=True),)}, PublishBlock.SIMULATED_ONLY),
+        ({"inputs": (FINE, replace(FINE, bound=True))}, PublishBlock.BOUND_TO_PROJECT),
         ({"needs_approval": True, "inputs": (FINE,)}, PublishBlock.VERSION_NOT_APPROVED),
         # A render that names no material cannot be judged.
         ({"needs_approval": True, "approved": True}, PublishBlock.INPUT_RIGHTS_NOT_CONFIRMED),

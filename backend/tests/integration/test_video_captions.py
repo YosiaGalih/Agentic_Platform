@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any
@@ -118,6 +119,10 @@ async def test_one_draft_at_a_time(desk: VideoDesk, operator: Member) -> None:
         json.dumps({**DRAFT, "caption": "Klik www.contoh.test sekarang"}),
         json.dumps({**DRAFT, "caption": "Klik https://contoh.test"}),
         json.dumps({**DRAFT, "caption": "Ikuti @oranglain"}),
+        json.dumps({**DRAFT, "caption": "Pesan di bit.ly/abc"}),
+        json.dumps({**DRAFT, "caption": "Lihat menunya di kopi-kami.co.id"}),
+        json.dumps({**DRAFT, "caption": "Pesan lewat WA 0812-3456-7890"}),
+        json.dumps({**DRAFT, "caption": "Telepon +62 812 3456 7890"}),
         json.dumps({**DRAFT, "caption": "Es\u200bkopi"}),
         json.dumps({**DRAFT, "caption": "a" * 2300}),
         json.dumps({**DRAFT, "hashtags": ["dua kata"]}),
@@ -136,6 +141,53 @@ async def test_an_answer_that_cannot_be_used_is_paid_and_not_shown(
     assert failed["error"]
     assert [call["outcome"] for call in await calls_of(desk, made.version_id)] == ["invalid"]
     assert await writer(desk).run_once() is False  # no second call on its own
+
+
+async def test_a_stored_plan_that_makes_no_sense_does_not_hold_up_the_rest(
+    desk: VideoDesk, operator: Member, admin_db: asyncpg.Connection
+) -> None:
+    broken, fine = await desk.finished(), await desk.finished()
+    for made in (broken, fine):
+        await ask(operator, made.version_id)
+        desk.harness.clock.advance(timedelta(seconds=1))
+    async with admin_db.transaction():  # as after a rule became stricter
+        await admin_db.execute("SET LOCAL session_replication_role = replica")
+        await admin_db.execute(
+            "UPDATE app.video_versions SET plan = '{\"lama\": 1}' WHERE id = $1", broken.version_id
+        )
+    desk.director.will(Call.CAPTION, json.dumps(DRAFT))
+    while await writer(desk).run_once():
+        pass
+    assert (await latest(operator, broken.version_id))["error_code"] == "WORKER_ERROR"
+    assert (await latest(operator, fine.version_id))["status"] == "DONE"
+
+
+async def test_a_person_asks_for_so_many_drafts_an_hour(
+    make_harness: Callable[..., Awaitable[Harness]],
+    seed_user: SeedUser,
+    business_units: dict[str, uuid.UUID],
+    admin_db: asyncpg.Connection,
+) -> None:
+    harness = await make_harness(video_versions_per_user_per_hour=2)
+    desk = await open_desk(harness, seed_user, admin_db, business_units["STOCK_VIDEO"])
+    who = await member(harness, seed_user, business_units, "stok", "stock_operator", "STOCK_VIDEO")
+    made = await desk.finished()
+    for _ in range(2):
+        assert (await ask(who, made.version_id)).status_code == 200
+        await writer(desk).run_once()
+    assert error_of(await ask(who, made.version_id)) == (429, "RATE_LIMITED")
+
+
+async def test_a_draft_stays_inside_the_limit_of_the_day(
+    harness: Harness, desk: VideoDesk, operator: Member
+) -> None:
+    made = await desk.finished()
+    spent = sum(call["cost_usd"] for call in await desk.ledger(made.version_id))
+    worker = make_worker(harness, director=desk.director, video_daily_budget_usd=str(spent + Decimal("0.05")))
+    await ask(operator, made.version_id)
+    await CaptionWriter(worker.ctx).run_once()
+    assert (await latest(operator, made.version_id))["error_code"] == "VIDEO_DAILY_BUDGET_EXCEEDED"
+    assert desk.director.asked(Call.CAPTION) == []
 
 
 async def test_a_model_that_declines_or_is_away(desk: VideoDesk, operator: Member) -> None:

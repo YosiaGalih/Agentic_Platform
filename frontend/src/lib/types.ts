@@ -1036,6 +1036,8 @@ export interface PublicationTransition {
   to_status: string;
   by: UserRef;
   note: string | null;
+  /** The address as it was recorded in this step. */
+  post_url: string | null;
   at: string;
 }
 

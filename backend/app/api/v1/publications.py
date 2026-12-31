@@ -58,9 +58,10 @@ class PublicationWithdraw(RequestModel):
 
 
 class PublicationRecord(RequestModel):
-    outcome: Literal["PUBLISHED", "REMOVED"]
+    outcome: Literal["PUBLISHED", "CORRECTED", "REMOVED"]
     post_url: Annotated[str, Field(max_length=2_000)] | None = Field(
-        default=None, description="With PUBLISHED: the https address of the post. It is never opened here."
+        default=None,
+        description="With PUBLISHED and CORRECTED: the https address of the post. It is never opened here.",
     )
     note: Annotated[str, Field(max_length=2_000)] | None = Field(
         default=None, description="With REMOVED: why, at most 500 characters."
@@ -77,6 +78,7 @@ class PublicationTransitionOut(BaseModel):
     to_status: str
     by: UserRef
     note: str | None
+    post_url: str | None = Field(description="The address as it was recorded in this step.")
     at: datetime
 
 
@@ -182,6 +184,7 @@ def _detail(detail: PublicationDetail) -> PublicationDetailOut:
                 to_status=step.to_status,
                 by=_user(step.by),
                 note=step.note,
+                post_url=step.post_url,
                 at=step.at,
             )
             for step in detail.transitions
@@ -326,14 +329,18 @@ async def record_publication(
     services: ServicesDep,
     uow: UowDep,
 ) -> PublicationDetailOut:
-    """Where a person put it, or that they took it down (``stock.edit``). Sending the same again changes
-    nothing. 409 ``POST_URL_TAKEN``."""
-    if body.outcome == "PUBLISHED":
-        detail = await services.publications.published(
-            uow, principal, publication_id, post_url=body.post_url or ""
-        )
-    else:
+    """Where a person put it, that this address was wrong, or that they took it down (``stock.edit``). Sending
+    the same again changes nothing. 409 ``POST_URL_TAKEN``."""
+    if body.outcome == "REMOVED":
         detail = await services.publications.removed(uow, principal, publication_id, note=body.note)
+    else:
+        detail = await services.publications.published(
+            uow,
+            principal,
+            publication_id,
+            post_url=body.post_url or "",
+            corrected=body.outcome == "CORRECTED",
+        )
     await uow.commit()
     return _detail(detail)
 

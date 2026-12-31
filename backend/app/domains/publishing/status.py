@@ -34,7 +34,7 @@ PUBLICATION_MOVES: Final[Mapping[PublicationStatus, frozenset[PublicationStatus]
     {
         _S.WAITING: frozenset({_S.APPROVED, _S.DECLINED, _S.WITHDRAWN}),
         _S.APPROVED: frozenset({_S.WITHDRAWN, _S.PUBLISHED}),
-        _S.PUBLISHED: frozenset({_S.REMOVED}),
+        _S.PUBLISHED: frozenset({_S.PUBLISHED, _S.REMOVED}),  # to itself: its address is corrected
         _S.DECLINED: frozenset(),
         _S.WITHDRAWN: frozenset(),
         _S.REMOVED: frozenset(),
@@ -43,8 +43,9 @@ PUBLICATION_MOVES: Final[Mapping[PublicationStatus, frozenset[PublicationStatus]
 OPEN: Final = frozenset({_S.WAITING, _S.APPROVED})
 
 
-def require_move(current: PublicationStatus, target: PublicationStatus) -> None:
-    if target not in PUBLICATION_MOVES[current]:
+def require_move(current: PublicationStatus, target: PublicationStatus, *, corrected: bool = False) -> None:
+    """A state that leads to itself is a correction, and only a correction leads there."""
+    if target not in PUBLICATION_MOVES[current] or corrected != (current is target):
         raise Conflict(
             f"A publication cannot move from {current.value} to {target.value}.",
             code="INVALID_PUBLICATION_TRANSITION",

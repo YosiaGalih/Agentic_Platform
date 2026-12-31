@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final
 
-from sqlalchemy import func, select, tuple_
+from sqlalchemy import select, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -51,6 +51,7 @@ from app.domains.publishing.views import (
     publication_detail,
     publication_views,
     published_of,
+    same_account,
     version_behind,
 )
 from app.domains.stock.rights import derived_ai
@@ -183,7 +184,7 @@ async def _open_request(session: AsyncSession, version_id: uuid.UUID, new: NewPu
         select(Publication.id).where(
             Publication.asset_version_id == version_id,
             Publication.platform_key == new.platform.value,
-            func.lower(Publication.account_name) == new.account_name.lower(),
+            same_account(new.account_name),
             Publication.status.in_([status.value for status in OPEN]),
         )
     )
@@ -390,9 +391,12 @@ class PublicationService:
             session, principal, publication_id, Permission.STOCK_EDIT, "publication.withdraw"
         )
         before = publication.status
-        self._move(session, principal, publication, PublicationStatus.WITHDRAWN, self._clock.now(), note)
+        now = self._clock.now()
+        self._move(session, principal, publication, PublicationStatus.WITHDRAWN, now, note)
         await session.flush()
         uow.record(_event(principal, publication, "publication.withdrawn", status_from=before))
+        asset, _ = await file_of(session, publication)
+        await self._answer(session, principal, publication, asset, "Publikasi dibatalkan", now)
         return await publication_detail(session, publication)
 
     # ------------------------------------------------------------------ uploading by hand
@@ -424,10 +428,17 @@ class PublicationService:
         return PublicationFile(signed=signed, filename=name)
 
     async def published(
-        self, uow: UnitOfWork, principal: Principal, publication_id: uuid.UUID, *, post_url: str
+        self,
+        uow: UnitOfWork,
+        principal: Principal,
+        publication_id: uuid.UUID,
+        *,
+        post_url: str,
+        corrected: bool = False,
     ) -> PublicationDetail:
         """It is online at this address. Recorded also when a right went in between: then the page says that
-        it has to be taken down."""
+        it has to be taken down. A wrong address is corrected only on purpose (``corrected``), so of two
+        people who both uploaded it the second is told; the history keeps every address."""
         session = uow.session
         publication = await self._changeable(
             session, principal, publication_id, Permission.STOCK_EDIT, "publication.record"
@@ -436,16 +447,27 @@ class PublicationService:
         address = _cleaned("post_url", lambda: clean_post_url(platform, post_url))
         if publication.status == PublicationStatus.PUBLISHED and publication.post_url == address:
             return await publication_detail(session, publication, replayed=True)
-        require_move(PublicationStatus(publication.status), PublicationStatus.PUBLISHED)
         now = self._clock.now()
         try:
             async with session.begin_nested():
-                publication.published_at, publication.post_url = now, address
+                require_move(
+                    PublicationStatus(publication.status), PublicationStatus.PUBLISHED, corrected=corrected
+                )
+                publication.post_url = address
+                publication.published_at = publication.published_at or now
                 self._move(session, principal, publication, PublicationStatus.PUBLISHED, now)
                 await session.flush()
         except IntegrityError:
             raise Conflict("This address belongs to another publication.", code="POST_URL_TAKEN") from None
-        uow.record(_event(principal, publication, "publication.recorded", status_to=publication.status))
+        uow.record(
+            _event(
+                principal,
+                publication,
+                "publication.recorded",
+                status_to=publication.status,
+                corrected=corrected,
+            )
+        )
         return await publication_detail(session, publication)
 
     async def removed(
@@ -586,12 +608,12 @@ class PublicationService:
         title: str,
         now: datetime,
     ) -> None:
-        if publication.requested_by == principal.user_id:
-            return
+        """Tells who asked and who approved it, except the person who does this."""
+        concerned = {publication.requested_by, publication.approved_by} - {principal.user_id, None}
         await notify(
             session,
             business_unit_id=publication.business_unit_id,
-            recipients=[publication.requested_by],
+            recipients=[person for person in concerned if person is not None],
             kind=NotificationKind.PUBLICATION_UPDATE,
             title=f"{title}: {asset.title}",
             body=None,
@@ -609,7 +631,7 @@ class PublicationService:
         note: str | None = None,
     ) -> None:
         current = PublicationStatus(publication.status)
-        require_move(current, target)
+        require_move(current, target, corrected=current is target)
         publication.status = target.value
         publication.updated_at = now
         publication.version += 1
@@ -633,6 +655,7 @@ class PublicationService:
                 to_status=publication.status,
                 actor_id=principal.user_id,
                 note=note,
+                post_url=publication.post_url if publication.status == PublicationStatus.PUBLISHED else None,
                 created_at=now,
             )
         )

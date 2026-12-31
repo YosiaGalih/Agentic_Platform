@@ -4,6 +4,7 @@ and text, whoever uploads it gets both and records where it went. No platform is
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import uuid
 from typing import Any
 
@@ -13,7 +14,19 @@ import pytest
 
 from tests.conftest import Harness, SeedUser, login
 from tests.support.assets import all_audit_text, error_of, field_errors, last_denial, signed_query
-from tests.support.creative import Member, StoredAsset, insert_asset, member
+from tests.support.creative import (
+    PROJECTS,
+    Member,
+    StoredAsset,
+    create_brief,
+    create_project,
+    insert_asset,
+    member,
+    video_scene,
+)
+from tests.support.delivery import approve as approve_render
+from tests.support.delivery import approved_project, render_version
+from tests.support.media import Factory
 from tests.support.publishing import insert_publication
 from tests.support.stock import stock_events
 from tests.support.video_desk import open_desk
@@ -97,6 +110,37 @@ async def decide_rights(conn: asyncpg.Connection, clip: StoredAsset, by: Member,
     )
 
 
+async def newer_file(conn: asyncpg.Connection, clip: StoredAsset) -> StoredAsset:
+    """The asset with a second file, now its current one."""
+    intent, version = uuid.uuid4(), uuid.uuid4()
+    asked = (
+        "business_unit_id, kind, status, filename, extension, mime_type, size_bytes, sha256, title, source, "
+        "request_fingerprint, asset_id, created_by, created_at, expires_at, completed_at"
+    )
+    await conn.execute(
+        f"INSERT INTO app.upload_intents (id, idempotency_key, {asked}) "
+        f"SELECT $2, $3, {asked} FROM app.upload_intents WHERE asset_id = $1",
+        clip.id,
+        intent,
+        f"baru-{intent}",
+    )
+    kept = (
+        "business_unit_id, asset_id, provenance, size_bytes, mime_type, extension, scan_status, probe, "
+        "duration_seconds, processed_at, created_at, updated_at"
+    )
+    await conn.execute(
+        f"INSERT INTO app.asset_versions (id, version_number, upload_intent_id, sha256, storage_key, {kept}) "
+        f"SELECT $2, 2, $3, $4, $5, {kept} FROM app.asset_versions WHERE id = $1",
+        clip.version_id,
+        version,
+        intent,
+        hashlib.sha256(version.bytes).hexdigest(),
+        f"baru/{version}/original.mp4",
+    )
+    await conn.execute("UPDATE app.assets SET current_version_id = $2 WHERE id = $1", clip.id, version)
+    return StoredAsset(clip.id, version)
+
+
 def blocks_of(response: httpx.Response) -> list[str]:
     assert error_of(response) == (409, "PUBLISHING_BLOCKED"), response.text
     return [error["code"] for error in response.json()["field_errors"]]
@@ -165,6 +209,18 @@ async def test_the_same_video_is_asked_for_once_at_a_time(
     assert repeated["published_before"] is True
 
 
+@pytest.mark.parametrize(
+    "name", ["kopibukatutup", "@KopiBukaTutup", "@KOP\u0130", "\u039f\u0394\u039f\u03a3"]
+)
+async def test_an_account_is_the_same_however_it_is_written(
+    operator: Member, admin: Member, clip: StoredAsset, name: str
+) -> None:
+    ready = await approved(operator, clip, admin, account_name="@kopibukatutup" if name.isascii() else name)
+    assert error_of(await ask(operator, body(clip, account_name=name))) == (409, "PUBLICATION_OPEN_EXISTS")
+    await act(operator, ready, "record", outcome="PUBLISHED", post_url=ADDRESS)
+    assert (await asked(operator, clip, account_name=name))["published_before"] is True
+
+
 async def test_of_two_requests_at_the_same_moment_one_waits(operator: Member, clip: StoredAsset) -> None:
     answers = await asyncio.gather(*(ask(operator, body(clip)) for _ in range(3)))
     assert sorted(answer.status_code for answer in answers) == [201, 409, 409]
@@ -198,9 +254,53 @@ async def test_a_video_that_is_still_scanned_is_not_published(
     assert error_of(await ask(operator, body(stored))) == (409, "PUBLISHING_BLOCKED")
 
 
-async def test_the_file_is_the_one_the_person_saw(operator: Member, clip: StoredAsset) -> None:
-    refused = await ask(operator, body(clip, asset_version_id=str(uuid.uuid4())))
-    assert error_of(refused) == (409, "FILE_CHANGED")
+async def test_the_file_is_the_one_the_person_saw(
+    operator: Member, clip: StoredAsset, admin_db: asyncpg.Connection
+) -> None:
+    newer = await newer_file(admin_db, clip)
+    assert error_of(await ask(operator, body(clip))) == (409, "FILE_CHANGED")
+    assert (await ask(operator, body(newer))).status_code == 201
+
+
+async def test_a_client_s_footage_is_not_published_inside_a_render(
+    operator: Member, owner: Member, make_context: Factory, admin_db: asyncpg.Connection
+) -> None:
+    project = await create_project(operator.client, operator.unit)
+    theirs = await insert_asset(
+        admin_db,
+        operator.unit,
+        operator.user.id,
+        source="CLIENT_PROVIDED",
+        project_id=uuid.UUID(project["id"]),
+        rights="CONFIRMED",
+    )
+    assert blocks_of(await ask(operator, body(theirs))) == ["BOUND_TO_PROJECT"]
+
+    where = f"{PROJECTS}/{project['id']}"
+    chosen = await operator.client.post(f"{where}/assets", json={"asset_id": str(theirs.id)})
+    assert chosen.status_code == 201, chosen.text
+    brief = await create_brief(operator.client, project["id"])
+    assert (await owner.client.post(f"{where}/briefs/{brief['id']}/approve")).status_code == 200
+    written = await operator.client.post(
+        f"{where}/storyboards", json={"profile": "vertical_1080p", "scenes": [video_scene(theirs)]}
+    )
+    version = await render_version(make_context, operator, project["id"], written.json()["storyboard"]["id"])
+    render = StoredAsset(
+        await admin_db.fetchval("SELECT asset_id FROM app.asset_versions WHERE id = $1", version), version
+    )
+    assert blocks_of(await ask(operator, body(render))) == ["BOUND_TO_PROJECT", "VERSION_NOT_APPROVED"]
+    await approve_render(owner, project["id"], version)
+    assert blocks_of(await ask(operator, body(render))) == ["BOUND_TO_PROJECT"]
+
+
+async def test_a_render_goes_out_once_it_is_approved(
+    operator: Member, owner: Member, admin: Member, make_context: Factory, admin_db: asyncpg.Connection
+) -> None:
+    _, _, version, _ = await approved_project(make_context, operator, owner, admin_db)
+    asset = await admin_db.fetchval("SELECT asset_id FROM app.asset_versions WHERE id = $1", version)
+    ready = await approved(operator, StoredAsset(asset, version), admin)
+    given = await operator.client.post(f"{PUBLICATIONS}/{ready['id']}/file-url", json={"purpose": "DOWNLOAD"})
+    assert given.status_code == 200, given.text
 
 
 @pytest.mark.parametrize(
@@ -336,7 +436,10 @@ async def test_a_request_is_declined_with_a_reason_or_withdrawn(
     assert len((await told(admin_db))[operator.user.id]) == 1
 
     other = await approved(operator, clip, admin)
+    before = len((await told(admin_db))[admin.user.id])
     gone = (await act(operator, other, "withdraw")).json()
+    titles = (await told(admin_db))[admin.user.id]
+    assert (len(titles), titles[-1]) == (before + 1, "Publikasi dibatalkan: Klip kedai")
     assert (gone["status"], gone["approved_by"]["id"]) == ("WITHDRAWN", str(admin.user.id))
     late = await act(operator, other, "record", outcome="PUBLISHED", post_url=ADDRESS)
     assert error_of(late) == (409, "INVALID_PUBLICATION_TRANSITION")
@@ -354,9 +457,8 @@ async def test_the_approved_file_is_handed_out(
     assert watched.status_code == 200, watched.text
 
     assert (await approve(admin, waiting)).status_code == 200
-    # The library got another file since: the approved one is what goes out.
-    other = await insert_asset(admin_db, operator.unit, operator.user.id)
-    assert other.version_id != clip.version_id
+    # The asset got another file since: the approved one is what goes out.
+    await newer_file(admin_db, clip)
     given = await operator.client.post(where, json={"purpose": "DOWNLOAD"})
 
     assert given.status_code == 200, given.text
@@ -386,6 +488,7 @@ async def test_where_it_went_is_recorded_and_that_it_is_gone(
     assert published["published_at"] is not None
     again = await act(operator, ready, "record", outcome="PUBLISHED", post_url=ADDRESS)
     assert (again.status_code, again.json()["version"]) == (200, published["version"])
+    # Two people who both uploaded it: the second is told, and nothing is written over.
     moved = await act(operator, ready, "record", outcome="PUBLISHED", post_url=ADDRESS + "1")
     assert error_of(moved) == (409, "INVALID_PUBLICATION_TRANSITION")
 
@@ -405,6 +508,63 @@ async def test_where_it_went_is_recorded_and_that_it_is_gone(
     assert [action for action, _, _ in await events(admin_db, ready["id"])][-2:] == [
         "publication.recorded"
     ] * 2
+
+
+async def test_a_wrong_address_is_corrected_and_both_are_kept(
+    operator: Member, admin: Member, clip: StoredAsset, admin_db: asyncpg.Connection
+) -> None:
+    mine = await approved(operator, clip, admin)
+    early = await act(operator, mine, "record", outcome="CORRECTED", post_url=ADDRESS)
+    assert error_of(early) == (409, "INVALID_PUBLICATION_TRANSITION")  # nothing to correct yet
+    other = await approved(operator, clip, admin, account_name="@cadangan")
+    # The address of mine, pasted at the other one.
+    assert (await act(operator, other, "record", outcome="PUBLISHED", post_url=ADDRESS)).status_code == 200
+    taken = await act(operator, mine, "record", outcome="PUBLISHED", post_url=ADDRESS)
+    assert error_of(taken) == (409, "POST_URL_TAKEN")
+
+    right = "https://www.tiktok.com/@cadangan/video/2"
+    nowhere = await act(operator, other, "record", outcome="CORRECTED", post_url="https://example.com/1")
+    assert field_errors(nowhere) == [("post_url", "POST_URL_INVALID")]
+    fixed = (await act(operator, other, "record", outcome="CORRECTED", post_url=right)).json()
+    assert (fixed["status"], fixed["post_url"]) == ("PUBLISHED", right)
+    assert [step["post_url"] for step in fixed["transitions"]] == [None, None, ADDRESS, right]
+    again = await act(operator, other, "record", outcome="CORRECTED", post_url=right)
+    assert (again.status_code, again.json()["version"]) == (200, fixed["version"])
+    assert (await act(operator, mine, "record", outcome="PUBLISHED", post_url=ADDRESS)).status_code == 200
+    corrected = (await events(admin_db, other["id"]))[-1]
+    assert (corrected[0], corrected[2]["corrected"]) == ("publication.recorded", True)
+    assert ADDRESS not in await all_audit_text(admin_db)
+
+
+async def test_a_post_that_is_gone_frees_its_address(
+    operator: Member, admin: Member, clip: StoredAsset
+) -> None:
+    wrong = await approved(operator, clip, admin)
+    await act(operator, wrong, "record", outcome="PUBLISHED", post_url=ADDRESS)
+    await act(operator, wrong, "record", outcome="REMOVED")
+    late = await act(operator, wrong, "record", outcome="CORRECTED", post_url=ADDRESS + "1")
+    assert error_of(late) == (409, "INVALID_PUBLICATION_TRANSITION")
+    right = await approved(operator, clip, admin, account_name="@cadangan")
+    done = await act(operator, right, "record", outcome="PUBLISHED", post_url=ADDRESS)
+    assert done.status_code == 200, done.text
+
+
+async def test_putting_the_asset_away_does_not_take_the_post_down(
+    operator: Member, admin: Member, clip: StoredAsset, admin_db: asyncpg.Connection
+) -> None:
+    online = await approved(operator, clip, admin)
+    await act(operator, online, "record", outcome="PUBLISHED", post_url=ADDRESS)
+    ready = await approved(operator, clip, admin, account_name="@cadangan")
+    where = f"/api/v1/assets/{clip.id}/archive"
+    assert (await operator.client.post(where, json={"reason": "Beres-beres"})).status_code == 200
+
+    shown = (await operator.client.get(f"{PUBLICATIONS}/{online['id']}")).json()
+    assert (shown["blocks"], shown["needs_takedown"]) == (["ASSET_ARCHIVED"], False)
+    given = await operator.client.post(f"{PUBLICATIONS}/{ready['id']}/file-url", json={"purpose": "DOWNLOAD"})
+    assert blocks_of(given) == ["ASSET_ARCHIVED"]
+    await decide_rights(admin_db, clip, operator, "REVOKED")
+    shown = (await operator.client.get(f"{PUBLICATIONS}/{online['id']}")).json()
+    assert shown["needs_takedown"] is True
 
 
 # ---------------------------------------------------------------------- reading

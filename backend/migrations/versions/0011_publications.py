@@ -5,7 +5,8 @@ by hand records where it went. No account is connected here and no token is stor
 
 * ``publications``: what was asked never changes. The state machine is WAITING, APPROVED, PUBLISHED, REMOVED, beside
   DECLINED and WITHDRAWN, and a trigger holds it for every role. In this phase only the Stock Video unit has any.
-* ``publication_transitions``: who moved it, when and why. Rows are only added.
+* ``publication_transitions``: who moved it, when and why, and the address that was recorded. Rows are only added,
+  so a corrected address does not hide the first one.
 * ``video_captions``: drafts of a caption the agent worker asks of the model. A queue of its own, because a finished
   version takes no more steps. The API asks, only the agent worker answers.
 * ``notifications`` learns ``PUBLICATION_UPDATE``.
@@ -45,6 +46,7 @@ MOVES = (
     ("WAITING", "WITHDRAWN"),
     ("APPROVED", "WITHDRAWN"),
     ("APPROVED", "PUBLISHED"),
+    ("PUBLISHED", "PUBLISHED"),  # its address is corrected
     ("PUBLISHED", "REMOVED"),
 )
 DECISION_COLUMNS = (
@@ -163,12 +165,12 @@ def _create_publications() -> None:
     # One open request per file, platform and account; the same video may be published there again later.
     op.execute(
         "CREATE UNIQUE INDEX ux_publications_one_open "
-        "ON app.publications (asset_version_id, platform_key, lower(account_name)) "
+        "ON app.publications (asset_version_id, platform_key, lower(ltrim(account_name, '@'))) "
         "WHERE status IN ('WAITING', 'APPROVED')"
     )
     op.execute(
         "CREATE UNIQUE INDEX ux_publications_post_url ON app.publications (business_unit_id, post_url) "
-        "WHERE post_url IS NOT NULL"
+        "WHERE status = 'PUBLISHED'"
     )
     op.execute(
         "CREATE INDEX ix_publications_unit_updated ON app.publications "
@@ -185,7 +187,9 @@ def _create_publications() -> None:
             to_status varchar(10) NOT NULL CHECK (to_status IN ({STATUSES})),
             actor_id uuid NOT NULL REFERENCES app.users (id) ON DELETE RESTRICT,
             note varchar(500),
+            post_url varchar(500),
             created_at timestamptz NOT NULL,
+            CONSTRAINT ck_publication_transitions_address CHECK ((to_status = 'PUBLISHED') = (post_url IS NOT NULL)),
             CONSTRAINT fk_publication_transitions_same_unit FOREIGN KEY (publication_id, business_unit_id)
                 REFERENCES app.publications (id, business_unit_id) ON DELETE RESTRICT
         )
@@ -280,8 +284,8 @@ def _create_guards() -> None:
             IF OLD.approved_at IS NOT NULL
                 AND (NEW.approved_by, NEW.approved_at, NEW.step_up_at)
                     IS DISTINCT FROM (OLD.approved_by, OLD.approved_at, OLD.step_up_at)
-                OR OLD.published_at IS NOT NULL
-                AND (NEW.published_at, NEW.post_url) IS DISTINCT FROM (OLD.published_at, OLD.post_url) THEN
+                OR OLD.published_at IS NOT NULL AND NEW.published_at IS DISTINCT FROM OLD.published_at
+                OR NEW.status = 'REMOVED' AND NEW.post_url IS DISTINCT FROM OLD.post_url THEN
                 {_refuse("what was approved and recorded stays")}
             END IF;
             RETURN NEW;

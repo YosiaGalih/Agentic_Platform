@@ -2515,6 +2515,7 @@ class PublicationTransition(Base):
     to_status: Mapped[str] = mapped_column(String(10))
     actor_id: Mapped[uuid.UUID] = _uuid("app.users.id")
     note: Mapped[str | None] = mapped_column(String(500))
+    post_url: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = _ts()
 
 

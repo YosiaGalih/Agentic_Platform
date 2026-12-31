@@ -24,12 +24,16 @@ developer, aplikasi yang sudah online, dan token rahasia (M4, belum disetujui). 
 4. **Orang lain yang menyetujui**, dengan verifikasi ulang (`social.publications.approve`: Owner dan Administrator). Hanya Owner
    yang boleh menyetujui permintaannya sendiri, dan itu tercatat `own_request`.
 5. **Yang boleh dipublikasikan diputuskan aturan tetap** (`gate.py`): video bersih milik unit ini, tidak diarsipkan, tidak terikat
-   proyek klien, hak pakainya terkonfirmasi beserta semua bahannya, dan bukan simulasi. Diperiksa saat diminta, saat disetujui,
-   saat filenya diminta, dan setiap kali dibaca. Yang sudah tayang lalu kehilangan haknya ditandai "Perlu diturunkan".
+   proyek klien (juga tidak satu pun bahannya), hak pakainya terkonfirmasi beserta semua bahannya, dan bukan simulasi.
+   Diperiksa saat diminta, saat disetujui, saat filenya diminta, dan setiap kali dibaca. Yang sudah tayang lalu kehilangan haknya
+   ditandai "Perlu diturunkan"; aset yang hanya diarsipkan tidak, karena itu merapikan, bukan mencabut hak.
 6. **Label AI dihitung dari asal filenya**, tidak pernah diisi orang.
 7. **Alur satu arah:** `WAITING → APPROVED → PUBLISHED → REMOVED`, di sampingnya `DECLINED` dan `WITHDRAWN`. Satu permintaan
-   terbuka per file, platform, dan akun. Mengunggah ulang video yang pernah tayang boleh, dengan peringatan.
-8. **Alamat unggahan** harus `https` di alamat resmi platformnya, tanpa nama pengguna atau port, dan unik.
+   terbuka per file, platform, dan akun (huruf besar dan "@" di depan tidak membedakan akun). Mengunggah ulang video yang pernah
+   tayang boleh, dengan peringatan.
+8. **Alamat unggahan** harus `https` di alamat resmi platformnya, tanpa nama pengguna atau port, bukan halaman unggahnya, dan
+   unik di antara yang sedang tayang. Alamat yang salah tempel **bisa diperbaiki**, hanya lewat perintah khusus (`CORRECTED`):
+   alamat pertama tetap tertulis di riwayat, dan dua orang yang sama-sama mengunggah tidak bisa saling menimpa tanpa sadar.
 9. **Draf teks dari AI** adalah satu panggilan kecil per permintaan, tanpa koreksi, dicatat ke biaya versi itu. Orang yang
    memakainya, mengubahnya, atau tidak. Sutradara tetap tidak bisa meminta publikasi.
 10. **Tidak ada agent yang bisa meminta publikasi.** Tool lama `publish_social_post` hanya simulasi dan tidak lagi ditawarkan di

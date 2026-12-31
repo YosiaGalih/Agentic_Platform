@@ -34,9 +34,12 @@ function isHidden(code: number): boolean {
 }
 
 const JOINER = 0x200d;
-/** What an emoji is made of: pictures, their skin tones, and "draw the character before me as a picture". */
-const PICTURE = /\p{So}/u;
-const PICTURE_PART = /[\p{So}\u{1f3fb}-\u{1f3ff}\ufe0f]/u;
+/**
+ * What an emoji is made of: pictures, their skin tones, and "draw the character before me as a picture". Unicode files
+ * some pictures under letters, punctuation or mathematics; backend/app/domains/publishing/text.py has the same list.
+ */
+const PICTURE = /[\p{So}\u203c\u2049\u2139\u2194\u25fb-\u25fe\u2934\u2935\u3030\u303d]/u;
+const PICTURE_PART = /[\p{So}\u203c\u2049\u2139\u2194\u25fb-\u25fe\u2934\u2935\u3030\u303d\u{1f3fb}-\u{1f3ff}\ufe0f]/u;
 
 /** A joiner between two pictures: it makes them one (a family, a job), so there is nothing hidden about it. */
 function joinsEmoji(characters: readonly string[], index: number): boolean {

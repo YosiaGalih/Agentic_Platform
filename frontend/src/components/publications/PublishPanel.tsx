@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { useApiResource, usePaginatedList } from '@/lib/hooks';
 import { canEditStock, canGenerateVideos } from '@/lib/permissions';
@@ -14,13 +14,32 @@ import { PublicationRow } from './PublicationRow';
 import { PublishForm } from './PublishForm';
 
 /** Where one video of the library was put or is going to be, and the way to ask for the next one. */
-export function PublishPanel({ assetId, businessUnitId }: { assetId: string; businessUnitId: string }) {
+export function PublishPanel({
+  assetId,
+  businessUnitId,
+  assetVersion,
+}: {
+  assetId: string;
+  businessUnitId: string;
+  /** Goes up when the asset is changed beside this panel: what stands in the way is asked again, the form stays. */
+  assetVersion?: number;
+}) {
   const me = useMe();
   const router = useRouter();
   const mayAsk = canEditStock(me, businessUnitId);
   const [asking, setAsking] = useState(false);
-  const check = useApiResource<PublicationCheck>(mayAsk ? '/api/v1/publications/check' : null, { asset_id: assetId });
+  const check = useApiResource<PublicationCheck>(mayAsk ? '/api/v1/publications/check' : null, { asset_id: assetId }, { keepPreviousData: true });
   const list = usePaginatedList<Publication>('/api/v1/publications', { asset_id: assetId, limit: 20 });
+  const known = useRef(assetVersion);
+  const { reload: checkAgain } = check;
+  const { reload: listAgain } = list;
+  useEffect(() => {
+    if (known.current !== assetVersion) {
+      known.current = assetVersion;
+      checkAgain();
+      listAgain();
+    }
+  }, [assetVersion, checkAgain, listAgain]);
   const found = check.data;
   const fileId = found?.asset_version_id ?? null;
   const open = found !== undefined && found.blocks.length === 0 && fileId !== null;

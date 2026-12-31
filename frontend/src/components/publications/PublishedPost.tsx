@@ -8,6 +8,7 @@ import { visibleText } from '@/lib/safeText';
 import type { PublicationDetail } from '@/lib/types';
 
 import { buttonClass, ErrorBanner, FieldHint, inputClass, labelClass } from '../ui';
+import { RecordAddress } from './RecordAddress';
 import { usePublicationCommand } from './usePublicationCommand';
 
 /** Where it is online. The API took only https addresses of the platform; anything else is shown and not linked. */
@@ -35,6 +36,28 @@ export function PostAddress({ publication }: { publication: PublicationDetail })
         </p>
       )}
     </div>
+  );
+}
+
+/** An address that was pasted by mistake does not have to stay. */
+export function CorrectAddress({ publication, onRecorded }: { publication: PublicationDetail; onRecorded: (result: PublicationDetail, message: string) => void }) {
+  const [open, setOpen] = useState(false);
+  if (!open) {
+    return (
+      <button type="button" className={buttonClass.secondary} onClick={() => setOpen(true)}>
+        Alamatnya salah…
+      </button>
+    );
+  }
+  return (
+    <RecordAddress
+      publication={publication}
+      corrects
+      onRecorded={(result, message) => {
+        setOpen(false);
+        onRecorded(result, message);
+      }}
+    />
   );
 }
 

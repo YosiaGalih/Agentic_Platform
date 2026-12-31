@@ -23,8 +23,9 @@ _AS_EMOJI: Final = "\ufe0f"  # "draw the character before me as a picture"
 _KEYCAP: Final = "\u20e3"
 _KEYS: Final = frozenset("0123456789#*")
 _SKIN: Final = frozenset(chr(code) for code in range(0x1F3FB, 0x1F400))
-# Pictures that Unicode files under punctuation or mathematics; the others are "other symbols" (So).
-_OTHER_PICTURES: Final = frozenset("\u203c\u2049\u2194\u2934\u2935\u25fd\u25fe\u3030\u303d")
+# Pictures that Unicode files under letters, punctuation or mathematics; the others are "other symbols" (So).
+# frontend/src/lib/safeText.ts has the same list: what is accepted here can be copied there.
+_OTHER_PICTURES: Final = frozenset("\u203c\u2049\u2139\u2194\u25fb\u25fc\u25fd\u25fe\u2934\u2935\u3030\u303d")
 _HASHTAG: Final = re.compile(r"\w+")
 
 

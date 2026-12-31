@@ -38,6 +38,8 @@ const ONE = `/api/v1/publications/${PUBLICATION_ID}`;
 const CAPTION = `/api/v1/stock/video-versions/${VIDEO_VERSION_ID}/caption`;
 const POST_URL = 'https://www.tiktok.com/@kopibukatutup/video/7412345678901234567';
 
+const ONLINE = { status: 'PUBLISHED', post_url: POST_URL, published_at: '2026-12-31T07:00:00Z' } as const;
+
 const operator = makeMe({ global_permissions: [], business_units: [unit(BU.stock, VIDEO_OPERATOR_PERMISSIONS)] });
 const viewer = makeMe({ global_permissions: [], business_units: [unit(BU.stock, STOCK_VIEWER_PERMISSIONS)] });
 const approver = makeMe({ global_permissions: [], business_units: [unit(BU.stock, [...VIDEO_OPERATOR_PERMISSIONS, 'social.publications.approve'])] });
@@ -211,6 +213,24 @@ describe('a text drafted by the AI', () => {
     expect(bodies(api, CAPTION)).toEqual([{ platform: 'tiktok' }]);
   });
 
+  it('says so when it would replace what somebody typed, and when it cannot be read', async () => {
+    const user = userEvent.setup();
+    let away = false;
+    openPanel(operator, checkFixture(), {
+      [`GET ${CAPTION}`]: () => (away ? errorResponse(503, 'SERVICE_UNAVAILABLE') : jsonResponse(captionFixture())),
+      [`POST ${CAPTION}`]: () => {
+        away = true;
+        return jsonResponse(captionFixture({ status: 'PENDING', caption: null, hashtags: [] }));
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Publikasikan…' }));
+    expect(await screen.findByRole('button', { name: 'Pakai draf ini' })).toBeVisible();
+    await user.type(screen.getByLabelText('Teks unggahan'), 'Tulisan saya');
+    expect(screen.getByRole('button', { name: 'Ganti teks saya dengan draf ini' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: /Minta AI menulis/ }));
+    expect(await within(screen.getByTestId('caption-draft')).findByRole('alert')).toBeVisible();
+  });
+
   it('says why it failed, and is not offered for a clip somebody uploaded or to who may not spend', async () => {
     const user = userEvent.setup();
     openPanel(operator, checkFixture(), {
@@ -249,6 +269,14 @@ describe('deciding', () => {
     expect(screen.getByTestId('upload-steps')).toBeVisible();
   });
 
+  it('takes the reader to what became of it', async () => {
+    const user = userEvent.setup();
+    openOne(approver, publicationDetail(), { [`POST ${ONE}/approve`]: () => jsonResponse(approvedPublication()) });
+    await user.click(await screen.findByRole('button', { name: 'Setujui unggahan ini' }));
+    const said = await screen.findByText('Disetujui. Sekarang boleh diunggah.');
+    await waitFor(() => expect(said).toHaveFocus());
+  });
+
   it('lets who asked only decline, unless they are the Owner', async () => {
     const user = userEvent.setup();
     const api = openOne(requester(approver), publicationDetail(), {
@@ -281,6 +309,12 @@ describe('deciding', () => {
     await user.click(screen.getByRole('button', { name: 'Muat ulang isinya' }));
     expect(await screen.findByTestId('publication-blocks')).toHaveTextContent('Hak pakainya belum dikonfirmasi.');
     expect(screen.getByRole('button', { name: 'Setujui unggahan ini' })).toBeDisabled();
+  });
+
+  it('sends who may not play the file to the library, which has a smaller one for them', async () => {
+    openOne(viewer, publicationDetail());
+    expect(await screen.findByTestId('publication-text')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Putar videonya' })).not.toBeInTheDocument();
   });
 
   it('offers a reader nothing to press', async () => {
@@ -346,15 +380,41 @@ describe('uploading by hand', () => {
 
   it('tells to take a post down and records that it is gone', async () => {
     const user = userEvent.setup();
-    const online = { status: 'PUBLISHED', post_url: POST_URL, published_at: '2026-12-31T07:00:00Z' };
-    const api = openOne(operator, approvedPublication({ ...online, blocks: ['ASSET_ARCHIVED'], needs_takedown: true }), {
-      [`POST ${ONE}/record`]: () => jsonResponse(approvedPublication({ ...online, status: 'REMOVED', version: 4 })),
+    const api = openOne(operator, approvedPublication({ ...ONLINE, blocks: ['RIGHTS_NOT_CONFIRMED'], needs_takedown: true }), {
+      [`POST ${ONE}/record`]: () => jsonResponse(approvedPublication({ ...ONLINE, status: 'REMOVED', version: 4 })),
     });
     expect(await screen.findByTestId('publication-blocks')).toHaveTextContent('Turunkan unggahan ini');
     expect(screen.getByText('Perlu diturunkan')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Sudah saya turunkan' }));
     expect(await screen.findByText('Dicatat: sudah diturunkan.')).toBeVisible();
     expect(bodies(api, `${ONE}/record`)).toEqual([{ outcome: 'REMOVED', note: null }]);
+  });
+
+  it('leaves a post alone when only its asset was put away', async () => {
+    openOne(operator, approvedPublication({ ...ONLINE, blocks: ['ASSET_ARCHIVED'], needs_takedown: false }));
+    expect(await screen.findByTestId('post-address')).toBeVisible();
+    expect(screen.queryByTestId('publication-blocks')).not.toBeInTheDocument();
+    expect(screen.queryByText('Perlu diturunkan')).not.toBeInTheDocument();
+  });
+
+  it('corrects a wrong address and keeps both in the history', async () => {
+    const user = userEvent.setup();
+    const right = `${POST_URL}9`;
+    const recorded = (post_url: string, from_status: string, at: string) => ({ from_status, to_status: 'PUBLISHED', by: OPERATOR, note: null, post_url, at });
+    const first = recorded(POST_URL, 'APPROVED', '2026-12-31T07:00:00Z');
+    const api = openOne(operator, approvedPublication({ ...ONLINE, transitions: [first] }), {
+      [`POST ${ONE}/record`]: () =>
+        jsonResponse(approvedPublication({ ...ONLINE, post_url: right, version: 4, transitions: [first, recorded(right, 'PUBLISHED', '2026-12-31T07:05:00Z')] })),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Alamatnya salah…' }));
+    await user.type(screen.getByLabelText('Alamat unggahan'), right);
+    await user.click(screen.getByRole('button', { name: 'Simpan alamat' }));
+    expect(await screen.findByText('Alamatnya sudah diperbaiki.')).toBeVisible();
+    expect(bodies(api, `${ONE}/record`)).toEqual([{ outcome: 'CORRECTED', post_url: right }]);
+    expect(screen.getByTestId('post-address')).toHaveTextContent(right);
+    const steps = within(screen.getByTestId('publication-history')).getAllByRole('listitem');
+    expect(steps.map((step) => step.textContent)).toEqual([expect.stringMatching(new RegExp(`Sudah tayang.*${POST_URL}$`)), expect.stringMatching(new RegExp(`Alamat diperbaiki.*${right}$`))]);
+    expect(screen.queryByLabelText('Alamat unggahan')).not.toBeInTheDocument();
   });
 
   it('never makes a link of an address that is not https', async () => {
@@ -376,6 +436,30 @@ describe('uploading by hand', () => {
 });
 
 describe('a video in the library', () => {
+  it('keeps a half-written text while the asset is changed beside it', async () => {
+    const user = userEvent.setup();
+    let version = 1;
+    const asset = (title: string) => assetFixture({ business_unit_id: BU.stock.id, kind: 'VIDEO', title, version });
+    const both = makeMe({ global_permissions: [], business_units: [unit(BU.stock, [...VIDEO_OPERATOR_PERMISSIONS, 'assets.edit'])] });
+    const api = open(both, <AssetDetailView assetId={ASSET_ID} />, {
+      [`GET /api/v1/assets/${ASSET_ID}`]: () => jsonResponse(asset('Klip kedai')),
+      [`PATCH /api/v1/assets/${ASSET_ID}`]: () => {
+        version = 2;
+        return jsonResponse(asset('Judul baru'));
+      },
+      [CHECK]: () => jsonResponse(checkFixture({ caption_version_id: null })),
+    });
+    const asked = () => api.calls.filter((call) => call.url.pathname === '/api/v1/publications/check').length;
+    await user.click(await screen.findByRole('button', { name: 'Publikasikan…' }));
+    await user.type(screen.getByLabelText('Teks unggahan'), 'Teks panjang');
+    const before = asked();
+    await user.type(screen.getByLabelText('Judul'), ' baru');
+    await user.click(screen.getByRole('button', { name: 'Simpan perubahan' }));
+    await screen.findByText('Perubahan tersimpan.');
+    await waitFor(() => expect(asked()).toBe(before + 1)); // what stands in the way may have changed
+    expect(screen.getByLabelText('Teks unggahan')).toHaveValue('Teks panjang');
+  });
+
   it.each(['VIDEO', 'RENDER_OUTPUT'] as const)('of Stock Video can be published from its page: %s', async (kind) => {
     open(operator, <AssetDetailView assetId={ASSET_ID} />, {
       [`GET /api/v1/assets/${ASSET_ID}`]: () => jsonResponse(assetFixture({ business_unit_id: BU.stock.id, kind })),

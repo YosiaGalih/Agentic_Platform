@@ -217,6 +217,15 @@ test('a clip is published by hand: asked for on a phone, approved by the Owner, 
   await expect(page.getByTestId('post-address')).toHaveAttribute('href', post);
   await expect(page.getByTestId('publication-history').getByRole('listitem')).toHaveCount(3);
 
+  // The wrong address was pasted: it is put right, and both stay in the history.
+  await page.getByRole('button', { name: 'Alamatnya salah…' }).click();
+  await page.getByLabel('Alamat unggahan').fill(`${post}7`);
+  await fits(page);
+  await page.getByRole('button', { name: 'Simpan alamat' }).click();
+  await expect(page.getByText('Alamatnya sudah diperbaiki.')).toBeFocused();
+  await expect(page.getByTestId('post-address')).toHaveAttribute('href', `${post}7`);
+  await expect(page.getByTestId('publication-history').getByRole('listitem')).toHaveCount(4);
+
   await page.getByLabel('Kenapa diturunkan (boleh kosong)').fill('Selesai mencoba.');
   await page.getByRole('button', { name: 'Sudah saya turunkan' }).click();
   await expect(page.getByTestId('publication-status')).toHaveText('Sudah diturunkan');

@@ -87,7 +87,7 @@ const ERRORS: Record<string, string> = {
   SELF_APPROVAL: 'Permintaan Anda sendiri disetujui oleh orang lain.',
   INVALID_PUBLICATION_TRANSITION: 'Keadaannya sudah berubah. Muat ulang halaman untuk melihatnya.',
   NOT_APPROVED: 'File untuk diunggah baru tersedia setelah disetujui.',
-  POST_URL_TAKEN: 'Alamat itu sudah dicatat untuk publikasi lain.',
+  POST_URL_TAKEN: 'Alamat itu sudah dicatat untuk publikasi lain. Kalau di sana yang salah tempel, perbaiki dulu di sana.',
   CAPTION_IN_PROGRESS: 'Draf teks yang lain masih ditulis. Tunggu sebentar.',
   RATE_LIMITED: 'Terlalu banyak permintaan. Coba lagi sebentar.',
   NOT_FOUND: 'Data ini tidak ditemukan, atau bukan milik unit Anda.',
@@ -104,7 +104,7 @@ export function describePublicationError(error: unknown): string {
 const FIELD_ERRORS: Record<string, string> = {
   TOO_MANY: `Paling banyak ${HASHTAGS_MAX} tagar.`,
   HASHTAG_INVALID: 'Tagar hanya boleh huruf, angka, dan garis bawah, dan tidak boleh angka saja.',
-  POST_URL_INVALID: 'Tempel alamat lengkap unggahannya, diawali https:// dan dari platform yang sama.',
+  POST_URL_INVALID: 'Tempel alamat lengkap unggahannya, diawali https:// dan dari platform yang sama. Alamat halaman unggah tidak bisa dipakai.',
 };
 
 export function publicationFieldError(error: unknown, name: string): string | undefined {

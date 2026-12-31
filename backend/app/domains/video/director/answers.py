@@ -24,7 +24,9 @@ from app.media_sandbox.scene.rules import Problem, problems_of, scene_problems, 
 ANSWER_CUT: Final = "ANSWER_CUT"
 _MANY: Final = 200
 # A script can ask for them; a draft never sends people anywhere.
-_LEADS_AWAY: Final = re.compile(r"://|\bwww\.|@\w", re.IGNORECASE)
+_LEADS_AWAY: Final = re.compile(
+    r"://|\bwww\.|@\w|\w\.(?:com|id|net|org|co|me|ly|link|shop|store|io)\b|\d(?:[ .-]?\d){8,}", re.IGNORECASE
+)
 _CUT: Final = frozenset({"max_tokens", "model_context_window_exceeded"})
 
 
@@ -211,5 +213,7 @@ def caption(reply: DirectorReply) -> CaptionDraft:
     except TextRejected as refused:
         raise AnswerInvalid([Problem(refused.code, "caption", "the text cannot be published")]) from None
     if _LEADS_AWAY.search(words):
-        raise AnswerInvalid([Problem("LEADS_AWAY", "caption", "no links and no names of accounts")])
+        raise AnswerInvalid(
+            [Problem("LEADS_AWAY", "caption", "no links, telephone numbers or names of accounts")]
+        )
     return CaptionDraft(words, hashtags)

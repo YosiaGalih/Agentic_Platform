@@ -23,6 +23,7 @@ class SocialPlatform(StrEnum):
 class PlatformRules:
     name: str
     hosts: frozenset[str]
+    upload_pages: tuple[str, ...]  # open in the browser when a person copies an address: never a post
 
 
 PLATFORMS: Final[Mapping[SocialPlatform, PlatformRules]] = MappingProxyType(
@@ -30,17 +31,20 @@ PLATFORMS: Final[Mapping[SocialPlatform, PlatformRules]] = MappingProxyType(
         SocialPlatform.FACEBOOK: PlatformRules(
             "Facebook",
             frozenset({"www.facebook.com", "facebook.com", "m.facebook.com", "web.facebook.com", "fb.watch"}),
+            ("/reels/create",),
         ),
         SocialPlatform.TIKTOK: PlatformRules(
             "TikTok",
             frozenset({"www.tiktok.com", "tiktok.com", "m.tiktok.com", "vt.tiktok.com", "vm.tiktok.com"}),
+            ("/tiktokstudio", "/upload"),
         ),
     }
 )
 
 
 def clean_post_url(platform: SocialPlatform, value: str) -> str:
-    """The address of a post on this platform, to be shown and never opened by the server."""
+    """The address of a post on this platform, to be shown and never opened by the server. Its scheme and host
+    come back in small letters, the way they are compared."""
     address = value.strip()
     refused = TextRejected("POST_URL_INVALID")
     # Printable ASCII without a backslash: browsers read "\\" as "/", so the host could be another one.
@@ -50,9 +54,11 @@ def clean_post_url(platform: SocialPlatform, value: str) -> str:
         parts = urlsplit(address)
     except ValueError:
         raise refused from None
+    rules, host = PLATFORMS[platform], parts.netloc.lower()
     # The whole authority is compared, so credentials and a port are refused with every other host.
-    if parts.scheme != "https" or parts.netloc.lower() not in PLATFORMS[platform].hosts:
+    if parts.scheme != "https" or host not in rules.hosts:
         raise refused
-    if len(parts.path.strip("/")) == 0:
+    path = parts.path.rstrip("/")
+    if not path or any(path == page or path.startswith(page + "/") for page in rules.upload_pages):
         raise refused
-    return address
+    return parts._replace(netloc=host).geturl()

@@ -19,7 +19,7 @@ from tests.integration.test_video_db_security import CheckFailed, Denied, Duplic
 from tests.integration.test_video_finals_db_security import owner, ready, roles, unit  # noqa: F401
 from tests.support.creative import insert_asset
 from tests.support.publishing import insert_caption, insert_publication
-from tests.support.video import DAY, insert_project, insert_version
+from tests.support.video import DAY, insert_project, insert_row, insert_version
 
 STATUSES = ("WAITING", "APPROVED", "DECLINED", "WITHDRAWN", "PUBLISHED", "REMOVED")
 MOVES = {
@@ -28,6 +28,7 @@ MOVES = {
     ("WAITING", "WITHDRAWN"),
     ("APPROVED", "WITHDRAWN"),
     ("APPROVED", "PUBLISHED"),
+    ("PUBLISHED", "PUBLISHED"),  # its address is corrected
     ("PUBLISHED", "REMOVED"),
 }
 TABLES = ("publications", "publication_transitions", "video_captions")
@@ -158,6 +159,32 @@ async def test_who_approved_it_and_where_it_went_stays(
             status="REMOVED",
             post_url="https://www.tiktok.com/@kopi/video/2",
         )
+    moment = moved("PUBLISHED", owner)
+    with pytest.raises(Denied):  # when it went online stays, also when its address is corrected
+        await change(api, "publications", publication, **moment | {"published_at": DAY.replace(year=2025)})
+    await change(api, "publications", publication, **moment)
+
+
+async def test_the_history_names_an_address_only_where_one_was_recorded(
+    admin_db: asyncpg.Connection,
+    unit: uuid.UUID,  # noqa: F811
+    owner: uuid.UUID,  # noqa: F811
+    clip: uuid.UUID,
+) -> None:
+    publication = await insert_publication(admin_db, unit, owner, clip, status="PUBLISHED")
+    step = {
+        "business_unit_id": unit,
+        "publication_id": publication,
+        "actor_id": owner,
+        "created_at": DAY,
+    }
+    for status, address in (("PUBLISHED", None), ("APPROVED", "https://www.tiktok.com/@kopi/video/1")):
+        with pytest.raises(CheckFailed):
+            await insert_row(
+                admin_db,
+                "publication_transitions",
+                step | {"id": uuid.uuid4(), "to_status": status, "post_url": address},
+            )
 
 
 async def test_only_a_clean_video_of_the_stock_unit_is_published(

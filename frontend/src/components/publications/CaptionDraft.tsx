@@ -20,10 +20,13 @@ const isWriting = (draft: VideoCaption | null) => draft?.status === 'PENDING' ||
 export function CaptionDraft({
   versionId,
   platform,
+  replaces,
   onUse,
 }: {
   versionId: string;
   platform: SocialPlatform;
+  /** Somebody already wrote something, which the draft would take the place of. */
+  replaces: boolean;
   onUse: (caption: string, hashtags: string[]) => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -55,7 +58,7 @@ export function CaptionDraft({
         </button>
         <p className="text-xs text-slate-400">Dari naskah video ini; biayanya masuk ke video ini.</p>
       </div>
-      {error ? <ErrorBanner message={describePublicationError(error)} /> : null}
+      {error || latest.error ? <ErrorBanner message={describePublicationError(error ?? latest.error)} /> : null}
       {draft?.status === 'FAILED' ? (
         <p role="alert" className="text-sm text-amber-200">
           Drafnya gagal ditulis. {visibleText(draft.error ?? draft.error_code ?? '')}
@@ -69,7 +72,7 @@ export function CaptionDraft({
             <p className="break-words text-sm text-slate-300">{draft.hashtags.map((tag) => `#${visibleText(tag)}`).join(' ')}</p>
           ) : null}
           <button type="button" className={buttonClass.secondary} onClick={() => onUse(draft.caption ?? '', draft.hashtags)}>
-            Pakai draf ini
+            {replaces ? 'Ganti teks saya dengan draf ini' : 'Pakai draf ini'}
           </button>
         </div>
       ) : null}

@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final
 
+from pydantic import ValidationError
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -264,10 +265,16 @@ class CaptionWriter:
             _fail(row, Failure.ENGINE_CHANGED, now)
             return None
         project = there(await session.get(VideoProject, version.project_id))
+        try:
+            plan = VideoPlan.model_validate(version.plan)
+        except ValidationError:  # what is stored makes no sense any more: it must not hold up the rest
+            log.error("video_caption_unreadable", version_id=str(row.version_id))
+            _fail(row, Failure.WORKER_ERROR, now)
+            return None
         request = requests.caption(
             self._ask,
             brief_of(project),
-            VideoPlan.model_validate(there(version.plan)),
+            plan,
             platform=PLATFORMS[SocialPlatform(row.platform_key)].name,
         )
         try:

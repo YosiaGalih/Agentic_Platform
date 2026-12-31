@@ -22,6 +22,9 @@ import { SOCIAL_PLATFORMS, VISIBILITIES, type PublicationCheck, type Publication
 import { buttonClass, ErrorBanner, FieldHint, inputClass, labelClass } from '../ui';
 import { CaptionDraft } from './CaptionDraft';
 
+/** The same account whatever its capitals, with or without its "@": as the API compares them. */
+const accountKey = (name: string) => name.trim().replace(/^@+/, '').toLowerCase();
+
 /**
  * Asks for the approval of one post: this file, this text, this account. Nothing of it can be changed afterwards; another
  * text is another request. One Idempotency-Key per request as it stands, so a retry finds the request already made.
@@ -55,8 +58,8 @@ export function PublishForm({
   const hashtags = splitHashtags(tags);
   const length = postLength(caption, hashtags);
   const tooLong = length > POST_TEXT_MAX;
-  const name = account.trim().toLowerCase();
-  const again = name !== '' && check.published.some((post) => post.platform === platform && post.account_name.toLowerCase() === name);
+  const name = accountKey(account);
+  const again = name !== '' && check.published.some((post) => post.platform === platform && accountKey(post.account_name) === name);
   const errors = {
     account: publicationFieldError(error, 'account_name'),
     caption: publicationFieldError(error, 'caption'),
@@ -134,6 +137,7 @@ export function PublishForm({
         <CaptionDraft
           versionId={check.caption_version_id}
           platform={platform}
+          replaces={caption.trim() !== '' || tags.trim() !== ''}
           onUse={(text, words) => {
             setCaption(text);
             setTags(words.map((word) => `#${word}`).join(' '));

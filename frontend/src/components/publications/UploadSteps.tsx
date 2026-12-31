@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { api } from '@/lib/api';
 import { label } from '@/lib/assetFormat';
@@ -9,8 +9,6 @@ import {
   blocksOf,
   blockText,
   describePublicationError,
-  POST_URL_MAX,
-  publicationFieldError,
   socialPlatformLabel,
   UPLOAD_PAGES,
   VISIBILITY_LABELS,
@@ -20,8 +18,8 @@ import { own } from '@/lib/studioFormat';
 import type { PublicationDetail, SignedUrl } from '@/lib/types';
 
 import { CopyText } from '../CopyText';
-import { buttonClass, ErrorBanner, FieldHint, inputClass, labelClass, Panel } from '../ui';
-import { usePublicationCommand } from './usePublicationCommand';
+import { buttonClass, ErrorBanner, Panel } from '../ui';
+import { RecordAddress } from './RecordAddress';
 
 function Step({ number, title, children }: { number: number; title: string; children?: ReactNode }) {
   return (
@@ -64,48 +62,6 @@ function DownloadFile({ publicationId }: { publicationId: string }) {
       {refused ? <ErrorBanner message="Tautan unduhan tidak valid. Muat ulang halaman lalu coba lagi." /> : null}
       {error ? <ErrorBanner message={[describePublicationError(error), ...blocksOf(error).map(blockText)].join(' ')} /> : null}
     </>
-  );
-}
-
-function RecordAddress({
-  publication,
-  onRecorded,
-}: {
-  publication: PublicationDetail;
-  onRecorded: (result: PublicationDetail, message: string) => void;
-}) {
-  const { busy, error, send } = usePublicationCommand(publication.id, onRecorded);
-  const [address, setAddress] = useState('');
-  const addressError = publicationFieldError(error, 'post_url');
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    void send('record', { outcome: 'PUBLISHED', post_url: address.trim() }, 'Alamatnya tercatat. Selesai.');
-  }
-
-  return (
-    <form className="space-y-2" onSubmit={submit} noValidate>
-      <label htmlFor="publication-address" className={labelClass}>
-        Alamat unggahan
-      </label>
-      <input
-        id="publication-address"
-        type="url"
-        inputMode="url"
-        className={inputClass}
-        value={address}
-        maxLength={POST_URL_MAX}
-        placeholder="https://"
-        onChange={(event) => setAddress(event.target.value)}
-        aria-invalid={addressError ? true : undefined}
-        aria-describedby={addressError ? 'publication-address-error' : undefined}
-      />
-      <FieldHint id="publication-address-error" error={addressError} />
-      {error && !addressError ? <ErrorBanner message={describePublicationError(error)} /> : null}
-      <button type="submit" className={buttonClass.primary} disabled={busy || address.trim() === ''}>
-        {busy ? 'Menyimpan…' : 'Simpan alamat'}
-      </button>
-    </form>
   );
 }
 

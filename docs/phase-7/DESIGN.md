@@ -651,7 +651,10 @@ Yang tidak disebut di sini dibangun seperti tertulis. ADR-026, ADR-027, dan adde
   bukan versi Aset yang terbaru. Ia memakai kuota per jam yang sama dengan Aset. `GET /publications/check` menjelaskan sebelum
   formulirnya diisi mengapa sebuah video belum boleh.
 - Mencatat alamat tetap bisa walaupun haknya dicabut di antaranya, sebab unggahannya sudah ada. Catatan itu langsung bertanda
-  "Perlu diturunkan".
+  "Perlu diturunkan". Aset yang hanya diarsipkan tidak: itu merapikan, bukan mencabut hak.
+- Alamat yang salah tempel bisa diperbaiki selagi tayang, lewat perintahnya sendiri; setiap alamat yang pernah dicatat tetap
+  tertulis di riwayat. Unggahan yang diturunkan membebaskan alamatnya.
+- Rekaman milik klien juga ditolak bila ada di dalam sebuah render, bukan hanya bila videonya sendiri yang terikat proyek.
 
 **Teks dari AI**
 - Draf teks punya antrean sendiri (`video_captions`), karena versi yang selesai tidak lagi menerima langkah. Satu panggilan per

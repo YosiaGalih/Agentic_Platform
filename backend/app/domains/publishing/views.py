@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import NotFound
@@ -33,7 +33,9 @@ class PublicationView:
 
     @property
     def needs_takedown(self) -> bool:
-        return self.publication.status == PublicationStatus.PUBLISHED and bool(self.blocks)
+        """An asset put away to tidy up says nothing about the post."""
+        lost = [block for block in self.blocks if block is not PublishBlock.ASSET_ARCHIVED]
+        return self.publication.status == PublicationStatus.PUBLISHED and bool(lost)
 
 
 @dataclass(frozen=True)
@@ -42,6 +44,7 @@ class TransitionView:
     to_status: str
     by: Person
     note: str | None
+    post_url: str | None  # as it was recorded then; a corrected one is another step
     at: datetime
 
 
@@ -76,6 +79,11 @@ class PublishCheck:
     blocks: list[PublishBlock]
     caption_version_id: uuid.UUID | None  # the version of an automatic video, whose script can be a caption
     published: list[PublishedView]
+
+
+def same_account(name: str) -> ColumnElement[bool]:
+    """Whatever its capitals, with or without its "@". PostgreSQL lowers both sides, as its index does."""
+    return func.lower(func.ltrim(Publication.account_name, "@")) == func.lower(func.ltrim(name, "@"))
 
 
 _ENDED = frozenset({PublicationStatus.DECLINED, PublicationStatus.WITHDRAWN, PublicationStatus.REMOVED})
@@ -132,7 +140,7 @@ async def publication_detail(
         .where(
             Publication.asset_version_id == publication.asset_version_id,
             Publication.platform_key == publication.platform_key,
-            func.lower(Publication.account_name) == publication.account_name.lower(),
+            same_account(publication.account_name),
             Publication.published_at.is_not(None),
             Publication.id != publication.id,
         )
@@ -147,6 +155,7 @@ async def publication_detail(
                 to_status=step.to_status,
                 by=Person(step.actor_id, names.get(step.actor_id, "")),
                 note=step.note,
+                post_url=step.post_url,
                 at=step.created_at,
             )
             for step in steps

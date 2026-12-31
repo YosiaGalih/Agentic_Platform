@@ -165,6 +165,11 @@ export function canApprovePublications(me: Me | null | undefined, businessUnitId
   return stockCan(me, PERMISSIONS.socialPublicationsApprove, businessUnitId);
 }
 
+/** Playing the file itself. Who may not sees the library's own preview of it. */
+export function canPlayOriginals(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return stockCan(me, PERMISSIONS.assetsDownloadOriginal, businessUnitId);
+}
+
 export function canManagePlatforms(me: Me | null | undefined, businessUnitId?: string): boolean {
   return stockCan(me, PERMISSIONS.stockPlatformsManage, businessUnitId);
 }

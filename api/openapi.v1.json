@@ -14627,6 +14627,7 @@
           "outcome": {
             "enum": [
               "PUBLISHED",
+              "CORRECTED",
               "REMOVED"
             ],
             "title": "Outcome",
@@ -14642,7 +14643,7 @@
                 "type": "null"
               }
             ],
-            "description": "With PUBLISHED: the https address of the post. It is never opened here.",
+            "description": "With PUBLISHED and CORRECTED: the https address of the post. It is never opened here.",
             "title": "Post Url"
           }
         },
@@ -14684,6 +14685,18 @@
             ],
             "title": "Note"
           },
+          "post_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The address as it was recorded in this step.",
+            "title": "Post Url"
+          },
           "to_status": {
             "title": "To Status",
             "type": "string"
@@ -14694,6 +14707,7 @@
           "to_status",
           "by",
           "note",
+          "post_url",
           "at"
         ],
         "title": "PublicationTransitionOut",
@@ -41113,7 +41127,7 @@
     },
     "/api/v1/publications/{publication_id}/record": {
       "post": {
-        "description": "Where a person put it, or that they took it down (``stock.edit``). Sending the same again changes\nnothing. 409 ``POST_URL_TAKEN``.",
+        "description": "Where a person put it, that this address was wrong, or that they took it down (``stock.edit``). Sending\nthe same again changes nothing. 409 ``POST_URL_TAKEN``.",
         "operationId": "record_publication_api_v1_publications__publication_id__record_post",
         "parameters": [
           {
