@@ -13,6 +13,7 @@ from app.domains.video import limits
 from app.domains.video.actions import Revision, action_problems, apply, parse_actions
 from app.domains.video.content import VersionContent, read_scene, read_symbols
 from app.domains.video.director.base import DirectorError, DirectorReply
+from app.domains.video.drawings import Batch, size_of
 from app.domains.video.plan import Description, Seconds, VideoPlan, plan_problems, shown_text
 from app.media_sandbox.scene.model import Hex, Name, Purpose, SceneData, SymbolSet, canonical_json
 from app.media_sandbox.scene.rules import Problem, problems_of, scene_problems, symbol_problems
@@ -84,7 +85,10 @@ def _object(reply: DirectorReply) -> str:
     if reply.stop_reason == "refusal":
         raise AnswerRefused
     if reply.stop_reason in _CUT:
-        raise AnswerInvalid([Problem(ANSWER_CUT, "", "the answer was too long and was cut off")])
+        detail = (
+            "thinking and answer together were too long, so the end is missing: think briefly, write less"
+        )
+        raise AnswerInvalid([Problem(ANSWER_CUT, "", detail)])
     start, end = reply.text.find("{"), reply.text.rfind("}")
     return reply.text[start : end + 1] if 0 <= start < end else ""
 
@@ -117,8 +121,9 @@ def plan(reply: DirectorReply, *, seconds: int | None) -> VideoPlan:
     return made
 
 
-def _drawn(reply: DirectorReply, wanted: Collection[str]) -> dict[str, Any]:
-    made = _read(SymbolSet, reply).symbols
+def _drawn(reply: DirectorReply, batch: Batch) -> dict[str, Any]:
+    made, wanted = _read(SymbolSet, reply).symbols, batch.names
+    size = size_of(made)
     _require(
         [
             *(
@@ -131,34 +136,23 @@ def _drawn(reply: DirectorReply, wanted: Collection[str]) -> dict[str, Any]:
                 for name in made
                 if name not in wanted
             ),
+            *([Problem("TOO_LARGE", "symbols", f"{size} bytes, at most {batch.most}")] * (size > batch.most)),
         ]
     )
     return dict(made)
 
 
-def _kept(symbols: dict[str, Any]) -> str:
-    return canonical_json(SymbolSet(symbols=symbols)).decode()
-
-
-def symbols(reply: DirectorReply, plan: VideoPlan, *, purpose: Purpose) -> str:
-    made = _drawn(reply, [symbol.id for symbol in plan.symbols])
-    _require(symbol_problems(made, palette=plan.palette, purpose=purpose))
-    return _kept(made)
-
-
-def redrawn_symbols(
-    reply: DirectorReply, base: VersionContent, only: Collection[str], *, purpose: Purpose
-) -> str:
-    """The symbols of ``base`` with some drawn again. Its scenes stay as they are, so they must still be
-    right."""
-    made = {**read_symbols(base.symbols), **_drawn(reply, only)}
+def symbols(reply: DirectorReply, base: VersionContent, batch: Batch, *, purpose: Purpose) -> str:
+    """The symbols of ``base`` with those of ``batch`` added or drawn again. The scenes of ``base`` stay as
+    they are, so they must still be right."""
+    made = {**read_symbols(base.symbols), **_drawn(reply, batch)}
     palette = base.plan.palette
     found = symbol_problems(made, palette=palette, purpose=purpose)
     if not found:
         for data in base.scenes:
             found += scene_problems(read_scene(data), palette=palette, symbols=made, purpose=purpose)
     _require(found)
-    return _kept(made)
+    return canonical_json(SymbolSet(symbols=made)).decode()
 
 
 def scene(reply: DirectorReply, content: VersionContent, *, purpose: Purpose) -> str:

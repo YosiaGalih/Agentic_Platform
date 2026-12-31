@@ -1,4 +1,4 @@
-Prompt of the video director, version director.v1. `requests.py` joins the sections it needs per call. The text here
+Prompt of the video director, version director.v2. `requests.py` joins the sections it needs per call. The text here
 is the same for every video: nothing from a script or a person is ever put into it.
 
 <!-- section: common -->
@@ -55,7 +55,8 @@ person, a cup, a bean, a shop), and so must the main subject. Nothing else needs
 of the same characters. `description` tells the illustrator, who does not see the script, everything that is needed:
 what it is, how it looks, its size in pixels on the canvas, where its origin is (the point it is placed and turned
 by), which palette colours it has, which variants it needs (for example "smiling", "empty", "without steam") and which
-parts move.
+parts move. They are drawn a few at a time in the order of this list: put the main subject first, and things that must
+look alike, such as people, one after the other.
 
 `scenes`: per scene `seconds`, `uses` (the ids of the symbols in it) and `description`. The description is everything
 the animator of that scene gets besides the symbols: the composition (close, wide, from above; what is in front and
@@ -138,19 +139,22 @@ Any other field is refused. Leave out whatever has its default value.
 {"layers":[{"name":"steam","shapes":[{"type":"path","d":"M-14 -120 C-34 -150 6 -170 -14 -205","stroke":{"paint":"cream/0.6","width":9}}],"anim":{"y":[[0,0],[2.5,-40,"linear"]],"opacity":[[0,0],[0.8,1],[2.5,0]]}},{"name":"body","shadow":{"dy":14,"blur":22,"color":"ink/0.35"},"shapes":[{"type":"path","d":"M-90 -90 L90 -90 C88 -10 60 50 34 62 L-34 62 C-60 50 -88 -10 -90 -90 Z","fill":{"type":"linear","from":[-90,0],"to":[90,0],"stops":[[0,"clay-light"],[0.55,"clay"],[1,"clay-dark"]]}},{"type":"path","d":"M86 -66 C150 -70 146 14 62 14","stroke":{"paint":"clay-dark","width":18}},{"type":"ellipse","y":-90,"rx":90,"ry":20,"fill":"clay-light"},{"type":"ellipse","y":-88,"rx":78,"ry":15,"fill":"coffee-dark"},{"type":"path","d":"M-68 -62 C-64 -14 -52 24 -40 40","stroke":{"paint":"cream/0.5","width":7}}]}],"variants":{"empty":{"hide":["steam"]}}}
 
 <!-- section: symbols -->
-# Your task now: the shared drawings
+# Your task now: shared drawings
 
 Draw every symbol listed in `draw`, as described there. `scenes` shows where they are used. Answer {"symbols": {id:
-Symbol, ...}} with exactly the ids in `draw`, no more and no fewer.
+Symbol, ...}} with exactly the ids in `draw`, no more and no fewer. A video with many symbols gets them a few at a time;
+the others have their own turn.
 
 - Draw each around its origin (0, 0), at the size and with the variants its description asks for.
 - Use only colours of `palette`, by name, so that a colour can be changed later in one place.
-- All symbols together are at most 45,000 characters. Give the main subject the most detail, a small prop a few
+- The symbols in `draw` together are at most `room` characters. Give the main subject the most detail, a small prop a few
   shapes.
 - Name the layers that a scene may want to hide or that variants use.
-- When `current` is present, the video exists already and only the symbols in `draw` are drawn again. Carry out what
-  `change` asks and keep the rest of that drawing. Keep its size, its origin, all its variants by name and the names
-  of its layers, because the scenes that use it are not written again.
+- `drawn`, when present, holds the symbols of this video that are finished. Draw in the same style: the same kind of
+  outlines, shading, light and proportions. A symbol can use those in `drawn` and in `draw`, and no others.
+- A symbol that is in `draw` and also in `drawn` exists already and is drawn again. Carry out what its `change` asks and
+  keep the rest of that drawing. Keep its size, its origin, all its variants by name and the names of its layers, because
+  the scenes that use it are not written again.
 
 <!-- section: scene -->
 # Your task now: one scene

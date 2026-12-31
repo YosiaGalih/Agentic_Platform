@@ -19,14 +19,16 @@ import pytest
 
 SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "uji-video.sh"
 
-# docker compose exec -T worker printenv AGENT_PROVIDER, or
+# docker compose logs ... worker, docker compose exec -T worker printenv AGENT_PROVIDER, or
 # docker compose exec -T api python, with -c CODE ... or -m app.cli video ...
 FAKE_DOCKER = """#!{python}
 import json, os, sys
 from pathlib import Path
 world = Path(os.environ["WORLD"])
 arguments = sys.argv[5:]
-if sys.argv[4] == "worker":
+if sys.argv[2] == "logs":
+    print((world / "log").read_text() if (world / "log").exists() else "")
+elif sys.argv[4] == "worker":
     print((world / "provider").read_text())
 elif "-c" in arguments:
     os.execv(sys.executable, [sys.executable, *arguments[1:]])
@@ -220,6 +222,66 @@ def test_a_version_that_goes_on_brings_what_it_cost_already(world: World, run: R
     assert world.started() == []
     run("lanjut", "2")
     assert world.started() == [["retry", "v1", "--as", "stock@kbt.test"]]
+
+
+GIVEN_UP = (
+    '{"kind": "SYMBOLS", "code": "SCENE_INVALID", "problems": ["ANSWER_CUT"], "event": "video_step_given_up"}'
+)
+
+
+def test_a_failure_says_what_is_known_before_anything_is_paid_again(world: World, run: Run) -> None:
+    (world.folder / "log").write_text(f'{{"event": "worker_started"}}\n{GIVEN_UP}\n')
+    world.video("new", version(1, "FAILED", cost="1.78", failure_code="SCENE_INVALID"))
+    done = run("buat", "4")
+    assert GIVEN_UP in done.stdout
+    assert "worker_started" not in done.stdout
+    assert "sebelum mencoba lagi" in done.stdout
+    assert "besok" not in done.stdout
+
+
+def test_an_empty_day_is_only_a_reason_to_wait(world: World, run: Run) -> None:
+    world.video("new", version(1, "FAILED", failure_code="VIDEO_DAILY_BUDGET_EXCEEDED"))
+    done = run("buat", "4")
+    assert "besok" in done.stdout
+    assert "scripts/uji-video.sh lanjut 4" in done.stdout
+
+
+def test_starting_over_is_a_new_video_and_the_old_one_still_counts(world: World, run: Run) -> None:
+    """A version has its own limit: what a failure cost could stop it again just before the end."""
+    world.made(3, version(1, cost="1.70"))
+    world.made(4, version(1, "FAILED", cost="1.78", failure_code="SCENE_INVALID"))
+    done = run("ulang", "4")
+    assert done.returncode == 0, done.stderr
+    [call] = world.started()
+    assert call[:5] == ["create", "--purpose", "social", "--format", "vertical"]
+    assert (world.folder / "notes" / "asli" / "4").read_text().split() == ["p4", "new"]
+    summary = run("hasil").stdout
+    assert summary.count("Naskah 4") == 1
+    assert summary.count("Percobaan") == 2  # script 3 was made once and needs no such line
+    assert "US$1.78" in summary
+    assert summary.splitlines()[-1] == "Terpakai seluruhnya: US$4.48 dari US$15.00"
+    assert run("perbaiki", "4", "lebih terang").returncode == 0
+    assert world.started()[-1][:2] == ["revise", "v1"]
+
+
+@pytest.mark.parametrize(
+    "versions", [[version(1)], [version(2, "FAILED"), version(1)], [version(1, "WRITING", finished_at=None)]]
+)
+def test_only_a_video_that_never_became_ready_starts_over(
+    world: World, run: Run, versions: list[dict[str, Any]]
+) -> None:
+    world.made(4, *versions)
+    assert run("ulang", "4").returncode == 1
+    assert run("ulang", "3").returncode == 1  # never made
+    assert world.started() == []
+
+
+def test_starting_over_must_fit_like_any_other_version(world: World, run: Run) -> None:
+    world.made(3, version(1, cost="9.00"))
+    world.made(4, version(1, "FAILED", cost="1.01"))
+    done = run("ulang", "4")
+    assert "sisa uang uji tidak cukup" in done.stderr
+    assert world.started() == []
 
 
 def test_what_cannot_be_read_counts_as_a_reason_to_stop(world: World, run: Run) -> None:

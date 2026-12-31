@@ -21,6 +21,8 @@ sampai final, dengan biaya yang terkendali.
 2. **Satu langkah, satu panggilan, satu baris di antrean PostgreSQL** (`video_steps`), dengan lease seperti ADR-011. Langkah
    yang selesai disimpan bersama biayanya dalam transaksi yang sama, dan "Coba lagi" hanya mengerjakan yang belum selesai.
    Paling banyak tiga langkah berjalan bersamaan, di jalur sendiri di worker agent, jadi run agent biasa tidak menunggu.
+   Satu pengecualian sejak 2026-12-31: langkah `SYMBOLS` bertanya beberapa kali, empat gambar per panggilan, dan tetap satu
+   baris. Hasil tiap panggilan disimpan bersama biayanya (lihat "Perubahan" di bawah).
 
 3. **Tokoh dan benda bersama digambar sekali** sebagai simbol, lalu setiap adegan menyebut namanya. Warna juga bernama. Jadi
    "bajunya merah" tidak menulis ulang adegan mana pun.
@@ -62,6 +64,22 @@ sampai final, dengan biaya yang terkendali.
 - (-) Perkiraan biaya sebelum 20 video pertama hanyalah tabel tebakan. Batas kerasnya tetap berlaku.
 - (-) Video yang dijeda kill switch terlihat seperti sedang berjalan sampai layar M2 menjelaskannya.
 - (-) Unggahan lain menunggu di antrean media selama satu video digambar (biasanya 2-6 menit, paling lama 15).
+
+## Perubahan 2026-12-31: gambar bersama empat per panggilan
+
+Uji mutu pertama dengan 10 adegan gagal. Semua gambar bersama diminta dalam satu jawaban, jadi panjangnya tumbuh bersama jumlah
+adegan, persis alasan adegan dulu dipisah. Jawabannya terpotong di 40.000 token dan koreksinya terpotong lagi: US$0,77 terpakai
+tanpa satu gambar pun tersimpan [Kemungkinan Besar, dihitung dari biaya yang tercatat].
+
+- Satu panggilan menggambar paling banyak empat, menurut urutan rencana (`drawings.py`). Panggilan berikutnya menerima yang sudah
+  jadi supaya gayanya sama.
+- Kode membagi ruang 48 KB: satu panggilan tidak bisa menghabiskan ruang gambar yang belum dibuat.
+- Koreksi atas jawaban yang terpotong memakai effort `low`.
+- (-) Lebih banyak panggilan berurutan: beberapa menit dan kira-kira US$0,2-0,3 lebih per video yang gambarnya banyak [Menebak].
+- (-) Gaya dijaga dengan memperlihatkan gambar yang sudah jadi, bukan dijamin kode.
+
+Ditolak: menaikkan batas keluaran saja (gagal lagi pada naskah yang lebih panjang, dan sekali gagal lebih mahal), serta satu baris
+antrean per kelompok (butuh migrasi, padahal yang sudah jadi sudah tersimpan di versi).
 
 ## Alternatif yang ditolak
 

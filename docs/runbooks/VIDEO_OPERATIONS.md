@@ -72,7 +72,7 @@ Menjalankan `create` atau `revise` dua kali berarti dua permintaan. Setiap perin
 
 | Status | Siapa yang bekerja | Biasanya |
 |---|---|---|
-| `PLANNING`, `DESIGNING`, `WRITING`, `REVIEWING` | worker agent, satu panggilan AI per langkah, tiga adegan bersamaan | simulasi: detik; model asli: ±5-12 menit untuk 5 adegan [Menebak] |
+| `PLANNING`, `DESIGNING`, `WRITING`, `REVIEWING` | worker agent, satu panggilan AI per langkah, tiga adegan bersamaan; gambar bersama empat per panggilan, berurutan | simulasi: detik; model asli: ±5-12 menit untuk 5 adegan [Menebak] |
 | `STILLS`, `DRAWING` | media worker dan sandbox | ±2 menit untuk 25 detik video, ±4-6 menit untuk 60 detik, paling lama 15 menit |
 
 - Paling banyak satu versi berjalan per video. Unggahan dan render lain menunggu selama satu video digambar.
@@ -88,7 +88,7 @@ Kode ada di `failure_code` hasil `show`, dan di audit `stock.video.failed`.
 |---|---|---|
 | `PLAN_INVALID` | dua kali tidak berhasil membagi naskah | `retry`, atau sederhanakan naskah |
 | `REVISION_INVALID` | perbaikannya tidak dimengerti | tulis ulang, sebut nomor adegannya |
-| `SCENE_INVALID` | dua kali satu bagian tidak lolos pemeriksaan | `retry`; hanya bagian itu yang diulang |
+| `SCENE_INVALID` | dua kali satu bagian (satu adegan atau sekelompok gambar bersama) tidak lolos pemeriksaan | lihat `kind` dan `problems` di log `video_step_given_up`. `ANSWER_CUT`: jawabannya terlalu panjang. `retry` hanya mengulang yang belum jadi; gagal lagi dengan sebab yang sama: jangan diulang, sederhanakan naskah |
 | `MODEL_REFUSED` | model menolak isinya | ubah naskah |
 | `MODEL_ERROR` | penyedia menolak permintaan | cek `status` di log worker. 401: kunci salah atau dicabut. 400: saldo habis, batas belanja tercapai, atau kuncinya untuk seluruh organisasi; buat kunci dengan **Scope** satu workspace |
 | `MODEL_UNAVAILABLE` | penyedia tidak bisa dihubungi, sudah diulang; atau satu jawaban melewati batas waktu (`answer_timeout` di log, tidak diulang sendiri karena dibayar penuh) | tunggu, `retry` |
@@ -153,7 +153,7 @@ docker compose logs -f worker media-worker media-sandbox
 
 | Event | Dari | Arti |
 |---|---|---|
-| `video_step_given_up` | worker | satu langkah gagal untuk selamanya; `code` seperti §4 |
+| `video_step_given_up` | worker | satu langkah gagal untuk selamanya; `code` seperti §4, `kind` langkahnya, `problems` kode kesalahan jawaban terakhir |
 | `video_step_abandoned` | worker | worker sebelumnya mati saat memegang langkah ini; langkah diulang, biayanya dibukukan penuh |
 | `video_step_failed` | worker | kesalahan tak terduga saat bertanya ke model |
 | `video_step_unreadable` | worker | data tersimpan tidak terbaca; versinya digagalkan |

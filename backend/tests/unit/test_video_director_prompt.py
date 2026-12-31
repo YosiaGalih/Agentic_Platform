@@ -74,11 +74,9 @@ def test_the_prompt_names_the_limits_of_the_program(call: Call, sentence: str) -
 
 
 def test_limits_that_leave_room_stay_below_those_of_the_program() -> None:
-    scene, symbols = (" ".join(system_prompt(call).split()) for call in (Call.SCENE, Call.SYMBOLS))
+    scene = " ".join(system_prompt(Call.SCENE).split())
     assert "Limits: 24,000 characters" in scene
     assert rules.MAX_SCENE_BYTES > 24_000
-    assert "at most 45,000 characters" in symbols
-    assert rules.MAX_SYMBOLS_BYTES > 45_000
     assert "At least 44 pixels high" in scene
     assert measure.MIN_TEXT_SIZE < 44
 

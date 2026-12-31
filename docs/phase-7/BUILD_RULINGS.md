@@ -6,7 +6,7 @@ keputusan pembangun atas konflik atau celah di rencana; spesifikasi (`DESIGN.md`
 yang penting juga tercatat di `DESIGN.md` §21, ADR-026, ADR-027 dan addendum ADR-011. Ruling yang kemudian direvisi tetap
 tercantum; revisinya muncul di bagian review.
 
-Jumlah: 59 ruling, 10 minor yang ditunda.
+Jumlah: 65 ruling, 10 minor yang ditunda.
 
 ## Ruling
 
@@ -95,6 +95,15 @@ Jumlah: 59 ruling, 10 minor yang ditunda.
 - ENABLE instead of FORCE row level security (declined to judge) — same as every phase before, no process uses the migration role — cost if wrong: a leaked migration credential reads everything, as it already could
 - a wholly black or still video becomes READY (declined to judge) — Task 7 ruling: paid versions never fail on judgement and the finding is shown — cost if wrong: the person sees it and asks for a revision
 - files of versions that are not final stay (declined to judge) — retention is planned for M2 — cost if wrong: about 5 MB per version until then
+
+### Quality test, 2026-12-31 (script 4 failed)
+
+- shared drawings are asked for four at a time by the same step, instead of raising the output limit or adding a queue row per group — a longer script needs more drawings, so any fixed limit is reached again, and a row per group needs a migration on databases that already have 0009 — cost if wrong: a few more calls and minutes per video
+- the group size is 4 and one answer is told at most 20,000 characters — about 8,000 tokens, a fifth of the limit, so the thinking has room — cost if wrong: drawings that are plainer than the model could make them, or one more call
+- what is left is derived from the plan and the stored drawings, not kept in a new column — it cannot disagree with them — cost if wrong: none seen
+- the correction of an answer that was cut runs at effort low, for every kind of call — the same way was cut again at full price — cost if wrong: a plainer answer in place of a failed version
+- `ulang` makes a new project and keeps the old one in the count, instead of retrying the old version — what a failure cost lowers what is left of the version's US$5 and could stop it just before the end — cost if wrong: the plan is paid twice (about US$0.10)
+- the trial script shows the worker's own log lines on a failure and no longer proposes to try again by itself — it proposed to pay for the same failure — cost if wrong: one more message from the person
 
 ## Minor yang ditunda
 

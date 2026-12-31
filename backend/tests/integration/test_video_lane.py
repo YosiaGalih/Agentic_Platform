@@ -19,6 +19,7 @@ from app.domains.video import calls
 from app.domains.video.director.base import Call, DirectorError, DirectorReply, DirectorRequest
 from app.domains.video.steps import VideoSteps
 from sqlalchemy.exc import OperationalError
+from structlog.testing import capture_logs
 
 from tests.conftest import Harness, SeedUser
 from tests.support.agents import create_task, make_worker, signed_in, start_run
@@ -79,7 +80,7 @@ async def test_a_script_becomes_stills_work_with_every_scene_written(
     version = await desk.version(started.version_id)
     assert version["status"] == "STILLS"
     assert (version["provider"], version["model_id"]) == ("anthropic", MODEL)
-    assert (version["effort"], version["prompt_version"]) == ("medium", "director.v1")
+    assert (version["effort"], version["prompt_version"]) == ("medium", "director.v2")
     assert version["review_positions"] == [1, 2, 3]
     scenes = await desk.scenes(started.version_id)
     assert [scene["action"] for scene in scenes] == ["TAMBAH"] * 3
@@ -125,6 +126,109 @@ async def test_the_simulator_makes_a_video_for_nothing(desk: VideoDesk, harness:
     await desk.finish(started.version_id)
     [version] = (await desk.show(started.project_id)).versions
     assert (version.status, version.simulated, version.cost_usd) == ("READY", True, 0)
+
+
+# ---------------------------------------------------------------- many shared drawings
+CUT = reply('{"symbols": {"s4": {"layers": [', stop_reason="max_tokens")
+
+
+def plan_with(drawings: int) -> str:
+    names = [f"s{n}" for n in range(drawings)]
+    colours = {"ink": "#20150F", "cream": "#FFF3E0", "clay": "#C8643C", "clay-light": "#F0B48C"}
+    more = {"leaf": "#2E7D4F", "sun": "#FFB300"}
+    return json.dumps(
+        {
+            "title": "Sehari di kedai",
+            "palette": [{"name": name, "color": color} for name, color in (colours | more).items()],
+            "symbols": [{"id": name, "description": "Sebuah benda"} for name in names],
+            "scenes": [
+                {"description": "Kedai dibuka", "seconds": 5, "uses": names[:3]},
+                {"description": "Pelanggan datang", "seconds": 5, "uses": names[3:]},
+            ],
+            "omitted": None,
+        }
+    )
+
+
+async def a_scene(request: DirectorRequest) -> DirectorReply:
+    """The last of the drawings, wherever it was drawn."""
+    last = [*(request.shared or {})["symbols"]][-1]
+    shapes = [{"type": "symbol", "id": last, "x": 540, "y": 900}]
+    return reply(json.dumps({"background": "cream", "layers": [{"shapes": shapes}]}))
+
+
+def drawn_per_call(desk: VideoDesk) -> list[list[str]]:
+    return [[item["id"] for item in request.task["draw"]] for request in desk.director.asked(Call.SYMBOLS)]
+
+
+async def test_many_shared_drawings_are_drawn_a_few_at_a_time(desk: VideoDesk) -> None:
+    """A long video has a dozen of them. In one answer they were cut off twice (quality test, 2026-12-31)."""
+    desk.director.will(Call.PLAN, plan_with(10))
+    desk.director.will(Call.SCENE, a_scene, a_scene)
+    started = await desk.create()
+    await desk.work()
+    version = await desk.version(started.version_id)
+    assert version["status"] == "STILLS"
+    names = [f"s{n}" for n in range(10)]
+    assert drawn_per_call(desk) == [names[:4], names[4:8], names[8:]]
+    seen = [sorted(request.task.get("drawn", ())) for request in desk.director.asked(Call.SYMBOLS)]
+    assert seen == [[], names[:4], names[:8]]
+    assert sorted(json.loads(version["symbols"])["symbols"]) == names
+    [step] = await desk.step_rows(started.version_id, Call.SYMBOLS)
+    assert (step["status"], step["attempts"]) == ("DONE", 1)
+
+
+async def test_drawings_that_are_finished_are_not_paid_again(desk: VideoDesk) -> None:
+    desk.director.will(Call.PLAN, plan_with(6))
+    desk.director.will(Call.SYMBOLS, simulated, CUT, CUT)
+    desk.director.will(Call.SCENE, a_scene, a_scene)
+    started = await desk.create()
+    with capture_logs() as logs:
+        await desk.work()
+    version = await desk.version(started.version_id)
+    assert (version["status"], version["resume_status"]) == ("FAILED", "DESIGNING")
+    assert problems_sent(desk.director.asked(Call.SYMBOLS)[2]) == ["ANSWER_CUT"]
+    [told] = [line for line in logs if line["event"] == "video_step_given_up"]
+    assert (told["kind"], told["problems"]) == ("SYMBOLS", ["ANSWER_CUT"])
+    first = json.loads(version["symbols"])["symbols"]
+    assert sorted(first) == ["s0", "s1", "s2", "s3"]
+    await desk.retry(started.version_id)
+    await desk.work()
+    version = await desk.version(started.version_id)
+    assert version["status"] == "STILLS"
+    assert drawn_per_call(desk) == [["s0", "s1", "s2", "s3"], *[["s4", "s5"]] * 3]
+    assert first.items() <= json.loads(version["symbols"])["symbols"].items()
+
+
+async def test_a_correction_belongs_to_the_drawings_it_was_about(desk: VideoDesk) -> None:
+    desk.director.will(Call.PLAN, plan_with(9))
+    desk.director.will(Call.SYMBOLS, NOT_AN_ANSWER, simulated, NOT_AN_ANSWER)
+    desk.director.will(Call.SCENE, a_scene, a_scene)
+    started = await desk.create()
+    await desk.work()
+    assert (await desk.version(started.version_id))["status"] == "STILLS"
+    sent = [problems_sent(request) for request in desk.director.asked(Call.SYMBOLS)]
+    assert sent == [[], ["NOT_JSON"], [], ["NOT_JSON"], []]
+
+
+async def test_many_drawings_that_change_are_drawn_again_a_few_at_a_time(desk: VideoDesk) -> None:
+    desk.director.will(Call.PLAN, plan_with(6))
+    desk.director.will(Call.SCENE, a_scene, a_scene)
+    ready = await desk.finished()
+    before = json.loads((await desk.version(ready.version_id))["symbols"])["symbols"]
+    asked = len(desk.director.asked(Call.SYMBOLS))
+    changes = [
+        {"action": "UBAH_SIMBOL", "symbol": f"s{n}", "recolor": [], "change": "lebih bulat"} for n in range(5)
+    ]
+    desk.director.will(Call.REVISE, json.dumps({"actions": changes}))
+    revised = await desk.revise(ready.project_id, ready.version_id, "Semua benda lebih bulat")
+    await desk.work()
+    version = await desk.version(revised.version_id)
+    assert version["status"] == "STILLS"
+    assert drawn_per_call(desk)[asked:] == [["s0", "s1", "s2", "s3"], ["s4"]]
+    after = json.loads(version["symbols"])["symbols"]
+    assert [name for name in sorted(after) if after[name] != before[name]] == ["s0", "s1", "s2", "s3", "s4"]
+    assert {scene["action"] for scene in await desk.scenes(revised.version_id)} == {"TETAP"}
 
 
 # ---------------------------------------------------------------- answers that cannot be used
@@ -608,7 +712,7 @@ async def test_a_shared_drawing_is_drawn_again_alone(desk: VideoDesk) -> None:
     calls = desk.director.requests[asked:]
     assert [request.call for request in calls] == [Call.REVISE, Call.SYMBOLS]
     assert [item["id"] for item in calls[1].task["draw"]] == ["cup"]
-    assert calls[1].task["current"].keys() == {"cup"}
+    assert calls[1].task["drawn"].keys() == {"cup"}
     version, base = await desk.version(revised.version_id), await desk.version(ready.version_id)
     assert version["symbols"] != base["symbols"]
     assert version["review_positions"] == [1, 2, 3]  # every scene shows it

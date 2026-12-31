@@ -13,14 +13,16 @@ from typing import Any, Final
 from app.domains.video import limits
 from app.domains.video.actions import symbol_colours
 from app.domains.video.content import VersionContent
+from app.domains.video.director.answers import ANSWER_CUT
 from app.domains.video.director.base import Call, DirectorRequest
 from app.domains.video.director.schemas import PLAN_SCHEMA, REVIEW_SCHEMA, REVISION_SCHEMA
+from app.domains.video.drawings import Batch
 from app.domains.video.plan import VideoPlan
 from app.media_sandbox.scene.model import SIZES, Format, Purpose
 from app.media_sandbox.scene.rules import Problem
 
-PROMPT_VERSION: Final = "director.v1"
-_PROMPT: Final = Path(__file__).parent / "prompts" / "director_v1.md"
+PROMPT_VERSION: Final = "director.v2"
+_PROMPT: Final = Path(__file__).parent / "prompts" / "director_v2.md"
 _SECTION: Final = "<!-- section: "
 _SECTIONS: Final[Mapping[Call, tuple[str, ...]]] = {
     Call.PLAN: ("common", "plan"),
@@ -93,14 +95,17 @@ def _request(
     shared: Mapping[str, Any] | None = None,
     image: bytes | None = None,
 ) -> DirectorRequest:
+    effort = ask.effort
     if correction is not None:
+        if any(problem.code == ANSWER_CUT for problem in correction.problems):
+            effort = "low"  # the thinking counts towards the length, and the same way it is cut again
         task = {**task, "problems_of_your_last_answer": [asdict(problem) for problem in correction.problems]}
         if correction.answer is not None:
             task["your_last_answer"] = correction.answer
     return DirectorRequest(
         call=call,
         model=ask.model,
-        effort=ask.effort,
+        effort=effort,
         timeout_seconds=ask.timeout_seconds,
         max_tokens=limits.MAX_OUTPUT_TOKENS[call],
         system=system_prompt(call),
@@ -132,24 +137,22 @@ def symbols(
     ask: Ask,
     brief: Brief,
     plan: VideoPlan,
+    batch: Batch,
     *,
-    current: str | None = None,
-    only: Collection[str] | None = None,
+    drawn: str | None = None,
     correction: Correction | None = None,
 ) -> DirectorRequest:
-    """All symbols of the plan, or ``only`` some of them again, which are ``current`` now."""
+    """The next symbols of the plan. ``drawn``: those that are finished; one of ``batch`` that is among them
+    is drawn again."""
     task: dict[str, Any] = {
         **_frame(brief),
         "palette": plan.palette,
         "scenes": _scenes(plan),
-        "draw": [
-            symbol.model_dump(exclude_none=True)
-            for symbol in plan.symbols
-            if only is None or symbol.id in only
-        ],
+        "draw": [symbol.model_dump(exclude_none=True) for symbol in plan.symbols if symbol.id in batch.names],
+        "room": batch.characters,
     }
-    if current is not None:
-        task["current"] = json.loads(current)["symbols"]
+    if drawn is not None:
+        task["drawn"] = json.loads(drawn)["symbols"]
     return _request(ask, Call.SYMBOLS, task, correction=correction)
 
 

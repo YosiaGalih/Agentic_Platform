@@ -12,33 +12,42 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from functools import partial
-from typing import Any, Final, cast
+from typing import Any, cast
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.video.actions import Revision, SceneAction
-from app.domains.video.content import VersionContent, content_of, fingerprint_of, scenes_of, there
+from app.domains.video.content import (
+    NO_SYMBOLS,
+    VersionContent,
+    content_of,
+    fingerprint_of,
+    scenes_of,
+    there,
+)
 from app.domains.video.director import answers, requests
 from app.domains.video.director.answers import Note
 from app.domains.video.director.base import Call, DirectorReply, DirectorRequest
 from app.domains.video.director.requests import Ask, Brief, Correction, SceneTask
+from app.domains.video.drawings import next_batch
 from app.domains.video.plan import VideoPlan
 from app.domains.video.status import StepStatus, VersionStatus
 from app.domains.video.versions import move, new_step
 from app.infrastructure.models import VideoProject, VideoScene, VideoStep, VideoStills, VideoVersion
-from app.media_sandbox.scene.model import Format, Purpose, SymbolSet, canonical_json
+from app.media_sandbox.scene.model import Format, Purpose
 from app.media_sandbox.scene.rules import Problem
-
-NO_SYMBOLS: Final = canonical_json(SymbolSet(symbols={})).decode()
 
 type Answer = VideoPlan | Revision | str | tuple[Note, ...]
 
 
 @dataclass(frozen=True)
 class Question:
+    """``last``: its answer finishes the step; otherwise the step asks for the rest."""
+
     request: DirectorRequest
     read: Callable[[DirectorReply], Answer]
+    last: bool = True
 
 
 # ---------------------------------------------------------------- reading
@@ -101,18 +110,14 @@ async def _scene(session: AsyncSession, version: VideoVersion, position: int) ->
 async def _symbols_question(
     session: AsyncSession, version: VideoVersion, step: VideoStep, ask: Ask, brief: Brief
 ) -> Question:
-    plan, correction = VideoPlan.model_validate(there(version.plan)), _correction(step)
-    if version.symbols is None:
-        return Question(
-            requests.symbols(ask, brief, plan, correction=correction),
-            partial(answers.symbols, plan=plan, purpose=brief.purpose),
-        )
-    again = tuple(symbol.id for symbol in plan.symbols if symbol.change)
+    plan = VideoPlan.model_validate(there(version.plan))
+    batch = next_batch(plan, version.symbols)
     written = tuple(scene.data for scene in await scenes_of(session, version.id) if scene.data is not None)
-    now = VersionContent(plan=plan, symbols=version.symbols, scenes=written)
+    now = VersionContent(plan=plan, symbols=version.symbols or NO_SYMBOLS, scenes=written)
     return Question(
-        requests.symbols(ask, brief, plan, current=version.symbols, only=again, correction=correction),
-        partial(answers.redrawn_symbols, base=now, only=again, purpose=brief.purpose),
+        requests.symbols(ask, brief, plan, batch, drawn=version.symbols, correction=_correction(step)),
+        partial(answers.symbols, base=now, batch=batch, purpose=brief.purpose),
+        last=batch.last,
     )
 
 
@@ -170,15 +175,14 @@ async def keep(
     answer: Answer,
     now: datetime,
 ) -> None:
-    """``step`` is already done; the version goes on to whatever is left to do."""
+    """``step`` is already done, or waits to ask for the rest; the version goes on to whatever is left."""
     match answer:
         case VideoPlan():
             await _keep_plan(session, project, version, answer, now)
         case Revision():
             await _keep_revision(session, version, answer, now)
         case str() if step.kind == Call.SYMBOLS:
-            version.symbols = answer
-            await _write(session, version, now)
+            await _keep_symbols(session, version, answer, now)
         case str():
             await _keep_scene(session, version, step, answer, now)
         case tuple():
@@ -258,6 +262,20 @@ def _add_scenes(
 async def _design(session: AsyncSession, version: VideoVersion, now: datetime) -> None:
     await move(session, version, VersionStatus.DESIGNING, now)
     session.add(new_step(version, Call.SYMBOLS.value, now))
+
+
+async def _keep_symbols(session: AsyncSession, version: VideoVersion, symbols: str, now: datetime) -> None:
+    plan = VideoPlan.model_validate(there(version.plan))
+    batch = next_batch(plan, version.symbols)  # what was asked for: only its answer changes either
+    version.symbols = symbols
+    version.updated_at = now
+    settled = tuple(
+        symbol.model_copy(update={"change": None}) if symbol.id in batch.names else symbol
+        for symbol in plan.symbols
+    )
+    version.plan = plan.model_copy(update={"symbols": settled}).model_dump(mode="json", exclude_none=True)
+    if batch.last:
+        await _write(session, version, now)
 
 
 async def _write(session: AsyncSession, version: VideoVersion, now: datetime) -> None:

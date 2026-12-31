@@ -121,10 +121,10 @@ review dan dijaga tesnya sendiri, bukan oleh reviewer.
 
 ## 7. Belum divalidasi atau belum dikerjakan
 
-- **Mutu, biaya, dan waktu dengan model asli.** Termasuk apakah penyedia menerima permintaan persis seperti dibangun, dan apakah
+- **Mutu, biaya, dan waktu dengan model asli** (sebagian sudah: §10). Termasuk apakah penyedia menerima permintaan persis seperti dibangun, dan apakah
   model bisa menilai satu lembar cuplikan berisi 12 adegan. Butuh izin biaya (maks US$15) dan kunci baru.
-- **Komputer pemilik (arm64).** Image sandbox dibangun dan diperiksa di arm64 oleh CI (§8); aplikasinya sendiri belum dilihat
-  berjalan di sana.
+- **Komputer pemilik (arm64).** Image sandbox dibangun dan diperiksa di arm64 oleh CI (§8). Sejak 2026-12-31 aplikasinya terbukti
+  berjalan di sana (§10).
 - **Video 60 detik dengan 12 adegan di stack penuh.** Diuji di tes gambar, belum lewat perintah terminal.
 - **Pencabutan kunci Anthropic** yang pernah ditempel di percakapan.
 
@@ -148,3 +148,22 @@ make e2e
 ```
 
 Untuk videonya, ikuti `docs/runbooks/VIDEO_OPERATIONS.md` §2.
+
+## 10. Uji mutu berbayar: keadaan 2026-12-31 (belum selesai)
+
+Dijalankan pemilik di komputernya sendiri (arm64) dengan model asli. Angkanya dari keluaran `scripts/uji-video.sh` yang disalin
+pemilik; penilaiannya dari pemilik.
+
+| Naskah | Hasil | Adegan | Biaya | Waktu | Layak |
+|---|---|---|---|---|---|
+| 3 (promosi, tegak) | `READY`, prompt `director.v1` | 6, 21 detik | US$1,70 | 7 menit | ya |
+| 4 (banyak adegan) | `FAILED` (`SCENE_INVALID`) saat menggambar benda bersama | 10 direncanakan | US$1,78 | 13 menit | belum bisa dinilai |
+
+- **Naskah 4 gagal karena cacat rancangan, bukan karena mutu gambar.** Semua gambar bersama diminta dalam satu jawaban, dan
+  jawabannya terpotong dua kali di batas 40.000 token [Kemungkinan Besar: dua jawaban sepanjang itu berharga US$1,68, sama dengan
+  yang tercatat]. Diperbaiki seperti di DESIGN §21 dan ADR-027 "Perubahan".
+- Bukti perbaikannya: empat tes di `test_video_lane.py` gagal pada kode lama dan lulus sekarang; `test_video_drawings.py` menjaga
+  pembagian ruangnya untuk 1 sampai 32 gambar. Suite video lengkap 237 tes dan seluruh 4.142 tes unit lulus; di stack lokal
+  `ulang` membuat video baru dengan simulator setelah kegagalan yang ditiru.
+- **Belum terbukti:** bahwa empat gambar per panggilan cukup kecil untuk model asli. Tes memakai penyedia tiruan; hanya naskah 4
+  yang dibuat ulang yang bisa memastikannya.

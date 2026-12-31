@@ -9,13 +9,24 @@ import json
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Final
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.video.plan import VideoPlan
 from app.infrastructure.models import VideoScene, VideoVersion
-from app.media_sandbox.scene.model import Format, Purpose, SceneData, SceneDocument, Symbol, SymbolSet
+from app.media_sandbox.scene.model import (
+    Format,
+    Purpose,
+    SceneData,
+    SceneDocument,
+    Symbol,
+    SymbolSet,
+    canonical_json,
+)
+
+NO_SYMBOLS: Final = canonical_json(SymbolSet(symbols={})).decode()
 
 
 @dataclass(frozen=True, slots=True)

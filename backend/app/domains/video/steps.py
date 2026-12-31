@@ -6,7 +6,8 @@
 * A second transaction books what it cost, stores the answer and queues what follows, or notes what was wrong.
 
 A worker that dies leaves a lease that runs out: its reservation is booked in full and the step is taken
-again. An answer that cannot be used is corrected once. A step that is given up stops the version, which can
+again. An answer that cannot be used is corrected once. The step of the shared drawings asks for a few at a
+time and stays the same step until all are drawn. A step that is given up stops the version, which can
 go on from there; the version waits for the other steps that are running, because their answers are paid for.
 The review and its rewrites never stop a version."""
 
@@ -262,7 +263,7 @@ class VideoSteps:
                 now=now,
             )
             if rows is not None and not _closed(rows, now):
-                await _conclude(session, rows, result, now)
+                await _conclude(session, rows, work.question, result, now)
                 await _stop_if_over(uow, rows, now)
             await uow.commit()
 
@@ -385,28 +386,45 @@ def _closed(rows: _Rows, now: datetime) -> bool:
 
 
 async def _conclude(
-    session: AsyncSession, rows: _Rows, result: Answer | Wrong | Failure, now: datetime
+    session: AsyncSession, rows: _Rows, question: Question, result: Answer | Wrong | Failure, now: datetime
 ) -> None:
     step = rows.step
     if isinstance(result, Failure):
         await _give_up(session, rows, result, now)
     elif not isinstance(result, Wrong):
-        _close(step, StepStatus.DONE, None, now)
+        if question.last:
+            _close(step, StepStatus.DONE, None, now)
+        else:
+            _again(step, now, None)
         await session.flush()
         await calls.keep(session, rows.project, rows.version, step, result, now)
     elif step.kind == Call.REVIEW or step.feedback is not None:
-        await _give_up(session, rows, _INVALID.get(Call(step.kind), Failure.SCENE_INVALID), now)
+        code = _INVALID.get(Call(step.kind), Failure.SCENE_INVALID)
+        await _give_up(session, rows, code, now, problems=result.problems)
     else:
-        _release(step, now)
-        step.feedback = [asdict(problem) for problem in result.problems]
-        step.refused_answer = result.answer
-        step.attempts = 0
+        _again(step, now, result)
 
 
-async def _give_up(session: AsyncSession, rows: _Rows, code: Failure, now: datetime) -> None:
+def _again(step: VideoStep, now: datetime, wrong: Wrong | None) -> None:
+    """The step asks once more: for a correction, or for what is left."""
+    _release(step, now)
+    step.feedback = None if wrong is None else [asdict(problem) for problem in wrong.problems]
+    step.refused_answer = None if wrong is None else wrong.answer
+    step.attempts = 0
+
+
+async def _give_up(
+    session: AsyncSession, rows: _Rows, code: Failure, now: datetime, *, problems: Sequence[Problem] = ()
+) -> None:
     """Nothing more will come of this step."""
     step = rows.step
-    log.info("video_step_given_up", version_id=str(rows.version.id), kind=step.kind, code=code.value)
+    log.info(
+        "video_step_given_up",
+        version_id=str(rows.version.id),
+        kind=step.kind,
+        code=code.value,
+        problems=list(dict.fromkeys(problem.code for problem in problems)),  # never their texts
+    )
     if step.kind == Call.REVIEW or step.round > 1:
         _close(step, StepStatus.DONE, code.value, now)
         await session.flush()

@@ -9,13 +9,14 @@ from typing import Any, get_args
 import pytest
 from app.core.config import ConfigurationError, WorkerSettings
 from app.domains.agents.pricing import SCRIPTED_DIRECTOR_MODEL_ID, TokenUsage
-from app.domains.video.content import VersionContent, document
+from app.domains.video.content import NO_SYMBOLS, VersionContent, document
 from app.domains.video.director import answers, requests
 from app.domains.video.director.base import Director
 from app.domains.video.director.claude import ClaudeDirector
 from app.domains.video.director.factory import build_director, engine_for
 from app.domains.video.director.requests import Ask, Brief, SceneTask
 from app.domains.video.director.scripted import ScriptedDirector
+from app.domains.video.drawings import next_batch
 from app.media_sandbox.scene.draw import Painter
 from app.media_sandbox.scene.measure import measure
 from app.media_sandbox.scene.model import Format, Purpose
@@ -36,8 +37,12 @@ KINDS = [
 async def make(brief: Brief, director: Director | None = None) -> VersionContent:
     director = director or ScriptedDirector()
     plan = answers.plan(await director.ask(requests.plan(ASK, brief)), seconds=brief.seconds)
+    batch = next_batch(plan, None)
     symbols = answers.symbols(
-        await director.ask(requests.symbols(ASK, brief, plan)), plan, purpose=brief.purpose
+        await director.ask(requests.symbols(ASK, brief, plan, batch)),
+        VersionContent(plan, NO_SYMBOLS, ()),
+        batch,
+        purpose=brief.purpose,
     )
     content = VersionContent(plan, symbols, ())
     scenes = [
@@ -154,8 +159,9 @@ async def test_a_symbol_drawn_again_looks_different_and_still_fits() -> None:
     base = await make(brief)
     cup = base.plan.symbols[0]
     changed = base.plan.model_copy(update={"symbols": (cup.model_copy(update={"change": "lebih bulat"}),)})
-    request = requests.symbols(ASK, brief, changed, current=base.symbols, only=(cup.id,))
-    again = answers.redrawn_symbols(await ScriptedDirector().ask(request), base, (cup.id,), purpose="social")
+    batch = next_batch(changed, base.symbols)
+    request = requests.symbols(ASK, brief, changed, batch, drawn=base.symbols)
+    again = answers.symbols(await ScriptedDirector().ask(request), base, batch, purpose="social")
     assert again != base.symbols
 
 

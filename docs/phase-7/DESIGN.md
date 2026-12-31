@@ -117,7 +117,7 @@ langkah yang belum selesai lewat "Coba lagi". **Status proyek:** `WORKING` (ada 
         ▼
  [1] RENCANA (AI)      judul, daftar adegan, durasi, warna, tokoh/benda bersama
         ▼
- [2] SIMBOL (AI)       menggambar tokoh/benda bersama, satu panggilan
+ [2] SIMBOL (AI)       menggambar tokoh/benda bersama, empat per panggilan (§21)
         ▼
  [3] ADEGAN × n (AI)   satu panggilan per adegan, maks 3 bersamaan
         ▼
@@ -174,7 +174,7 @@ langkah yang belum selesai lewat "Coba lagi". **Status proyek:** `WORKING` (ada 
 
 Data adegan yang `TETAP` disalin apa adanya dan sidiknya sama; program gambarnya pasti (masukan sama, gambar sama), jadi
 adegan itu tidak berubah. Pengecualian yang ditampilkan ke pengguna: perubahan warna, simbol, dan musik memang berlaku ke
-seluruh video. `UBAH_SIMBOL` untuk warna hanya mengganti warna; untuk bentuk, satu panggilan menggambar ulang simbol itu saja
+seluruh video. `UBAH_SIMBOL` untuk warna hanya mengganti warna; untuk bentuk, simbol itu saja yang digambar ulang,
 dengan nama, ukuran, dan titik tempel yang sama, sehingga adegan yang memakainya tidak perlu ditulis ulang.
 
 Satu pengecualian lagi: bila program gambar di aplikasi diperbarui di antara dua versi, adegan yang `TETAP` ikut digambar
@@ -397,7 +397,7 @@ Melihat dan mengunduh memakai `stock.read` dan aturan Aset yang ada. Meminta pub
 
 - Bukan agent baru: tidak punya tool, tidak punya giliran berulang. Setiap panggilan punya satu tugas (`plan`, `symbols`,
   `scene`, `review`, `revise`, `caption`), batas token, dan batas waktu. Kill switch AI yang ada menghentikannya di antara langkah.
-- Prompt berversi di kode (`director.v1`). Mesin, model, dan versinya tersimpan di setiap versi video.
+- Prompt berversi di kode (`director.v2`). Mesin, model, dan versinya tersimpan di setiap versi video.
 - Mesin simulasi (`scripted`) memecah naskah per kalimat dan menggambar adegan contoh dari pola tetap. Gratis, dipakai CI
   dan komputer lokal, selalu bertanda "Simulasi" di layar **dan di dalam gambarnya**.
 
@@ -569,6 +569,12 @@ Yang tidak disebut di sini dibangun seperti tertulis. ADR-026, ADR-027, dan adde
 - Kill switch membuat video menunggu, bukan gagal, dan menolak permintaan baru.
 - Izin peminta diperiksa sebelum setiap langkah. "Coba lagi" oleh orang lain tidak memindahkan kepemilikannya.
 - Kode gagal menggambar: `DRAWING_FAILED`, `DRAWING_TOO_HEAVY`, `DRAWING_UNAVAILABLE`; kode aslinya di audit.
+
+- Tokoh dan benda bersama digambar **paling banyak empat per panggilan**, berurutan, bukan sekaligus. Pada uji mutu
+  (2026-12-31) naskah 10 adegan gagal karena semuanya diminta dalam satu jawaban: jawabannya melewati 40.000 token, proses
+  berpikir ikut dihitung, terpotong, dan koreksinya terpotong lagi. Sekarang tiap panggilan melihat gambar yang sudah jadi
+  supaya gayanya sama, tahu berapa ruang yang tersisa, dan yang sudah jadi disimpan. "Coba lagi" tidak membayarnya lagi.
+- Koreksi atas jawaban yang terpotong memakai effort `low`, karena cara yang sama terpotong lagi.
 
 **Data dan biaya**
 - Data adegan disimpan sebagai teks JSON kanonik, bukan `jsonb`, supaya salinannya sama sampai ke byte.

@@ -93,7 +93,24 @@ scripts/uji-video.sh perbaiki 3 "gelasnya lebih besar dan warnanya lebih hangat"
 | Perlu | Perintah |
 |---|---|
 | mencari berkas videonya lagi | `scripts/uji-video.sh lihat 3` |
-| meneruskan yang gagal; bagian yang sudah jadi tidak dibayar lagi | `scripts/uji-video.sh lanjut 3` |
+| meneruskan yang berhenti karena batas harian habis (besoknya) | `scripts/uji-video.sh lanjut 3` |
+| mulai dari awal bila videonya gagal dan belum pernah jadi | `scripts/uji-video.sh ulang 3` |
+
+**Bila tertulis "Gagal", jangan langsung mencoba lagi.** Salin seluruh teksnya ke percakapan dulu: sebabnya ikut tertulis, dan
+mencoba lagi memakai uang. `ulang` membuat video baru dengan batas US$5 yang utuh; biaya video yang gagal tetap dihitung dalam
+US$15.
+
+### Mengambil perbaikan aplikasi di tengah uji
+
+Hanya saat tidak ada video yang sedang dibuat. Kunci dan video yang sudah ada tetap tersimpan.
+
+```bash
+git pull
+```
+
+```bash
+make up-anthropic
+```
 
 **Berhenti lebih awal bila dua naskah sudah jelas tidak layak setelah diperbaiki.** Tiga dari empat tidak mungkin tercapai lagi, jadi
 sisa uangnya tidak perlu dipakai.

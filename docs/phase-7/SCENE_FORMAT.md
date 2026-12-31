@@ -2,7 +2,7 @@
 
 Penjelasan untuk `backend/app/media_sandbox/scene/model.py` (bentuk dan batas tiap nilai) dan `rules.py` (nama, jumlah,
 ukuran); bila berbeda, kode itu yang berlaku. Teksnya berbahasa Inggris karena sebagian besar menjadi bagian prompt
-`director_v1`. Dua percobaan di §5.9 memakai versi 0, tanpa bagian "Additions".
+`director_v2`. Dua percobaan di §5.9 memakai versi 0, tanpa bagian "Additions".
 
 ## Format
 

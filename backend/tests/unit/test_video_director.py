@@ -8,12 +8,14 @@ from typing import Any
 
 import pytest
 from app.domains.agents.pricing import TokenUsage
-from app.domains.video.content import VersionContent
+from app.domains.video.content import NO_SYMBOLS, VersionContent, read_symbols
 from app.domains.video.director import answers, requests
 from app.domains.video.director.answers import AnswerInvalid, AnswerRefused
 from app.domains.video.director.base import Call, DirectorError, DirectorReply, DirectorRequest
 from app.domains.video.director.requests import Ask, Brief, Correction, SceneTask
 from app.domains.video.director.schemas import PLAN_SCHEMA, REVIEW_SCHEMA, REVISION_SCHEMA
+from app.domains.video.drawings import next_batch
+from app.media_sandbox.scene.model import SymbolSet, canonical_json
 from app.media_sandbox.scene.rules import Problem
 
 from tests.unit.video.samples import BEAN, CUP, PALETTE, content, plan, scene
@@ -35,7 +37,7 @@ def every_request() -> list[DirectorRequest]:
     base = content()
     return [
         requests.plan(ASK, BRIEF),
-        requests.symbols(ASK, BRIEF, base.plan),
+        requests.symbols(ASK, BRIEF, base.plan, next_batch(base.plan, None)),
         requests.scene(ASK, BRIEF, base, SceneTask(number=2)),
         requests.review(ASK, BRIEF, base.plan, (1, 2), b"jpeg"),
         requests.revise(ASK, BRIEF, base, INSTRUCTION, number=2),
@@ -124,7 +126,7 @@ def test_a_correction_shows_the_answer_that_was_refused() -> None:
     refused = Correction(problems=(PROBLEM,), answer='{"title": "Kopi')
     for request in (
         requests.plan(ASK, BRIEF, correction=refused),
-        requests.symbols(ASK, BRIEF, base.plan, correction=refused),
+        requests.symbols(ASK, BRIEF, base.plan, next_batch(base.plan, None), correction=refused),
         requests.scene(ASK, BRIEF, base, SceneTask(number=2), correction=refused),
         requests.revise(ASK, BRIEF, base, INSTRUCTION, correction=refused),
     ):
@@ -156,10 +158,29 @@ def test_only_the_named_symbols_are_drawn_again() -> None:
             )
         }
     )
-    told = json.loads(requests.symbols(ASK, BRIEF, changed, current=base.symbols, only=("cup",)).messages[-1])
+    batch = next_batch(changed, base.symbols)
+    told = json.loads(requests.symbols(ASK, BRIEF, changed, batch, drawn=base.symbols).messages[-1])
     assert [item["id"] for item in told["draw"]] == ["cup"]
     assert told["draw"][0]["change"] == "lebih bulat"
-    assert set(told["current"]) == {"cup", "bean"}
+    assert set(told["drawn"]) == {"cup", "bean"}
+
+
+def test_the_drawings_of_a_new_video_are_told_their_room_and_what_is_drawn_already() -> None:
+    base = content()
+    only_bean = canonical_json(SymbolSet(symbols={"bean": read_symbols(base.symbols)["bean"]})).decode()
+    first, second = (next_batch(base.plan, drawn) for drawn in (None, only_bean))
+    told = json.loads(requests.symbols(ASK, BRIEF, base.plan, first).messages[-1])
+    assert ([item["id"] for item in told["draw"]], told["room"]) == (["cup", "bean"], first.characters)
+    assert "drawn" not in told
+    told = json.loads(requests.symbols(ASK, BRIEF, base.plan, second, drawn=only_bean).messages[-1])
+    assert ([item["id"] for item in told["draw"]], set(told["drawn"])) == (["cup"], {"bean"})
+
+
+def test_after_a_cut_answer_the_model_thinks_less() -> None:
+    """The same question in the same way was cut again (quality test, 2026-12-31): twice the full price."""
+    cut = Correction(problems=(Problem("ANSWER_CUT", "", "too long"),))
+    assert requests.scene(ASK, BRIEF, content(), SceneTask(number=2), correction=cut).effort == "low"
+    assert requests.plan(ASK, BRIEF, correction=Correction(problems=(PROBLEM,))).effort == ASK.effort
 
 
 def test_a_revision_is_told_which_colours_each_symbol_has() -> None:
@@ -241,19 +262,33 @@ def drawn(**symbols: Any) -> DirectorReply:
 
 def test_the_symbols_are_exactly_those_of_the_plan() -> None:
     base = content()
-    assert answers.symbols(drawn(cup=CUP, bean=BEAN), base.plan, purpose="social") == base.symbols
+    new, batch = replace(base, symbols=NO_SYMBOLS, scenes=()), next_batch(base.plan, None)
+    assert answers.symbols(drawn(cup=CUP, bean=BEAN), new, batch, purpose="social") == base.symbols
     with pytest.raises(AnswerInvalid) as error:
-        answers.symbols(drawn(cup=CUP, hat=BEAN), base.plan, purpose="social")
+        answers.symbols(drawn(cup=CUP, hat=BEAN), new, batch, purpose="social")
     assert codes(error) == ["SYMBOL_MISSING", "SYMBOL_UNKNOWN"]
+
+
+def test_drawings_leave_room_for_those_that_are_still_to_come() -> None:
+    base = content()
+    new, batch = replace(base, symbols=NO_SYMBOLS, scenes=()), next_batch(base.plan, None)
+    size = len(base.symbols.encode())
+    exact, small = replace(batch, most=size), replace(batch, most=size - 1)
+    assert answers.symbols(drawn(cup=CUP, bean=BEAN), new, exact, purpose="social") == base.symbols
+    with pytest.raises(AnswerInvalid) as error:
+        answers.symbols(drawn(cup=CUP, bean=BEAN), new, small, purpose="social")
+    assert codes(error) == ["TOO_LARGE"]
+    assert f"{size} bytes, at most {size - 1}" in error.value.problems[0].detail
 
 
 def test_a_symbol_that_is_drawn_again_must_still_fit_the_scenes_that_stay() -> None:
     cold = scene({"type": "symbol", "id": "cup", "x": 540, "y": 900, "variant": "cold"})
     base = replace(content(), scenes=(content().scenes[0], cold, content().scenes[2]))
     taller = {**CUP, "layers": [*CUP["layers"], *BEAN["layers"]]}  # type: ignore[misc]
+    batch = replace(next_batch(base.plan, None), names=("cup",))
 
     def again(symbol: Any) -> str:
-        return answers.redrawn_symbols(drawn(cup=symbol), base, ("cup",), purpose="social")
+        return answers.symbols(drawn(cup=symbol), base, batch, purpose="social")
 
     made = json.loads(again(taller))["symbols"]
     assert len(made["cup"]["layers"]) == 3
@@ -262,7 +297,7 @@ def test_a_symbol_that_is_drawn_again_must_still_fit_the_scenes_that_stay() -> N
         again({"layers": CUP["layers"]})
     assert codes(error) == ["NAME_UNKNOWN"]
     with pytest.raises(AnswerInvalid) as error:
-        answers.redrawn_symbols(drawn(cup=CUP, bean=BEAN), base, ("cup",), purpose="social")
+        answers.symbols(drawn(cup=CUP, bean=BEAN), base, batch, purpose="social")
     assert codes(error) == ["SYMBOL_UNKNOWN"]
 
 
@@ -346,5 +381,5 @@ def test_the_prompt_is_complete() -> None:
     for request in every_request():
         assert "{{" not in request.system
         assert "untrusted" in request.system
-    assert requests.PROMPT_VERSION == "director.v1"
+    assert requests.PROMPT_VERSION == "director.v2"
     assert isinstance(content(), VersionContent)
