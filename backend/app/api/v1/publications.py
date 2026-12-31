@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Final, Literal
 
 from fastapi import APIRouter, Header, Query, Response
 from pydantic import BaseModel, Field
@@ -15,6 +15,7 @@ from app.api.deps import PrincipalDep, ServicesDep, UowDep
 from app.api.v1.schemas import RequestModel, SignedUrlOut, UserRef
 from app.domains.assets.media_urls import UrlPurpose
 from app.domains.clients.pricing import rupiah_text
+from app.domains.publishing.claims import claims_in
 from app.domains.publishing.platforms import SocialPlatform
 from app.domains.publishing.publications import NewPublication
 from app.domains.publishing.status import PublicationStatus, Visibility
@@ -135,10 +136,22 @@ class PublicationOut(BaseModel):
     version: int
 
 
+class ClaimOut(BaseModel):
+    kind: Literal["HEALTH", "SUPERLATIVE", "CERTIFIED", "OFFER"]
+    words: list[str] = Field(description="As they stand in the text, in lower case.")
+
+
+CLAIMS_TEXT: Final = (
+    "Words to read twice before it goes online (health, the best, certificates, something given away). "
+    "Found by a list of words: nothing is refused for them, and a claim can be made without them."
+)
+
+
 class PublicationDetailOut(PublicationOut):
     published_before: bool = Field(
         description="One of its files is online on this account, was, or is on its way there."
     )
+    claims: list[ClaimOut] = Field(description=CLAIMS_TEXT)
     transitions: list[PublicationTransitionOut]
 
 
@@ -170,6 +183,10 @@ class PublicationFileOut(SignedUrlOut):
 
 def user_ref(person: Person) -> UserRef:
     return UserRef(id=person.id, display_name=person.display_name)
+
+
+def claims_out(text: str) -> list[ClaimOut]:
+    return [ClaimOut(kind=found.kind.value, words=[*found.words]) for found in claims_in(text)]
 
 
 def file_out(file: FileView) -> OutFileOut:
@@ -218,6 +235,7 @@ def detail_out(detail: PublicationDetail) -> PublicationDetailOut:
     return PublicationDetailOut(
         **_fields(detail.view),
         published_before=detail.published_before,
+        claims=claims_out(post_text(detail.view.publication.caption, detail.view.publication.hashtags)),
         transitions=[
             PublicationTransitionOut(
                 from_status=step.from_status,

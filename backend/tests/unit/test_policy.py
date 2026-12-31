@@ -160,11 +160,7 @@ EXPECTED = {
     | MEDIA_PRODUCER
     | {P.CLIENTS_SUMMARY_READ, P.CLIENTS_PREVIEWS_DOWNLOAD},
     RoleCode.STOCK_OPERATOR: OPERATOR | MEDIA_PRODUCER | STOCK_WORKER,
-    RoleCode.MARKETING_OPERATOR: OPERATOR
-    | {P.SOCIAL_POSTS_PUBLISH}
-    | MEDIA_VIEWER
-    | {P.KOPI_CATALOG_READ}
-    | MARKETING_ALL,
+    RoleCode.MARKETING_OPERATOR: OPERATOR | MEDIA_VIEWER | {P.KOPI_CATALOG_READ} | MARKETING_ALL,
     RoleCode.SALES_CS: OPERATOR | {P.CLIENT_MESSAGES_SEND} | CLIENTS_SALES | KOPI_SALES | {P.MARKETING_READ},
     RoleCode.FINANCE: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ}
     | OBSERVER
@@ -251,10 +247,9 @@ def test_only_owner_and_administrator_decide_high_risk_or_manage_agents() -> Non
 
 
 def test_external_side_effect_permissions_are_role_specific() -> None:
-    publishers = {code for code, role in ROLES.items() if P.SOCIAL_POSTS_PUBLISH in role.permissions}
     senders = {code for code, role in ROLES.items() if P.CLIENT_MESSAGES_SEND in role.permissions}
-    assert publishers == {RoleCode.OWNER, RoleCode.ADMINISTRATOR, RoleCode.MARKETING_OPERATOR}
     assert senders == {RoleCode.OWNER, RoleCode.ADMINISTRATOR, RoleCode.SALES_CS}
+    assert "social_posts.publish" not in {permission.value for permission in P}  # people publish (ADR-028)
 
 
 def test_who_plans_a_campaign_knows_what_campaigns_cost() -> None:

@@ -20,6 +20,7 @@ from app.domains.agents.canonical import payload_hash
 from app.domains.audit.unit_of_work import UnitOfWork
 from app.domains.identity.authz import Authorizer
 from app.domains.identity.principal import Principal
+from app.domains.marketing.drafted import draft_was_sent
 from app.domains.publishing import prices
 from app.domains.publishing.asking import (
     Asked,
@@ -97,7 +98,8 @@ class PostRequestService:
             raise blocked(found)
         if any(file.asset.current_version_id != file.version.id for file in files):
             raise file_changed()
-        return await write_request(
+        now = self._clock.now()
+        asked = await write_request(
             uow,
             principal,
             Asked(
@@ -115,8 +117,10 @@ class PostRequestService:
             ),
             idempotency_key=idempotency_key,
             fingerprint=new.fingerprint(),
-            now=self._clock.now(),
+            now=now,
         )
+        await draft_was_sent(uow, principal, post, now)
+        return asked
 
 
 async def _already_sent(session: AsyncSession, post_id: uuid.UUID) -> bool:

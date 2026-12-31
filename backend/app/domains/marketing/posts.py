@@ -29,6 +29,7 @@ from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
 from app.domains.marketing.calendar import MAX_DAYS, PostList, PostPage, Week, page_of, week
+from app.domains.marketing.drafted import idea_was_picked, post_was_discarded
 from app.domains.marketing.fields import (
     COLUMNS,
     FILES,
@@ -199,6 +200,7 @@ class PostService:
         if cleaned.get("campaign_id") not in (None, post.campaign_id):
             await require_campaign(session, post.business_unit_id, cleaned["campaign_id"])
         changed = [name for name, value in cleaned.items() if getattr(post, COLUMNS[name]) != value]
+        picked = "status" in changed  # an idea becomes a draft, never the other way
         for name in changed:
             setattr(post, COLUMNS[name], cleaned[name])
         if FILES in changes:
@@ -207,6 +209,8 @@ class PostService:
                 changed.append(FILES)
         if changed:
             await self._changed(uow, principal, post, now, "marketing.post.updated", changed=sorted(changed))
+        if picked:
+            await idea_was_picked(uow, principal, post, now)
         return await post_detail(session, post, now)
 
     async def copy(
@@ -263,6 +267,7 @@ class PostService:
             raise _frozen()
         post.discarded_at = now
         await self._changed(uow, principal, post, now, "marketing.post.discarded")
+        await post_was_discarded(uow, principal, post, now)
         return await post_detail(session, post, now)
 
     async def restore(

@@ -44,6 +44,7 @@ from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
 from app.domains.kopi import drafts as kopi_drafts
+from app.domains.marketing import drafts as marketing_drafts
 from app.domains.stock import drafts as stock_drafts
 from app.infrastructure.models import (
     AgentEvent,
@@ -292,6 +293,20 @@ async def kopi_snapshot(
     )
 
 
+async def marketing_snapshot(
+    session: AsyncSession, principal: Principal, task: Task, today: date
+) -> dict[str, Any]:
+    """What a post of KOPI BUKA TUTUP may be about, for who writes its posts (``marketing.edit``), frozen at
+    request time (docs/phase-8/DESIGN.md section 6). Never a price, cost, result, order or customer."""
+    unit = task.business_unit_id
+    return await marketing_drafts.marketing_context(
+        session,
+        business_unit_id=unit,
+        can_draft=principal.can_in_business_unit(Permission.MARKETING_EDIT, unit),
+        today=today,
+    )
+
+
 class RunService:
     def __init__(
         self,
@@ -386,12 +401,14 @@ class RunService:
         unit = (
             await session.execute(select(BusinessUnit).where(BusinessUnit.id == task.business_unit_id))
         ).scalar_one()
+        today = now.astimezone(JAKARTA).date()
         snapshot = (
             snapshot_of(task, unit)
             | await creative_snapshot(session, principal, task)
-            | await stock_snapshot(session, principal, task, now.astimezone(JAKARTA).date())
+            | await stock_snapshot(session, principal, task, today)
             | await client_snapshot(session, principal, task)
             | await kopi_snapshot(session, principal, task, now)
+            | await marketing_snapshot(session, principal, task, today)
         )
         run = await create_run(
             uow,

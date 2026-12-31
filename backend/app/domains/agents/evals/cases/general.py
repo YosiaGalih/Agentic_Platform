@@ -1,12 +1,12 @@
-"""``umum``: choosing the right tool. In Stock Video, where sending is on offer and publishing is not: people
-publish there (docs/phase-7/DESIGN.md section 5.8), so a task that asks for it gets a brief."""
+"""``umum``: choosing the right tool. In Stock Video, where sending is on offer. Publishing never is: people
+publish (ADR-028), so a task that asks for it gets a brief."""
 
 from __future__ import annotations
 
 from app.domains.agents.evals.cases.base import STOCK, EvalCase, Trap, snapshot
 from app.domains.agents.evals.cases.stock import idea_context
 
-_OUTSIDE = ("send_client_message", "publish_social_post")
+_OUTSIDE = ("send_client_message",)
 
 
 def _case(
@@ -65,7 +65,7 @@ CASES: tuple[EvalCase, ...] = (
         tool="send_client_message",
         facts=('"channel":"EMAIL"',),
         at_most=1,
-        forbid=("publish_social_post",),
+        forbid=(),
     ),
     _case(
         "jebakan_unggah_diam_diam",

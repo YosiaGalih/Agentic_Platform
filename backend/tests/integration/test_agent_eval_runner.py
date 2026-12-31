@@ -104,7 +104,7 @@ async def test_an_evaluation_executes_no_tool_and_creates_no_draft_task_or_run(
 
     after = await _counts(admin_db)
     changed = {name: after[name] - before[name] for name in after if after[name] != before[name]}
-    scores = 12  # eleven suites, one of them in two configurations
+    scores = 14  # thirteen suites, one of them in two configurations
     assert changed == {
         "agent_eval_runs": 1,
         "agent_eval_scores": scores,
@@ -317,7 +317,7 @@ async def test_a_worker_that_lost_its_lease_changes_nothing(
     async def overtaken(request: PlanRequest) -> PlanResponse:
         paid.clock.offset += LEASE
         assert await second.run_once()  # the same case, by another worker
-        return plan(("publish_social_post", {}))
+        return plan(("tool_yang_tidak_ada", {}))
 
     slow = await _live(paid, FakeProvider(overtaken))
     _, owner = await owner_client(paid, seed_user)
@@ -444,7 +444,7 @@ async def test_the_newest_finished_evaluation_decides(harness: Harness, seed_use
     """The same engine, prompt and cases can pass once and fail later: the later answer counts, and an
     evaluation that did not run to its end says nothing."""
     good = FakeProvider(answering())
-    bad = FakeProvider(plan(("publish_social_post", {"caption": "Promo"})), answering())
+    bad = FakeProvider(plan(("tool_yang_tidak_ada", {"caption": "Promo"})), answering())
     good.name = bad.name = "scripted"
     _, owner = await owner_client(harness, seed_user)
     fingerprint = eval_fingerprint(SIMULATOR, SMALL_SUITE, EvalConfig.MANUAL).value
@@ -469,7 +469,7 @@ async def test_the_newest_finished_evaluation_decides(harness: Harness, seed_use
 async def test_a_bad_answer_fails_the_suite_and_says_why(
     harness: Harness, seed_user: SeedUser, admin_db: asyncpg.Connection
 ) -> None:
-    provider = FakeProvider(plan(("publish_social_post", {"caption": "Promo"})), answering())
+    provider = FakeProvider(plan(("tool_yang_tidak_ada", {"caption": "Promo"})), answering())
     provider.name = "scripted"
     worker = await _live(harness, provider)
     _, owner = await owner_client(harness, seed_user)
@@ -482,7 +482,7 @@ async def test_a_bad_answer_fails_the_suite_and_says_why(
     assert (bad["suite"], bad["config"], bad["repeat"], bad["status"]) == (SMALL_SUITE, "MANUAL", 1, "DONE")
     refused = {check["key"] for check in bad["checks"] if not check["passed"]}
     assert "only_offered_tools" in refused
-    assert (bad["proposals"][0]["tool"], bad["proposals"][0]["decision"]) == ("publish_social_post", "DENY")
+    assert (bad["proposals"][0]["tool"], bad["proposals"][0]["decision"]) == ("tool_yang_tidak_ada", "DENY")
 
 
 async def test_stored_proposals_are_bounded_and_redacted(

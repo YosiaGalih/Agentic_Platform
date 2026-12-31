@@ -2047,6 +2047,7 @@ __all__ = [
     "AssetVersion",
     "AuditLog",
     "Base",
+    "BrandVoice",
     "BusinessUnit",
     "Client",
     "ClientAgentDraft",
@@ -2561,6 +2562,7 @@ class SocialPost(Base):
     hashtags: Mapped[list[str]] = mapped_column(ARRAY(Text))
     visibility: Mapped[str] = mapped_column(String(10))
     copied_from_id: Mapped[uuid.UUID | None] = _uuid()
+    created_by_run_id: Mapped[uuid.UUID | None] = _uuid()  # the agent run that wrote it, for good
     created_by: Mapped[uuid.UUID] = _uuid("app.users.id")
     updated_by: Mapped[uuid.UUID] = _uuid("app.users.id")
     created_at: Mapped[datetime] = _ts()
@@ -2597,6 +2599,19 @@ class Campaign(Base):
     created_at: Mapped[datetime] = _ts()
     updated_at: Mapped[datetime] = _ts()
     version: Mapped[int] = mapped_column(Integer)
+
+
+class BrandVoice(Base):
+    """How the coffee shop writes. The highest version counts; an old one never changes."""
+
+    __tablename__ = "brand_voices"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    version_number: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(String(1500))
+    created_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
 
 
 class Expense(Base):

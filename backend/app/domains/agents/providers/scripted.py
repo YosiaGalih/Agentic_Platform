@@ -14,13 +14,34 @@ from typing import Any
 
 from app.domains.agents.pricing import SCRIPTED_MODEL_ID, TokenUsage
 from app.domains.agents.providers.base import PlanRequest, PlanResponse, ToolProposal
+from app.domains.kopi.placeholders import says_a_figure
 
 _BRIEF_WORDS = ("brief", "konten", "content", "campaign", "kampanye")
 _SCENE_SECONDS = Decimal(5)  # the longest scene the simulator plans
 _MIN_SCENE_SECONDS = Decimal("0.5")
 _MAX_SCENES = 30
 _MESSAGE_WORDS = ("pesan", "klien", "client", "message", "pelanggan", "customer")
-_PUBLISH_WORDS = ("posting", "publish", "publikasi", "instagram", "tiktok", "sosial", "social")
+_SOCIAL_WORDS = frozenset(
+    {"posting", "kiriman", "konten", "publikasikan", "instagram", "facebook", "tiktok", "sosial"}
+)
+_PLATFORMS = ("instagram", "facebook", "tiktok")
+# What the task says to do, not what a post is about.
+_NOT_A_SUBJECT = _SOCIAL_WORDS | {
+    "ide",
+    "draf",
+    "media",
+    "buat",
+    "buatkan",
+    "tulis",
+    "untuk",
+    "di",
+    "seminggu",
+}
+_IDEA_ANGLES = (
+    ("di balik bar", "Perlihatkan orang yang menyiapkannya."),
+    ("cerita meja favorit", "Ajak pembaca bercerita tentang sudut kesukaannya."),
+    ("suasana gerai", "Potret tenang sebelum gerai ramai."),
+)
 _IDEA_WORDS = frozenset({"ide", "idea", "ideas", "konsep"})  # whole words: "video" holds the letters of "ide"
 _COUNTS = {"satu": 1, "dua": 2, "tiga": 3, "empat": 4, "lima": 5}
 _IDEAS_ASKED = re.compile(
@@ -71,6 +92,7 @@ class ScriptedProvider:
         proposals += _stock(request.snapshot, title)
         proposals += _client(request.snapshot)
         proposals += _kopi(request.snapshot)
+        proposals += _marketing(request.snapshot, title)
         if any(word in haystack for word in _BRIEF_WORDS):
             proposals.append(
                 ToolProposal(
@@ -93,18 +115,6 @@ class ScriptedProvider:
                         "channel": "EMAIL",
                         "subject": f"Update: {title}"[:150],
                         "body": "Halo, berikut pembaruan rencana kerja kami. Terima kasih.",
-                    },
-                )
-            )
-        if any(word in haystack for word in _PUBLISH_WORDS):
-            proposals.append(
-                ToolProposal(
-                    "publish_social_post",
-                    {
-                        "channel": "INSTAGRAM",
-                        "caption": f"{title} - segera hadir dari KOPI BUKA TUTUP.",
-                        "hashtags": ["#KopiBukaTutup"],
-                        "scheduled_for": None,
                     },
                 )
             )
@@ -406,6 +416,40 @@ def _client(snapshot: Mapping[str, Any]) -> list[ToolProposal]:
                 "formats": [],
                 "open_questions": ["Kapan video perlu tayang?", "Siapa penonton utamanya?"],
                 "suggested_packages": suggested,
+            },
+        )
+    ]
+
+
+def _marketing(snapshot: Mapping[str, Any], title: str) -> list[ToolProposal]:
+    """For social media work of the coffee shop: ideas when the task asks for ideas, else one post. About the
+    words of the task's title without its figures: a drafted text holds none."""
+    shown = snapshot.get("marketing")
+    if not isinstance(shown, Mapping):
+        return []
+    asked = _asked(snapshot).lower()
+    words = set(_words(asked))
+    if not words & _SOCIAL_WORDS or "brief" in words:
+        return []
+    kept = [word for word in _words(title) if word.lower() not in _NOT_A_SUBJECT and not says_a_figure(word)]
+    subject = _cut(kept, 80) or "Hari di gerai"
+    if words & _IDEA_WORDS:
+        ideas = [{"title": f"{subject}: {angle}", "sentence": sentence} for angle, sentence in _IDEA_ANGLES]
+        return [ToolProposal("draft_content_ideas", {"ideas": ideas})]
+    product = next(iter(_named(shown.get("products") or [], asked)), None)
+    campaign = next(iter(_named(shown.get("campaigns") or [], asked)), None)
+    price = f" Mulai {{{{harga:{product['code']}}}}}." if product and "harga" in words else ""
+    return [
+        ToolProposal(
+            "draft_social_post",
+            {
+                "title": subject,
+                "platform": next((name for name in _PLATFORMS if name in words), _PLATFORMS[0]),
+                "caption": f"{subject}. Kami tunggu di gerai, dan ceritakan harimu.{price}",
+                "hashtags": ["KopiBukaTutup"],
+                "picture": "Suasana gerai dengan cahaya alami.",
+                "product_code": product["code"] if product else None,
+                "campaign_ref": campaign["ref"] if campaign else None,
             },
         )
     ]

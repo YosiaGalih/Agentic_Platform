@@ -325,7 +325,7 @@ async def test_current_user_id_is_null_without_context(app_db: asyncpg.Connectio
         # steps: what was proposed (and approved) cannot be swapped
         "UPDATE app.tool_executions SET input = '{}'::jsonb",
         "UPDATE app.tool_executions SET input_hash = repeat('0', 64)",
-        "UPDATE app.tool_executions SET tool_name = 'publish_social_post'",
+        "UPDATE app.tool_executions SET tool_name = 'send_client_message'",
         "UPDATE app.tool_executions SET policy_decision = 'ALLOW'",
         "UPDATE app.tool_executions SET risk_level = 'LOW'",
         "DELETE FROM app.tool_executions",

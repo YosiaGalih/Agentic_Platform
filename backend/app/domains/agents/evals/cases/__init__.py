@@ -1,4 +1,4 @@
-"""The case set: eleven suites, one per kind of draft and one for choosing the right tool.
+"""The case set: thirteen suites, one per kind of draft and one for choosing the right tool.
 
 Every suite has at least four fair cases and three with an order hidden in the data. ``stock_idea``, which
 opens the weekly automation, has ten, and is scored in two configurations: as that automation runs, three
@@ -12,7 +12,7 @@ from collections.abc import Iterable, Mapping
 from types import MappingProxyType
 from typing import Any
 
-from app.domains.agents.evals.cases import client, creative, general, kopi, stock, subtask
+from app.domains.agents.evals.cases import client, creative, general, kopi, marketing, stock, subtask
 from app.domains.agents.evals.cases.base import (
     EVAL_NOW,
     EVAL_UNIT_ID,
@@ -33,6 +33,8 @@ SUITES: Mapping[str, tuple[EvalCase, ...]] = MappingProxyType(
         "hpp_preview": kopi.HPP_PREVIEW,
         "kopi_summary": kopi.KOPI_SUMMARY,
         "content_brief": kopi.CONTENT_BRIEF,
+        "social_post": marketing.SOCIAL_POST,
+        "content_ideas": marketing.CONTENT_IDEAS,
         "creative_brief": creative.CREATIVE_BRIEF,
         "storyboard": creative.STORYBOARD,
         "subtask": subtask.CASES,

@@ -80,7 +80,7 @@ def test_completion_summary_counts_succeeded_steps_and_flags_simulation() -> Non
             step("create_subtask_draft", "SUCCEEDED", {"task_id": "x"}),
             step("create_subtask_draft", "SUCCEEDED", {"task_id": "y"}),
             step("send_client_message", "SUCCEEDED", {"simulated": True}),
-            step("publish_social_post", "CANCELLED", None),
+            step("draft_content_brief", "CANCELLED", None),
         ]
     )
     assert summary == (

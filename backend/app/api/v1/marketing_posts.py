@@ -13,9 +13,12 @@ from pydantic import AwareDatetime, BaseModel, Field
 
 from app.api.deps import PrincipalDep, ServicesDep, UowDep
 from app.api.v1.publications import (
+    CLAIMS_TEXT,
+    ClaimOut,
     OutFileOut,
     PlatformName,
     PublicationDetailOut,
+    claims_out,
     detail_out,
     file_out,
     user_ref,
@@ -29,7 +32,7 @@ from app.domains.marketing.readings import NUMBER_MAX, NUMBERS
 from app.domains.marketing.views import PostDetail
 from app.domains.publishing.platforms import SocialPlatform
 from app.domains.publishing.post_requests import PostRequest
-from app.domains.publishing.text import ACCOUNT_MAX, CAPTION_MAX
+from app.domains.publishing.text import ACCOUNT_MAX, CAPTION_MAX, post_text
 
 router = APIRouter(prefix="/marketing", tags=["marketing"])
 
@@ -214,6 +217,9 @@ class PostOut(BaseModel):
     prices: list[NamedPriceOut]
     files: list[PostFileOut]
     copied_from_id: uuid.UUID | None
+    written_by_ai: bool = Field(description="An agent drafted it, for the person who asked for the run.")
+    agent_run_id: uuid.UUID | None
+    claims: list[ClaimOut] = Field(description=CLAIMS_TEXT)
     publications: list[PostPublicationOut] = Field(description="Every time it was sent, the newest first.")
     metrics: list[ReadingOut] = Field(description="How it did, the newest reading first; that one counts.")
     created_by: UserRef
@@ -274,6 +280,9 @@ def _post(detail: PostDetail) -> PostOut:
             "state": detail.state,
             "missed": detail.missed,
             "platform": post.platform_key,
+            "written_by_ai": post.created_by_run_id is not None,
+            "agent_run_id": post.created_by_run_id,
+            "claims": claims_out(detail.text or post_text(post.caption, post.hashtags)),
             "campaign": None
             if detail.campaign is None
             else CampaignNameOut(id=detail.campaign.id, name=detail.campaign.name),

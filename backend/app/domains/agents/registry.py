@@ -37,23 +37,23 @@ ORCHESTRATOR = AgentSpec(
     name="Orchestrator",
     description=(
         "Membaca task, menyusun rencana kerja, dan mengusulkan langkah (draft subtask, brief konten, "
-        "pesan klien, posting media sosial, draf brief dan storyboard untuk proyek video task, serta usulan "
+        "pesan klien, draf brief dan storyboard untuk proyek video task, serta usulan "
         "ide stock dan draf metadata untuk item stock task, draf intake dan draf pesan untuk klien task, "
-        "serta pratinjau HPP dan draf ringkasan harian KOPI BUKA TUTUP). Tidak pernah mengeksekusi sendiri: "
-        "kebijakan dan manusia yang memutuskan."
+        "serta pratinjau HPP, draf ringkasan harian, draf kiriman media sosial, dan ide konten KOPI BUKA "
+        "TUTUP). Tidak pernah mengeksekusi sendiri: kebijakan dan manusia yang memutuskan."
     ),
     # 2: the drafting tools of Phase 2 (docs/phase-2/DESIGN.md section 11);
     # 3: stock (docs/phase-3 section 10); 4: client drafts (docs/phase-4/DESIGN.md section 10);
     # 5: Kopi drafts (docs/phase-5/DESIGN.md section 10);
-    # 6: what a stock idea may build on (docs/phase-6/DESIGN.md section 5.4)
-    version=6,
+    # 6: what a stock idea may build on (docs/phase-6/DESIGN.md section 5.4);
+    # 7: Kopi posts and ideas, and no tool that publishes (docs/phase-8/DESIGN.md section 6)
+    version=7,
     model_alias="planner",
-    prompt_version="orchestrator.v6",
+    prompt_version="orchestrator.v7",
     allowed_tools=(
         "create_subtask_draft",
         "draft_content_brief",
         "send_client_message",
-        "publish_social_post",
         "draft_creative_brief",
         "draft_storyboard",
         "create_stock_idea_draft",
@@ -62,6 +62,8 @@ ORCHESTRATOR = AgentSpec(
         "draft_client_message",
         "request_hpp_preview",
         "draft_kopi_daily_summary",
+        "draft_social_post",
+        "draft_content_ideas",
     ),
     max_turns=3,
     max_tool_calls=8,
@@ -76,7 +78,8 @@ ORCHESTRATOR = AgentSpec(
     ),
 )
 
-AGENTS: Mapping[str, AgentSpec] = MappingProxyType({ORCHESTRATOR.key: ORCHESTRATOR})
+_SPECS = {ORCHESTRATOR.key: ORCHESTRATOR}  # a test grants a tool of its own here
+AGENTS: Mapping[str, AgentSpec] = MappingProxyType(_SPECS)
 
 
 def resolve_model(alias: str, settings: BaseAppSettings) -> str:

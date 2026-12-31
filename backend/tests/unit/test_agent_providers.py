@@ -341,7 +341,6 @@ async def test_scripted_provider_is_deterministic_and_proposes_valid_steps() -> 
         "create_subtask_draft",
         "draft_content_brief",  # "Kampanye"
         "send_client_message",  # "pesan ke klien"
-        "publish_social_post",  # "posting Instagram"
     ]
     for proposal in first.proposals:  # the simulator's output passes the same validation as Claude's
         TOOLS[proposal.name].validate_args(proposal.input, datetime.now(UTC))

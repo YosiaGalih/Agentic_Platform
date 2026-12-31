@@ -5,7 +5,7 @@ hold in the run's business unit, a strict input schema for the model (no constra
 rejects), a Pydantic model that enforces the real limits, a deterministic summary for approval screens and
 a handler. Tools never accept a business unit: the scope always comes from the run.
 
-The two risky tools only *simulate* their external side effect in Phase 1 (``simulated: true``).
+``send_client_message`` only *simulates* its external side effect (``simulated: true``).
 
 Phase 2 adds two drafting tools for the creative project linked to the run's task (docs/phase-2/DESIGN.md
 section 11): ``draft_creative_brief`` and ``draft_storyboard``. They write drafts a person still approves;
@@ -31,6 +31,13 @@ new price) that the backend computes from today's figures for a person with ``ko
 (``kopi/placeholders.py``), filled from the daily report for a person with ``kopi.reports.read``. Codes come
 from the run's catalog snapshot; nothing is priced, costed, ordered or stored but the draft.
 ``send_client_message`` is never offered for a Kopi task either.
+
+Phase 8 adds two drafting tools for the social media of KOPI BUKA TUTUP (docs/phase-8/DESIGN.md section 6):
+``draft_social_post`` leaves one post in the state Draf on the content calendar and ``draft_content_ideas``
+three to seven ideas. Neither gives a time, an account or a file, and neither asks for approval. No text holds
+a figure: a price is a placeholder of the price list, and a name of the menu may have its own ("Kopi Botol
+1L").
+``publish_social_post``, which only simulated, is gone: publishing is people's work (ADR-028).
 """
 
 from __future__ import annotations
@@ -41,12 +48,20 @@ import uuid
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Annotated, Any, Literal, Protocol, get_args
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from pydantic_core import PydanticCustomError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -68,13 +83,17 @@ from app.domains.kopi.prices import MAX_PRICE as KOPI_MAX_PRICE
 from app.domains.kopi.text import CODE_PATTERN as KOPI_CODE
 from app.domains.kopi.text import PRODUCT_CODE_PATTERN as KOPI_PRODUCT_CODE
 from app.domains.kopi.units import KOPI_UNIT_CODE
+from app.domains.marketing import drafts as marketing_drafts
+from app.domains.marketing.ai_text import figures_in
+from app.domains.marketing.fields import TITLE_MAX as POST_TITLE_MAX
 from app.domains.media.limits import MediaLimits
+from app.domains.publishing import text as post_text
+from app.domains.publishing.prices import price_codes
 from app.domains.stock import drafts as stock_drafts
 from app.domains.stock import ideas as stock_ideas
 from app.domains.stock.metadata import MetadataIn, clean_category_list
 from app.domains.stock.text import TextRejected as StockTextRejected
-from app.domains.stock.text import clean_description, clean_keywords, clean_title
-from app.domains.stock.units import STOCK_UNIT_CODE
+from app.domains.stock.text import clean_description, clean_keywords, clean_line, clean_note, clean_title
 from app.infrastructure.models import AgentRun, Task
 
 # Never registered, whatever a prompt, a document or a model output asks for (blueprint section 6.4).
@@ -89,7 +108,6 @@ PROHIBITED_TOOL_NAMES = frozenset(
         "transfer_money",
     }
 )
-MAX_SCHEDULE_AHEAD = timedelta(days=90)
 
 
 class RiskLevel(StrEnum):
@@ -133,16 +151,6 @@ def _text(max_length: int, *, required: bool) -> AfterValidator:
     return AfterValidator(validate)
 
 
-def _hashtag(value: str) -> str:
-    tag = value.strip()
-    body = tag[1:]
-    if not (
-        tag.startswith("#") and 1 <= len(body) <= 50 and body.isascii() and body.replace("_", "").isalnum()
-    ):
-        raise PydanticCustomError("invalid_hashtag", "invalid hashtag")
-    return tag
-
-
 class ToolArgs(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
@@ -178,22 +186,6 @@ class SendClientMessageArgs(ToolArgs):
     channel: Literal["EMAIL", "WHATSAPP"]
     subject: Annotated[str, Field(max_length=1000), _line(150, 3)]
     body: Annotated[str, Field(max_length=8000), _text(2000, required=True)]
-
-
-class PublishSocialPostArgs(ToolArgs):
-    channel: Literal["INSTAGRAM", "TIKTOK", "YOUTUBE", "FACEBOOK"]
-    caption: Annotated[str, Field(max_length=8800), _text(2200, required=True)]
-    hashtags: Annotated[
-        list[Annotated[str, Field(max_length=60), AfterValidator(_hashtag)]], Field(max_length=30)
-    ]
-    scheduled_for: datetime | None
-
-    @field_validator("scheduled_for")
-    @classmethod
-    def _aware(cls, value: datetime | None) -> datetime | None:
-        if value is not None and value.tzinfo is None:
-            raise PydanticCustomError("timezone_required", "timezone required")
-        return value
 
 
 class DraftCreativeBriefArgs(ToolArgs):
@@ -447,6 +439,71 @@ class DraftKopiDailySummaryArgs(ToolArgs):
 
     business_date: date
     text: Annotated[str, Field(max_length=8000), AfterValidator(_summary_text)]
+
+
+def _drafted_caption(value: str) -> str:
+    """As the API takes a person's, and every price written so that the application can fill it."""
+    caption = post_text.clean_caption(value)
+    price_codes(caption)
+    return caption
+
+
+# The platforms of ``publishing.platforms`` (a unit test holds the two together).
+SocialPlatformName = Literal["instagram", "facebook", "tiktok"]
+_PostTitle = Annotated[
+    str, Field(max_length=1000), _stock_text(lambda value: clean_line(value, max_length=POST_TITLE_MAX))
+]
+
+
+class DraftSocialPostArgs(ToolArgs):
+    """One post for the content calendar of KOPI BUKA TUTUP, checked as the API checks a person's."""
+
+    title: _PostTitle
+    platform: SocialPlatformName
+    caption: Annotated[str, Field(max_length=8800), _stock_text(_drafted_caption)]
+    hashtags: Annotated[
+        list[Annotated[str, Field(max_length=200)]],
+        Field(max_length=30),
+        _stock_text(post_text.clean_hashtags),
+    ]
+    picture: Annotated[
+        str,
+        Field(max_length=4000),
+        _stock_text(lambda value: clean_note(value, max_length=marketing_drafts.PICTURE_MAX)),
+    ]
+    product_code: Annotated[str | None, Field(max_length=100)]
+    campaign_ref: Annotated[str | None, Field(max_length=10)]
+
+    @model_validator(mode="after")
+    def _fits(self) -> DraftSocialPostArgs:
+        try:
+            post_text.check_length(self.caption, self.hashtags)
+        except StockTextRejected as exc:
+            raise PydanticCustomError(exc.code, "text rejected") from exc
+        return self
+
+
+class ContentIdeaArgs(ToolArgs):
+    title: _PostTitle
+    sentence: Annotated[
+        str,
+        Field(max_length=4000),
+        _stock_text(lambda value: clean_line(value, max_length=marketing_drafts.SENTENCE_MAX)),
+    ]
+
+
+class DraftContentIdeasArgs(ToolArgs):
+    ideas: Annotated[
+        list[ContentIdeaArgs],
+        Field(min_length=marketing_drafts.IDEAS_MIN, max_length=marketing_drafts.IDEAS_MAX),
+    ]
+
+    @field_validator("ideas")
+    @classmethod
+    def _differ(cls, value: list[ContentIdeaArgs]) -> list[ContentIdeaArgs]:
+        if len({idea.title.casefold() for idea in value}) != len(value):
+            raise PydanticCustomError("duplicate_title", "every idea has a title of its own")
+        return value
 
 
 # ---------------------------------------------------------------------- execution
@@ -742,11 +799,14 @@ def _needs_kopi_catalog(snapshot: Mapping[str, Any]) -> str | None:
     return None if isinstance(snapshot.get("kopi_catalog"), Mapping) else "no_kopi_catalog"
 
 
+def _shown_by(shown: Mapping[str, Any], key: str, name: str) -> dict[Any, Mapping[str, Any]]:
+    """The rows of a list the run was shown, by what the model calls them."""
+    rows = shown.get(key)
+    return {row.get(name): row for row in rows if isinstance(row, Mapping)} if isinstance(rows, list) else {}
+
+
 def _shown_codes(catalog: Mapping[str, Any], key: str) -> dict[Any, Mapping[str, Any]]:
-    rows = catalog.get(key)
-    return (
-        {row.get("code"): row for row in rows if isinstance(row, Mapping)} if isinstance(rows, list) else {}
-    )
+    return _shown_by(catalog, key, "code")
 
 
 def _sellable(product: Mapping[str, Any], option_codes: Sequence[str]) -> bool:
@@ -799,6 +859,104 @@ def _summary_day(args: DraftKopiDailySummaryArgs, snapshot: Mapping[str, Any]) -
     return None if kopi_drafts.in_summary_range(args.business_date, today) else "date_out_of_range"
 
 
+def _marketing_of(snapshot: Any) -> Mapping[str, Any]:
+    shown = snapshot.get("marketing") if isinstance(snapshot, Mapping) else None
+    return shown if isinstance(shown, Mapping) else {}
+
+
+def _post_event(ctx: ToolContext, post_id: uuid.UUID, status: str) -> None:
+    ctx.audit.append(
+        AuditEvent(
+            action="marketing.post.created",
+            resource_type="social_post",
+            resource_id=str(post_id),
+            outcome=Outcome.SUCCESS,
+            actor_type=ActorType.AGENT,
+            actor_user_id=ctx.run.requested_by,
+            business_unit_id=ctx.run.business_unit_id,
+            run_id=ctx.run.id,
+            metadata={"status": status, "source": "AGENT", "task_id": str(ctx.run.task_id)},
+        )
+    )
+
+
+async def _draft_social_post(ctx: ToolContext, args: DraftSocialPostArgs) -> dict[str, Any]:
+    _snapshot_checked("draft_social_post", ctx, args)
+    campaigns = _shown_by(_marketing_of(ctx.run.input_snapshot), "campaigns", "ref")
+    campaign = campaigns.get(args.campaign_ref)
+    with _domain_rules():
+        post_id = await marketing_drafts.draft_post(
+            ctx.session,
+            run=ctx.run,
+            content=marketing_drafts.PostDraft(
+                title=args.title,
+                platform=args.platform,
+                caption=args.caption,
+                hashtags=args.hashtags,
+                picture=args.picture,
+                product_code=args.product_code,
+                campaign_id=None if campaign is None else uuid.UUID(str(campaign["id"])),
+            ),
+            now=ctx.now,
+        )
+    _post_event(ctx, post_id, "DRAFT")
+    return {"post_id": str(post_id)}
+
+
+async def _draft_content_ideas(ctx: ToolContext, args: DraftContentIdeasArgs) -> dict[str, Any]:
+    _snapshot_checked("draft_content_ideas", ctx, args)
+    with _domain_rules():
+        post_ids = await marketing_drafts.draft_ideas(
+            ctx.session,
+            run=ctx.run,
+            ideas=[marketing_drafts.IdeaDraft(idea.title, idea.sentence) for idea in args.ideas],
+            now=ctx.now,
+        )
+    for post_id in post_ids:
+        _post_event(ctx, post_id, "IDEA")
+    return {"post_ids": [str(post_id) for post_id in post_ids]}
+
+
+def _needs_marketing(snapshot: Mapping[str, Any]) -> str | None:
+    """Planning-time check: a Kopi task whose requester writes its posts (the handler checks the unit, and
+    the database who asked)."""
+    return None if _marketing_of(snapshot) else "not_marketing_work"
+
+
+def _figures_of(fields: Mapping[str, str | Sequence[str] | None], shown: Mapping[str, Any]) -> str | None:
+    products = _shown_by(shown, "products", "code").values()
+    said = figures_in(fields, [str(product.get("name") or "") for product in products])
+    return f"figure_in_{said[0]}" if said else None
+
+
+def _shown_post(args: DraftSocialPostArgs, snapshot: Mapping[str, Any]) -> str | None:
+    """No figure, and only what the run was shown. A placeholder in the title or the note stays a brace."""
+    shown = _marketing_of(snapshot)
+    for name, value in (("title", args.title), ("picture", args.picture)):
+        if "{" in value:
+            return f"placeholder_in_{name}"
+    fields = {
+        "title": args.title,
+        "caption": args.caption,
+        "hashtags": args.hashtags,
+        "picture": args.picture,
+    }
+    if (figure := _figures_of(fields, shown)) is not None:
+        return figure
+    named = {*price_codes(args.caption), *([] if args.product_code is None else [args.product_code])}
+    if named - set(_shown_by(shown, "products", "code")):
+        return "unknown_product"
+    known = _shown_by(shown, "campaigns", "ref")
+    return None if args.campaign_ref is None or args.campaign_ref in known else "unknown_campaign"
+
+
+def _shown_ideas(args: DraftContentIdeasArgs, snapshot: Mapping[str, Any]) -> str | None:
+    texts = [text for idea in args.ideas for text in (idea.title, idea.sentence)]
+    if any("{" in text for text in texts):
+        return "placeholder_in_ideas"
+    return _figures_of({"ideas": texts}, _marketing_of(snapshot))
+
+
 def _needs_linked_client(snapshot: Mapping[str, Any]) -> str | None:
     """Planning-time check: a Client Services task the requester may edit clients for, linked to a client
     (the handler checks the link again)."""
@@ -815,12 +973,6 @@ def _not_a_client_services_task(snapshot: Mapping[str, Any]) -> str | None:
     if code == CLIENT_UNIT_CODE:
         return "client_services_task"
     return "kopi_task" if code == KOPI_UNIT_CODE else None
-
-
-def _not_a_stock_task(snapshot: Mapping[str, Any]) -> str | None:
-    """People publish a Stock video, after another person's approval (docs/phase-7/DESIGN.md section 5.8)."""
-    unit = snapshot.get("business_unit")
-    return "stock_task" if isinstance(unit, Mapping) and unit.get("code") == STOCK_UNIT_CODE else None
 
 
 def _shown_packages(args: DraftClientIntakeArgs, snapshot: Mapping[str, Any]) -> str | None:
@@ -868,25 +1020,6 @@ async def _send_client_message(ctx: ToolContext, args: SendClientMessageArgs) ->
         "recipient_name": args.recipient_name,
         "sent_at": ctx.now.isoformat(),
     }
-
-
-async def _publish_social_post(ctx: ToolContext, args: PublishSocialPostArgs) -> dict[str, Any]:
-    return {
-        "simulated": True,
-        "external_reference": _simulated_reference("POST", ctx.step_id),
-        "channel": args.channel,
-        "scheduled_for": args.scheduled_for.isoformat() if args.scheduled_for else None,
-        "published_at": None if args.scheduled_for else ctx.now.isoformat(),
-    }
-
-
-def _publish_rules(args: PublishSocialPostArgs, now: datetime) -> str | None:
-    if args.scheduled_for is not None:
-        if args.scheduled_for <= now:
-            return "scheduled_in_past"
-        if args.scheduled_for > now + MAX_SCHEDULE_AHEAD:
-            return "scheduled_too_far_ahead"
-    return None
 
 
 def _clip(text: str, limit: int = 300) -> str:
@@ -1119,38 +1252,6 @@ _DEFINITIONS = (
         handler=_send_client_message,
         summarize=lambda a: _clip(f"Kirim pesan {a.channel} ke {a.recipient_name}: {a.subject}"),
         precondition=_not_a_client_services_task,
-    ),
-    ToolDefinition(
-        name="publish_social_post",
-        version=1,
-        description=(
-            "Propose publishing (or scheduling) a social media post. A person with high-risk approval "
-            "rights must approve the exact post first. Caption <= 2200 characters, up to 30 hashtags like "
-            "#KopiBukaTutup, scheduled_for is an ISO-8601 date-time with timezone in the next 90 days, or "
-            "null to publish now."
-        ),
-        risk=RiskLevel.HIGH,
-        permission=Permission.SOCIAL_POSTS_PUBLISH,
-        args_model=PublishSocialPostArgs,
-        input_schema=_schema(
-            {
-                "channel": {"type": "string", "enum": ["INSTAGRAM", "TIKTOK", "YOUTUBE", "FACEBOOK"]},
-                "caption": {"type": "string", "description": "Post caption, at most 2200 characters."},
-                "hashtags": {**_STRING_LIST, "description": "Up to 30 hashtags, each starting with #."},
-                "scheduled_for": {
-                    "anyOf": [{"type": "string", "format": "date-time"}, {"type": "null"}],
-                    "description": "When to publish (with timezone), or null for now.",
-                },
-            }
-        ),
-        handler=_publish_social_post,
-        summarize=lambda a: _clip(
-            f"Publikasikan post {a.channel}"
-            + (f" terjadwal {a.scheduled_for.isoformat()}" if a.scheduled_for else "")
-            + f": {a.caption[:120]}"
-        ),
-        rule=_publish_rules,
-        precondition=_not_a_stock_task,
     ),
     ToolDefinition(
         name="draft_creative_brief",
@@ -1468,9 +1569,76 @@ _DEFINITIONS = (
         precondition=_needs_kopi_catalog,
         snapshot_rule=_summary_day,
     ),
+    ToolDefinition(
+        name="draft_social_post",
+        version=1,
+        description=(
+            "Write one social media post DRAFT for KOPI BUKA TUTUP on its content calendar; a person edits "
+            "it, chooses the picture, account and time, and asks for approval. title: a working title, one "
+            f"line of at most {POST_TITLE_MAX} characters; caption with its hashtags at most 2200; "
+            "up to 10 hashtags, one word each; picture: what to photograph or film, in words, at most "
+            f"{marketing_drafts.PICTURE_MAX} characters. product_code and campaign_ref from "
+            "<marketing_context> only, or null. No digit or numeral and no number or percentage in words "
+            "(satu, dua, separuh, persen, %) anywhere, except inside a product's own name. A price is only "
+            "{{harga:CODE}} in the caption, CODE a product code."
+        ),
+        risk=RiskLevel.LOW,
+        permission=Permission.MARKETING_EDIT,
+        args_model=DraftSocialPostArgs,
+        input_schema=_schema(
+            {
+                "title": {"type": "string", "description": "Working title, one line, not published."},
+                "platform": {"type": "string", "enum": list(get_args(SocialPlatformName))},
+                "caption": {"type": "string", "description": "The text of the post, without hashtags."},
+                "hashtags": {**_STRING_LIST, "description": "Up to 10, one word each (may be empty)."},
+                "picture": {"type": "string", "description": "Suggested photo or video, in words."},
+                "product_code": {**_NULLABLE_STRING, "description": "The product it is about, or null."},
+                "campaign_ref": {**_NULLABLE_STRING, "description": "Its campaign, or null."},
+            }
+        ),
+        handler=_draft_social_post,
+        summarize=lambda a: _clip(f"Susun draf kiriman {a.platform}: {a.title}"),
+        precondition=_needs_marketing,
+        snapshot_rule=_shown_post,
+    ),
+    ToolDefinition(
+        name="draft_content_ideas",
+        version=1,
+        description=(
+            f"Put {marketing_drafts.IDEAS_MIN} to {marketing_drafts.IDEAS_MAX} ideas for social media posts "
+            "of KOPI BUKA TUTUP on its content calendar, for about one week; a person decides which becomes "
+            f"a post. title: one line of at most {POST_TITLE_MAX} characters, each different; sentence: what "
+            f"the post shows or tells, one line of at most {marketing_drafts.SENTENCE_MAX} characters. No "
+            "digit or numeral, no number or percentage in words and no price."
+        ),
+        risk=RiskLevel.LOW,
+        permission=Permission.MARKETING_EDIT,
+        args_model=DraftContentIdeasArgs,
+        input_schema=_schema(
+            {
+                "ideas": {
+                    "type": "array",
+                    "items": _schema(
+                        {
+                            "title": {"type": "string", "description": "The idea in a few words."},
+                            "sentence": {"type": "string", "description": "What it shows or tells."},
+                        }
+                    ),
+                    "description": "The ideas, the best first.",
+                }
+            }
+        ),
+        handler=_draft_content_ideas,
+        summarize=lambda a: _clip(
+            f"Usulkan {len(a.ideas)} ide kiriman: " + "; ".join(idea.title for idea in a.ideas)
+        ),
+        precondition=_needs_marketing,
+        snapshot_rule=_shown_ideas,
+    ),
 )
 
-TOOLS: Mapping[str, ToolDefinition] = MappingProxyType({tool.name: tool for tool in _DEFINITIONS})
+_BY_NAME = {tool.name: tool for tool in _DEFINITIONS}  # a test adds a tool of its own here (HIGH risk)
+TOOLS: Mapping[str, ToolDefinition] = MappingProxyType(_BY_NAME)
 
 
 class PermissionHolder(Protocol):

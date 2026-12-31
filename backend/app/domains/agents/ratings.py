@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -164,18 +164,31 @@ async def record_action(
     of that action. Nothing happens for a record no agent drafted (no ``run_id``, or no step wrote it)."""
     if run_id is None:
         return
-    step = (
-        await uow.session.execute(
-            select(ToolExecution).where(
-                ToolExecution.run_id == run_id,
-                ToolExecution.tool_name == tool_name,
-                ToolExecution.status == StepStatus.SUCCEEDED.value,
-                ToolExecution.output[output_key].astext == str(object_id),
-            )
+    step = await step_that_wrote(
+        uow.session, run_id, tool_name, ToolExecution.output[output_key].astext == str(object_id)
+    )
+    if step is not None:
+        await rate_by_action(uow, principal, step, verdict, now=now)
+
+
+async def step_that_wrote(
+    session: AsyncSession, run_id: uuid.UUID, tool_name: str, output: ColumnElement[bool]
+) -> ToolExecution | None:
+    """The step of a run whose output matches ``output``."""
+    step: ToolExecution | None = await session.scalar(
+        select(ToolExecution).where(
+            ToolExecution.run_id == run_id,
+            ToolExecution.tool_name == tool_name,
+            ToolExecution.status == StepStatus.SUCCEEDED.value,
+            output,
         )
-    ).scalar_one_or_none()
-    if step is None:
-        return
+    )
+    return step
+
+
+async def rate_by_action(
+    uow: UnitOfWork, principal: Principal, step: ToolExecution, verdict: Verdict, *, now: datetime
+) -> None:
     reason = Reason.NOT_NEEDED if verdict is Verdict.NOT_USED else None
     await store(uow, principal, step, Rating(verdict, reason), source=Source.ACTION, now=now)
 

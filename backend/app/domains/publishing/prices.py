@@ -44,6 +44,10 @@ def with_prices(caption: str, amounts: Mapping[str, Decimal]) -> str:
     return _PRICE.sub(lambda found: format_rupiah(amounts[found[1]]), caption)
 
 
+def without_prices(caption: str) -> str:
+    return _PRICE.sub(" ", caption)
+
+
 async def current_amounts(
     session: AsyncSession, business_unit_id: uuid.UUID, codes: Collection[str]
 ) -> dict[str, Decimal]:

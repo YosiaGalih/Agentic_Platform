@@ -51,7 +51,6 @@ async def test_every_role_can_read_the_registry_and_controls(
         "create_subtask_draft": "LOW",
         "draft_content_brief": "LOW",
         "send_client_message": "MEDIUM",
-        "publish_social_post": "HIGH",
         "draft_creative_brief": "LOW",
         "draft_storyboard": "LOW",
         "create_stock_idea_draft": "LOW",
@@ -60,6 +59,8 @@ async def test_every_role_can_read_the_registry_and_controls(
         "draft_client_message": "LOW",
         "request_hpp_preview": "LOW",
         "draft_kopi_daily_summary": "LOW",
+        "draft_social_post": "LOW",
+        "draft_content_ideas": "LOW",
     }
     permissions = {t["name"]: t["permission"] for t in orchestrator["tools"]}
     assert permissions["draft_storyboard"] == "creative.edit + assets.read"
@@ -68,6 +69,7 @@ async def test_every_role_can_read_the_registry_and_controls(
         "kopi.reports.read",
     )
     assert permissions["draft_creative_brief"] == "creative.edit"
+    assert permissions["draft_social_post"] == permissions["draft_content_ideas"] == "marketing.edit"
     assert permissions["create_stock_idea_draft"] == "stock.edit"
     assert permissions["draft_stock_metadata"] == "stock.edit + stock.read"
     assert permissions["draft_client_intake"] == permissions["draft_client_message"] == "clients.edit"

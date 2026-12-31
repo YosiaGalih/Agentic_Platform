@@ -3118,6 +3118,34 @@
         "title": "ChannelUpdate",
         "type": "object"
       },
+      "ClaimOut": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "HEALTH",
+              "SUPERLATIVE",
+              "CERTIFIED",
+              "OFFER"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "words": {
+            "description": "As they stand in the text, in lower case.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Words",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "words"
+        ],
+        "title": "ClaimOut",
+        "type": "object"
+      },
       "ClientCardsOut": {
         "description": "Client Services counts; a card is null for a reader without the permission that acts on it.",
         "properties": {
@@ -14313,6 +14341,18 @@
             ],
             "title": "Account Name"
           },
+          "agent_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Run Id"
+          },
           "business_unit_id": {
             "format": "uuid",
             "title": "Business Unit Id",
@@ -14332,6 +14372,14 @@
             "description": "As it was written, with its placeholders.",
             "title": "Caption",
             "type": "string"
+          },
+          "claims": {
+            "description": "Words to read twice before it goes online (health, the best, certificates, something given away). Found by a list of words: nothing is refused for them, and a claim can be made without them.",
+            "items": {
+              "$ref": "#/components/schemas/ClaimOut"
+            },
+            "title": "Claims",
+            "type": "array"
           },
           "copied_from_id": {
             "anyOf": [
@@ -14498,6 +14546,11 @@
             ],
             "title": "Visibility",
             "type": "string"
+          },
+          "written_by_ai": {
+            "description": "An agent drafted it, for the person who asked for the run.",
+            "title": "Written By Ai",
+            "type": "boolean"
           }
         },
         "required": [
@@ -14520,6 +14573,9 @@
           "prices",
           "files",
           "copied_from_id",
+          "written_by_ai",
+          "agent_run_id",
+          "claims",
           "publications",
           "metrics",
           "created_by",
@@ -16182,6 +16238,14 @@
             "title": "Caption",
             "type": "string"
           },
+          "claims": {
+            "description": "Words to read twice before it goes online (health, the best, certificates, something given away). Found by a list of words: nothing is refused for them, and a claim can be made without them.",
+            "items": {
+              "$ref": "#/components/schemas/ClaimOut"
+            },
+            "title": "Claims",
+            "type": "array"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -16360,6 +16424,7 @@
           "updated_at",
           "version",
           "published_before",
+          "claims",
           "transitions"
         ],
         "title": "PublicationDetailOut",
@@ -26605,6 +26670,15 @@
             "title": "Finished At",
             "type": "string"
           },
+          "post_ids": {
+            "description": "The posts it left on the content calendar, if it did.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Post Ids",
+            "type": "array"
+          },
           "run_id": {
             "format": "uuid",
             "title": "Run Id",
@@ -26638,6 +26712,7 @@
           "tool_name",
           "title",
           "draft_id",
+          "post_ids",
           "finished_at",
           "feedback",
           "can_rate"
@@ -29187,6 +29262,104 @@
           "finished_at"
         ],
         "title": "VideoVersionOut",
+        "type": "object"
+      },
+      "VoiceOut": {
+        "properties": {
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VoiceVersionOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while nobody wrote one."
+          },
+          "history": {
+            "description": "Every version, the newest first.",
+            "items": {
+              "$ref": "#/components/schemas/VoiceVersionOut"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "current",
+          "history",
+          "truncated"
+        ],
+        "title": "VoiceOut",
+        "type": "object"
+      },
+      "VoiceSave": {
+        "additionalProperties": false,
+        "properties": {
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "expected_version": {
+            "description": "The version the person read; 0: there was none.",
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "text": {
+            "description": "At most 1,500 characters.",
+            "maxLength": 3000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "business_unit_id",
+          "text",
+          "expected_version"
+        ],
+        "title": "VoiceSave",
+        "type": "object"
+      },
+      "VoiceVersionOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "written_at": {
+            "format": "date-time",
+            "title": "Written At",
+            "type": "string"
+          },
+          "written_by": {
+            "$ref": "#/components/schemas/UserRef"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "text",
+          "written_by",
+          "written_at"
+        ],
+        "title": "VoiceVersionOut",
         "type": "object"
       },
       "WasteIn": {
@@ -42998,6 +43171,89 @@
         "summary": "Record Waste",
         "tags": [
           "kopi"
+        ]
+      }
+    },
+    "/api/v1/marketing/brand-voice": {
+      "get": {
+        "operationId": "read_brand_voice_api_v1_marketing_brand_voice_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Unit Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Brand Voice",
+        "tags": [
+          "marketing"
+        ]
+      },
+      "post": {
+        "description": "A new version; an old one never changes. 409 ``VERSION_CONFLICT``.",
+        "operationId": "save_brand_voice_api_v1_marketing_brand_voice_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Brand Voice",
+        "tags": [
+          "marketing"
         ]
       }
     },

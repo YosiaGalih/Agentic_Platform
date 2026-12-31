@@ -41,7 +41,6 @@ class Permission(StrEnum):
     APPROVALS_READ = "approvals.read"
     APPROVALS_DECIDE = "approvals.decide"
     APPROVALS_DECIDE_HIGH = "approvals.decide_high"
-    SOCIAL_POSTS_PUBLISH = "social_posts.publish"
     CLIENT_MESSAGES_SEND = "client_messages.send"
     # Phase 2: asset library and creative studio (docs/phase-2/DESIGN.md section 10).
     ASSETS_READ = "assets.read"
@@ -62,7 +61,7 @@ class Permission(StrEnum):
     STOCK_ROYALTIES_APPROVE = "stock.royalties.approve"
     # Phase 7: videos made by the model (docs/phase-7/DESIGN.md section 9). It spends money.
     STOCK_VIDEOS_GENERATE = "stock.videos.generate"
-    # Phase 7: what leaves for Facebook or TikTok; ``social_posts.publish`` stays the simulation of Phase 1.
+    # Phase 7: what leaves for Facebook, Instagram or TikTok, by a person's hand (ADR-028).
     SOCIAL_PUBLICATIONS_APPROVE = "social.publications.approve"
     MARKETING_READ = "marketing.read"
     MARKETING_EDIT = "marketing.edit"
@@ -197,11 +196,6 @@ PERMISSIONS: Mapping[Permission, PermissionDefinition] = MappingProxyType(
                 Permission.APPROVALS_DECIDE_HIGH,
                 PermissionScope.GLOBAL,
                 "Approve or reject high- and critical-risk agent actions (requires recent MFA).",
-            ),
-            PermissionDefinition(
-                Permission.SOCIAL_POSTS_PUBLISH,
-                PermissionScope.BUSINESS_UNIT,
-                "Publish or schedule social media posts of a business unit.",
             ),
             PermissionDefinition(
                 Permission.CLIENT_MESSAGES_SEND,
@@ -656,11 +650,7 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 requires_mfa=False,
                 global_only=False,
                 privileged=False,
-                permissions=_OPERATOR
-                | {Permission.SOCIAL_POSTS_PUBLISH}
-                | _MEDIA_VIEWER
-                | _KOPI_CATALOG
-                | _MARKETING_ALL,
+                permissions=_OPERATOR | _MEDIA_VIEWER | _KOPI_CATALOG | _MARKETING_ALL,
             ),
             RoleDefinition(
                 RoleCode.SALES_CS,

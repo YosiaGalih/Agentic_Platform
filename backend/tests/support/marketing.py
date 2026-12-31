@@ -12,6 +12,8 @@ from tests.support.creative import insert_asset
 from tests.support.publishing import insert_publication
 from tests.support.video import DAY, insert_row
 
+HASH = "d" * 64
+
 
 async def insert_post(
     conn: asyncpg.Connection, unit: uuid.UUID, person: uuid.UUID, **values: Any
@@ -130,3 +132,60 @@ async def insert_sent_post(
         **published,
     )
     return post
+
+
+async def insert_brand_voice(
+    conn: asyncpg.Connection, unit: uuid.UUID, person: uuid.UUID, **values: Any
+) -> uuid.UUID:
+    voice = uuid.uuid4()
+    row = {
+        "id": voice,
+        "business_unit_id": unit,
+        "version_number": 1,
+        "text": "Hangat dan santai, seperti ngobrol di warung.",
+        "created_by": person,
+        "created_at": DAY,
+    }
+    await insert_row(conn, "brand_voices", row | values)
+    return voice
+
+
+async def insert_run(
+    conn: asyncpg.Connection, unit: uuid.UUID, person: uuid.UUID, **values: Any
+) -> uuid.UUID:
+    """A running agent run on a task of its own, asked for by ``person``."""
+    task, run = uuid.uuid4(), uuid.uuid4()
+    await insert_row(
+        conn,
+        "tasks",
+        {
+            "id": task,
+            "business_unit_id": unit,
+            "title": "Tulis kiriman",
+            "task_type": "GENERAL",
+            "status": "ASSIGNED",
+            "priority": 3,
+            "requested_by": person,
+        },
+    )
+    row = {
+        "id": run,
+        "business_unit_id": unit,
+        "task_id": task,
+        "agent_key": "orchestrator",
+        "agent_version": 7,
+        "mode": "PLAN_AND_EXECUTE",
+        "status": "RUNNING",
+        "requested_by": person,
+        "requester_mfa": False,
+        "idempotency_key": f"key-{run}",
+        "request_fingerprint": HASH,
+        "model_alias": "planner",
+        "prompt_version": "orchestrator.v7",
+        "prompt_sha256": HASH,
+        "input_snapshot": {},
+        "created_at": DAY,
+        "updated_at": DAY,
+    }
+    await insert_row(conn, "agent_runs", row | values)
+    return run

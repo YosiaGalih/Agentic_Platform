@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import secrets
 import uuid
 from collections.abc import AsyncIterator
@@ -32,7 +33,7 @@ from tests.conftest import (
 )
 from tests.support.campaigns import insert_campaign
 from tests.support.creative import insert_asset
-from tests.support.marketing import insert_post
+from tests.support.marketing import insert_brand_voice, insert_post, insert_run
 from tests.support.publishing import insert_publication
 
 
@@ -694,6 +695,62 @@ async def test_0013_keeps_what_campaigns_cost(scratch_database: TestDatabase) ->
             await asyncio.to_thread(run_migrations, url, "0012_marketing_posts", downgrade=True)
     finally:
         await admin.close()
+
+
+TABLES_0014_EXTENDS = {"social_posts", "campaigns"}
+
+
+async def test_0014_adds_a_brand_voice_and_rolls_back(scratch_database: TestDatabase) -> None:
+    """One table, who wrote a post, and the drafts of the agent worker; everything else stays."""
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0013_marketing_campaigns")
+    before = await _schema_of(admin_url)
+    before_objects = await _app_objects(admin_url)
+    untouched = set(before["tables"]) - TABLES_0014_EXTENDS
+    before_untouched = await _schema_of(admin_url, untouched)
+    before_extended = await _schema_of(admin_url, TABLES_0014_EXTENDS)
+
+    await asyncio.to_thread(run_migrations, url, "0014_marketing_ai")
+    assert await _schema_of(admin_url, untouched) == before_untouched
+    assert await _app_objects(admin_url) - before_objects == {"brand_voices", "guard_brand_voice"}
+    extended = await _schema_of(admin_url, TABLES_0014_EXTENDS)
+    assert _added(extended, before_extended, "columns") == {("social_posts", "created_by_run_id")}
+    assert _added(extended, before_extended, "policies") == {
+        ("social_posts", "social_posts_api_writes_for_people"),
+        ("social_posts", "social_posts_agent_writes_its_drafts"),
+    }
+
+    await asyncio.to_thread(run_migrations, url, "0013_marketing_campaigns", downgrade=True)
+    assert await _app_objects(admin_url) == before_objects
+    assert await _schema_of(admin_url) == before
+
+
+@pytest.mark.parametrize("kept", ["a brand voice", "a post an agent wrote"])
+async def test_0014_keeps_what_was_written(scratch_database: TestDatabase, kept: str) -> None:
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0014_marketing_ai")
+    admin = await asyncpg.connect(admin_url)
+    try:
+        _, person = await _unit_and_person(admin)
+        unit = await admin.fetchval("SELECT id FROM app.business_units WHERE code = 'KOPI_RETAIL'")
+        if kept == "a brand voice":
+            await insert_brand_voice(admin, unit, person)
+        else:
+            await _json_codecs(admin)
+            await admin.execute(  # an empty database: ``sync-agents`` writes this row
+                "INSERT INTO app.agent_definitions (key, name, description, version, model_alias, "
+                "prompt_version, allowed_tools, max_turns, max_tool_calls, max_runtime_seconds) VALUES "
+                "('orchestrator', 'O', 'O', 7, 'planner', 'orchestrator.v7', '{}', 1, 10, 300)"
+            )
+            await insert_post(admin, unit, person, created_by_run_id=await insert_run(admin, unit, person))
+        with pytest.raises(DBAPIError, match="roll forward, or restore from backup"):
+            await asyncio.to_thread(run_migrations, url, "0013_marketing_campaigns", downgrade=True)
+    finally:
+        await admin.close()
+
+
+async def _json_codecs(conn: asyncpg.Connection) -> None:
+    await conn.set_type_codec("jsonb", encoder=json.dumps, decoder=json.loads, schema="pg_catalog")
 
 
 async def _unit_and_person(admin: asyncpg.Connection) -> tuple[uuid.UUID, uuid.UUID]:

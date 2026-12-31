@@ -33,6 +33,7 @@ __all__ = [
     "DraftTextRejected",
     "check_summary_text",
     "fill_summary",
+    "says_a_figure",
 ]
 
 PLACEHOLDERS: tuple[str, ...] = (
@@ -69,6 +70,11 @@ def _has_numeral(text: str) -> bool:
     return any(unicodedata.numeric(char, None) is not None for char in text)
 
 
+def says_a_figure(text: str) -> bool:
+    """A digit or numeral of any script, a number or percentage in words, ``%``, or an amount."""
+    return bool(_has_numeral(text) or "%" in text or _NUMBER_WORDS.search(text) or MONEY_PATTERN.search(text))
+
+
 def check_summary_text(text: str) -> str:
     """The narrative of a day: up to ``SUMMARY_MAX`` characters on at most ``SUMMARY_MAX_LINES`` lines,
     figures only as placeholders. Returns the text as it will be stored (NFC, trimmed)."""
@@ -86,7 +92,7 @@ def check_summary_text(text: str) -> str:
     rest = _PLACEHOLDER.sub(" ", value)
     if any(name not in PLACEHOLDERS for name in names) or "{" in rest or "}" in rest:
         raise DraftTextRejected("UNKNOWN_PLACEHOLDER")
-    if _has_numeral(rest) or "%" in rest or _NUMBER_WORDS.search(rest) or MONEY_PATTERN.search(rest):
+    if says_a_figure(rest):
         raise DraftTextRejected("MONEY_IN_TEXT")
     return value
 

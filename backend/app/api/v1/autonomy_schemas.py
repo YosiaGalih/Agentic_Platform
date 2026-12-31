@@ -170,6 +170,7 @@ class TaskDraftOut(BaseModel):
     tool_name: str
     title: str | None = Field(description="As the model named it; untrusted, render as text.")
     draft_id: uuid.UUID | None = Field(description="The client or Kopi draft it is, if it is one.")
+    post_ids: list[uuid.UUID] = Field(description="The posts it left on the content calendar, if it did.")
     finished_at: datetime
     feedback: DraftRatingOut | None
     can_rate: bool

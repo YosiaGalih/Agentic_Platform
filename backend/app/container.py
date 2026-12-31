@@ -79,6 +79,7 @@ from app.domains.marketing.campaigns import CampaignService
 from app.domains.marketing.costs import CostService
 from app.domains.marketing.metrics import MetricsService
 from app.domains.marketing.posts import PostService
+from app.domains.marketing.voice import BrandVoiceService
 from app.domains.office.overview import OfficeOverviewService
 from app.domains.publishing.post_requests import PostRequestService
 from app.domains.publishing.publications import PublicationService
@@ -150,6 +151,7 @@ class Services:
     posts: PostService
     post_metrics: MetricsService
     campaigns: CampaignService
+    brand_voice: BrandVoiceService
     campaign_costs: CostService
     stock_royalties: RoyaltyService
     stock_reports: ReportService
@@ -353,6 +355,7 @@ class Services:
             posts=PostService(authorizer=authorizer, clock=clock),
             post_metrics=MetricsService(authorizer=authorizer, clock=clock),
             campaigns=CampaignService(authorizer=authorizer, clock=clock),
+            brand_voice=BrandVoiceService(authorizer=authorizer, clock=clock),
             campaign_costs=CostService(authorizer=authorizer, clock=clock),
             stock_royalties=RoyaltyService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
