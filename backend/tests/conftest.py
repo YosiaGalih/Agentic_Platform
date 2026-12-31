@@ -20,7 +20,7 @@ import secrets
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime, time
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -34,7 +34,9 @@ from app.container import Services
 from app.core.clock import OffsetClock
 from app.core.config import Settings, to_asyncpg_url
 from app.domains.agents import registry as agent_registry
+from app.domains.clients.numbering import JAKARTA
 from app.domains.identity import rbac_sync
+from app.domains.kopi.business_day import DEFAULT_CUTOFF_HOUR, business_date
 from app.main import create_app
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -392,6 +394,16 @@ async def make_harness(
 @pytest.fixture
 async def harness(make_harness: HarnessFactory) -> Harness:
     return await make_harness()
+
+
+@pytest.fixture
+def midday(harness: Harness) -> None:
+    """It is noon of the running day of the shop for the application. That day, and with it the month, turns
+    at four in the morning: what a test sells "today" and reads in "this month" agrees only after that hour.
+    For single tests: rows a test writes itself carry the real time."""
+    now = datetime.now(UTC)
+    day = business_date(now, DEFAULT_CUTOFF_HOUR)
+    harness.clock.offset = datetime.combine(day, time(12), JAKARTA) - now
 
 
 # ---------------------------------------------------------------------- users & login

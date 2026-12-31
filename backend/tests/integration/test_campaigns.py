@@ -259,6 +259,7 @@ async def test_only_kopi_has_campaigns(
         assert error_of(refused) == (409, "NOT_A_KOPI_UNIT")
 
 
+@pytest.mark.usefixtures("midday")
 async def test_who_plans_and_who_only_reads(
     harness: Harness,
     marketer: Member,

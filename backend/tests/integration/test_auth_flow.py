@@ -81,6 +81,8 @@ async def test_me_reports_scoped_permissions(
         "assets.upload",
         "creative.edit",
         "creative.read",
+        "knowledge.edit",
+        "knowledge.read",
         "office.overview.read",
         "stock.edit",
         "stock.read",

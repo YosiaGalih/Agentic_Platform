@@ -183,6 +183,7 @@ async def test_goods_made_here_ask_for_a_batch_and_archived_items_for_nothing(
     assert found.detail == "Stok 2.000 ml, minimum 3.000 ml. Buat batch baru."
 
 
+@pytest.mark.usefixtures("midday")
 async def test_stock_below_zero_is_its_own_rule(
     owner: Member, kopi: uuid.UUID, look: Look, admin_db: asyncpg.Connection
 ) -> None:
@@ -433,6 +434,7 @@ async def test_a_full_refund_or_a_cancelled_order_is_not_a_late_payout(
 
 
 # ---------------------------------------------------------------------- the content calendar
+@pytest.mark.usefixtures("midday")
 async def test_a_post_that_did_not_go_online_is_missed(
     harness: Harness, owner: Member, kopi: uuid.UUID, admin_db: asyncpg.Connection, look: Look
 ) -> None:
@@ -460,6 +462,7 @@ async def test_a_post_that_did_not_go_online_is_missed(
     assert several.title.startswith("2 kiriman")
 
 
+@pytest.mark.usefixtures("midday")
 async def test_an_empty_calendar_is_told_only_to_who_uses_it(
     harness: Harness, owner: Member, kopi: uuid.UUID, admin_db: asyncpg.Connection, look: Look
 ) -> None:
@@ -809,6 +812,7 @@ async def test_a_unit_at_work_is_reminded_of_a_month_without_costs(
     assert (loss.rule, loss.amount, loss.business_unit_id) == ("FINANCE_LOSS", Decimal(LIMIT + 1), kopi)
 
 
+@pytest.mark.usefixtures("midday")
 async def test_a_shop_that_sold_and_wrote_down_no_cost_is_reminded(
     owner: Member, menu: SaleMenu, look: Look
 ) -> None:

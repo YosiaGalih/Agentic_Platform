@@ -510,6 +510,7 @@ async def test_money_that_left_without_being_a_cost_is_named_beside_the_cash_flo
     assert "Sudah dibayar, ditolak (1 biaya)" in exported.text
 
 
+@pytest.mark.usefixtures("midday")
 async def test_goods_nobody_paid_for_and_receipts_called_off_cost_nothing(
     harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID], admin_db: asyncpg.Connection
 ) -> None:
@@ -633,6 +634,7 @@ async def test_months_that_are_no_months_are_refused(
         assert field_errors(refused) == [("month", code)]
 
 
+@pytest.mark.usefixtures("midday")
 async def test_every_line_is_rounded_and_the_result_is_added_up_from_the_lines(
     harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID], admin_db: asyncpg.Connection
 ) -> None:
@@ -641,7 +643,7 @@ async def test_every_line_is_rounded_and_the_result_is_added_up_from_the_lines(
     owner = Member(user, client, business_units["KOPI_RETAIL"])
     menu = await sale_menu(owner, owner.unit, admin_db, stock={"SUSU_SAPI": None})
     milk = menu.items["SUSU_SAPI"]
-    await seed_balance(admin_db, milk, "100", "0.600000")
+    await seed_balance(admin_db, milk, "100", "0.600000", at=harness.clock.now())
     await ok(
         await owner.client.post(
             WASTE, json={"item_id": milk, "quantity": "1", "reason": "Tumpah"}, headers=key("susu-tumpah-1")

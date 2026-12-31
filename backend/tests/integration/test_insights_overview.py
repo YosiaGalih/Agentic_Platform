@@ -413,6 +413,7 @@ async def test_used_drafts_are_those_of_the_last_thirty_days_of_every_kind(
 
 
 # ---------------------------------------------------------------------- the page as a whole
+@pytest.mark.usefixtures("midday")
 async def test_an_empty_business_shows_zeros_and_no_total_over_the_units(owner: Member) -> None:
     body = await overview(owner)
     assert set(body) == {"month", "kopi", "clients", "stock", "ai"}
@@ -429,6 +430,7 @@ async def test_an_empty_business_shows_zeros_and_no_total_over_the_units(owner: 
     assert spent == ["0.00000000"] * 3
 
 
+@pytest.mark.usefixtures("midday")
 async def test_a_unit_that_is_switched_off_has_no_column(owner: Member, admin_db: asyncpg.Connection) -> None:
     await admin_db.execute("UPDATE app.business_units SET is_active = false WHERE code = 'STOCK_VIDEO'")
     try:
