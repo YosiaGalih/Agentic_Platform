@@ -35,6 +35,7 @@ from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
 from app.domains.stock.royalties.posting import amount_text
+from app.domains.stock.units import STOCK_UNIT_CODE
 
 RESOURCE_TYPE: Final = "finance_report"
 COMPANY_NAME: Final = "Bersama"
@@ -205,19 +206,10 @@ class FinanceReportService:
         for unit in page.units:
             rows += [_figure(name, unit.unit.name, figure) for figure in unit.lines]
             basis = "Jumlah baris di atas" if unit.costs.recorded else "Biaya belum dicatat"
+            if not unit.costs.previous_recorded:
+                basis += "; biaya bulan sebelumnya belum dicatat"
             rows.append(_sum(name, unit.unit.name, "Hasil operasional", basis, unit.result))
-            rows += [
-                (
-                    name,
-                    unit.unit.name,
-                    "Royalti",
-                    "Tidak dijumlahkan",
-                    other.currency,
-                    Exact(amount_text(other.amount) or ""),
-                    Exact(amount_text(other.previous) or ""),
-                )
-                for other in unit.other_currencies
-            ]
+            rows += _royalties(name, unit.unit.name, unit.royalties)
             rows += _waiting(name, unit.unit.name, unit.costs.waiting)
         if page.company is not None:
             rows.append(_figure(name, COMPANY_NAME, page.company.figure))
@@ -238,8 +230,12 @@ class FinanceReportService:
         for unit in page.units:
             rows += [_figure(name, unit.unit.name, figure) for figure in unit.lines]
             rows += _flow(name, unit.unit.name, unit.flow)
+            rows += _not_counted(name, unit.unit.name, unit.not_counted)
+            if unit.unit.code == STOCK_UNIT_CODE:
+                rows += _royalties(name, unit.unit.name, page.royalties_left_out)
         if page.company is not None:
-            rows.append(_figure(name, COMPANY_NAME, page.company))
+            rows.append(_figure(name, COMPANY_NAME, page.company.figure))
+            rows += _not_counted(name, COMPANY_NAME, page.company.not_counted)
         rows += _flow(name, "Semua" if page.every_unit else "Unit yang terlihat", page.total)
         return self._export(uow, principal, business_unit_id, "cash_flow", f"arus-kas-{name}", HEADER, rows)
 
@@ -332,8 +328,50 @@ def _flow(month: str, unit: str, flow: flows.Flow) -> list[tuple[Cell, ...]]:
     ]
 
 
-def _waiting(month: str, unit: str, waiting: results.Waiting) -> list[tuple[Cell, ...]]:
+def _waiting(
+    month: str, unit: str, waiting: results.Waiting, title: str = "Menunggu persetujuan"
+) -> list[tuple[Cell, ...]]:
     if not waiting.count:
         return []
-    title = f"Menunggu persetujuan ({waiting.count} biaya)"
-    return [(month, unit, title, "Belum dihitung", results.RUPIAH, waiting.amount, None)]
+    named = f"{title} ({waiting.count} biaya)"
+    return [(month, unit, named, "Belum dihitung", results.RUPIAH, waiting.amount, None)]
+
+
+def _not_counted(month: str, unit: str, paid: flows.PaidNotCounted) -> list[tuple[Cell, ...]]:
+    return [
+        *_waiting(month, unit, paid.waiting, "Sudah dibayar, menunggu persetujuan"),
+        *_waiting(month, unit, paid.declined, "Sudah dibayar, ditolak"),
+    ]
+
+
+def _royalties(month: str, unit: str, royalties: results.Royalties) -> list[tuple[Cell, ...]]:
+    def exact(amount: Decimal | None) -> Cell:
+        text = amount_text(amount)
+        return None if text is None else Exact(text)
+
+    return [
+        *(
+            (
+                month,
+                unit,
+                "Royalti",
+                "Tidak dijumlahkan",
+                row.currency,
+                exact(row.amount),
+                exact(row.previous),
+            )
+            for row in royalties.amounts
+        ),
+        *(
+            (
+                month,
+                unit,
+                f"Royalti tanpa nilai bersih ({row.lines} baris)",
+                "Nilai kotor, belum dihitung",
+                row.currency,
+                exact(row.gross),
+                None,
+            )
+            for row in royalties.without_net
+        ),
+    ]

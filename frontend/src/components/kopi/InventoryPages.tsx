@@ -5,14 +5,16 @@ import { useId, useState } from 'react';
 import { useApiResource } from '@/lib/hooks';
 import { COUNT_STATUS_LABELS, COUNT_STATUS_TONES, describeKopiError, formatQuantity, formatValue, labelOf, PAYMENT_SOURCE_LABELS } from '@/lib/kopiFormat';
 import { canKopi, PERMISSIONS } from '@/lib/permissions';
-import { visibleText } from '@/lib/safeText';
+import { isUuid, visibleText } from '@/lib/safeText';
 import { useMe } from '@/lib/session';
 import type { KopiItem, KopiProductionBatch, KopiReceipt, KopiSettings, KopiStockCountSummary, KopiSupplier, KopiWasteEntry } from '@/lib/types';
 
-import { Chip, EmptyState, ErrorBanner, Forbidden, LoadingState, PageHeader, Panel, SuccessBanner } from '../ui';
+import { useAddressValue } from '../finance/address';
+import { buttonClass, Chip, cx, EmptyState, ErrorBanner, Forbidden, LoadingState, PageHeader, Panel, SuccessBanner } from '../ui';
 import { KopiUnitSelect, useKopiUnit } from './KopiUnit';
 import { ProductionForm } from './ProductionForm';
 import { ReceiptForm } from './ReceiptForm';
+import { ReceiptVoidDialog } from './ReceiptVoidDialog';
 import { StockCountForm } from './StockCountForm';
 import { StockCountReview } from './StockCountReview';
 import { WasteForm } from './WasteForm';
@@ -37,8 +39,12 @@ export function ReceiptPage() {
   const settings = useApiResource<KopiSettings>(unitId ? '/api/v1/kopi/settings' : null, { business_unit_id: unitId ?? undefined });
   const receipts = useApiResource<{ receipts: KopiReceipt[]; truncated: boolean }>(unitId ? '/api/v1/kopi/receipts' : null, { business_unit_id: unitId ?? undefined });
   const [done, setDone] = useState<string | null>(null);
+  const [voiding, setVoiding] = useAddressValue('void', (value) => (value !== null && isUuid(value) ? value : ''));
   if (!unitId) return <Forbidden message={NO_RECORD} />;
   const error = items.error ?? suppliers.error ?? settings.error;
+  const mayVoid = (receipt: KopiReceipt) =>
+    receipt.voided === null && canKopi(me, PERMISSIONS.kopiInventoryApprove, unitId) && (receipt.payment_source !== 'KAS_LACI' || canKopi(me, PERMISSIONS.kopiCashRecord, unitId));
+  const wrong = receipts.data?.receipts.find((receipt) => receipt.id === voiding && mayVoid(receipt));
   return (
     <div className="space-y-6" key={unitId}>
       <Header title="Pembelian" description="Catat bahan yang diterima beserta total yang dibayar; biaya rata-rata dihitung server." units={units} unitId={unitId} onUnit={setUnitId} />
@@ -66,7 +72,16 @@ export function ReceiptPage() {
         <ul className="divide-y divide-white/5">
           {(receipts.data?.receipts ?? []).map((receipt) => (
             <li key={receipt.id} className="py-2 text-sm" data-testid="kopi-receipt-row">
-              <p className="text-white">{`${receipt.received_on} · ${labelOf(PAYMENT_SOURCE_LABELS, receipt.payment_source)} · ${formatValue(receipt.total)}`}</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className={receipt.voided ? 'text-slate-400 line-through' : 'text-white'}>{`${receipt.received_on} · ${labelOf(PAYMENT_SOURCE_LABELS, receipt.payment_source)} · ${formatValue(receipt.total)}`}</p>
+                {receipt.voided ? <Chip tone="neutral">Dibatalkan</Chip> : null}
+                {mayVoid(receipt) ? (
+                  <button type="button" className={cx(buttonClass.secondary, 'ml-auto')} aria-label={`Batalkan penerimaan ${receipt.received_on}, ${formatValue(receipt.total)}`} onClick={() => setVoiding(receipt.id)}>
+                    Batalkan…
+                  </button>
+                ) : null}
+              </div>
+              {receipt.voided ? <p className="text-xs text-slate-300">{`Dibatalkan ${receipt.voided.business_date}: ${visibleText(receipt.voided.reason)}`}</p> : null}
               <p className="text-xs text-slate-400">
                 {receipt.lines.map((line) => `${visibleText(line.item_code)} ${formatQuantity(line.base_quantity, items.data?.items.find((item) => item.id === line.item_id)?.base_unit ?? '')}`).join(', ')}
               </p>
@@ -75,6 +90,17 @@ export function ReceiptPage() {
         </ul>
         {receipts.data?.truncated ? <p className="mt-2 text-xs text-slate-500">Menampilkan 200 penerimaan terbaru.</p> : null}
       </Panel>
+      {wrong ? (
+        <ReceiptVoidDialog
+          receipt={wrong}
+          onClose={() => setVoiding('')}
+          onVoided={(receipt) => {
+            setVoiding('');
+            setDone(`Penerimaan ${formatValue(receipt.total)} dibatalkan. Catat yang benar sebagai penerimaan baru.`);
+            receipts.reload();
+          }}
+        />
+      ) : null}
       {canKopi(me, PERMISSIONS.kopiCostsRead, unitId) ? null : <p className="text-xs text-slate-500">Biaya per satuan rata-rata hanya terlihat oleh Finance dan Owner.</p>}
     </div>
   );

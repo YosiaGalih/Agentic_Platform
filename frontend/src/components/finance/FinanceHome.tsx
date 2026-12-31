@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 
-import { formatMonth, formatRupiah } from '@/lib/clientFormat';
+import { formatMonth, formatRupiah, monthsBefore } from '@/lib/clientFormat';
 import { COMPANY, describeFinanceError, expenseKindLabel } from '@/lib/financeFormat';
 import { useApiResource } from '@/lib/hooks';
 import { canFinance, hasAnyBu, hasGlobal, PERMISSIONS } from '@/lib/permissions';
@@ -14,14 +14,10 @@ import type { FinanceKindAmount, FinanceMonth, FinanceStatement, FinanceWaiting,
 import { ErrorBanner, Forbidden, LoadingState, PageHeader, Panel } from '../ui';
 import { useAddressMonth } from './address';
 import { CsvButton } from './CsvButton';
-import { AskedAmount, Currencies, LineTable, SourcesDialog, type AskedFigure } from './Figures';
+import { AskedAmount, Currencies, LineTable, SourcesDialog, WithoutNet, type AskedFigure } from './Figures';
 import { LockMonth } from './LockMonth';
+import { costsHref, linkClass } from './links';
 import { MONTHS_PATH, MonthSelect } from './MonthSelect';
-
-const linkClass = 'text-violet-300 underline underline-offset-2 hover:text-white';
-/** `unit` is a unit, or `company`. */
-const costsHref = (query: { month?: string; unit: string; view?: 'WAITING' }) =>
-  `/finance/expenses?${new URLSearchParams(Object.entries(query).filter((entry): entry is [string, string] => entry[1] !== undefined)).toString()}`;
 
 function Waiting({ waiting, unit }: { waiting: FinanceWaiting; unit: string }) {
   if (waiting.count === 0) {
@@ -75,8 +71,14 @@ function UnitResult({ unit, month, mayRecord, onAsk }: { unit: UnitStatement; mo
             ) : null}
           </p>
         )}
+        {unit.costs_recorded && !unit.previous_costs_recorded ? (
+          <p className="text-sm text-amber-200" data-testid="finance-no-costs-before">
+            {`Biaya ${formatMonth(monthsBefore(month, 1))} belum dicatat, jadi jangan dibandingkan langsung.`}
+          </p>
+        ) : null}
         <Waiting waiting={unit.waiting} unit={unit.business_unit_id} />
         <Currencies rows={unit.other_currencies} what="Royalti dalam mata uang lain, tidak dijumlahkan" />
+        <WithoutNet rows={unit.royalties_without_net} />
         <Kinds kinds={unit.costs} month={month} unit={unit.business_unit_id} />
       </div>
     </Panel>

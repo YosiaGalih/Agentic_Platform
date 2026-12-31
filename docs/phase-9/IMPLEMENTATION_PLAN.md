@@ -15,7 +15,7 @@ are numbered here; later ones go to `docs/phase-9/BUILD_RULINGS.md`.
 - Nothing is typed twice: what the coffee shop, Client Services and Stock already hold is read from there, never copied.
 - No permission outside the table of DESIGN section 8. "Bersama" (no unit) is for global roles only, in the service and in the database.
 - No bank, tax or payment connection. Nothing here pays anybody.
-- One migration per milestone (`0015`, `0016`, `0017` if needed), each reversible or refusing to go back once it holds data.
+- One migration per milestone (`0015`, `0017`; `0016` came out of the review of the first), each reversible or refusing to go back once it holds data.
 
 ## Decisions
 
@@ -28,7 +28,7 @@ are numbered here; later ones go to `docs/phase-9/BUILD_RULINGS.md`.
 3. **States:** `WAITING`, `BOOKED`, `DECLINED`, `WITHDRAWN`. Only `BOOKED` counts anywhere. What waits is shown beside the result with its
    amount, so a rosy figure is never shown without saying so.
 4. **More than Rp 2.000.000 waits** for `finance.expenses.approve` with step-up, by another person; the global Owner may decide their own,
-   recorded as `own_request`. This holds for costs of a campaign as well, or the limit could be walked around.
+   recorded as `own_request`. This holds for costs of a campaign as well, and across campaigns, or the limit could be walked around.
 5. **A mistake is taken back by a mirror row**, as in Phase 8. What needed approval is taken back only by who may approve, with step-up. In a
    locked month the mirror stands on today instead.
 6. **Months are locked by the Owner, one company-wide, oldest first or in any order, only when over and when nothing in them waits.** There is
@@ -68,20 +68,20 @@ are numbered here; later ones go to `docs/phase-9/BUILD_RULINGS.md`.
 
 ## Milestone 1 — costs, bills, months, result, cash flow, receivables
 
-- [ ] **T1 Policy and schema.** `finance.read/expenses.record/expenses.approve/periods.close` with the matrix test; `0015_finance`: `expenses`
+- [x] **T1 Policy and schema.** `finance.read/expenses.record/expenses.approve/periods.close` with the matrix test; `0015_finance`: `expenses`
   widened, `expense_transitions`, `finance_period_locks`, `app.sees_every_unit()`, guards, proof purpose; models.
   Tests: `test_finance_db_security.py`, `test_migrations.py`.
-- [ ] **T2 Costs and bills.** `domains/finance/expenses.py`, `months.py`, proofs, `api/v1/finance_expenses.py`; campaign costs follow the limit.
+- [x] **T2 Costs and bills.** `domains/finance/expenses.py`, `months.py`, proofs, `api/v1/finance_expenses.py`; campaign costs follow the limit.
   Tests: every state, two people, Owner's own, isolation, "Bersama", locked month, races, replay.
-- [ ] **T3 Figures.** `statement.py`, `cash_flow.py`, `receivables.py`, CSV; `api/v1/finance_reports.py`. Test: one example month over the three
+- [x] **T3 Figures.** `statement.py`, `cash_flow.py`, `receivables.py`, CSV; `api/v1/finance_reports.py`. Test: one example month over the three
   units against sums worked out by hand.
-- [ ] **T4 Owner's rules.** Bill due, last month without costs, negative result; for "Bersama" too; the scheduler counts the same.
-- [ ] **T5 Screens.** `Sales & Finance`: Ringkasan, Biaya & Tagihan, Piutang, Arus Kas. Vitest, `e2e/phase9.spec.ts`.
-- [ ] **T6 Documents, independent review, fix pass.**
+- [x] **T4 Owner's rules.** Bill due, last month without costs, negative result; for "Bersama" too; the scheduler counts the same.
+- [x] **T5 Screens.** `Sales & Finance`: Ringkasan, Biaya & Tagihan, Piutang, Arus Kas. Vitest, `e2e/phase9.spec.ts`.
+- [x] **T6 Documents, independent review, fix pass.**
 
 ## Milestone 2 — Knowledge Base
 
-- [ ] **T7 Policy and schema.** `knowledge.read/edit/approve`; `0016_knowledge`.
+- [ ] **T7 Policy and schema.** `knowledge.read/edit/approve`; `0017_knowledge`.
 - [ ] **T8 Documents.** Draft, waiting, in force, replaced; approval by another person; "Semua unit" only by the Owner; search.
 - [ ] **T9 The AI reads.** Passages in the prompt (`orchestrator.v8`), remembered by the run, budget re-measured; evaluation suite with a document
   that gives orders, a document of another unit and a draft.

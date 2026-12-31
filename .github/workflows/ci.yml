@@ -19,9 +19,9 @@ jobs:
   backend:
     name: backend (lint, types, security, tests)
     runs-on: ubuntu-24.04
-    # The suite runs against real PostgreSQL and Redis; with Phase 6 the job takes 53 minutes (Phase 5: 32).
+    # The suite runs against real PostgreSQL and Redis; with Phase 8 the job takes 77 minutes (Phase 6: 53).
     # The limit only stops a hung job, so it leaves room for the suite to grow.
-    timeout-minutes: 90
+    timeout-minutes: 120
     services:
       postgres:
         image: postgres:18.7-alpine

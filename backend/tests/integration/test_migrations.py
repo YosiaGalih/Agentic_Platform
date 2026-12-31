@@ -854,6 +854,52 @@ async def test_0015_keeps_what_was_recorded(scratch_database: TestDatabase, kept
         await admin.close()
 
 
+async def test_0016_adds_receipts_called_off_and_rolls_back(scratch_database: TestDatabase) -> None:
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0015_finance")
+    before, before_objects = await _schema_of(admin_url), await _app_objects(admin_url)
+    untouched = set(before["tables"]) - {"kopi_stock_movements"}
+    before_untouched = await _schema_of(admin_url, untouched)
+
+    await asyncio.to_thread(run_migrations, url, "0016_receipt_voids")
+    assert await _schema_of(admin_url, untouched) == before_untouched
+    assert await _app_objects(admin_url) - before_objects == {"kopi_receipt_voids"}
+
+    await asyncio.to_thread(run_migrations, url, "0015_finance", downgrade=True)
+    assert await _app_objects(admin_url) == before_objects
+    assert await _schema_of(admin_url) == before
+
+
+async def test_0016_keeps_what_was_called_off(scratch_database: TestDatabase) -> None:
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0016_receipt_voids")
+    admin = await asyncpg.connect(admin_url)
+    try:
+        unit, person = await _unit_and_person(admin)
+        receipt = uuid.uuid4()
+        await admin.execute(
+            "INSERT INTO app.kopi_purchase_receipts (id, business_unit_id, received_on, business_date, "
+            "payment_source, total, recorded_by, recorded_at, idempotency_key, request_fingerprint) "
+            "VALUES ($1, $2, '2026-12-05', '2026-12-05', 'TRANSFER', 40000, $3, now(), 'terima-0001', "
+            "repeat('a', 64))",
+            receipt,
+            unit,
+            person,
+        )
+        await admin.execute(
+            "INSERT INTO app.kopi_receipt_voids (id, business_unit_id, receipt_id, business_date, reason, "
+            "voided_by, voided_at, step_up_at, own_request) "
+            "VALUES (gen_random_uuid(), $1, $2, '2026-12-05', 'Kelebihan nol', $3, now(), now(), false)",
+            unit,
+            receipt,
+            person,
+        )
+        with pytest.raises(DBAPIError, match="roll forward, or restore from backup"):
+            await asyncio.to_thread(run_migrations, url, "0015_finance", downgrade=True)
+    finally:
+        await admin.close()
+
+
 async def test_0017_adds_the_documents_and_rolls_back(scratch_database: TestDatabase) -> None:
     url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
     await asyncio.to_thread(run_migrations, url, "0016_receipt_voids")

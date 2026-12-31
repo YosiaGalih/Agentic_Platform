@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import and_, exists, func, select, true
+from sqlalchemy import and_, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -42,9 +42,26 @@ class KindAmount:
 
 @dataclass(frozen=True)
 class CurrencyAmounts:
+    """What the lines say they are worth after tax. None where no line says it: that is not zero."""
+
     currency: str
-    amount: Decimal
-    previous: Decimal
+    amount: Decimal | None
+    previous: Decimal | None
+
+
+@dataclass(frozen=True)
+class WithoutNet:
+    """Lines of the month that only have a gross amount. Nobody can say what of it arrives."""
+
+    currency: str
+    lines: int
+    gross: Decimal
+
+
+@dataclass(frozen=True)
+class Royalties:
+    amounts: list[CurrencyAmounts]
+    without_net: list[WithoutNet]
 
 
 @dataclass(frozen=True)
@@ -53,7 +70,7 @@ class CostFacts:
 
     kinds: list[KindAmount]
     waiting: Waiting
-    recorded: bool  # at least one cost counts
+    recorded: bool  # at least one cost counts in its month
     previous_recorded: bool
 
 
@@ -63,7 +80,7 @@ class UnitStatement:
     lines: list[Figure]
     result: Amounts
     costs: CostFacts
-    other_currencies: list[CurrencyAmounts]  # stock video only
+    royalties: Royalties  # stock video only: what is not in rupiah, and what nobody knows the net of
 
 
 @dataclass(frozen=True)
@@ -84,6 +101,7 @@ class Statement:
     every_unit: bool
 
 
+_NO_ROYALTIES = Royalties(amounts=[], without_net=[])
 _NO_COSTS = CostFacts(kinds=[], waiting=Waiting(Decimal(0), 0), recorded=False, previous_recorded=False)
 
 
@@ -102,8 +120,11 @@ async def cost_facts(session: AsyncSession, scope: Scope, span: Span) -> dict[uu
     ):
         kinds.setdefault(row.business_unit_id, []).append(KindAmount(row.kind, row.amount))
     back = aliased(Expense)
-    counts = and_(
-        booked, Expense.reverses_id.is_(None), ~exists(select(back.id).where(back.reverses_id == Expense.id))
+    in_the_same_month = func.date_trunc("month", back.spent_on) == func.date_trunc("month", Expense.spent_on)
+    counts = and_(  # taken back in a later month, because its own was locked, it still counts in its own
+        booked,
+        Expense.reverses_id.is_(None),
+        ~exists(select(back.id).where(back.reverses_id == Expense.id, in_the_same_month)),
     )
     waits = and_(Expense.status == ExpenseStatus.WAITING.value, current)
     facts = (
@@ -130,33 +151,44 @@ async def cost_facts(session: AsyncSession, scope: Scope, span: Span) -> dict[uu
     }
 
 
-async def royalties(
-    session: AsyncSession, unit: uuid.UUID, span: Span, *, rupiah: bool
-) -> list[CurrencyAmounts]:
-    """Net royalties of posted statements for each currency, by the day in the statement."""
+async def royalties(session: AsyncSession, unit: uuid.UUID, span: Span, *, rupiah: bool) -> Royalties:
+    """Net royalties of posted statements for each currency, by the day in the statement; rupiah among them
+    or not. Lines without a net amount are named whatever their currency."""
     current = RoyaltyLine.period_date >= span.month
-    rows = await session.execute(
-        select(
-            RoyaltyLine.currency,
-            func.coalesce(func.sum(RoyaltyLine.net_amount).filter(current), 0).label("amount"),
-            func.coalesce(func.sum(RoyaltyLine.net_amount).filter(~current), 0).label("previous"),
+    gross_only = and_(current, RoyaltyLine.net_amount.is_(None))
+    rows = (
+        await session.execute(
+            select(
+                RoyaltyLine.currency,
+                func.sum(RoyaltyLine.net_amount).filter(current).label("amount"),
+                func.sum(RoyaltyLine.net_amount).filter(~current).label("previous"),
+                func.count().filter(gross_only).label("gross_lines"),
+                func.sum(RoyaltyLine.gross_amount).filter(gross_only).label("gross"),
+            )
+            .join(RoyaltyImport, RoyaltyImport.id == RoyaltyLine.import_id)
+            .where(
+                RoyaltyLine.business_unit_id == unit,
+                RoyaltyLine.period_date.between(span.before, span.last_day),
+                RoyaltyLine.parse_status == ParseStatus.OK.value,
+                RoyaltyImport.status == ImportStatus.POSTED.value,
+                RoyaltyLine.currency.is_not(None),
+            )
+            .group_by(RoyaltyLine.currency)
+            .order_by(RoyaltyLine.currency)
         )
-        .join(RoyaltyImport, RoyaltyImport.id == RoyaltyLine.import_id)
-        .where(
-            RoyaltyLine.business_unit_id == unit,
-            RoyaltyLine.period_date.between(span.before, span.last_day),
-            RoyaltyLine.parse_status == ParseStatus.OK.value,
-            RoyaltyImport.status == ImportStatus.POSTED.value,
-            true() if rupiah else RoyaltyLine.currency != RUPIAH,
-        )
-        .group_by(RoyaltyLine.currency)
-        .order_by(RoyaltyLine.currency)
+    ).all()
+    return Royalties(
+        amounts=[
+            CurrencyAmounts(currency=row.currency, amount=row.amount, previous=row.previous)
+            for row in rows
+            if (rupiah or row.currency != RUPIAH) and not (row.amount is None and row.previous is None)
+        ],
+        without_net=[
+            WithoutNet(currency=row.currency, lines=row.gross_lines, gross=row.gross)
+            for row in rows
+            if row.gross is not None
+        ],
     )
-    return [
-        CurrencyAmounts(currency=row.currency, amount=Decimal(row.amount), previous=Decimal(row.previous))
-        for row in rows
-        if row.currency is not None
-    ]
 
 
 async def figures_of(
@@ -200,9 +232,9 @@ async def statement(
                 lines=lines,
                 result=add_up(lines),
                 costs=costs.get(unit.id, _NO_COSTS),
-                other_currencies=await royalties(session, unit.id, span, rupiah=False)
+                royalties=await royalties(session, unit.id, span, rupiah=False)
                 if unit.code == STOCK_UNIT_CODE
-                else [],
+                else _NO_ROYALTIES,
             )
         )
     company = (

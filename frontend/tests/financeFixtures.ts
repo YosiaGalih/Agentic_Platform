@@ -60,6 +60,7 @@ export const kopiStatement = (overrides: Partial<UnitStatement> = {}): UnitState
   waiting: { amount: '0', count: 0 },
   costs: [{ kind: 'SEWA', amount: '1500000' }],
   other_currencies: [],
+  royalties_without_net: [],
   ...overrides,
 });
 
@@ -74,7 +75,8 @@ export const stockStatement = (overrides: Partial<UnitStatement> = {}): UnitStat
   costs_recorded: false,
   waiting: { amount: '3000000', count: 1 },
   costs: [],
-  other_currencies: [{ currency: 'USD', amount: '12.3400', previous: '0.0000' }],
+  other_currencies: [{ currency: 'USD', amount: '12.3400', previous: null }],
+  royalties_without_net: [{ currency: 'IDR', lines: 2, gross: '90000.0000' }],
   ...overrides,
 });
 
@@ -103,14 +105,18 @@ export const cashFlowFixture = (overrides: Partial<FinanceCashFlow> = {}): Finan
       previous_in: '8000000',
       previous_out: '0',
       previous_net: '8000000',
+      waiting: { amount: '3000000', count: 1 },
+      declined: { amount: '250000', count: 2 },
     },
   ],
-  company: { amount: '-400000', previous: '0', sources: true },
+  company: { amount: '-400000', previous: '0', waiting: { amount: '7000000', count: 1 }, declined: { amount: '0', count: 0 }, sources: true },
   total: { money_in: '9000000', money_out: '-10400000', net: '-1400000', previous_in: '8000000', previous_out: '0', previous_net: '8000000' },
   royalties_left_out: [
-    { currency: 'IDR', amount: '250000.0000', previous: '0.0000' },
+    { currency: 'IDR', amount: '250000.0000', previous: null },
+    { currency: 'EUR', amount: null, previous: '3.0000' },
     { currency: 'USD', amount: '12.3400', previous: '0.0000' },
   ],
+  royalties_without_net: [{ currency: 'USD', lines: 1, gross: '20.0000' }],
   every_unit: true,
   ...overrides,
 });

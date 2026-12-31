@@ -90,8 +90,8 @@ def invalid_transition() -> Conflict:
 
 async def must_wait(session: AsyncSession, expense: Expense) -> bool:
     """More than the limit waits for somebody else, in one piece or in several: what one person booked without
-    a decision for the same unit, campaign, day, kind and payee is added to it. One person's costs are judged
-    one after the other."""
+    a decision for the same unit, day, kind and payee is added to it, whatever campaign it is for. One
+    person's costs are judged one after the other."""
     if expense.amount > APPROVAL_ABOVE:
         return True
     await session.execute(_ONE_PERSON_AT_A_TIME, {"person": str(expense.recorded_by)})
@@ -101,7 +101,6 @@ async def must_wait(session: AsyncSession, expense: Expense) -> bool:
         select(func.sum(Expense.amount)).where(
             Expense.recorded_by == expense.recorded_by,
             Expense.business_unit_id.is_not_distinct_from(expense.business_unit_id),
-            Expense.campaign_id.is_not_distinct_from(expense.campaign_id),
             Expense.spent_on == expense.spent_on,
             Expense.kind == expense.kind,
             func.lower(Expense.payee).is_not_distinct_from(payee),

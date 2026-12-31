@@ -1664,6 +1664,22 @@ class KopiPurchaseReceipt(Base):
     request_fingerprint: Mapped[str] = mapped_column(CHAR(64))
 
 
+class KopiReceiptVoid(Base):
+    """A goods receipt that was called off, once and for good (Phase 9)."""
+
+    __tablename__ = "kopi_receipt_voids"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    receipt_id: Mapped[uuid.UUID] = _uuid()
+    business_date: Mapped[date] = mapped_column(Date)
+    reason: Mapped[str] = mapped_column(String(200))
+    voided_by: Mapped[uuid.UUID] = _uuid()
+    voided_at: Mapped[datetime] = _ts()
+    step_up_at: Mapped[datetime] = _ts()
+    own_request: Mapped[bool] = mapped_column(Boolean)
+
+
 class KopiPurchaseReceiptLine(Base):
     __tablename__ = "kopi_purchase_receipt_lines"
 

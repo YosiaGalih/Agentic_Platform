@@ -195,6 +195,13 @@ describe('a new cost', () => {
     expect(sent(api, ALL)).toHaveLength(0);
   });
 
+  it('keeps the time a copied bill leaves to pay it', async () => {
+    const earlier = expenseFixture({ kind: 'UTILITAS', spent_on: '2026-10-25', due_on: '2026-11-30', paid_on: null, payment_method: null });
+    open(financeMe, <NewExpense />, { [`GET ${ONE}`]: () => jsonResponse(earlier) }, `copy=${EXPENSE_ID}`);
+    expect(await screen.findByLabelText('Tanggal biaya')).toHaveValue('2026-12-25');
+    expect(screen.getByLabelText('Jatuh tempo')).toHaveValue('2027-01-30');
+  });
+
   it('is not offered to the Auditor, not even as a copy', async () => {
     const api = open(auditorMe, <NewExpense />, {}, `copy=${EXPENSE_ID}`);
     expect(await screen.findByText('Biaya dicatat oleh Owner dan Finance.')).toBeVisible();

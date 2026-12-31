@@ -4043,6 +4043,9 @@
             "title": "Amount",
             "type": "string"
           },
+          "declined": {
+            "$ref": "#/components/schemas/WaitingOut"
+          },
           "previous": {
             "title": "Previous",
             "type": "string"
@@ -4050,11 +4053,16 @@
           "sources": {
             "title": "Sources",
             "type": "boolean"
+          },
+          "waiting": {
+            "$ref": "#/components/schemas/WaitingOut"
           }
         },
         "required": [
           "amount",
           "previous",
+          "waiting",
+          "declined",
           "sources"
         ],
         "title": "CompanyPaidOut",
@@ -4488,17 +4496,31 @@
       "CurrencyOut": {
         "properties": {
           "amount": {
-            "description": "With its decimals; never added to rupiah.",
-            "title": "Amount",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With its decimals; never added to rupiah. Null: no line says what is left after tax.",
+            "title": "Amount"
           },
           "currency": {
             "title": "Currency",
             "type": "string"
           },
           "previous": {
-            "title": "Previous",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous"
           }
         },
         "required": [
@@ -7818,6 +7840,29 @@
         "title": "FlowOut",
         "type": "object"
       },
+      "GrossOnlyOut": {
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "gross": {
+            "title": "Gross",
+            "type": "string"
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "currency",
+          "lines",
+          "gross"
+        ],
+        "title": "GrossOnlyOut",
+        "type": "object"
+      },
       "GuestsOweOut": {
         "properties": {
           "amount": {
@@ -10627,6 +10672,17 @@
           "total": {
             "title": "Total",
             "type": "string"
+          },
+          "voided": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KopiReceiptVoidOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "It was called off; null: it counts."
           }
         },
         "required": [
@@ -10641,7 +10697,8 @@
           "recorded_by",
           "recorded_at",
           "lines",
-          "cash_movement_id"
+          "cash_movement_id",
+          "voided"
         ],
         "title": "KopiReceiptOut",
         "type": "object"
@@ -10714,6 +10771,60 @@
           "lines"
         ],
         "title": "KopiReceiptPreviewOut",
+        "type": "object"
+      },
+      "KopiReceiptVoidIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "description": "Why, in one line of at most 200 characters.",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "KopiReceiptVoidIn",
+        "type": "object"
+      },
+      "KopiReceiptVoidOut": {
+        "properties": {
+          "business_date": {
+            "description": "The business day its goods left the stock again.",
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "own_request": {
+            "title": "Own Request",
+            "type": "boolean"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "voided_at": {
+            "format": "date-time",
+            "title": "Voided At",
+            "type": "string"
+          },
+          "voided_by": {
+            "format": "uuid",
+            "title": "Voided By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "voided_by",
+          "voided_at",
+          "business_date",
+          "reason",
+          "own_request"
+        ],
+        "title": "KopiReceiptVoidOut",
         "type": "object"
       },
       "KopiRefundApproveIn": {
@@ -12532,6 +12643,13 @@
             "title": "Royalties Left Out",
             "type": "array"
           },
+          "royalties_without_net": {
+            "items": {
+              "$ref": "#/components/schemas/GrossOnlyOut"
+            },
+            "title": "Royalties Without Net",
+            "type": "array"
+          },
           "running": {
             "title": "Running",
             "type": "boolean"
@@ -12554,6 +12672,7 @@
           "company",
           "total",
           "royalties_left_out",
+          "royalties_without_net",
           "every_unit"
         ],
         "title": "MoneyFlowOut",
@@ -28533,6 +28652,10 @@
             "title": "Code",
             "type": "string"
           },
+          "declined": {
+            "$ref": "#/components/schemas/WaitingOut",
+            "description": "Paid in the month and declined: in no sum either."
+          },
           "lines": {
             "items": {
               "$ref": "#/components/schemas/LineOut"
@@ -28567,6 +28690,10 @@
           "previous_out": {
             "title": "Previous Out",
             "type": "string"
+          },
+          "waiting": {
+            "$ref": "#/components/schemas/WaitingOut",
+            "description": "Paid in the month and waiting for a decision: in no sum."
           }
         },
         "required": [
@@ -28579,7 +28706,9 @@
           "net",
           "previous_in",
           "previous_out",
-          "previous_net"
+          "previous_net",
+          "waiting",
+          "declined"
         ],
         "title": "UnitFlowOut",
         "type": "object"
@@ -28736,6 +28865,14 @@
             "title": "Result",
             "type": "string"
           },
+          "royalties_without_net": {
+            "description": "Lines with a gross amount only, in any currency. They are in no figure.",
+            "items": {
+              "$ref": "#/components/schemas/GrossOnlyOut"
+            },
+            "title": "Royalties Without Net",
+            "type": "array"
+          },
           "waiting": {
             "$ref": "#/components/schemas/WaitingOut",
             "description": "Costs that wait for a decision. They are not in the result."
@@ -28752,7 +28889,8 @@
           "previous_costs_recorded",
           "waiting",
           "costs",
-          "other_currencies"
+          "other_currencies",
+          "royalties_without_net"
         ],
         "title": "UnitStatementOut",
         "type": "object"
@@ -44389,6 +44527,60 @@
           }
         },
         "summary": "Preview Receipt",
+        "tags": [
+          "kopi"
+        ]
+      }
+    },
+    "/api/v1/kopi/receipts/{receipt_id}/void": {
+      "post": {
+        "description": "Call off a receipt that was typed wrong: its goods leave the stock on the current business day, the\naverage is what it would have been, and the drawer gets its money back while its day is open. 409\n``RECEIPT_ALREADY_VOIDED``, ``ITEM_IN_PENDING_COUNT``, ``DAY_CLOSED``, ``SELF_APPROVAL``.",
+        "operationId": "void_receipt_api_v1_kopi_receipts__receipt_id__void_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "receipt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Receipt Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KopiReceiptVoidIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KopiReceiptOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Void Receipt",
         "tags": [
           "kopi"
         ]

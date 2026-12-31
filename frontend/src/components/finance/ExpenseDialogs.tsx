@@ -65,7 +65,7 @@ export function ApproveDialog({ own, ...props }: DialogProps & { own: boolean })
   const { expense } = props;
   return (
     <ConfirmDialog {...props} step="approve" title={`Setujui ${expenseName(expense)}?`} action="Setujui">
-      {`Untuk ${expense.payee === null ? 'biaya kampanye ini' : visibleText(expense.payee)}, dicatat oleh ${visibleText(expense.recorded_by.display_name)}. Setelah disetujui, biaya ini mengurangi hasil bulan itu.${own ? ' Ini catatan Anda sendiri, dan itu ikut tercatat.' : ''} Meminta verifikasi ulang (MFA).`}
+      {`Untuk ${expense.payee === null ? 'biaya kampanye ini' : visibleText(expense.payee)}, dicatat oleh ${visibleText(expense.recorded_by.display_name)}. Setelah disetujui, biaya ini dihitung di bulan itu.${own ? ' Ini catatan Anda sendiri, dan itu ikut tercatat.' : ''} Meminta verifikasi ulang (MFA).`}
     </ConfirmDialog>
   );
 }

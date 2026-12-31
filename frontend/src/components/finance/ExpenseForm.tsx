@@ -3,7 +3,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 
 import { api } from '@/lib/api';
-import { jakartaToday, parseRupiahInput, rupiahPreview } from '@/lib/clientFormat';
+import { jakartaToday, monthsBefore, monthsBetween, parseRupiahInput, rupiahPreview } from '@/lib/clientFormat';
 import { describeFinanceError, EXPENSE_KIND_LABELS, EXPENSE_METHOD_LABELS, financeFieldError, sameDayIn } from '@/lib/financeFormat';
 import { useFocusFirstInvalid } from '@/lib/hooks';
 import { EXPENSE_KINDS, EXPENSE_METHODS, type Expense, type ExpenseKind, type ExpenseMethod } from '@/lib/types';
@@ -18,14 +18,15 @@ const NOTE_MAX = 300;
 const KINDS = EXPENSE_KINDS.map((value) => ({ value, label: EXPENSE_KIND_LABELS[value] }));
 export const METHODS = EXPENSE_METHODS.map((value) => ({ value, label: EXPENSE_METHOD_LABELS[value] }));
 
-/** The same cost once more, in this month: everything but the day it was paid. */
+/** The same cost once more, in this month: everything but the day it was paid. A bill keeps the time it leaves to pay. */
 function from(copied: Expense | undefined, today: string) {
   const month = today.slice(0, 7);
+  const later = copied === undefined ? 0 : monthsBetween(copied.spent_on.slice(0, 7), month);
   return {
     kind: EXPENSE_KINDS.find((kind) => kind === copied?.kind) ?? ('GAJI' as ExpenseKind),
     amount: copied?.amount ?? '',
     spentOn: copied === undefined ? today : sameDayIn(month, copied.spent_on),
-    dueOn: copied?.due_on ? sameDayIn(month, copied.due_on) : '',
+    dueOn: copied?.due_on ? sameDayIn(monthsBefore(copied.due_on.slice(0, 7), -later), copied.due_on) : '',
     bill: copied !== undefined && copied.due_on !== null,
     method: EXPENSE_METHODS.find((method) => method === copied?.payment_method) ?? ('TRANSFER' as ExpenseMethod),
     payee: copied?.payee ?? '',

@@ -7,7 +7,7 @@ import { CashFlow } from '@/components/finance/CashFlow';
 import { FinanceHome } from '@/components/finance/FinanceHome';
 import { Receivables } from '@/components/finance/Receivables';
 import { setCsrfToken } from '@/lib/api';
-import { daysOf, formatExactRupiah, sameDayIn, sourceHref } from '@/lib/financeFormat';
+import { daysOf, formatExactRupiah, sameDayIn, sourceHref, sourceWords } from '@/lib/financeFormat';
 import { SessionProvider } from '@/lib/session';
 import type { Me } from '@/lib/types';
 
@@ -86,6 +86,14 @@ describe('words and days', () => {
     expect(formatExactRupiah('-0.6')).toBe('-Rp 0,6');
   });
 
+  it('names the codes of a record in words, and leaves names as they were written', () => {
+    expect(sourceWords({ type: 'EXPENSE', label: 'SEWA', detail: 'TRANSFER' })).toEqual({ name: 'Sewa', detail: 'TRANSFER' }); // a payee may be called anything
+    expect(sourceWords({ type: 'KOPI_RECEIPT', label: 'Toko Sumber', detail: 'DIBATALKAN' })).toEqual({ name: 'Toko Sumber', detail: 'Dibatalkan' });
+    expect(sourceWords({ type: 'KOPI_RECEIPT', label: 'Toko Sumber', detail: 'KAS_LACI' }).detail).toBe('Kas laci');
+    expect(sourceWords({ type: 'KOPI_ORDER', label: 'KBT-0001', detail: 'TUNAI' }).detail).toBe('Tunai');
+    expect(sourceWords({ type: 'KOPI_ORDER', label: 'KBT-0001', detail: null }).detail).toBeNull();
+  });
+
   it('leads only through doors this person has', () => {
     const order = { type: 'KOPI_ORDER', id: ORDER_ID };
     expect(sourceHref(finance, order)).toBe(`/kopi/orders/${ORDER_ID}`);
@@ -111,6 +119,12 @@ describe('Keuangan', () => {
     expect(within(stock!).getByRole('link', { name: 'Catat biaya' })).toHaveAttribute('href', `/finance/expenses/new?unit=${BU.stock.id}`);
     expect(within(stock!).getByTestId('finance-waiting')).toHaveTextContent('1 biaya, Rp 3.000.000, menunggu persetujuan dan belum dihitung.');
     expect(within(stock!).getByTestId('finance-currencies')).toHaveTextContent('USD 12,34');
+    // What nobody knows the net of is never shown as zero.
+    expect(within(stock!).getByTestId('finance-without-net')).toHaveTextContent('Belum dihitung: 2 baris royalti hanya punya nilai kotor, Rp 90.000.');
+    expect(within(kopi!).queryByTestId('finance-without-net')).not.toBeInTheDocument();
+    // The month beside it is not to be compared with either.
+    expect(within(kopi!).getByTestId('finance-no-costs-before')).toHaveTextContent('Biaya Okt 2026 belum dicatat, jadi jangan dibandingkan langsung.');
+    expect(within(stock!).queryByTestId('finance-no-costs-before')).not.toBeInTheDocument();
     expect(within(stock!).getByTestId('finance-total')).toHaveTextContent('-Rp 250.000');
     expect(screen.getByText(/Hasil ketiga unit tidak dijumlahkan/)).toBeVisible();
     expect(screen.getByTestId('finance-company')).toHaveTextContent('-Rp 400.000');
@@ -196,7 +210,10 @@ describe('Keuangan', () => {
 
   it('never offers the lock to Finance, not even from the address', async () => {
     open(finance, <FinanceHome />, RUNNING, 'month=2026-11&do=lock');
-    expect(await screen.findByTestId('finance-lock-state')).toHaveTextContent('masih menerima biaya');
+    const state = await screen.findByTestId('finance-lock-state');
+    expect(state).toHaveTextContent('masih menerima biaya');
+    // Only the costs are locked: a royalty statement or a client's payment can still change the month.
+    expect(state).toHaveTextContent('Yang dikunci hanya biayanya; royalti dan pembayaran klien masih bisa mengubah hasil bulan itu.');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Kunci/ })).not.toBeInTheDocument();
   });
@@ -215,11 +232,19 @@ describe('Arus kas', () => {
     expect(screen.getByRole('heading', { name: 'Semua unit bersama' })).toBeVisible();
     expect(screen.getByTestId('cash-flow-company')).toHaveTextContent('-Rp 400.000');
     expect(screen.getByTestId('finance-currencies')).toHaveTextContent('Royalti menurut laporan bulan ini: Rp 250.000, USD 12,34.');
+    expect(screen.getByTestId('finance-without-net')).toHaveTextContent('Belum dihitung: 1 baris royalti hanya punya nilai kotor, USD 20,00.');
+    // Money that left and is no cost, or not yet, is named where it left.
+    const kopi = screen.getByTestId('cash-flow-unit');
+    expect(within(kopi).getByTestId('cash-flow-waiting')).toHaveTextContent('1 biaya, Rp 3.000.000, sudah dibayar tetapi menunggu persetujuan, jadi belum dihitung.');
+    expect(within(kopi).getByRole('link', { name: 'Lihat yang menunggu' })).toHaveAttribute('href', `/finance/expenses?unit=${BU.kopi.id}&view=WAITING`);
+    expect(within(kopi).getByTestId('cash-flow-declined')).toHaveTextContent('2 biaya, Rp 250.000, sudah dibayar tetapi ditolak, jadi tidak dihitung.');
+    expect(within(screen.getByTestId('cash-flow-company')).getByTestId('cash-flow-waiting')).toHaveTextContent('Rp 7.000.000');
+    expect(within(screen.getByTestId('cash-flow-company')).queryByTestId('cash-flow-declined')).not.toBeInTheDocument();
     expect(screen.getByTestId('cash-flow-unit')).toHaveTextContent('Biaya yang dibayar');
   });
 
   it('does not call the units of a one-unit reader all units', async () => {
-    open(makeMe({ global_permissions: [], business_units: [unit(BU.kopi, FINANCE_PERMISSIONS)] }), <CashFlow />, { [`GET ${FLOW}`]: () => jsonResponse(cashFlowFixture({ company: null, every_unit: false, royalties_left_out: [] })) });
+    open(makeMe({ global_permissions: [], business_units: [unit(BU.kopi, FINANCE_PERMISSIONS)] }), <CashFlow />, { [`GET ${FLOW}`]: () => jsonResponse(cashFlowFixture({ company: null, every_unit: false, royalties_left_out: [], royalties_without_net: [] })) });
     expect(await screen.findByRole('heading', { name: 'Unit yang bisa Anda lihat' })).toBeVisible();
     expect(screen.queryByTestId('cash-flow-company')).not.toBeInTheDocument();
     expect(screen.queryByText(/Belum termasuk/)).not.toBeInTheDocument();

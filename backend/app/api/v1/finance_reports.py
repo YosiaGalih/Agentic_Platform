@@ -22,7 +22,7 @@ from app.domains.finance.figures import Figure
 from app.domains.finance.ledger import ExpenseKind
 from app.domains.finance.lines import LineKey, SourceType
 from app.domains.finance.months import month_text
-from app.domains.finance.statement import CostFacts, CurrencyAmounts, Waiting
+from app.domains.finance.statement import CostFacts, CurrencyAmounts, Waiting, WithoutNet
 from app.domains.stock.royalties.posting import amount_text
 
 router = APIRouter(prefix="/finance", tags=["finance"])
@@ -55,8 +55,16 @@ class KindAmountOut(BaseModel):
 
 class CurrencyOut(BaseModel):
     currency: str
-    amount: str = Field(description="With its decimals; never added to rupiah.")
-    previous: str
+    amount: str | None = Field(
+        description="With its decimals; never added to rupiah. Null: no line says what is left after tax."
+    )
+    previous: str | None
+
+
+class GrossOnlyOut(BaseModel):
+    currency: str
+    lines: int
+    gross: str
 
 
 class UnitStatementOut(BaseModel):
@@ -71,6 +79,9 @@ class UnitStatementOut(BaseModel):
     waiting: WaitingOut = Field(description="Costs that wait for a decision. They are not in the result.")
     costs: list[KindAmountOut]
     other_currencies: list[CurrencyOut]
+    royalties_without_net: list[GrossOnlyOut] = Field(
+        description="Lines with a gross amount only, in any currency. They are in no figure."
+    )
 
 
 class CompanyCostsOut(BaseModel):
@@ -103,6 +114,8 @@ class UnitFlowOut(BaseModel):
     previous_in: str
     previous_out: str
     previous_net: str
+    waiting: WaitingOut = Field(description="Paid in the month and waiting for a decision: in no sum.")
+    declined: WaitingOut = Field(description="Paid in the month and declined: in no sum either.")
 
 
 class FlowOut(BaseModel):
@@ -117,6 +130,8 @@ class FlowOut(BaseModel):
 class CompanyPaidOut(BaseModel):
     amount: str
     previous: str
+    waiting: WaitingOut
+    declined: WaitingOut
     sources: bool
 
 
@@ -129,6 +144,7 @@ class MoneyFlowOut(BaseModel):
     royalties_left_out: list[CurrencyOut] = Field(
         description="Royalties of posted statements. Nobody records when that money arrives."
     )
+    royalties_without_net: list[GrossOnlyOut]
     every_unit: bool = Field(description="False: the sum is only of what the reader sees.")
 
 
@@ -216,9 +232,16 @@ def _currencies(rows: list[CurrencyAmounts]) -> list[CurrencyOut]:
     return [
         CurrencyOut(
             currency=row.currency,
-            amount=amount_text(row.amount) or "",
-            previous=amount_text(row.previous) or "",
+            amount=amount_text(row.amount),
+            previous=amount_text(row.previous),
         )
+        for row in rows
+    ]
+
+
+def _gross_only(rows: list[WithoutNet]) -> list[GrossOnlyOut]:
+    return [
+        GrossOnlyOut(currency=row.currency, lines=row.lines, gross=amount_text(row.gross) or "")
         for row in rows
     ]
 
@@ -283,7 +306,8 @@ async def statement(
                 previous_costs_recorded=unit.costs.previous_recorded,
                 waiting=_waiting(unit.costs.waiting),
                 costs=_kinds(unit.costs),
-                other_currencies=_currencies(unit.other_currencies),
+                other_currencies=_currencies(unit.royalties.amounts),
+                royalties_without_net=_gross_only(unit.royalties.without_net),
             )
             for unit in page.units
         ],
@@ -337,6 +361,8 @@ async def cash_flow(
                 code=unit.unit.code,
                 name=unit.unit.name,
                 lines=[_line(figure) for figure in unit.lines],
+                waiting=_waiting(unit.not_counted.waiting),
+                declined=_waiting(unit.not_counted.declined),
                 **_flow(unit.flow),
             )
             for unit in page.units
@@ -344,12 +370,15 @@ async def cash_flow(
         company=None
         if page.company is None
         else CompanyPaidOut(
-            amount=rupiah_text(page.company.amount),
-            previous=rupiah_text(page.company.previous),
-            sources=page.company.sources,
+            amount=rupiah_text(page.company.figure.amount),
+            previous=rupiah_text(page.company.figure.previous),
+            waiting=_waiting(page.company.not_counted.waiting),
+            declined=_waiting(page.company.not_counted.declined),
+            sources=page.company.figure.sources,
         ),
         total=FlowOut(**_flow(page.total)),
-        royalties_left_out=_currencies(page.royalties_left_out),
+        royalties_left_out=_currencies(page.royalties_left_out.amounts),
+        royalties_without_net=_gross_only(page.royalties_left_out.without_net),
         every_unit=page.every_unit,
     )
 

@@ -12,6 +12,9 @@ Focus 1).
 * The preview shows each line's base quantity and unit cost and flags a unit cost more than three times, or
   less than a third of, the item's moving average (``cost_jump``): a total typed per kilo, or one zero too
   many. The average itself is shown only to ``kopi.costs.read``; a flagged line may still be recorded.
+* ``LAINNYA`` says that nothing was paid: opening stock, a gift. Those goods are in the stock and in no cash
+  flow.
+* A receipt is never changed. A wrong one is called off (``receipt_voids.py``) and written again.
 * ``Idempotency-Key``: the same key and body return the same receipt; another body with it is 409
   ``IDEMPOTENCY_KEY_REUSED``. Keys belong to the person who used them.
 """
@@ -52,6 +55,7 @@ from app.infrastructure.models import (
     KopiItem,
     KopiPurchaseReceipt,
     KopiPurchaseReceiptLine,
+    KopiReceiptVoid,
     KopiSupplier,
 )
 
@@ -122,6 +126,17 @@ class ReceiptLineView:
 
 
 @dataclass(frozen=True)
+class VoidView:
+    """It was called off (``receipt_voids.py``)."""
+
+    voided_by: uuid.UUID
+    voided_at: datetime
+    business_date: date
+    reason: str
+    own_request: bool
+
+
+@dataclass(frozen=True)
 class ReceiptView:
     id: uuid.UUID
     business_unit_id: uuid.UUID
@@ -135,6 +150,7 @@ class ReceiptView:
     recorded_at: datetime
     lines: tuple[ReceiptLineView, ...]
     cash_movement_id: uuid.UUID | None
+    voided: VoidView | None
 
 
 @dataclass(frozen=True)
@@ -350,7 +366,7 @@ class ReceiptService:
                 },
             )
         )
-        return (await _views(session, [receipt]))[0]
+        return (await receipt_views(session, [receipt]))[0]
 
     # ------------------------------------------------------------------ list
     async def list(
@@ -380,7 +396,8 @@ class ReceiptService:
         )
         rows = list((await uow.session.execute(statement.limit(LIST_LIMIT + 1))).scalars())
         return ReceiptPage(
-            receipts=tuple(await _views(uow.session, rows[:LIST_LIMIT])), truncated=len(rows) > LIST_LIMIT
+            receipts=tuple(await receipt_views(uow.session, rows[:LIST_LIMIT])),
+            truncated=len(rows) > LIST_LIMIT,
         )
 
     # ------------------------------------------------------------------ helpers
@@ -471,10 +488,10 @@ class ReceiptService:
             return None
         if existing.request_fingerprint != fingerprint:
             raise key_reused()
-        return (await _views(session, [existing]))[0]
+        return (await receipt_views(session, [existing]))[0]
 
 
-async def _views(
+async def receipt_views(
     session: AsyncSession, receipts: Sequence[KopiPurchaseReceipt]
 ) -> builtins.list[ReceiptView]:
     ids = [receipt.id for receipt in receipts]
@@ -511,6 +528,14 @@ async def _views(
             )
         ).all()
     }
+    voids = {
+        void.receipt_id: VoidView(
+            void.voided_by, void.voided_at, void.business_date, void.reason, void.own_request
+        )
+        for void in (
+            await session.execute(select(KopiReceiptVoid).where(KopiReceiptVoid.receipt_id.in_(ids)))
+        ).scalars()
+    }
     return [
         ReceiptView(
             id=receipt.id,
@@ -525,6 +550,7 @@ async def _views(
             recorded_at=receipt.recorded_at,
             lines=tuple(lines[receipt.id]),
             cash_movement_id=cash.get(receipt.id),
+            voided=voids.get(receipt.id),
         )
         for receipt in receipts
     ]
@@ -541,5 +567,7 @@ __all__ = [
     "ReceiptPreview",
     "ReceiptService",
     "ReceiptView",
+    "VoidView",
     "cost_jump",
+    "receipt_views",
 ]

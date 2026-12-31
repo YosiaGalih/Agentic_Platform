@@ -4,12 +4,12 @@ import Link from 'next/link';
 import { useRef } from 'react';
 
 import { formatDate, formatMonth, formatRupiah, monthsBefore } from '@/lib/clientFormat';
-import { describeFinanceError, formatExactRupiah, sourceHref } from '@/lib/financeFormat';
+import { describeFinanceError, formatExactRupiah, sourceHref, sourceWords } from '@/lib/financeFormat';
 import { useApiResource } from '@/lib/hooks';
 import { formatMoney } from '@/lib/royaltyFormat';
 import { visibleText } from '@/lib/safeText';
 import { useMe } from '@/lib/session';
-import type { FinanceCurrency, FinanceLine, FinanceSources } from '@/lib/types';
+import type { FinanceCurrency, FinanceGrossOnly, FinanceLine, FinanceSources } from '@/lib/types';
 
 import { QuoteDialog } from '../clients/QuoteDialog';
 import { buttonClass, cx, EmptyState, ErrorBanner, LoadingState } from '../ui';
@@ -108,12 +108,23 @@ export function LineTable({
 
 /** Royalties in other money, or money nobody recorded the arrival of: named, never added. */
 export function Currencies({ rows, what }: { rows: readonly FinanceCurrency[]; what: string }) {
+  const known = rows.flatMap((row) => (row.amount === null ? [] : [moneyOf(row.amount, row.currency)]));
+  if (known.length === 0) {
+    return null;
+  }
+  return <p className="text-sm text-slate-300" data-testid="finance-currencies">{`${what}: ${known.join(', ')}.`}</p>;
+}
+
+const moneyOf = (amount: string, currency: string) => (currency === 'IDR' ? formatExactRupiah(amount) : formatMoney(amount, currency));
+
+/** Royalty lines that only have a gross amount: what arrives of it nobody knows, so it is in no figure and not zero. */
+export function WithoutNet({ rows }: { rows: readonly FinanceGrossOnly[] }) {
   if (rows.length === 0) {
     return null;
   }
   return (
-    <p className="text-sm text-slate-300" data-testid="finance-currencies">
-      {`${what}: ${rows.map((row) => (row.currency === 'IDR' ? formatRupiah(row.amount.replace(/\.0+$/, '')) : formatMoney(row.amount, row.currency))).join(', ')}.`}
+    <p className="text-sm text-amber-200" data-testid="finance-without-net">
+      {`Belum dihitung: ${rows.map((row) => `${row.lines} baris royalti hanya punya nilai kotor, ${moneyOf(row.gross, row.currency)}`).join('; ')}.`}
     </p>
   );
 }
@@ -143,7 +154,7 @@ export function SourcesDialog({ figure, onClose }: { figure: AskedFigure; onClos
               <ul className="divide-y divide-white/5 text-sm">
                 {found.data.items.map((row, index) => {
                   const href = sourceHref(me, row);
-                  const name = visibleText(row.label);
+                  const { name, detail } = sourceWords(row);
                   return (
                     <li key={`${row.id}:${index}`} className="flex items-start justify-between gap-3 py-2" data-testid="finance-source">
                       <div className="min-w-0">
@@ -154,7 +165,7 @@ export function SourcesDialog({ figure, onClose }: { figure: AskedFigure; onClos
                             {name}
                           </Link>
                         )}
-                        <span className="block break-words text-xs text-slate-400">{[formatDate(row.day), row.detail === null ? null : visibleText(row.detail)].filter(Boolean).join(' · ')}</span>
+                        <span className="block break-words text-xs text-slate-400">{[formatDate(row.day), detail].filter(Boolean).join(' · ')}</span>
                       </div>
                       <span className={cx('whitespace-nowrap tabular-nums', isBelowZero(row.amount) ? 'text-rose-200' : 'text-slate-100')}>{formatExactRupiah(row.amount)}</span>
                     </li>

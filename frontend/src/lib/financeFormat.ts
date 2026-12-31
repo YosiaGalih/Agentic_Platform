@@ -100,6 +100,16 @@ export function sourceHref(me: Me | null | undefined, source: Pick<FinanceSource
   return page !== undefined && openPaths(me).has(page.menu) ? page.path(source.id) : null;
 }
 
+/** Codes a record of the shop is described with: how it was paid. */
+const SHOP_WORDS: Record<string, string> = { TUNAI: 'Tunai', QRIS: 'QRIS', TRANSFER: 'Transfer', MARKETPLACE: 'Marketplace', KAS_LACI: 'Kas laci', DIBATALKAN: 'Dibatalkan' };
+
+/** What a record behind a figure is called: its codes in words, names as they were written. */
+export function sourceWords(source: Pick<FinanceSource, 'type' | 'label' | 'detail'>): { name: string; detail: string | null } {
+  const { type, label, detail } = source;
+  const coded = detail !== null && type.startsWith('KOPI_') && Object.hasOwn(SHOP_WORDS, detail) ? SHOP_WORDS[detail] : undefined;
+  return { name: type === 'EXPENSE' ? expenseKindLabel(label) : visibleText(label), detail: detail === null ? null : (coded ?? visibleText(detail)) };
+}
+
 /** Rupiah of a source, with its fractions where stock has them: `"-8600.5"` -> `"-Rp 8.600,5"`. */
 export function formatExactRupiah(amount: string): string {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(amount);

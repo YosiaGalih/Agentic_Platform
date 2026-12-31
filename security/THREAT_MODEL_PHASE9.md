@@ -43,7 +43,7 @@ Kolom **Bukti** merujuk ke tes di `backend/tests/integration/` (`test_finance_ex
 | ID | Ancaman | Kontrol | Bukti | Sisa risiko |
 |---|---|---|---|---|
 | T-FIN-01 | Biaya besar masuk tanpa dilihat siapa pun (A51) | di atas Rp 2.000.000 menunggu, oleh kode dan trigger; penyetuju bukan pencatat, dengan verifikasi ulang; Owner dikecualikan dan tercatat `own_request` | `test_a_large_cost_waits_for_the_owner`, `test_more_than_the_limit_waits_for_every_writer`, `test_the_owner_decides_an_own_cost_and_it_says_so` | biaya kecil palsu; Owner melihatnya di daftar |
-| T-FIN-02 | Satu pembayaran dipecah (A51) | yang dicatat orang, hari, jenis, dan penerima yang sama dijumlahkan, di bawah satu kunci per orang | `test_one_payment_is_not_cut_into_pieces`, `test_two_pieces_at_the_same_moment` | dipecah ke hari, jenis, atau penerima lain, atau oleh dua orang |
+| T-FIN-02 | Satu pembayaran dipecah (A51) | yang dicatat orang, hari, jenis, dan penerima yang sama dijumlahkan, di bawah satu kunci per orang, lintas kampanye | `test_one_payment_is_not_cut_into_pieces`, `test_neither_are_several_campaigns`, `test_two_pieces_at_the_same_moment` | dipecah ke hari, jenis, atau penerima lain, atau oleh dua orang |
 | T-FIN-03 | Batas dihindari lewat biaya kampanye | tabel, batas, dan trigger yang sama | `test_a_campaign_is_no_way_around_the_limit` | - |
 | T-FIN-04 | Biaya diubah atau dihapus sesudah dicatat | hanya status, tanggal dan cara bayar yang boleh bergerak, sekali; koreksi lewat baris cermin | `test_a_bill_is_paid_once_and_nothing_else_of_a_cost_changes`, `test_only_a_booked_cost_is_taken_back_once_by_its_mirror` | - |
 | T-FIN-05 | Persetujuan Owner dibatalkan diam-diam | yang disetujui Owner hanya dibalik pemegang izin menyetujui, dengan verifikasi ulang | `test_a_cost_is_taken_back_once_and_never_changed` | - |
@@ -57,6 +57,8 @@ Kolom **Bukti** merujuk ke tes di `backend/tests/integration/` (`test_finance_ex
 | T-FIN-13 | Penjadwal yang dikuasai membaca keuangan | per kolom: jenis, jumlah, hari, keadaan; tidak pernah penerima, catatan, alasan, atau judul; hanya membaca | `test_only_the_api_touches_the_money_of_the_company`, `test_scheduler_db_security.py` | **jumlah uang perusahaan terbaca** oleh proses itu (tanpa jaringan keluar, tanpa kunci AI) |
 | T-FIN-14 | Worker AI atau media membaca atau menulis biaya | tidak punya grant sama sekali; tidak ada tool agent untuk keuangan | `test_only_the_api_touches_the_money_of_the_company` | - |
 | T-FIN-15 | Tombol ditekan dua kali mencatat dua biaya | kunci idempotensi per orang | `test_a_cost_is_recorded_once`, `financeExpenses.test.tsx` ("is sent once with what was paid") | - |
+| T-FIN-16 | Uang yang sudah keluar hilang dari laporan karena biayanya menunggu atau ditolak | arus kas menyebut jumlah dan banyaknya di bulan bayarnya, di halaman dan CSV | `test_money_that_left_without_being_a_cost_is_named_beside_the_cash_flow` | - |
+| T-FIN-17 | Penerimaan barang dibatalkan untuk menutupi barang yang hilang (A51) | pembatal adalah pemutus opname, bukan pencatatnya; alasan, verifikasi ulang, sekali; penerimaannya tetap tampil; audit `kopi.receipt.voided` | `test_kopi_receipt_voids.py`, `test_a_receipt_is_called_off_once_in_its_own_unit_and_with_a_reason` | Owner membatalkan catatannya sendiri; tercatat `own_request` |
 
 ## 5. Asumsi
 
