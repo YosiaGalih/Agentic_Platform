@@ -19,6 +19,7 @@ import {
   roundedUsd,
   SCENE_ACTION_LABELS,
   SCENE_STATE_LABELS,
+  titleText,
   VERSION_STATUS_LABELS,
   VERSION_STATUS_TONES,
 } from '@/lib/videoFormat';
@@ -118,7 +119,7 @@ export function VideoView({ videoId }: { videoId: string }) {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={detail.title === null ? 'Judul menyusul' : visibleText(detail.title)}
+        title={titleText(detail)}
         description={`${label(PURPOSE_LABELS, detail.purpose)} · ${label(FORMAT_LABELS, detail.format)}`}
         actions={<BackLink />}
       />
@@ -164,7 +165,14 @@ export function VideoView({ videoId }: { videoId: string }) {
                 describeError={describeVideoError}
               />
             ) : making || version.status === 'FAILED' ? (
-              <VersionProgress key={version.id} video={detail} version={version} mayAct={mayAct} onChanged={video.reload} />
+              <VersionProgress
+                key={version.id}
+                video={detail}
+                version={version}
+                asOf={video.updatedAt}
+                mayAct={mayAct}
+                onChanged={video.reload}
+              />
             ) : (
               <p className="text-sm text-slate-400">Versi ini dibatalkan, jadi tidak punya video.</p>
             )}

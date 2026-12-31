@@ -90,7 +90,7 @@ export function RevisionForm({
           aria-invalid={fieldErrors.scene ? true : undefined}
           aria-describedby={fieldErrors.scene ? 'revision-scene-error' : undefined}
         >
-          <option value="">Seluruh video, atau disebut di teks</option>
+          <option value="">Seluruh video</option>
           {base.scenes.map((one) => (
             <option key={one.position} value={one.position}>
               Adegan {one.position}

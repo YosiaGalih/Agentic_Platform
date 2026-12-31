@@ -11,7 +11,7 @@ import { canGenerateVideos, PERMISSIONS } from '@/lib/permissions';
 import { visibleText } from '@/lib/safeText';
 import { useMe } from '@/lib/session';
 import type { StockVideoItem } from '@/lib/types';
-import { describeVideoError, FORMAT_LABELS, PURPOSE_LABELS, VERSION_STATUS_LABELS, VERSION_STATUS_TONES } from '@/lib/videoFormat';
+import { describeVideoError, FORMAT_LABELS, PURPOSE_LABELS, titleText, VERSION_STATUS_LABELS, VERSION_STATUS_TONES } from '@/lib/videoFormat';
 
 import { buttonClass, Chip, EmptyState, ErrorBanner, Forbidden, LoadingState, PageHeader, Panel } from '../../ui';
 import { StockUnitSelect, useStockUnit } from '../StockUnit';
@@ -28,7 +28,7 @@ function VideoRow({ video }: { video: StockVideoItem }) {
         className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-slate-950/40 px-4 py-3 hover:border-violet-400/40 hover:bg-white/5"
       >
         <div className="min-w-0">
-          <p className="truncate font-medium text-white">{video.title === null ? 'Judul menyusul' : visibleText(video.title)}</p>
+          <p className="truncate font-medium text-white">{titleText(video)}</p>
           <p className="mt-1 text-xs text-slate-400">
             {label(PURPOSE_LABELS, video.purpose)} · {label(FORMAT_LABELS, video.format)} · versi {video.latest.number} ·{' '}
             {visibleText(video.created_by.display_name)}, {formatDateTime(video.created_at)}

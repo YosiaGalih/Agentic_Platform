@@ -91,6 +91,20 @@ export function progressText(version: StockVideoVersion): string {
   }
 }
 
+/** The AI names a video in its plan, so a video that is still being planned has no title yet. */
+export function titleText(video: { title: string | null; status: string }): string {
+  if (video.title !== null) {
+    return visibleText(video.title);
+  }
+  return video.status === 'WORKING' ? 'Judul menyusul' : 'Tanpa judul';
+}
+
+/** Whole minutes between two moments, as text. */
+export function elapsedText(from: string, to: number): string {
+  const minutes = Math.floor((to - new Date(from).getTime()) / 60_000);
+  return minutes < 1 ? 'kurang dari satu menit' : `${minutes} menit`;
+}
+
 /** What a check found, as a sentence that can be sent as the next request. */
 const NOTE_REQUESTS: Record<string, string> = {
   TEXT_LOW_CONTRAST: 'Tulisan kurang kontras dengan gambar di belakangnya; buat lebih mudah dibaca.',

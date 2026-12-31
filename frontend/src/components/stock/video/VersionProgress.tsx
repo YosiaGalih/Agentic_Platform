@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { visibleText } from '@/lib/safeText';
 import type { StockVideo, StockVideoVersion } from '@/lib/types';
-import { describeVideoError, progressText } from '@/lib/videoFormat';
+import { describeVideoError, elapsedText, progressText } from '@/lib/videoFormat';
 
 import { buttonClass, ErrorBanner } from '../../ui';
 
@@ -18,11 +18,14 @@ type Command = 'cancel' | 'retry';
 export function VersionProgress({
   video,
   version,
+  asOf,
   mayAct,
   onChanged,
 }: {
   video: StockVideo;
   version: StockVideoVersion;
+  /** When this state was read. */
+  asOf: number | undefined;
   mayAct: boolean;
   onChanged: () => void;
 }) {
@@ -73,7 +76,9 @@ export function VersionProgress({
       ) : (
         <div data-testid="video-progress" role="status" className="rounded-lg border border-sky-400/30 bg-sky-500/10 px-4 py-3 text-sm text-sky-100">
           <p>{progressText(version)}</p>
-          <p className="mt-1 text-xs text-sky-100/80">Halaman ini memperbarui sendiri dan boleh ditutup; pembuatannya tetap berjalan.</p>
+          <p className="mt-1 text-xs text-sky-100/80">
+            {asOf !== undefined ? `Berjalan ${elapsedText(version.created_at, asOf)}. ` : ''}Halaman ini memperbarui sendiri dan boleh ditutup; pembuatannya tetap berjalan.
+          </p>
         </div>
       )}
       {video.ai_paused && video.status === 'WORKING' ? (

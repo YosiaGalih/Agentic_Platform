@@ -11,7 +11,7 @@ import { navigationFor } from '@/lib/nav';
 import { canGenerateVideos } from '@/lib/permissions';
 import { SessionProvider } from '@/lib/session';
 import type { Me, StockVideo } from '@/lib/types';
-import { estimateText, roundedUsd } from '@/lib/videoFormat';
+import { elapsedText, estimateText, roundedUsd, titleText } from '@/lib/videoFormat';
 
 import { BU, jsonResponse, makeMe, NO_NOTIFICATIONS, stubApi, unit } from './fixtures';
 import { schemaErrors } from './openapiSchema';
@@ -339,6 +339,18 @@ describe('a finished video', () => {
   it('refuses an id that is no id without asking the API', async () => {
     renderWith(viewer, <VideoView videoId="../me" />, {});
     expect(await screen.findByText(/tidak ditemukan/)).toBeInTheDocument();
+  });
+});
+
+describe('texts', () => {
+  it('names a video that has no title by what will become of it', () => {
+    expect(titleText({ title: null, status: 'WORKING' })).toBe('Judul menyusul');
+    expect(titleText({ title: null, status: 'REVIEW' })).toBe('Tanpa judul');
+  });
+
+  it('counts whole minutes', () => {
+    expect(elapsedText('2026-12-31T05:00:00Z', Date.parse('2026-12-31T05:00:59Z'))).toBe('kurang dari satu menit');
+    expect(elapsedText('2026-12-31T05:00:00Z', Date.parse('2026-12-31T05:12:30Z'))).toBe('12 menit');
   });
 });
 
