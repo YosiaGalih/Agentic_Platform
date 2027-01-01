@@ -164,3 +164,18 @@ Each says what was decided, why, and what it costs if it is wrong.
 77. **The page names the reason a copy failed and offers "again" only where again can help.** The same file fails in the same way.
 78. **Where no AI is installed its forms are not shown** (`ai_installed` in `/me`). Typing a whole script to be refused is worse than reading one
     line. The server still refuses.
+79. **What brings data back marks it first and unmarks it last.** While the mark stands the server starts nothing. Opening with half of the data
+    would be worse than staying shut.
+80. **Left-over locks and containers of a backup are removed at the start of the next one.** One lock file decides that only one of us runs, so
+    nothing that is removed can be at work. restic's own rule (half an hour, by host) made every night after a power cut fail.
+81. **Going back from an update is one command** (`mundur`), and it goes to the newest backup, which `perbarui` has just made. It wants a typed
+    word and keeps what it replaces for two weeks. *If wrong:* an evening of work, with a technician.
+82. **`perbarui` refuses the version that was just left.** The next morning somebody would install the same fault again.
+83. **The off-site copy only adds** (`--ignore-existing`, no `--delete`), in a new folder every three months. A server that was emptied by
+    somebody must not empty its copy; an old copy must not keep erased people for ever.
+84. **A disk too small to hold the files twice still gets its weekly drill:** the databases come back, the files are read and compared with their
+    own fingerprints. A drill that fails for lack of room would be switched off.
+85. **The login address has no limit per visitor.** Caddy has none built in, and every account locks itself and wants a second code. Named as a
+    risk that stays (T-LOG-01).
+86. **Addresses are compared as they were sent,** not as Caddy tidies them up: `/a/../realms/kbt/…` is refused although it leads to a page that
+    is open anyway.

@@ -130,7 +130,7 @@ new_table() {
 
 mkdir -p "$state"
 git init --quiet --bare --initial-branch=main "$origin"
-git -C "$here" push --quiet "$origin" HEAD:refs/heads/main
+git -C "$here" -c push.negotiate=false push --quiet "$origin" HEAD:refs/heads/main
 git clone --quiet "$origin" "$repo_root"
 
 say "siapkan"
@@ -212,7 +212,7 @@ until docker volume inspect kbt-server_pgdata >/dev/null 2>&1; do
     [ "$waited" -lt 300 ] || stop "the restore never reached the database: $(cat "${state}/said")"
     sleep 1
 done
-kill -KILL -- "-${restore}"
+kill -s KILL -- "-${restore}"
 wait "$restore" 2>/dev/null || true
 [ -e "${backups}/.belum-selesai" ] || stop "the restore was over before it was interrupted, so this proves nothing"
 refused "terputus dan belum selesai" jalankan

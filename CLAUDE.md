@@ -319,7 +319,7 @@ For each task:
 - Videos of posts go out as a copy without metadata (`COPY_VIDEO`, `media_sandbox/`, migration `0020_video_copies`); uploads for Stock Video stay the
   original, and the page says so.
 - Server package: `docker-compose.production.yml` (stands alone, never an override of the laptop file), one command `scripts/server.sh`
-  (`siapkan`, `jalankan`, `owner`, `akun`, `reset-akun`, `cadangkan`, `pulihkan`, `uji-pulih`, `jadwal`, `kunci-ai`, `status`, `log`, `hentikan`), `infra/front`
+  (`siapkan`, `jalankan`, `owner`, `akun`, `reset-akun`, `cadangkan`, `pulihkan`, `uji-pulih`, `perbarui`, `mundur`, `jadwal`, `kunci-ai`, `status`, `log`, `hentikan`), `infra/front`
   (Caddy), `infra/login` (Keycloak; its realm is code in `app/infrastructure/login_admin.py`), secrets in `.secrets/server/`, encrypted backups with restic.
   Scripts that work on both stacks go through `scripts/lib/stack.sh`. A new service, secret or setting goes into both Compose files and into
   `tests/unit/test_server_package.py`.

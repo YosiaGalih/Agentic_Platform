@@ -25,6 +25,7 @@ Batasnya ada di `backend/app/domains/system/checks.py`. Mengubahnya berarti meng
 | Pekerjaan gagal total | ada dalam 24 jam terakhir | |
 | Ruang disk | sisa di bawah 10 GB | sisa di bawah 3 GB |
 | Cadangan database, Cadangan file | lebih dari 36 jam, atau belum pernah | lebih dari 72 jam |
+| Cadangan database: uji pulihnya | lebih dari 10 hari, atau belum pernah | lebih dari 30 hari |
 | Catatan audit, Stok Kopi | belum diperiksa 48 jam | tidak cocok |
 | Anggaran AI hari ini | 80% terpakai | habis |
 | Penolakan izin | satu orang ditolak 20 kali dalam satu jam | |
@@ -73,6 +74,9 @@ menit per buah, dan pekerja media mengerjakannya satu per satu. Yang tertua menu
 pun, dan umurnyalah yang membunyikan alarm. Kalau pencadangannya berhasil tetapi tidak bisa dicatat (database sebelum migrasi `0019`), ia
 memberi peringatan dan tetap selesai dengan berhasil. Di server `scripts/server.sh cadangkan` mencatat semuanya; jadwal dan salinan di luar
 server: `PRODUCTION.md` §6.
+
+**Uji pulih yang terlambat** berarti cadangan dibuat tetapi tidak lagi dibuktikan. Di server ia ikut `cadangkan` seminggu sekali: jalankan
+`scripts/server.sh uji-pulih` dan baca kalimat terakhirnya. Di laptop: `make restore-drill`.
 
 **Ruang disk** yang dihitung adalah disk tempat data Docker berada; di laptop itu disk milik Docker Desktop. `docker system df` menunjukkan apa yang besar, dan
 `docker builder prune` membuang sisa pembangunan. Jangan pernah menambahkan `--volumes`: itu menghapus data.

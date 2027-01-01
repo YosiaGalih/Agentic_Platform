@@ -335,8 +335,8 @@ def _disk(free: int) -> Check:
         title,
         Level.GAWAT if free < DISK_TOO_LOW else Level.PERHATIAN,
         summary,
-        "Kosongkan atau perbesar disknya (runbook PRODUCTION). Kalau penuh, tidak ada lagi yang bisa "
-        "disimpan: pesanan, unggahan, maupun cadangan.",
+        "Perbesar disknya (runbook PRODUCTION); mengarsipkan aset tidak memberi ruang. Kalau penuh, tidak "
+        "ada lagi yang bisa disimpan: pesanan, unggahan, maupun cadangan.",
     )
 
 

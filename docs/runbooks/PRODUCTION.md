@@ -3,16 +3,15 @@
 - **Terkait:** `docker-compose.production.yml`, `scripts/server.sh`, ADR-034, `BACKUP_RESTORE.md`, `SYSTEM_HEALTH.md`, `SECRET_MANAGEMENT.md` §4,
   `INCIDENT_RESPONSE.md`, `PRIVACY_OPERATIONS.md`.
 - **Untuk siapa:** orang yang mengurus servernya. Ia mengetik perintah di terminal server; selebihnya dilakukan di browser.
-- **Status:** semua perintah `scripts/server.sh` di §3 sampai §10 dijalankan sungguhan pada 2027-01-01 dalam mode produksi, dengan browser, sebagai `root` dan sekali
-  lagi sebagai pengguna biasa (`scripts/rehearse-server.sh`), termasuk menyalakan ulang Docker dan mengganti semua rahasia.
-  Yang **belum** terbukti disebut di §12.
+- **Status:** perintah `scripts/server.sh` di §3 sampai §10 dijalankan sungguhan pada 2027-01-01 dalam mode produksi, dengan browser (`scripts/rehearse-server.sh`),
+  termasuk pemulihan yang terputus di tengah dan pembaruan yang dibatalkan. Yang **belum** terbukti disebut di §12.
 
 ## 1. Yang perlu diketahui sebelum mulai
 
 - **Harus ada satu orang yang mengurus server.** Kata sandi yang lupa dan HP yang hilang hanya bisa dibereskan dari terminal server.
 - **Cadangan di server yang sama tidak menolong kalau disknya rusak.** Menyalinnya ke tempat lain adalah tugas Anda (§6).
 - **Sandi cadangan yang hilang berarti cadangan hilang.** Tidak ada yang bisa membukanya lagi, juga pembuat aplikasi ini.
-- **Alamat masuk tidak bisa diganti nanti.** Semua akun terikat padanya. Alamat kantor bisa (§11).
+- **Alamat masuk tidak bisa diganti setelah kantornya pertama kali menyala.** Semua akun terikat padanya. Alamat kantor bisa (§11).
 - **AI tidak ikut menyala.** Kantor berjalan penuh tanpa AI. Memasangnya berarti mulai membayar per pemakaian (§9).
 - Aturan data pribadi dan isi dokumen pajak belum diperiksa ahli hukum atau pajak. Periksakan sebelum memakainya dengan pelanggan sungguhan.
 
@@ -48,6 +47,23 @@ Kalau Anda bukan `root`, izinkan pengguna Anda memakai Docker, lalu keluar dan m
 sudo usermod -aG docker "$USER"
 ```
 
+Samakan jam server dengan jam toko, supaya cadangan malam benar-benar dibuat malam hari:
+
+```bash
+sudo timedatectl set-timezone Asia/Jakarta && sudo systemctl restart cron
+```
+
+Beri ruang cadangan memori 4 GB di disk. Batas memori semua layanan bila dijumlah lebih besar dari 8 GB; tanpa ini, video berat yang diolah saat
+pemindai virus memuat daftarnya bisa mematikan salah satunya:
+
+```bash
+sudo fallocate -l 4G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+```
+
+```bash
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+```
+
 **3.2 Ambil aplikasinya.**
 
 ```bash
@@ -66,7 +82,8 @@ Semua perintah berikutnya dijalankan dari folder ini.
 scripts/server.sh siapkan kantor.domainanda.com masuk.domainanda.com anda@domainanda.com
 ```
 
-Perintah ini membuat semua rahasia dan sertifikat dalam server. Ia menolak alamat yang salah tulis. Boleh diulang; yang sudah ada tidak diganti.
+Perintah ini membuat semua rahasia dan sertifikat dalam server, lalu menampilkan kedua alamatnya. **Baca sekali lagi sebelum lanjut.** Salah ketik masih bisa
+dibetulkan dengan mengulang perintahnya; setelah kantornya menyala, alamat masuk tidak bisa diganti. Rahasia yang sudah ada tidak diganti.
 
 **3.4 Simpan sandi cadangan di luar server.** Sekarang, bukan nanti:
 
@@ -130,6 +147,7 @@ Akun tanpa undangan di aplikasi tidak bisa masuk, dan undangan tanpa akun juga t
 | Lupa kata sandi | `scripts/server.sh reset-akun nama@contoh.com` |
 | HP hilang atau dicuri | tangguhkan orangnya di **Pengguna & Role** dulu, `reset-akun`, lalu aktifkan lagi |
 | Ganti HP | `reset-akun` |
+| HP satu-satunya Owner hilang | ia tidak bisa ditangguhkan. `reset-akun`, ia masuk lagi, lalu di **Sesi Login** menekan **Keluar dari semua perangkat lain** |
 | Orangnya berhenti | tangguhkan di **Pengguna & Role**. Sesinya putus seketika dan akunnya tidak berguna lagi |
 | Salah kata sandi lima kali | akunnya terkunci satu menit, lalu makin lama, paling lama 15 menit. Terbuka sendiri |
 
@@ -140,11 +158,24 @@ Akun tanpa undangan di aplikasi tidak bisa masuk, dan undangan tanpa akun juga t
 Tiap malam dibuat satu cadangan terenkripsi di `backups/server/repo`: kedua database, semua file, dan semua rahasia server. Yang disimpan: 14 hari
 terakhir dan satu per minggu selama 8 minggu. Seminggu sekali cadangan itu dipulihkan ke tempat percobaan, dibandingkan, lalu dibuang.
 
-**Salin foldernya ke tempat lain.** Dari komputer Mac atau Linux, misalnya seminggu sekali atau dijadwalkan:
+**Salin foldernya ke tempat lain.** Dari komputer Mac atau Linux, seminggu sekali atau dijadwalkan. `2027-1` adalah nama folder untuk tiga bulan ini:
 
 ```bash
-rsync -a --delete pengguna@alamat-ip-server:Agentic_Platform/backups/server/repo/ cadangan-kantor/repo/
+mkdir -p cadangan-kantor/2027-1/repo
 ```
+
+```bash
+rsync -a --ignore-existing --exclude=/locks/ pengguna@alamat-ip-server:Agentic_Platform/backups/server/repo/ cadangan-kantor/2027-1/repo/
+```
+
+Perintah itu hanya menambah. Jadi kalau isi servernya terhapus atau dirusak orang, salinan Anda tidak ikut terhapus. **Periksa salinannya** sebulan sekali, di komputer
+yang memakai Docker; ia menanyakan sandi cadangan, dan yang benar berakhir dengan `no errors were found`:
+
+```bash
+docker run --rm -it --network none -v "$PWD/cadangan-kantor/2027-1/repo:/repo:ro" restic/restic:0.18.1 -r /repo --no-cache --no-lock check
+```
+
+**Tiap tiga bulan mulai folder baru** (`2027-2`), periksa, lalu hapus yang lama. Salinan yang tidak pernah dihapus menyimpan juga orang yang sudah minta datanya dihapus.
 
 Cadangan disk harian yang dijual penyedia server juga berguna, tetapi itu ikut hilang bila akun Anda di sana hilang. Lebih baik punya keduanya.
 
@@ -154,7 +185,10 @@ Cadangan disk harian yang dijual penyedia server juga berguna, tetapi itu ikut h
 | `scripts/server.sh uji-pulih` | membuktikan sekarang bahwa cadangan terbaru bisa dipulihkan |
 | `tail -n 40 backups/server/cadangan.log` | apa yang terjadi malam tadi |
 
-Halaman **Kesehatan Sistem** berubah kuning bila cadangan lebih dari 36 jam, merah bila lebih dari 72 jam, dan Owner mendapat pemberitahuan.
+Halaman **Kesehatan Sistem** berubah kuning bila cadangan lebih dari 36 jam, merah bila lebih dari 72 jam, dan Owner mendapat pemberitahuan. Begitu juga uji
+pulihnya: kuning setelah 10 hari, merah setelah 30 hari.
+
+Bila sisa disk tidak cukup untuk menaruh semua file sekali lagi, uji mingguannya hanya memulihkan database dan membaca filenya tanpa menaruhnya; tulisannya menyebut itu.
 
 ## 7. Pemantau dari luar
 
@@ -169,20 +203,27 @@ Alamat itu tidak memuat rahasia dan menjawab paling banyak satu kali per detik u
 
 ## 8. Memperbarui aplikasi
 
-```bash
-scripts/server.sh cadangkan
-```
+Lakukan setelah toko tutup:
 
 ```bash
-git pull
+scripts/server.sh perbarui
 ```
+
+Ia membuat cadangan, mengambil versi terbaru, lalu menyalakannya. Kantor berhenti sekitar satu menit. Sesudahnya buka aplikasinya dan coba beberapa halaman.
+
+**Kalau versi barunya bermasalah,** kembali ke versi dan data sebelum pembaruan itu:
 
 ```bash
-scripts/server.sh jalankan
+scripts/server.sh mundur
 ```
 
-Kantor berhenti sekitar satu menit. Lakukan setelah toko tutup. Database ikut diperbarui sendiri dan **tidak bisa mundur**: kembali ke versi lama berarti
-memulihkan cadangan (§10).
+Ia menyebut waktu cadangan yang dituju dan meminta Anda mengetik `MUNDUR`. **Semua yang dicatat sesudah waktu itu hilang dari aplikasi:** pesanan, pembayaran, stok. Karena
+itu cobalah versi baru malam itu juga, jangan menunggu toko buka. Yang hilang disimpan dua minggu di folder cadangan, untuk orang teknis (§12). Sesudah mundur:
+
+- periksa halaman **Data Pribadi**: permintaan hapus yang dikerjakan sesudah cadangan itu terbuka lagi dan harus dikerjakan ulang;
+- `perbarui` menolak memasang versi yang baru saja ditinggalkan, dan baru jalan lagi bila sudah ada versi yang lebih baru.
+
+Terputus di tengah (listrik, jaringan)? Kantor tidak mau menyala dengan data separuh. Masuk lagi ke server dan ulangi perintah yang sama sampai selesai.
 
 Seminggu sekali, pasang juga pembaruan sistemnya dan nyalakan ulang server bila diminta. Kantornya menyala sendiri setelah itu:
 
@@ -212,14 +253,16 @@ Yang dibutuhkan: salinan folder `repo`, sandi cadangan, dan server kosong.
 
 1. Siapkan server baru seperti §2 dan §3.1–§3.2. Jangan jalankan apa pun dulu.
 2. Arahkan kedua alamat ke IP server baru.
-3. Salin folder cadangannya ke tempatnya:
+3. Salin folder cadangannya ke server baru. Di terminal server:
 
 ```bash
-mkdir -p backups/server
+mkdir -p backups/server/repo
 ```
 
+Lalu di komputer yang menyimpan salinannya:
+
 ```bash
-cp -a /tempat/salinan/repo backups/server/repo
+rsync -a cadangan-kantor/2027-1/repo/ pengguna@alamat-ip-server-baru:Agentic_Platform/backups/server/repo/
 ```
 
 4. Pulihkan. Ia menanyakan sandi cadangan:
@@ -241,7 +284,8 @@ scripts/server.sh jadwal
 Semua orang masuk dengan kata sandi dan HP yang sama seperti sebelumnya. Yang dikerjakan setelah cadangan terakhir hilang, paling banyak satu hari. **Periksa halaman
 Data Pribadi:** permintaan hapus yang selesai setelah cadangan itu terbuka lagi dan harus dikerjakan ulang.
 
-`pulihkan` tidak pernah menimpa server yang berisi data. Sandi yang salah tidak meninggalkan apa pun; ulangi saja.
+`pulihkan` tidak pernah menimpa server yang berisi data. Sandi yang salah tidak mengubah apa pun. Kalau terputus di tengah, jalankan `pulihkan` sekali lagi: sisanya
+dibersihkan dan diulang dari awal, dan sebelum itu `jalankan` menolak.
 
 ## 11. Bila ada yang salah
 
@@ -262,7 +306,8 @@ scripts/server.sh log front
 | Masuk berhasil di halaman masuk, lalu ditolak | belum diundang di aplikasi, ditangguhkan, atau email undangan berbeda dari email akun |
 | Kode dari HP selalu salah | jam HP meleset. Nyalakan waktu otomatis di HP |
 | Unggahan lama "diperiksa" atau ditolak pemindai | pemindai virus baru menyala, atau daftarnya belum terunduh; lihat Kesehatan Sistem, lalu `log virus-list` |
-| Ruang disk menipis | hapus video yang tidak dipakai dari Asset Library, atau perbesar disknya di penyedia server. Image aplikasi lama dihapus sendiri setiap `jalankan` |
+| Ruang disk menipis | perbesar disknya di penyedia server. Aset hanya bisa diarsipkan, tidak dihapus, jadi mengarsipkan tidak memberi ruang. Sementara menunggu: `docker builder prune --force` membuang sisa pembangunan aplikasi |
+| "pekerjaan ini terputus dan belum selesai" | jalankan perintah yang disebutnya sekali lagi, sampai selesai |
 | Semua mati setelah server dinyalakan ulang | tunggu dua menit; lalu `status`. Yang dihentikan dengan `hentikan` tetap berhenti sampai `jalankan` |
 
 **Mengganti alamat kantor:** ulangi `siapkan` dengan alamat kantor baru dan alamat masuk **yang sama**, lalu `jalankan`. Alamat masuk yang berbeda ditolak.
@@ -277,21 +322,25 @@ TLS dari CA server sendiri; proses media tidak punya internet kecuali `virus-lis
 - **Nama volume:** `kbt-server_pgdata`, `kbt-server_storagedata`, `kbt-server_frontdata` (sertifikat publik), `kbt-server_viruslist`. `docker compose … down --volumes`
   menghapus semuanya; `scripts/server.sh` tidak pernah melakukannya.
 - **Sertifikat dalam** berlaku sepuluh tahun dan kunci CA-nya dibuang setelah dipakai. Memperbaruinya dan mengganti rahasia: `SECRET_MANAGEMENT.md` §4.
+- **Yang hilang oleh `mundur`** ada di snapshot bertanda `sebelum-mundur` di folder `repo`: kedua database dan semua file, seperti sesaat sebelum mundur. Cadangan
+  pertama yang dibuat lebih dari 14 hari kemudian membuangnya.
+- **Versi yang terpasang** setelah `mundur` adalah commit yang tertulis di cadangannya, tanpa cabang; `perbarui` kembali ke cabang semula.
 - **Cadangan yang lebih lama dari yang terbaru** ada, tetapi tidak ada perintah untuk memulihkannya. `restic snapshots` pada folder `repo` menampilkannya; setelah
   memulihkan yang lama, orang yang sudah dihapus harus dihapus lagi (`PRIVACY_OPERATIONS.md` §5).
 - **Keycloak** diatur kode setiap `jalankan` (`login-init`). Yang diubah dengan tangan di sana kembali seperti semula; akun tidak disentuh. Halaman
   administrasinya tidak terjangkau dari luar.
 - **Di belakang proxy perusahaan:** `EXTRA_CA_FILE=/path/ca.crt scripts/server.sh jalankan`.
-- **Latihan:** `scripts/rehearse-server.sh` menjalankan seluruh halaman ini di mesin tanpa domain, lalu membuangnya. Ia menolak berjalan di mesin yang berisi server
-  sungguhan.
+- **Latihan:** `scripts/rehearse-server.sh` menjalankan seluruh halaman ini di mesin tanpa domain, mengganggunya, lalu membuangnya. Ia memasang dari git seperti server dan
+  menolak berjalan di mesin yang berisi server sungguhan.
 
 **Yang belum terbukti di sini,** karena mesin latihannya tidak punya domain dan jaringannya dibatasi:
 
 1. penerbitan sertifikat publik oleh Let's Encrypt (latihan memakai CA Caddy sendiri);
 2. pengunduhan daftar virus yang terbaru dari `database.clamav.net` (daftar bawaan image
    hanya diterima selama umurnya belum tujuh hari; sesudah itu unggahan ditolak sampai unduhan pertama berhasil);
-3. `rsync` dari komputer lain;
+3. `rsync` antarkomputer (menyalin hanya yang baru, memeriksa salinannya, dan memulihkan darinya sudah dicoba di satu mesin);
 4. panggilan AI sungguhan dari server (pekerja AI hanya dibuktikan menyala dan berhenti);
-5. pemakaian berhari-hari dan beberapa orang bersamaan di server yang sesungguhnya.
+5. pemakaian berhari-hari dan beberapa orang bersamaan di server yang sesungguhnya;
+6. langkah §3.1 (jam server dan ruang cadangan memori) dan jadwal `cron`: mesin latihannya container tanpa keduanya.
 
 Periksa nomor 1 dan 2 pada hari pertama: gembok di browser, dan baris **Daftar virus** di Kesehatan Sistem.

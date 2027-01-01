@@ -137,10 +137,16 @@ Perintah dan langkahnya ada di `PRODUCTION.md` §6 dan §10; keputusannya di ADR
 - Terenkripsi dengan `.secrets/server/backup_password`. Yang disimpan: 14 hari dan 8 minggu.
 - **RPO satu hari** (cadangan pukul 02.17). **RTO**: latihannya beberapa menit untuk data kosong; dengan video berpuluh GB ditentukan oleh penyalinan filenya. Yang
   lama adalah mendapat server baru dan mengarahkan domain.
-- Uji pulih mingguan memakai §3 untuk database dan membandingkan setiap file dengan yang sedang dipakai.
-- Pemulihan hanya ke server kosong. Sesi lama dicabut lewat SQL administrator, jadi pencabutannya tidak ada di audit log.
+- Uji pulih mingguan memakai §3 untuk database dan membandingkan setiap file dengan yang sedang dipakai. Bila disknya tidak cukup untuk salinan kedua, filenya dibaca
+  seluruhnya dan dicocokkan dengan sidik jarinya sendiri (`restic check --read-data`), dan perintahnya mengatakan itu.
+- **Penanda `backups/server/.belum-selesai`** ditulis sebelum pemulihan menyentuh apa pun dan dihapus paling akhir. Selama ada, `jalankan`, `cadangkan`, dan perintah
+  akun menolak. Isinya menyebut perintah mana yang harus diulang. Jangan menghapusnya dengan tangan: itu membuka kantor dengan data separuh.
+- **Kunci restic** yang tertinggal dibuang di awal setiap perintah, bersama container yang memegangnya. Itu aman karena `flock` menjamin hanya satu perintah yang berjalan.
+- `mundur` memakai cadangan yang sama di server yang berisi: keadaan sekarang disimpan dulu sebagai snapshot `sebelum-mundur`, lalu kode, kedua database, dan file yang
+  hilang dikembalikan. File yang lebih baru dari cadangannya tertinggal di storage tanpa baris yang menunjuknya.
+- Pemulihan penuh hanya ke server kosong. Sesi lama dicabut lewat SQL administrator, jadi pencabutannya tidak ada di audit log.
 - Dijalankan 2027-01-01 dengan `scripts/rehearse-server.sh`: server dibuang seluruhnya, dipulihkan dari salinan folder, dan kedua orang masuk lagi dengan kata sandi dan
-  kode yang sama; fotonya sama byte demi byte; `audit-verify` ok.
+  kode yang sama; videonya sama byte demi byte; `audit-verify` ok. Juga: cadangan yang terputus, pemulihan yang dimatikan di tengah, dan pembaruan yang dibatalkan.
 - Belum ada: pemulihan ke titik waktu tertentu (PITR), dan salinan otomatis ke tempat lain.
 
 ## 7. Object storage lokal (Phase 2) — tervalidasi

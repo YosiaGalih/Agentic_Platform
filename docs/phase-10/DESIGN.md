@@ -138,6 +138,7 @@ Keputusan kecil ditulis di `BUILD_RULINGS.md`. Keputusan yang mengubah uang, izi
 | "AI boleh tidak dipasang" (§7) | permintaan ke AI **ditolak dengan kalimat** selama AI tidak dipasang | sebelumnya pekerjaannya menunggu selamanya dan antreannya membunyikan alarm (keputusan 69) |
 | Faktor kedua untuk Owner dan Administrator | login sungguhan memintanya dari **setiap orang, setiap kali** | kasir dipakai bergantian; keluar dari aplikasi harus cukup (keputusan 55) |
 | Pemulihan cadangan | hanya cadangan **terbaru**, dan hanya ke server yang **kosong** | memilih tanggal lama berarti memilih apa yang hilang; itu pekerjaan orang, bukan perintah (keputusan 68) |
+| Tidak disebut: pembaruan yang bermasalah | `perbarui` dan `mundur`: kembali ke versi dan data sesaat sebelum pembaruan | migrasi tidak bisa dibalik, dan "pulihkan di server kosong" bukan jawaban untuk malam pembaruan (keputusan 81) |
 
 Kecil tetapi mengubah yang dilihat orang, dan tidak ada di rancangan: alamat profil ditolak sebagai alamat kiriman (48), jam pergantian hari tidak bisa
 diubah selagi jam itu sedang menentukan harinya (50), dokumen Knowledge Base tidak lagi terbuat dua kali (49), dan video berbayar mencatat

@@ -2,7 +2,7 @@
 
 - Status: Accepted (Phase 10, M4)
 - Date: 2027-01-01
-- Terkait: `docs/phase-10/DESIGN.md` §7, `docs/phase-10/BUILD_RULINGS.md` 54-72; `docker-compose.production.yml`, `scripts/server.sh`, `infra/front`, `infra/login`;
+- Terkait: `docs/phase-10/DESIGN.md` §7, `docs/phase-10/BUILD_RULINGS.md` 54-72 dan 79-86; `docker-compose.production.yml`, `scripts/server.sh`, `infra/front`, `infra/login`;
   ADR-002, ADR-004, ADR-006, ADR-007, ADR-012; `docs/runbooks/PRODUCTION.md`.
 
 ## Context
@@ -23,7 +23,9 @@ itu, tetapi tidak ada yang menyediakan pengaturan yang benar. Yang akan mengurus
    ada yang bisa membuat sertifikat lain yang dipercaya. Sertifikatnya berlaku sepuluh tahun, karena tidak ada yang akan mengingat memperpanjangnya.
 6. **Cadangan dengan restic:** satu salinan terenkripsi sehari dari dua database, file, daftar yang dihapus, dan semua rahasia; 14 hari dan 8 minggu. Seminggu sekali ia
    dipulihkan ke samping dan dibandingkan. Sandi cadangannya disimpan orang di luar server.
-7. **Memulihkan hanya ke server kosong,** dan yang gagal di tengah meninggalkan server kosong lagi.
+7. **Memulihkan hanya ke server kosong.** Yang gagal atau terputus di tengah meninggalkan penanda; selama ada, tidak ada yang menyala, dan perintah yang sama
+   membersihkan lalu mengulang dari awal. Satu-satunya jalan mundur di server yang berisi adalah `mundur`: versi dan data dari cadangan terbaru, setelah orangnya
+   mengetik kata itu dan keadaan sekarang disimpan.
 8. **AI boleh tidak ada.** Tanpa kunci, tidak ada worker, dan permintaan kepada AI langsung ditolak (`AI_NOT_INSTALLED`) daripada menunggu selamanya.
 9. **Panduannya dijalankan, bukan hanya ditulis:** `scripts/rehearse-server.sh` melakukan semuanya dari awal sampai pemulihan, dalam mode produksi, lewat browser.
 
