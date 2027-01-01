@@ -13,6 +13,7 @@ import httpx
 import pytest
 from app.domains.audit.service import ActorType, AuditEvent, Outcome
 from app.domains.clients.numbering import JAKARTA
+from app.domains.system import facts
 from app.domains.system.facts import RecordKind
 from app.domains.system.monitor import LOOK_EVERY
 from app.domains.system.nightly import night_of
@@ -98,6 +99,7 @@ async def test_a_fresh_system_says_what_is_missing(owner: Any) -> None:
         "AI_QUEUE": "BAIK",
         "MEDIA_QUEUE": "BAIK",
         "DEAD_JOBS": "BAIK",
+        "DISK": "BAIK",
         "BACKUP_DATABASE": "PERHATIAN",
         "BACKUP_STORAGE": "PERHATIAN",
         "AUDIT_CHAIN": "PERHATIAN",
@@ -126,6 +128,17 @@ async def test_everything_well_but_the_simulated_login(
         "SANDBOX",
         "VIRUS_LIST",
     }
+
+
+async def test_a_disk_that_fills_up_is_said_before_everything_stops(
+    monkeypatch: pytest.MonkeyPatch, harness: Harness, admin_db: asyncpg.Connection, owner: Any
+) -> None:
+    await all_well(harness, admin_db)
+    monkeypatch.setattr(facts, "free_disk", lambda: 2_400_000_000)
+    level, checks = await health(owner[1])
+    assert level == "GAWAT"
+    assert checks["DISK"]["summary"] == "Sisa 2,4 GB."
+    assert "runbook PRODUCTION" in checks["DISK"]["action"]
 
 
 async def _media_job(admin_db: asyncpg.Connection, status: str, at: datetime, **more: Any) -> None:

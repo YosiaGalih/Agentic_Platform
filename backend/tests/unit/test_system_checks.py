@@ -24,6 +24,7 @@ NOW = datetime(2027, 1, 5, 3, 0, tzinfo=UTC)  # 10.00 WIB
 MINUTE, HOUR, DAY = timedelta(minutes=1), timedelta(hours=1), timedelta(days=1)
 SECOND = timedelta(seconds=1)
 
+GB = 10**9
 MEDIA = MediaFacts(seen_at=NOW, scanner=True, sandbox=True, virus_list_from=NOW - DAY)
 GOOD = SystemFacts(
     now=NOW,
@@ -33,6 +34,7 @@ GOOD = SystemFacts(
     media=MEDIA,
     ai_queue=QueueFacts(),
     media_queue=QueueFacts(),
+    disk_free=40 * GB,
     backup_database=NOW - HOUR,
     backup_storage=NOW - HOUR,
     restore_drill=NOW - DAY,
@@ -85,6 +87,10 @@ def test_a_healthy_system_has_nothing_to_do() -> None:
         (CheckKey.MEDIA_QUEUE, {"media_queue": QueueFacts(2, NOW - 59 * MINUTE)}, Level.PERHATIAN),
         (CheckKey.MEDIA_QUEUE, {"media_queue": QueueFacts(2, NOW - 60 * MINUTE)}, Level.GAWAT),
         (CheckKey.DEAD_JOBS, {"media_queue": QueueFacts(dead=1)}, Level.PERHATIAN),
+        (CheckKey.DISK, {"disk_free": 10 * GB}, Level.BAIK),
+        (CheckKey.DISK, {"disk_free": 10 * GB - 1}, Level.PERHATIAN),
+        (CheckKey.DISK, {"disk_free": 3 * GB}, Level.PERHATIAN),
+        (CheckKey.DISK, {"disk_free": 3 * GB - 1}, Level.GAWAT),
         (CheckKey.BACKUP_DATABASE, {"backup_database": NOW - 36 * HOUR}, Level.BAIK),
         (CheckKey.BACKUP_DATABASE, {"backup_database": NOW - 36 * HOUR - SECOND}, Level.PERHATIAN),
         (CheckKey.BACKUP_STORAGE, {"backup_storage": NOW - 72 * HOUR}, Level.PERHATIAN),

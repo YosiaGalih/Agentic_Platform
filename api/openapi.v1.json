@@ -3196,6 +3196,7 @@
           "AI_QUEUE",
           "MEDIA_QUEUE",
           "DEAD_JOBS",
+          "DISK",
           "BACKUP_DATABASE",
           "BACKUP_STORAGE",
           "AUDIT_CHAIN",

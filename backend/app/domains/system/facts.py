@@ -4,6 +4,7 @@ functions of migration 0019, because the scheduler reads neither."""
 
 from __future__ import annotations
 
+import shutil
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -53,6 +54,7 @@ async def load_facts(
         media=await _media(session),
         ai_queue=_queue(queues["AI"]),
         media_queue=_queue(queues["MEDIA"]),
+        disk_free=free_disk(),
         backup_database=_at(records, RecordKind.BACKUP_DATABASE),
         backup_storage=_at(records, RecordKind.BACKUP_STORAGE),
         restore_drill=_at(records, RecordKind.RESTORE_DRILL),
@@ -65,6 +67,11 @@ async def load_facts(
         refusals=(await session.execute(_REFUSALS, {"since": now - REFUSED_WITHIN})).scalar_one(),
         login_simulated=login_simulated,
     )
+
+
+def free_disk() -> int:
+    """Bytes free on the disk of the machine. A container lives on the one that holds images and volumes."""
+    return shutil.disk_usage("/").free
 
 
 _QUEUES = text("SELECT queue, waiting, waiting_since, dead FROM app.system_queues(:at)")

@@ -29,6 +29,9 @@ VERIFIED_FOR: Final = timedelta(hours=48)
 REFUSED_WITHIN: Final = timedelta(hours=1)
 REFUSED_OFTEN: Final = 20
 BUDGET_NEARLY: Final = 80  # percent
+GB: Final = 10**9
+DISK_LOW: Final = 10 * GB  # one upload may be 2 GB, and a backup needs room beside the data
+DISK_TOO_LOW: Final = 3 * GB
 
 
 class Level(StrEnum):
@@ -55,6 +58,7 @@ class CheckKey(StrEnum):
     AI_QUEUE = "AI_QUEUE"
     MEDIA_QUEUE = "MEDIA_QUEUE"
     DEAD_JOBS = "DEAD_JOBS"
+    DISK = "DISK"
     BACKUP_DATABASE = "BACKUP_DATABASE"
     BACKUP_STORAGE = "BACKUP_STORAGE"
     AUDIT_CHAIN = "AUDIT_CHAIN"
@@ -98,6 +102,7 @@ class SystemFacts:
     media: MediaFacts | None
     ai_queue: QueueFacts
     media_queue: QueueFacts
+    disk_free: int  # bytes
     backup_database: datetime | None
     backup_storage: datetime | None
     restore_drill: datetime | None
@@ -142,6 +147,7 @@ def all_checks(facts: SystemFacts) -> tuple[Check, ...]:
             any(check.level is Level.GAWAT for check in media if check.key is not CheckKey.VIRUS_LIST),
         ),
         _dead_jobs(facts),
+        _disk(facts.disk_free),
         _backup(CheckKey.BACKUP_DATABASE, "Cadangan database", facts.backup_database, facts),
         _backup(CheckKey.BACKUP_STORAGE, "Cadangan file", facts.backup_storage, facts),
         _audit_chain(facts),
@@ -316,6 +322,22 @@ def _dead_jobs(facts: SystemFacts) -> Check:
 
 
 # ---------------------------------------------------------------------- data
+def _disk(free: int) -> Check:
+    key, title = CheckKey.DISK, "Ruang disk"
+    summary = f"Sisa {free // 10**8 / 10:.1f} GB.".replace(".", ",", 1)
+    if free >= DISK_LOW:
+        return Check(key, Group.DATA, title, Level.BAIK, summary)
+    return Check(
+        key,
+        Group.DATA,
+        title,
+        Level.GAWAT if free < DISK_TOO_LOW else Level.PERHATIAN,
+        summary,
+        "Kosongkan atau perbesar disknya (runbook PRODUCTION). Kalau penuh, tidak ada lagi yang bisa "
+        "disimpan: pesanan, unggahan, maupun cadangan.",
+    )
+
+
 def _backup(key: CheckKey, title: str, made_at: datetime | None, facts: SystemFacts) -> Check:
     fix = (
         "Jalankan pencadangan sekarang, lalu cari tahu mengapa yang terjadwal tidak jalan "

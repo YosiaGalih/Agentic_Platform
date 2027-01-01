@@ -23,6 +23,7 @@ Batasnya ada di `backend/app/domains/system/checks.py`. Mengubahnya berarti meng
 | Daftar virus | lebih dari 7 hari, atau umurnya tidak diketahui | lebih dari 30 hari |
 | Antrean AI, Antrean media | yang tertua menunggu 15 menit | 60 menit |
 | Pekerjaan gagal total | ada dalam 24 jam terakhir | |
+| Ruang disk | sisa di bawah 10 GB | sisa di bawah 3 GB |
 | Cadangan database, Cadangan file | lebih dari 36 jam, atau belum pernah | lebih dari 72 jam |
 | Catatan audit, Stok Kopi | belum diperiksa 48 jam | tidak cocok |
 | Anggaran AI hari ini | 80% terpakai | habis |

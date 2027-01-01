@@ -117,17 +117,18 @@ look_around() {
 # ------------------------------------------------------------------ start
 build() {
     # EXTRA_CA_FILE is for a server behind a company's own proxy (docs/runbooks/LOCAL_DEVELOPMENT.md).
-    trust=""
-    if [ -n "${EXTRA_CA_FILE:-}" ]; then trust="--secret id=extra_ca,src=${EXTRA_CA_FILE}"; fi
+    options=""
+    if [ -n "${EXTRA_CA_FILE:-}" ]; then options="--secret id=extra_ca,src=${EXTRA_CA_FILE}"; fi
+    options="${options} --label kbt.package=server"
     echo "Membangun aplikasi (pertama kali bisa belasan menit)..."
-    # shellcheck disable=SC2086  # no argument, or two
+    # shellcheck disable=SC2086  # a list of arguments
     {
-        docker build --quiet $trust -t kbt-api:server backend
-        docker build --quiet $trust --target sandbox -t kbt-media-sandbox:server backend
-        docker build --quiet $trust --build-arg API_INTERNAL_URL=http://api:8000 -t kbt-web:server frontend
-        docker build --quiet -t kbt-storage:server infra/storage
-        docker build --quiet -t kbt-login:server infra/login
-        docker build --quiet -t kbt-front:server infra/front
+        docker build --quiet $options -t kbt-api:server backend
+        docker build --quiet $options --target sandbox -t kbt-media-sandbox:server backend
+        docker build --quiet $options --build-arg API_INTERNAL_URL=http://api:8000 -t kbt-web:server frontend
+        docker build --quiet $options -t kbt-storage:server infra/storage
+        docker build --quiet $options -t kbt-login:server infra/login
+        docker build --quiet $options -t kbt-front:server infra/front
     } >/dev/null
 }
 
@@ -149,6 +150,9 @@ start() {
         $compose ps -a --format 'table {{.Service}}\t{{.Status}}' >&2
         stop "ada layanan yang tidak mau menyala. Yang bermasalah ada di daftar di atas; sebabnya: scripts/server.sh log <layanan>"
     fi
+    # What the new images replaced, and what was kept to build them faster; each update would fill the disk further.
+    docker image prune --force --filter label=kbt.package=server >/dev/null 2>&1 || true
+    docker builder prune --force --filter until=168h >/dev/null 2>&1 || true
     echo "Kantor menyala: https://$(setting KBT_OFFICE_DOMAIN)"
     if ! scheduled; then
         echo "PERHATIAN: cadangan otomatis belum dijadwalkan. Jalankan: scripts/server.sh jadwal" >&2

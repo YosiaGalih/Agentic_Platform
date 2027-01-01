@@ -211,6 +211,12 @@ async def admin_db(test_database: TestDatabase) -> AsyncIterator[asyncpg.Connect
 
 
 @pytest.fixture(autouse=True)
+def _room_on_the_disk(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What the machine of the tests has left is no matter of theirs."""
+    monkeypatch.setattr("app.domains.system.facts.free_disk", lambda: 50 * 10**9)
+
+
+@pytest.fixture(autouse=True)
 async def _clean_state(request: pytest.FixtureRequest) -> AsyncIterator[None]:
     """Each integration test starts with no users/sessions/tasks/agent runs, agents enabled and not
     paused, and an empty Redis database.
