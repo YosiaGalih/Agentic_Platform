@@ -154,16 +154,16 @@ export function MappingEditor({
           </select>
         </div>
         <div>
-          <label htmlFor={`${base}-currency`} className={labelClass}>
+          <label htmlFor={`${base}-fixed-currency`} className={labelClass}>
             Mata uang tetap
           </label>
           <select
-            id={`${base}-currency`}
+            id={`${base}-fixed-currency`}
             className={inputClass}
             value={fixedCurrency}
             onChange={(event) => setFixedCurrency(event.target.value)}
             aria-invalid={currencyError ? true : undefined}
-            aria-describedby={currencyError ? `${base}-currency-error` : undefined}
+            aria-describedby={currencyError ? `${base}-fixed-currency-error` : undefined}
           >
             <option value="">Dari kolom mata uang</option>
             {ROYALTY_CURRENCIES.map((currency) => (
@@ -172,7 +172,7 @@ export function MappingEditor({
               </option>
             ))}
           </select>
-          <FieldHint id={`${base}-currency-error`} error={currencyError} />
+          <FieldHint id={`${base}-fixed-currency-error`} error={currencyError} />
         </div>
       </div>
       {error && !anyFieldError ? <ErrorBanner message={describeRoyaltyError(error)} /> : null}

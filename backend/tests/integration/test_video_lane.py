@@ -178,6 +178,22 @@ async def test_many_shared_drawings_are_drawn_a_few_at_a_time(desk: VideoDesk) -
     assert (step["status"], step["attempts"]) == ("DONE", 1)
 
 
+async def test_every_call_says_in_the_log_what_it_was_and_what_it_cost(
+    desk: VideoDesk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A video takes a quarter of an hour and costs real money: the log shows that it goes on, and nothing
+    of the script."""
+    logger = CapturingLogger()
+    monkeypatch.setattr(steps, "log", logger)
+    started = await desk.create()
+    await desk.work()
+    told = [call.kwargs for call in logger.calls if call.args == ("video_call_done",)]
+    assert [one["kind"] for one in told][:2] == ["PLAN", "SYMBOLS"]
+    assert {one["version_id"] for one in told} == {str(started.version_id)}
+    assert {frozenset(one) for one in told} == {frozenset({"version_id", "kind", "outcome", "cost_usd"})}
+    assert all("E" not in one["cost_usd"] for one in told)
+
+
 async def test_drawings_that_are_finished_are_not_paid_again(
     desk: VideoDesk, monkeypatch: pytest.MonkeyPatch
 ) -> None:

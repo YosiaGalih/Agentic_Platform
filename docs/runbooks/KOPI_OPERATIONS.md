@@ -268,9 +268,10 @@ Finance atau Owner (`kopi.dayclose.manage`), halaman "Tutup hari" (`/kopi/day-cl
 8. **Menutup hari berjalan lebih awal** diizinkan, tetapi sampai jam pergantian berikutnya tidak ada pesanan,
    pembayaran, refund, kas laci, penerimaan, produksi, waste, atau persetujuan opname yang bisa dicatat; dialog
    memperingatkannya. Tutup setelah penjualan terakhir. Tanggal sesudah hari ini: `DAY_NOT_STARTED`.
-9. **Jam pergantian hari** hanya diubah **tepat setelah tutup hari**. Aplikasi tidak menolak perubahan di tengah
-   hari: perubahan berlaku pada pembacaan berikutnya dan bisa menggeser tanggal usaha berjalan, sehingga entri jatuh
-   pada tanggal yang tidak diharapkan kasir (diaudit `kopi.settings.changed`, lama dan baru).
+9. **Jam pergantian hari** diubah siang atau sore hari. Antara tengah malam dan jam yang lebih akhir dari keduanya
+   (lama atau baru) aplikasi menolaknya dengan `DAY_IS_TURNING`, karena perubahan itu akan memindahkan hari usaha yang
+   sedang berjalan ke tanggal lain yang mungkin sudah ditutup. Entri yang sudah tercatat tidak pernah pindah tanggal.
+   Perubahannya diaudit (`kopi.settings.changed`, lama dan baru).
 
 Laporan harian bertanda "Sementara" sampai tanggalnya ditutup, lalu "Final".
 

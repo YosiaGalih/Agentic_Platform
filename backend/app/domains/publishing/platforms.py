@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -25,7 +26,9 @@ class PlatformRules:
     name: str
     hosts: frozenset[str]
     upload_pages: tuple[str, ...]  # open in the browser when a person copies an address: never a post
-    account_is_first: bool = False  # an address of one part is the page of an account
+    account_pages: re.Pattern[str]  # what a person copies who did not open the post itself
+    short_hosts: frozenset[str] = frozenset()  # every address there leads to one post
+    asked_pages: frozenset[str] = frozenset()  # a post only with the question that names it
 
 
 PLATFORMS: Final[Mapping[SocialPlatform, PlatformRules]] = MappingProxyType(
@@ -34,17 +37,23 @@ PLATFORMS: Final[Mapping[SocialPlatform, PlatformRules]] = MappingProxyType(
             "Facebook",
             frozenset({"www.facebook.com", "facebook.com", "m.facebook.com", "web.facebook.com", "fb.watch"}),
             ("/reels/create",),
+            re.compile(r"/[^/]+(/(about|photos|posts|reels|videos))?|/people/[^/]+/[^/]+", re.IGNORECASE),
+            short_hosts=frozenset({"fb.watch"}),
+            asked_pages=frozenset(
+                {"/permalink.php", "/photo", "/photo.php", "/story.php", "/video.php", "/watch"}
+            ),
         ),
         SocialPlatform.TIKTOK: PlatformRules(
             "TikTok",
             frozenset({"www.tiktok.com", "tiktok.com", "m.tiktok.com", "vt.tiktok.com", "vm.tiktok.com"}),
             ("/tiktokstudio", "/upload"),
+            re.compile(r"/@[^/]+"),
         ),
         SocialPlatform.INSTAGRAM: PlatformRules(
             "Instagram",
             frozenset({"www.instagram.com", "instagram.com"}),
             ("/create",),
-            account_is_first=True,
+            re.compile(r"/[^/]+(/(reels|tagged))?", re.IGNORECASE),
         ),
     }
 )
@@ -69,6 +78,7 @@ def clean_post_url(platform: SocialPlatform, value: str) -> str:
     path = parts.path.rstrip("/")
     if not path or any(path == page or path.startswith(page + "/") for page in rules.upload_pages):
         raise refused
-    if rules.account_is_first and path.count("/") == 1:
+    asked = path in rules.asked_pages and parts.query != ""
+    if host not in rules.short_hosts and not asked and rules.account_pages.fullmatch(path):
         raise refused
     return parts._replace(netloc=host).geturl()

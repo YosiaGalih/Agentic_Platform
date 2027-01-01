@@ -43429,7 +43429,21 @@
         ]
       },
       "post": {
+        "description": "The same request with the same ``Idempotency-Key`` gives back the document it made (409\n``IDEMPOTENCY_KEY_REUSED`` for another text, kind or unit).",
         "operationId": "create_document_api_v1_knowledge_documents_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {

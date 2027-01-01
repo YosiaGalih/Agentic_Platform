@@ -45,7 +45,6 @@ export function CustomerList() {
     return <Forbidden message="Pelanggan terbuka bagi peran yang membaca pesanan KOPI BUKA TUTUP." />;
   }
   const canManage = canKopi(me, PERMISSIONS.kopiOrdersManage, unitId);
-  const seesPhone = canKopi(me, PERMISSIONS.kopiCustomersRead, unitId);
   const filtered = query !== '' || owing || status !== 'ACTIVE';
 
   return (
@@ -121,7 +120,6 @@ export function CustomerList() {
               <thead className="text-xs uppercase tracking-wide text-slate-400">
                 <tr>
                   <th className="py-2 pr-3">Nama</th>
-                  {seesPhone ? <th className="py-2 pr-3">Telepon</th> : null}
                   <th className="py-2 pr-3 text-right">Belum dibayar</th>
                   <th className="py-2">Status</th>
                 </tr>
@@ -133,8 +131,12 @@ export function CustomerList() {
                       <Link href={`/kopi/customers/${customer.id}`} className="font-medium text-violet-300 hover:text-violet-200">
                         {visibleText(customer.name)}
                       </Link>
+                      {customer.phone ? (
+                        <span className="block text-xs text-slate-400" data-testid="kopi-customer-phone">
+                          {visibleText(customer.phone)}
+                        </span>
+                      ) : null}
                     </td>
-                    {seesPhone ? <td className="whitespace-nowrap py-2 pr-3 text-slate-300">{customer.phone ? visibleText(customer.phone) : '—'}</td> : null}
                     <td className="py-2 pr-3 text-right tabular-nums">
                       {customer.unpaid_orders > 0 ? (
                         <span className="text-amber-200">{`${formatValue(customer.owed)} · ${customer.unpaid_orders} pesanan`}</span>
@@ -143,7 +145,7 @@ export function CustomerList() {
                       )}
                     </td>
                     <td className="py-2">
-                      <Chip tone={customer.status === 'ACTIVE' ? 'success' : 'neutral'}>{customer.status === 'ACTIVE' ? 'Aktif' : 'Diarsipkan'}</Chip>
+                      <Chip tone={customer.status === 'ACTIVE' ? 'success' : 'neutral'}>{customer.status === 'ACTIVE' ? 'Aktif' : customer.erased ? 'Dihapus' : 'Diarsipkan'}</Chip>
                     </td>
                   </tr>
                 ))}

@@ -46,7 +46,7 @@ stops; a phone's video leaves without its place; the application can be installe
 - [x] **T7** Page, banner, Vitest, e2e part 2. Review of M1 and M2, fix pass.
 ### M3 — video copies and repairs
 - [x] **T8** Migration `0020`, sandbox step, job, publishing gate, screens.
-- [ ] **T9** Repairs: duplicate id in the mapping editor, CLI cost text, one log line per finished paid video, customers table at 375 px, post
+- [x] **T9** Repairs: duplicate id in the mapping editor, CLI cost text, one log line per finished paid video, customers table at 375 px, post
   addresses that are profiles, idempotent Knowledge Base creation, cutoff hour during the day, bounded apt step in CI.
 ### M4 — server package
 - [ ] **T10** Keycloak realm and a test of the login against the real thing.

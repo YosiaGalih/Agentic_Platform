@@ -14,7 +14,7 @@ from datetime import date
 from sqlalchemy import select, text
 
 from app.core.clock import Clock
-from app.core.errors import FieldError, ValidationFailed
+from app.core.errors import Conflict, FieldError, ValidationFailed
 from app.domains.audit.service import ActorType, AuditEvent, Outcome
 from app.domains.audit.unit_of_work import UnitOfWork
 from app.domains.identity.authz import Authorizer
@@ -72,6 +72,12 @@ class KopiSettingsService:
         old = DEFAULT_CUTOFF_HOUR if row is None else row.day_cutoff_hour
         if old != day_cutoff_hour:
             now = self._clock.now()
+            if business_date(now, old) != business_date(now, day_cutoff_hour):
+                # Between midnight and the later of the two hours: the running day would become another one,
+                # which may be closed already or has given out its numbers.
+                raise Conflict(
+                    "The business day is turning. Change the hour in the morning.", code="DAY_IS_TURNING"
+                )
             if row is None:
                 session.add(
                     KopiSettings(

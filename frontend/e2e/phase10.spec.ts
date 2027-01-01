@@ -51,6 +51,16 @@ test('the cashier corrects a customer who was typed wrong', async ({ page }) => 
   await expect(page.getByText('dijawab oleh Owner')).toBeVisible();
 });
 
+test('the list of customers fits on a telephone', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await signIn(page, 'kasir@kbt.test', 'Kasir Demo');
+  await page.goto('/kopi/customers');
+  const table = page.getByRole('table');
+  await expect(table.getByTestId('kopi-customer-row').first()).toBeVisible();
+  await expect(table.getByRole('columnheader', { name: 'Status' })).toBeInViewport({ ratio: 1 });
+  await fits(page);
+});
+
 test('the Owner hands out a copy and then erases the customer for good, on a phone', async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 375, height: 740 });

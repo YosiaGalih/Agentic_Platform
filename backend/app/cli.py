@@ -12,6 +12,7 @@ import os
 import sys
 import uuid
 from collections.abc import Sequence
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -60,7 +61,12 @@ DEV_USERS: tuple[tuple[str, str, RoleCode, str | None], ...] = (
 
 
 def _print(payload: dict[str, object]) -> None:
-    print(json.dumps(payload, default=str, sort_keys=True))
+    print(json.dumps(payload, default=_plain, sort_keys=True))
+
+
+def _plain(value: object) -> str:
+    """An amount without an exponent: nothing is ``0``, not ``0E-8``."""
+    return f"{value.normalize():f}" if isinstance(value, Decimal) else str(value)
 
 
 def _migration_dsn() -> str:

@@ -178,9 +178,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - name: Install Playwright and Chromium
+      - name: Install Playwright
         working-directory: frontend
-        run: npm ci --ignore-scripts --no-audit --no-fund && npx playwright install --with-deps chromium
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install Chromium and its system packages
+        working-directory: frontend
+        timeout-minutes: 10
+        # A mirror once kept a connection open without sending anything until the job ran out of time.
+        run: |
+          printf 'Acquire::%s::Timeout "20";\n' http https | sudo tee /etc/apt/apt.conf.d/99-kbt-ci
+          echo 'Acquire::Retries "3";' | sudo tee -a /etc/apt/apt.conf.d/99-kbt-ci
+          npx playwright install --with-deps chromium
       - name: Playwright
         working-directory: frontend
         env:

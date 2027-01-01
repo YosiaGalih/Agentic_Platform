@@ -232,13 +232,14 @@ class VideoSteps:
 
     async def _answered(self, work: Work, reply: DirectorReply, result: Answer | Wrong | Failure) -> None:
         now = self._ctx.clock.now()
+        cost = cost_of(reply.usage, price_for(reply.model_id))
         async with self._session() as session:
             uow = UnitOfWork(session, self._ctx.audit)
             rows = await _held(session, work)
             await settle(
                 session,
                 work.reservation,
-                cost=cost_of(reply.usage, price_for(reply.model_id)),
+                cost=cost,
                 usage=reply.usage,
                 model_id=reply.model_id,
                 request_id=reply.request_id,
@@ -250,6 +251,13 @@ class VideoSteps:
                 await _conclude(session, rows, work.question, result, now)
                 await _stop_if_over(uow, rows, now)
             await uow.commit()
+        log.info(
+            "video_call_done",
+            version_id=str(work.version_id),
+            kind=work.question.request.call.value,
+            outcome=_outcome(result),
+            cost_usd=f"{cost:f}",
+        )
 
     async def _unanswered(self, work: Work, error: DirectorError) -> None:
         now = self._ctx.clock.now()

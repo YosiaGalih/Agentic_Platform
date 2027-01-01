@@ -21,6 +21,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Final
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
@@ -58,7 +59,7 @@ from app.domains.knowledge.versions import (
     standings,
     view_of,
 )
-from app.domains.kopi.records import event, version_conflict
+from app.domains.kopi.records import check_idempotency_key, event, key_reused, version_conflict
 from app.domains.kopi.text import clean_reason
 from app.domains.publishing.views import Person
 from app.infrastructure.models import KnowledgeDocument, KnowledgeSection, KnowledgeVersion
@@ -198,7 +199,11 @@ class KnowledgeService:
         business_unit_id: uuid.UUID | None,
         kind: DocumentKind,
         draft: DraftInput,
+        idempotency_key: str,
     ) -> DocumentView:
+        """``idempotency_key``: of this person, for this text. Its document has an id made from both, so the
+        same request sent again finds the document and never writes a second one."""
+        check_idempotency_key(idempotency_key)
         action = "knowledge.document.create"
         await self._authorizer.units_for(
             principal, Permission.KNOWLEDGE_EDIT, business_unit_id, action=action
@@ -214,18 +219,39 @@ class KnowledgeService:
         written = self._clean(draft)
         now = self._clock.now()
         document = KnowledgeDocument(
-            id=uuid.uuid4(),
+            id=uuid.uuid5(principal.user_id, f"knowledge-document:{idempotency_key}"),
             business_unit_id=business_unit_id,
             kind=kind.value,
             created_by=principal.user_id,
             created_at=now,
         )
-        uow.session.add(document)
-        await uow.session.flush()
+        try:
+            async with uow.session.begin_nested():
+                uow.session.add(document)
+        except IntegrityError:
+            return await self._written_before(uow.session, principal, document, written)
         uow.session.add(self._draft(document, 1, written, principal, now, revision=1))
         await uow.session.flush()
         self._record(uow, principal, document, "knowledge.document.created", kind=kind.value)
         return await self._view(uow.session, principal, document)
+
+    async def _written_before(
+        self, session: AsyncSession, principal: Principal, asked: KnowledgeDocument, written: DraftInput
+    ) -> DocumentView:
+        known = await session.get(KnowledgeDocument, asked.id)
+        first: KnowledgeVersion | None = await session.scalar(
+            select(KnowledgeVersion).where(
+                KnowledgeVersion.document_id == asked.id, KnowledgeVersion.version_number == 1
+            )
+        )
+        if (
+            known is None
+            or first is None
+            or (known.business_unit_id, known.kind) != (asked.business_unit_id, asked.kind)
+            or DraftInput(first.title, first.body, first.source, first.effective_from) != written
+        ):
+            raise key_reused()
+        return await self._view(session, principal, known)
 
     async def save_draft(
         self,

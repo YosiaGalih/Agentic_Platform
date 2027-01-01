@@ -13,7 +13,7 @@ import uuid
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Header, Query
 from pydantic import BaseModel, Field
 
 from app.api.deps import PrincipalDep, ServicesDep, UowDep
@@ -29,6 +29,7 @@ router = APIRouter(prefix="/knowledge", tags=["knowledge"])
 
 QUESTION_MAX = 100
 
+IdempotencyKey = Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=100)]
 Revision = Annotated[int, Field(ge=1, description="Of the draft the person read.")]
 
 
@@ -255,10 +256,21 @@ async def search_documents(
 
 @router.post("/documents", response_model=KnowledgeDocumentOut, status_code=201)
 async def create_document(
-    body: KnowledgeCreate, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+    body: KnowledgeCreate,
+    idempotency_key: IdempotencyKey,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
 ) -> KnowledgeDocumentOut:
+    """The same request with the same ``Idempotency-Key`` gives back the document it made (409
+    ``IDEMPOTENCY_KEY_REUSED`` for another text, kind or unit)."""
     view = await services.knowledge.create(
-        uow, principal, business_unit_id=body.business_unit_id, kind=body.kind, draft=body.draft()
+        uow,
+        principal,
+        business_unit_id=body.business_unit_id,
+        kind=body.kind,
+        draft=body.draft(),
+        idempotency_key=idempotency_key,
     )
     await uow.commit()
     return document_out(view)

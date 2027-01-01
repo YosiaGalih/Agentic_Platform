@@ -402,6 +402,34 @@ describe('writing', () => {
     expect(schemaErrors('KnowledgeCreate', body)).toEqual([]);
   });
 
+  it('sends the same key again after a broken connection, and a new one for another text', async () => {
+    const user = userEvent.setup();
+    let broken = 2;
+    const api = open(writerMe, <NewDocument />, {
+      [`POST ${ALL}`]: () => {
+        if (broken > 0) {
+          broken -= 1;
+          return refusal(503, 'UNAVAILABLE');
+        }
+        return jsonResponse(documentFixture({ current: null, open: draftFixture({ number: 1 }) }), { status: 201 });
+      },
+    });
+    const form = within(await screen.findByRole('region', { name: 'Isi dokumen' }));
+    await user.type(form.getByLabelText('Judul'), 'Cara membuat espresso');
+    await user.type(form.getByLabelText('Isi'), 'Tiga takar.');
+    await user.click(form.getByRole('button', { name: 'Simpan draf' }));
+    await form.findByRole('alert');
+    await user.click(form.getByRole('button', { name: 'Simpan draf' }));
+    await waitFor(() => expect(sent(api, ALL)).toHaveLength(2));
+    await user.type(form.getByLabelText('Isi'), ' Lalu seduh.');
+    await user.click(await form.findByRole('button', { name: 'Simpan draf' }));
+    await waitFor(() => expect(nav.push).toHaveBeenCalled());
+    const keys = api.calls.filter((call) => call.method === 'POST').map((call) => new Headers(call.init?.headers).get('Idempotency-Key'));
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
   it('writes for every unit only for the roles over the whole company', async () => {
     const user = userEvent.setup();
     const api = open(adminMe, <NewDocument />, { [`POST ${ALL}`]: () => refusal(400, 'VALIDATION_FAILED', [{ field: 'body', code: 'no_text' }]) }, 'unit=company');

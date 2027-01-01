@@ -121,7 +121,7 @@ export function describePublicationError(error: unknown): string {
 const FIELD_ERRORS: Record<string, string> = {
   TOO_MANY: `Paling banyak ${HASHTAGS_MAX} tagar.`,
   HASHTAG_INVALID: 'Tagar hanya boleh huruf, angka, dan garis bawah, dan tidak boleh angka saja.',
-  POST_URL_INVALID: 'Tempel alamat lengkap unggahannya, diawali https:// dan dari platform yang sama. Alamat halaman unggah tidak bisa dipakai.',
+  POST_URL_INVALID: 'Tempel alamat lengkap unggahannya, diawali https:// dan dari platform yang sama. Alamat halaman unggah atau halaman akun tidak bisa dipakai: buka dulu unggahannya.',
 };
 
 export function publicationFieldError(error: unknown, name: string): string | undefined {

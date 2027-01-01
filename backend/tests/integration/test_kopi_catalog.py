@@ -4,15 +4,17 @@ IMPLEMENTATION_PLAN.md Task 3): who reads and changes them, what is versioned, a
 from __future__ import annotations
 
 import uuid
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 import asyncpg
+import httpx
 import pytest
-from app.domains.kopi.business_day import current_business_date
+from app.domains.clients.numbering import JAKARTA
+from app.domains.kopi.business_day import business_date, current_business_date
 from app.domains.kopi.channels import active_promo, current_policy
 from app.domains.kopi.prices import prices_on_channel
 
-from tests.conftest import Harness, SeedUser
+from tests.conftest import Harness, SeedUser, login
 from tests.support.assets import error_of, field_errors, last_denial
 from tests.support.clients import client_events, stale, unit_session
 from tests.support.creative import Member, member
@@ -404,8 +406,31 @@ async def test_the_discount_policy_defaults_to_ten_and_is_versioned(
     ) == (403, "PERMISSION_DENIED")
 
 
+async def _cutoff(who: Member, unit: uuid.UUID, hour: int) -> httpx.Response:
+    return await who.client.put(SETTINGS, json={"business_unit_id": str(unit), "day_cutoff_hour": hour})
+
+
+async def test_the_day_does_not_turn_twice_or_back_in_one_night(
+    harness: Harness, owner: Member, unit: uuid.UUID
+) -> None:
+    """At two in the morning the hour decides which day it is. A change that moved the running day would put
+    orders into a day that may be closed already, so it waits until the morning."""
+    now = datetime.now(UTC)
+    noon = datetime.combine(business_date(now, 4), time(12), JAKARTA)
+    harness.clock.offset = noon - now
+    assert (await _cutoff(owner, unit, 5)).status_code == 200
+    assert (await _cutoff(owner, unit, 4)).status_code == 200
+    harness.clock.offset = noon + timedelta(hours=14) - now  # two in the morning
+    await login(harness, owner.client, owner.user)
+    for hour in (0, 1, 2):
+        assert error_of(await _cutoff(owner, unit, hour)) == (409, "DAY_IS_TURNING"), hour
+    moved = await _cutoff(owner, unit, 3)
+    assert (moved.status_code, moved.json()["business_date"]) == (200, noon.date().isoformat())
+    assert (await _cutoff(owner, unit, 3)).status_code == 200  # nothing changes
+
+
 async def test_settings_change_the_business_day_and_are_audited(
-    owner: Member, kasir: Member, unit: uuid.UUID, admin_db: asyncpg.Connection
+    owner: Member, kasir: Member, unit: uuid.UUID, admin_db: asyncpg.Connection, midday: None
 ) -> None:
     read = await kasir.client.get(SETTINGS, params={"business_unit_id": str(unit)})
     assert read.status_code == 200, read.text
@@ -419,7 +444,8 @@ async def test_settings_change_the_business_day_and_are_audited(
     assert changed.json()["day_cutoff_hour"] == 5
     again = await owner.client.put(SETTINGS, json={"business_unit_id": str(unit), "day_cutoff_hour": 2})
     assert again.json()["day_cutoff_hour"] == 2
-    assert await client_events(admin_db, "kopi_settings", unit, "kopi.settings.changed") == [
+    events = await client_events(admin_db, "kopi_settings", unit, "kopi.settings.changed")
+    assert events[-2:] == [
         ("kopi.settings.changed", owner.user.id, {"day_cutoff_hour": {"old": "4", "new": "5"}}),
         ("kopi.settings.changed", owner.user.id, {"day_cutoff_hour": {"old": "5", "new": "2"}}),
     ]

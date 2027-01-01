@@ -72,11 +72,14 @@ afterEach(() => {
 describe('CustomerList', () => {
   it('shows who still owes, and searches only when asked', async () => {
     const api = show(kasir, <CustomerList />, {
-      [`GET ${LIST}`]: () => jsonResponse({ items: [row({ name: 'Kantor Pak Dedi', phone: '0812-3456', owed: '60000.00', unpaid_orders: 2 }), row({ id: '7c1f7b7e-6d0e-4b42-9a55-000000000077', name: 'Bu Rina', phone: null })] }),
+      [`GET ${LIST}`]: () => jsonResponse({ items: [row({ name: 'Kantor Pak Dedi', phone: '0812-3456', owed: '60000.00', unpaid_orders: 2 }), row({ id: '7c1f7b7e-6d0e-4b42-9a55-000000000077', name: 'Bu Rina', phone: null }), row({ id: '7c1f7b7e-6d0e-4b42-9a55-000000000078', name: 'Pelanggan 7c1f', phone: null, status: 'ARCHIVED', erased: true })] }),
     });
     const rows = await screen.findAllByTestId('kopi-customer-row');
     expect(within(rows[0]!).getByText('Rp 60.000 · 2 pesanan')).toBeInTheDocument();
     expect(within(rows[0]!).getByText('0812-3456')).toBeInTheDocument();
+    expect(within(rows[2]!).getByText('Dihapus')).toBeInTheDocument();
+    // Three columns fit on a telephone; the number stands under the name.
+    expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Nama', 'Belum dibayar', 'Status']);
     expect(within(rows[1]!).queryByText(/Rp/)).not.toBeInTheDocument();
     const queries = () => api.calls.filter((call) => call.url.pathname === LIST).map((call) => call.url.searchParams);
     expect(queries().at(-1)?.get('status')).toBe('ACTIVE');
@@ -92,7 +95,7 @@ describe('CustomerList', () => {
   it('gives Finance the names and debts, without phone numbers or a way to add one', async () => {
     show(finance, <CustomerList />, { [`GET ${LIST}`]: () => jsonResponse({ items: [row({ phone: null, owed: '60000.00', unpaid_orders: 1 })] }) });
     await screen.findByTestId('kopi-customer-row');
-    expect(screen.queryByRole('columnheader', { name: 'Telepon' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('kopi-customer-phone')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Pelanggan baru' })).not.toBeInTheDocument();
   });
 

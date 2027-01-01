@@ -62,9 +62,44 @@ def text(**values: Any) -> dict[str, Any]:
     return {"title": TITLE, "body": BODY, "source": None, "effective_from": day} | values
 
 
-async def start(who: Member, *, company: bool = False, kind: str = "SOP", **values: Any) -> httpx.Response:
+async def start(
+    who: Member, *, company: bool = False, kind: str = "SOP", key: str | None = None, **values: Any
+) -> httpx.Response:
     unit = None if company else str(who.unit)
-    return await who.client.post(DOCUMENTS, json={"business_unit_id": unit, "kind": kind} | text(**values))
+    return await who.client.post(
+        DOCUMENTS,
+        json={"business_unit_id": unit, "kind": kind} | text(**values),
+        headers={"Idempotency-Key": key or f"dokumen-{uuid.uuid4()}"},
+    )
+
+
+async def test_a_document_that_is_sent_twice_is_written_once(
+    writer: Member, owner: Member, admin_db: asyncpg.Connection
+) -> None:
+    """The connection broke before the answer came, and the person pressed the button again."""
+    first = await start(writer, key="dokumen-sekali")
+    assert first.status_code == 201, first.text
+    again = await start(writer, key="dokumen-sekali")
+    assert (again.status_code, again.json()["id"]) == (201, first.json()["id"])
+    assert await admin_db.fetchval("SELECT count(*) FROM app.knowledge_documents") == 1
+    events = await admin_db.fetch(
+        "SELECT action FROM app.audit_logs WHERE resource_id = $1", first.json()["id"]
+    )
+    assert [event["action"] for event in events] == ["knowledge.document.created"]
+
+    # Another text, kind or unit under the same key is another document, and is not taken for the first.
+    for other in ({"title": "Judul lain"}, {"kind": "MEREK"}):
+        assert error_of(await start(writer, key="dokumen-sekali", **other)) == (409, "IDEMPOTENCY_KEY_REUSED")
+    # The key belongs to one person.
+    assert (await start(owner, key="dokumen-sekali")).json()["id"] != first.json()["id"]
+    assert error_of(await writer.client.post(DOCUMENTS, json={})) == (400, "VALIDATION_FAILED")
+
+
+async def test_two_at_the_same_moment_make_one_document(writer: Member, admin_db: asyncpg.Connection) -> None:
+    both = await asyncio.gather(*(start(writer, key="dokumen-bersamaan") for _ in range(2)))
+    assert [response.status_code for response in both] == [201, 201]
+    assert both[0].json()["id"] == both[1].json()["id"]
+    assert await admin_db.fetchval("SELECT count(*) FROM app.knowledge_documents") == 1
 
 
 async def write(who: Member, document: str, revision: int | None = None, **values: Any) -> httpx.Response:

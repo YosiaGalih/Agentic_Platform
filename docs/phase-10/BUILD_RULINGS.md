@@ -99,3 +99,14 @@ Each says what was decided, why, and what it costs if it is wrong.
     Any other failure stays a failure, and no half file is left.
 46. **A coffee customer who was archived can still be corrected;** one who was erased cannot (`PERSON_ERASED`), and neither can a client.
 47. **The copy holds every version of a quote,** not only the current one, and its last lines count what is not in it.
+48. **A page of an account is not the address of a post** on any of the three platforms (`/@name`, `/PageName`, `/profile.php`, `/people/…`, and
+    their tabs). Everything else of the platform stays accepted, so a new kind of post address is not refused. *Cost:* an unknown page that is
+    neither still gets through; a person reads the address before the post counts.
+49. **A document of the Knowledge Base gets its id from the person and the `Idempotency-Key`.** Sent twice, it is found instead of written again;
+    another text under the same key is refused. No table of keys, no migration.
+50. **The hour at which the day turns cannot be changed while it decides which day it is** (between midnight and the later of the two hours):
+    `DAY_IS_TURNING`. This is a new refusal for the Owner. *Cost:* one waits until the morning.
+51. **A paid video shows in the log that it goes on:** one line for every answered call, with ids and cost, never words.
+    The media worker already said when the drawing was finished.
+52. **The telephone number of a customer stands under the name,** in every width. Three columns fit on 375 pixels.
+53. **The apt step of CI limits every connection** to 20 seconds with three tries, and the whole step to ten minutes. Nothing is skipped.

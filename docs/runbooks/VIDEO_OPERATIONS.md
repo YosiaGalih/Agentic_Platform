@@ -159,6 +159,8 @@ docker compose logs -f worker media-worker media-sandbox
 
 | Event | Dari | Arti |
 |---|---|---|
+| `video_call_done` | worker | satu pertanyaan ke model sudah dijawab: `version_id`, `kind`, `outcome`, `cost_usd`. Selama baris ini bertambah, videonya sedang dikerjakan |
+| `video_drawing_done` | media worker | satu pekerjaan gambar selesai: `kind` `DRAW_STILLS` (contoh gambar untuk dinilai) atau `DRAW_VIDEO`, `outcome` `DONE`, `FAILED` (`code`), atau `DROPPED`. `DRAW_VIDEO` dengan `DONE` berarti videonya siap ditonton |
 | `video_step_given_up` | worker | satu langkah gagal untuk selamanya; `code` seperti §4, `kind` langkahnya, `problems` kode kesalahan jawaban terakhir |
 | `video_step_abandoned` | worker | worker sebelumnya mati saat memegang langkah ini; langkah diulang, biayanya dibukukan penuh |
 | `video_step_failed` | worker | kesalahan tak terduga saat bertanya ke model |
