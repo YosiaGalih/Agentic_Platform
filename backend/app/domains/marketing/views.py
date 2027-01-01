@@ -16,7 +16,7 @@ from app.domains.assets.views import user_names
 from app.domains.marketing.calendar import PostState, is_missed, state_of
 from app.domains.marketing.readings import Reading, readings_of
 from app.domains.publishing import prices
-from app.domains.publishing.files import blocks_of, files_of_posts
+from app.domains.publishing.files import blocks_of, files_of_posts, needs_copies
 from app.domains.publishing.status import FREEZING
 from app.domains.publishing.text import post_text
 from app.domains.publishing.views import FileView, Person, PublicationView, file_view, publication_views
@@ -33,7 +33,7 @@ from app.infrastructure.models import (
 @dataclass(frozen=True)
 class PostFile:
     file: FileView
-    copy_status: str | None  # of a photo: QUEUED, READY or FAILED
+    copy_status: str | None  # QUEUED, READY or FAILED; None: nobody asked for one yet
     outdated: bool  # the library has a newer file: choose it again
 
 
@@ -75,7 +75,7 @@ class PostDetail:
 
 
 async def _copy_statuses(session: AsyncSession, version_ids: Collection[uuid.UUID]) -> dict[uuid.UUID, str]:
-    """Of the newest copy of each photo."""
+    """Of the newest copy of each file."""
     rows = await session.execute(
         select(PhotoCopy.asset_version_id, PhotoCopy.status)
         .where(PhotoCopy.asset_version_id.in_(version_ids))
@@ -109,7 +109,7 @@ async def _sent(session: AsyncSession, post: SocialPost) -> list[Sent]:
 
 async def post_detail(session: AsyncSession, post: SocialPost, now: datetime) -> PostDetail:
     files = (await files_of_posts(session, [post]))[post.id]
-    copies = await _copy_statuses(session, [file.version.id for file in files if file.is_photo])
+    copies = await _copy_statuses(session, [file.version.id for file in files])
     sent = await _sent(session, post)
     live = next((one.view.publication for one in sent if one.view.publication.status in FREEZING), None)
     text = (
@@ -128,7 +128,9 @@ async def post_detail(session: AsyncSession, post: SocialPost, now: datetime) ->
         campaign=None if campaign is None else CampaignName(campaign.id, campaign.name),
         files=[
             PostFile(
-                file=file_view(file, await blocks_of(session, file)),
+                file=file_view(
+                    file, await blocks_of(session, file, needs_copy=live is None or needs_copies(live))
+                ),
                 copy_status=copies.get(file.version.id),
                 outdated=file.asset.current_version_id != file.version.id,
             )

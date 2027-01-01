@@ -393,7 +393,7 @@ menit).
 satu tahun (§8). Audit menyimpan IP lengkap untuk setiap event, termasuk redeem. Masa simpan dan pseudonimisasinya
 masih keputusan terbuka (ADR-005).
 
-## 13. Salinan foto untuk kiriman (`COPY_PHOTO`, Phase 8)
+## 13. Salinan foto dan video untuk kiriman (`COPY_PHOTO`, `COPY_VIDEO`)
 
 Foto di sebuah kiriman tidak pernah keluar sebagai file aslinya. Sandbox menggambarnya ulang menjadi JPEG polos (tanpa lokasi, kamera, dan
 gambar kecil di dalamnya), ClamAV memindai hasilnya, lalu salinan itu disimpan di `kbt-media` di bawah `photo-copies/`. Pekerjaannya dibuat
@@ -406,6 +406,20 @@ saat foto dipilih dan memakai jalur yang sama dengan ingest: percobaan ulang, se
 | `PHOTO_SOURCE_INVALID` | bukan foto yang bisa dibaca, atau melewati batas ukuran | simpan ulang sebagai JPEG atau PNG biasa, lalu unggah |
 | `PHOTO_OUTPUT_INFECTED`, `PHOTO_OUTPUT_UNSCANNABLE` | hasilnya ditolak pemindai | seperti karantina di §7 |
 | `PHOTO_UNAVAILABLE` | ClamAV, sandbox, atau penyimpanan tidak siap berkali-kali | hidupkan layanannya, lalu pilih ulang fotonya di kiriman |
-| `PHOTO_ERROR` | kegagalan yang tidak dikenal | baca log `kbt.media.photo_copy` dengan `copy_id` itu |
+| `PHOTO_ERROR` | kegagalan yang tidak dikenal | baca log `kbt.media.copies` dengan `copy_id` itu |
 
 Memilih ulang foto yang sama di kiriman membuat salinan yang gagal dikerjakan lagi. Log yang normal: `photo_copy_done`.
+
+**Video** (sejak Phase 10): gambar dan suaranya disalin apa adanya ke file baru, tanpa lokasi, merek HP, waktu, nama trek, dan jalur data
+tambahan. Worker lalu membaca hasilnya kotak demi kotak dan menolak apa pun yang tidak dikenalnya. Salinannya di bawah `video-copies/` dan
+**sebesar aslinya**, jadi setiap video kiriman memakai tempat dua kali. Kodenya sama dengan foto, dengan awalan `VIDEO_`, ditambah:
+
+| Kode | Arti | Tindakan |
+|---|---|---|
+| `VIDEO_COPY_DIFFERS` | lama, ukuran, atau jenis gambarnya tidak sama dengan aslinya | ekspor ulang videonya dari aplikasi edit sebagai MP4 (H.264), lalu unggah |
+| `VIDEO_PLACE_LEFT` | tertulis sebuah koordinat di dalam data gambarnya, tempat yang tidak bisa dibersihkan | ekspor ulang videonya dari aplikasi edit; jangan unggah aslinya |
+| `OUTPUT_INVALID` | hasilnya bukan video yang dikenal | ekspor ulang seperti di atas; bila berulang untuk banyak video, periksa image sandbox |
+| `VIDEO_FAILED`, `VIDEO_TIMEOUT` | FFmpeg menolak filenya, atau lebih dari 15 menit | ekspor ulang, dengan ukuran lebih kecil |
+
+Yang **masih** tertinggal di salinan: nama program pembuat video di kepala HEVC (misalnya "x265"). Itu bukan orang, tempat, atau HP. Video
+HDR10+ keluar sebagai HDR10 biasa. Publikasi **Stock Video** tanpa kiriman tetap memakai file aslinya; halamannya mengatakan itu.

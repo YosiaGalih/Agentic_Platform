@@ -59,19 +59,26 @@ async def insert_post_asset(
 async def insert_copy(
     conn: asyncpg.Connection, unit: uuid.UUID, file: uuid.UUID, status: str = "READY", **values: Any
 ) -> uuid.UUID:
-    """The copy of a photo that goes out, as the media worker leaves it."""
+    """The copy of a photo or a video that goes out, as the media worker leaves it."""
     copy = uuid.uuid4()
+    asset_kind = await conn.fetchval(
+        "SELECT a.kind FROM app.assets a JOIN app.asset_versions v ON v.asset_id = a.id WHERE v.id = $1", file
+    )
+    kind, folder, extension = (
+        ("PHOTO", "photo-copies", "jpg") if asset_kind == "IMAGE" else ("VIDEO", "video-copies", "mp4")
+    )
     row: dict[str, Any] = {
         "id": copy,
         "business_unit_id": unit,
         "asset_version_id": file,
+        "kind": kind,
         "status": status,
         "created_at": DAY,
         "updated_at": DAY,
     }
     if status == "READY":
         row |= {
-            "storage_key": f"photo-copies/{unit}/{copy}.jpg",
+            "storage_key": f"{folder}/{unit}/{copy}.{extension}",
             "sha256": hashlib.sha256(copy.bytes).hexdigest(),
             "size_bytes": 1000,
             "width": 1080,

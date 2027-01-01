@@ -256,8 +256,45 @@ async def test_only_the_media_worker_says_how_a_copy_went(
     with pytest.raises(Denied):
         await change(media, "photo_copies", copy, sha256="b" * 64)
     video = (await insert_asset(admin_db, unit, owner)).version_id
+    with pytest.raises(CheckFailed):  # a copy is of the kind its file is
+        await insert_copy(api, unit, video, "QUEUED", kind="PHOTO")
+    film = await insert_copy(api, unit, video, "QUEUED")
+    with pytest.raises(asyncpg.CheckViolationError):
+        await change(media, "photo_copies", film, **made | {"storage_key": "x", "width": 3841})
+    await change(media, "photo_copies", film, **made | {"storage_key": "x", "width": 3840})
+
+
+async def test_a_video_of_a_post_goes_out_as_its_copy_and_one_of_the_stock_unit_as_it_is(
+    roles: Roles,  # noqa: F811
+    admin_db: asyncpg.Connection,
+    business_units: dict[str, uuid.UUID],
+    unit: uuid.UUID,
+    owner: uuid.UUID,  # noqa: F811
+) -> None:
+    api = roles["api"]
+    video = (await insert_asset(admin_db, unit, owner, rights="CONFIRMED")).version_id
+    copy = await insert_copy(admin_db, unit, video)
+    post = await insert_post(api, unit, owner)
+    publication = await requested(api, unit, owner, video, social_post_id=post)
     with pytest.raises(CheckFailed):
-        await insert_copy(api, unit, video, "QUEUED")
+        await insert_publication_file(api, unit, publication, video)
+    with pytest.raises(CheckFailed):  # first and alone
+        await insert_publication_file(api, unit, publication, video, 2, copy=copy)
+    await insert_publication_file(api, unit, publication, video, copy=copy)
+    photo = (await insert_asset(admin_db, unit, owner, kind="IMAGE", rights="CONFIRMED")).version_id
+    with pytest.raises(CheckFailed):
+        await insert_publication_file(
+            api, unit, publication, photo, 2, copy=await insert_copy(admin_db, unit, photo)
+        )
+
+    stock = business_units["STOCK_VIDEO"]
+    clip = (await insert_asset(admin_db, stock, owner, rights="CONFIRMED")).version_id
+    alone = await insert_publication(admin_db, stock, owner, clip, with_file=False)
+    with pytest.raises(CheckFailed):
+        await insert_publication_file(
+            admin_db, stock, alone, clip, copy=await insert_copy(admin_db, stock, clip)
+        )
+    await insert_publication_file(admin_db, stock, alone, clip)
 
 
 async def test_the_tables_keep_units_apart(

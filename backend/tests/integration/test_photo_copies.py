@@ -13,9 +13,10 @@ from typing import Any
 import asyncpg
 import pytest
 from app.domains.media.context import unit_context
+from app.domains.media.copies import CopyOutcome, CopyProcessor
+from app.domains.media.copy_requests import queue_copy
 from app.domains.media.jobs import MediaJobKind, claim_media_job
-from app.domains.media.photo_copies import queue_photo_copy
-from app.domains.media.photo_copy import PhotoCopyOutcome, PhotoCopyProcessor
+from app.domains.media.photo_copy import PHOTO
 from app.infrastructure.storage import BUCKETS
 from app.media_worker import MediaWorker
 from PIL import Image, ImageDraw
@@ -63,8 +64,8 @@ def cut_out(size: tuple[int, int] = (300, 200)) -> bytes:
 
 async def ask(harness: Harness, unit: uuid.UUID, version: uuid.UUID) -> uuid.UUID | None:
     async with harness.services.database.session(rls=unit_context(unit)) as session:
-        copy = await queue_photo_copy(
-            session, business_unit_id=unit, asset_version_id=version, now=harness.clock.now()
+        copy = await queue_copy(
+            session, business_unit_id=unit, asset_version_id=version, is_photo=True, now=harness.clock.now()
         )
         await session.commit()
     return copy
@@ -216,5 +217,5 @@ async def test_a_copy_that_is_there_is_not_made_twice(
     await admin_db.execute(
         "UPDATE app.photo_copies SET status = 'FAILED', error_code = 'TEST_REASON' WHERE id = $1", copy
     )
-    assert await PhotoCopyProcessor(ctx).handle(job) is PhotoCopyOutcome.SKIPPED
+    assert await CopyProcessor(ctx, PHOTO).handle(job) is CopyOutcome.SKIPPED
     assert await job_of(admin_db, copy) == ("DONE", None)

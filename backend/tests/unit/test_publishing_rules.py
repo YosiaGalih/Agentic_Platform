@@ -338,7 +338,7 @@ def test_a_clean_video_with_confirmed_rights_may_be_published() -> None:
     [
         ({"right_kind": False}, PublishBlock.NOT_A_VIDEO),
         ({"has_file": False}, PublishBlock.FILE_NOT_READY),
-        ({"has_copy": False}, PublishBlock.PHOTO_NOT_READY),
+        ({"has_copy": False}, PublishBlock.COPY_NOT_READY),
         ({"archived": True}, PublishBlock.ASSET_ARCHIVED),
         ({"bound": True}, PublishBlock.BOUND_TO_PROJECT),
         ({"rights_confirmed": False}, PublishBlock.RIGHTS_NOT_CONFIRMED),

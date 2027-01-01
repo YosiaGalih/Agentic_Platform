@@ -15376,7 +15376,7 @@
                 "type": "null"
               }
             ],
-            "description": "Of a photo: what goes out, not what was uploaded.",
+            "description": "Of the copy that goes out, not of what was uploaded.",
             "title": "Width"
           }
         },
@@ -16512,7 +16512,7 @@
                 "type": "null"
               }
             ],
-            "description": "Of a photo: the copy that goes out. Choosing the photo again asks for a new one.",
+            "description": "The copy that goes out. None: nobody asked for one yet. Choosing the file again does.",
             "title": "Copy Status"
           },
           "height": {
@@ -16556,7 +16556,7 @@
                 "type": "null"
               }
             ],
-            "description": "Of a photo: what goes out, not what was uploaded.",
+            "description": "Of the copy that goes out, not of what was uploaded.",
             "title": "Width"
           }
         },
@@ -50826,7 +50826,7 @@
     },
     "/api/v1/publications/{publication_id}/file-url": {
       "post": {
-        "description": "A 5-minute signed URL of exactly one of its files. To watch: with the unit's edit permission,\n``social.publications.approve`` or the permission to open the file in the library. To save: with the edit\npermission, once it is approved. A photo is handed out as its copy, without the place and the camera in\nit. It counts against the hourly quota. 409 ``NOT_APPROVED``, ``PUBLISHING_BLOCKED``.",
+        "description": "A 5-minute signed URL of exactly one of its files. To watch: with the unit's edit permission,\n``social.publications.approve`` or the permission to open the file in the library. To save: with the edit\npermission, once it is approved. What a post carries is handed out as its copy, without the place and the\ncamera in it. It counts against the hourly quota. 409 ``NOT_APPROVED``, ``PUBLISHING_BLOCKED``.",
         "operationId": "publication_file_url_api_v1_publications__publication_id__file_url_post",
         "parameters": [
           {

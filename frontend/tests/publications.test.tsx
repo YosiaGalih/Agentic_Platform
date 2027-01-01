@@ -338,6 +338,7 @@ describe('uploading by hand', () => {
     });
     const steps = await screen.findByTestId('upload-steps');
     expect(within(steps).getAllByRole('listitem')).toHaveLength(5);
+    expect(steps).toHaveTextContent('tempat merekamnya masih tersimpan di dalam file');
 
     await user.click(within(steps).getByRole('button', { name: 'Unduh video' }));
     await waitFor(() => expect(opened).toHaveBeenCalledTimes(1));
@@ -596,6 +597,7 @@ describe('photos of a post', () => {
     const api = openOne(marketer, photos(), { [`POST ${ONE}/file-url`]: fileUrl('foto.jpg') });
     const steps = await screen.findByTestId('upload-steps');
     expect(steps).toHaveTextContent('Unduh 2 fotonya');
+    expect(steps).toHaveTextContent('Ini salinan yang sudah dibersihkan dari data lokasi dan kamera; unggah yang ini, dengan urutan yang sama.');
     expect(steps).toHaveTextContent('Foto ini tercatat bukan buatan AI.');
     await user.click(within(steps).getByRole('button', { name: 'Unduh foto 2' }));
     await waitFor(() => expect(opened).toHaveBeenCalledTimes(1));

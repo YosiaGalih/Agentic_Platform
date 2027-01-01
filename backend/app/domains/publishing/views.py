@@ -13,7 +13,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.assets.views import user_names
 from app.domains.publishing import prices
-from app.domains.publishing.files import OutFile, all_blocks, blocks_of, files_of, price_blocks
+from app.domains.publishing.files import (
+    OutFile,
+    all_blocks,
+    blocks_of,
+    files_of,
+    needs_copies,
+    price_blocks,
+)
 from app.domains.publishing.gate import PublishBlock
 from app.domains.publishing.status import OPEN, PublicationStatus
 from app.infrastructure.models import (
@@ -39,7 +46,7 @@ class FileView:
     asset_version_id: uuid.UUID
     title: str
     kind: str  # VIDEO or PHOTO
-    width: int | None  # of a photo's copy
+    width: int | None  # of its copy
     height: int | None
     blocks: list[PublishBlock]
 
@@ -163,7 +170,11 @@ async def publication_views(
     for publication in publications:
         ended = publication.status in _ENDED
         shown = [
-            file_view(file, [] if ended else await blocks_of(session, file)) for file in files[publication.id]
+            file_view(
+                file,
+                [] if ended else await blocks_of(session, file, needs_copy=needs_copies(publication)),
+            )
+            for file in files[publication.id]
         ]
         approver, post = publication.approved_by, publication.social_post_id
         views.append(

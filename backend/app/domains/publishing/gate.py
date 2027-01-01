@@ -1,13 +1,14 @@
-"""What may be published (docs/phase-7/DESIGN.md section 5.8, docs/phase-8/DESIGN.md section 5). Asked when it
-is requested, when it is approved and when the file is handed out; for a published one a reason means that it
-has to be taken down.
+"""What may be published (docs/phase-7/DESIGN.md section 5.8, docs/phase-8/DESIGN.md section 5). Asked
+when it is requested, when it is approved and when the file is handed out; for a published one a reason
+means that it has to be taken down.
 
 A video of the library that was scanned, is not archived, belongs to no client's project and whose rights a
 person confirmed; and the same for everything it was made of (the music of a final, the material of a render,
 and what that was made of): confirmed, and no client's. A render needs its approval in Creative Studio. A
 clip of the simulator is never published, also not inside a render. What cannot be read counts against it.
 
-A post of the calendar may carry photos instead. A photo goes out only as its copy, so it waits for that."""
+A post of the calendar may carry photos instead. Whatever a post carries goes out only as its copy, so it
+waits for that."""
 
 from __future__ import annotations
 
@@ -34,7 +35,7 @@ class PublishBlock(StrEnum):
 
     NOT_A_VIDEO = "NOT_A_VIDEO"
     FILE_NOT_READY = "FILE_NOT_READY"
-    PHOTO_NOT_READY = "PHOTO_NOT_READY"  # its copy is being made, or could not be made
+    COPY_NOT_READY = "COPY_NOT_READY"  # what goes out is being made, or could not be made
     ASSET_ARCHIVED = "ASSET_ARCHIVED"
     BOUND_TO_PROJECT = "BOUND_TO_PROJECT"
     RIGHTS_NOT_CONFIRMED = "RIGHTS_NOT_CONFIRMED"
@@ -55,7 +56,7 @@ class InputFacts:
 class PublishFacts:
     right_kind: bool
     has_file: bool  # clean and stored
-    has_copy: bool  # of a photo; a video needs none
+    has_copy: bool  # of a post's file; the video of a Stock publication needs none
     archived: bool
     bound: bool
     rights_confirmed: bool
@@ -71,7 +72,7 @@ def publish_blocks(facts: PublishFacts) -> list[PublishBlock]:
     found = (
         (PublishBlock.NOT_A_VIDEO, not facts.right_kind),
         (PublishBlock.FILE_NOT_READY, not facts.has_file),
-        (PublishBlock.PHOTO_NOT_READY, not facts.has_copy),
+        (PublishBlock.COPY_NOT_READY, not facts.has_copy),
         (PublishBlock.ASSET_ARCHIVED, facts.archived),
         (
             PublishBlock.BOUND_TO_PROJECT,

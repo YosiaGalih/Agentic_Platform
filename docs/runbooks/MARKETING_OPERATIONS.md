@@ -25,7 +25,7 @@
 
 1. Foto diunggah di **Aset**, selesai dipindai, dan haknya dikonfirmasi.
 2. **Marketing & Social Media > Kiriman baru:** judul, platform, akun, jam, file, teks. Harga jangan diketik: tekan **Sisipkan harga**.
-3. Tunggu salinan fotonya jadi (biasanya di bawah satu menit), centang janji soal wajah dan data pelanggan, **Minta persetujuan**.
+3. Tunggu salinan foto atau videonya jadi (biasanya di bawah satu menit; video besar lebih lama), centang janji soal wajah dan data pelanggan, **Minta persetujuan**.
 4. Owner atau Administrator melihat setiap foto dan teksnya, lalu menyetujui atau menolak dengan alasan.
 5. Pengunggah mengikuti langkah di halaman itu, lalu menempel alamatnya.
 
@@ -33,7 +33,7 @@
 
 | Yang tertulis | Arti | Tindakan |
 |---|---|---|
-| "Salinan foto … belum jadi" (`PHOTO_NOT_READY`) | salinannya masih dibuat, atau gagal | tunggu satu menit. Bila gagal, buka **Ubah** dan pilih lagi fotonya |
+| "Salinan untuk diunggah belum jadi" (`COPY_NOT_READY`) | salinannya masih dibuat, gagal, atau belum pernah diminta (video yang dipilih sebelum Phase 10) | tunggu satu menit. Bila gagal atau belum ada, tekan **Buat lagi salinannya** di kirimannya; bila sudah disetujui, tarik permintaannya dulu |
 | "Harga di teksnya sudah berubah" (`PRICE_CHANGED`) | harga produknya diganti sesudah diminta | batalkan permintaannya, lalu kirim lagi |
 | "Ada kode produk yang tidak ada di daftar harga" (`PRICE_UNKNOWN`) | kode salah ketik, produknya diarsipkan, atau belum punya harga | hapus kodenya, sisipkan lagi lewat tombol |
 | `POST_IS_FROZEN` | kirimannya sedang menunggu, disetujui, atau tayang | tarik permintaannya dulu. Hanya jamnya yang boleh digeser |
@@ -41,7 +41,8 @@
 | `VERSION_CONFLICT` | orang lain menyimpan lebih dulu | **Muat yang terbaru**; yang sudah diketik tetap ada |
 | `FILE_CHANGED` | fotonya diganti di Aset | lihat foto barunya, lalu minta lagi |
 
-Kode kegagalan salinan foto (kolom `error_code` di `photo_copies`, audit `photo.copy.failed`):
+Kode kegagalan salinan foto (kolom `error_code` di `photo_copies`, audit `photo.copy.failed`). Video memakai awalan `VIDEO_` (audit
+`video.copy.failed`) dan punya beberapa kode sendiri: `MEDIA_OPERATIONS.md` §13.
 
 | Kode | Tindakan |
 |---|---|

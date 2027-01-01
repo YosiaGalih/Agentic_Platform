@@ -1,5 +1,6 @@
-"""What goes out with a publication, in order: one video as it is, or one to ten photos, each through its copy
-(docs/phase-8/DESIGN.md section 5)."""
+"""What goes out with a publication, in order: one video or one to ten photos. What a post carries goes
+out as its copy (docs/phase-8/DESIGN.md section 5, docs/phase-10/DESIGN.md section 6); the video of a
+Stock publication as it is."""
 
 from __future__ import annotations
 
@@ -33,7 +34,7 @@ class OutFile:
     position: int
     asset: Asset
     version: AssetVersion
-    copy: PhotoCopy | None  # a photo's, once it is ready
+    copy: PhotoCopy | None  # of a post's file, once it is ready
 
     @property
     def is_photo(self) -> bool:
@@ -82,7 +83,7 @@ def _chosen(post_ids: Sequence[uuid.UUID]) -> Select[SocialPostAsset, Asset, Ass
 async def files_of_posts(
     session: AsyncSession, posts: Iterable[SocialPost]
 ) -> dict[uuid.UUID, list[OutFile]]:
-    """The files somebody chose for each post. A photo whose copy is still being made has none."""
+    """The files somebody chose for each post. One whose copy is still being made has none."""
     ids = [post.id for post in posts]
     found: dict[uuid.UUID, list[OutFile]] = {id_: [] for id_ in ids}
     for row, asset, version, copy in await session.execute(_chosen(ids)):
@@ -101,16 +102,22 @@ async def lock_assets(session: AsyncSession, asset_ids: Iterable[uuid.UUID]) -> 
     )
 
 
-async def blocks_of(session: AsyncSession, file: OutFile) -> list[PublishBlock]:
+async def blocks_of(session: AsyncSession, file: OutFile, *, needs_copy: bool = True) -> list[PublishBlock]:
+    """``needs_copy``: it goes out with a post and has not gone out yet."""
     return publish_blocks(
         await publish_facts(
             session,
             file.asset,
             file.version,
             kinds=POST_KINDS,
-            has_copy=not file.is_photo or file.copy is not None,
+            has_copy=not needs_copy or file.copy is not None,
         )
     )
+
+
+def needs_copies(publication: Publication) -> bool:
+    """What was online before videos had copies (Phase 10) is not taken down for the want of one."""
+    return publication.social_post_id is not None and publication.status in OPEN
 
 
 def all_blocks(per_file: Iterable[Iterable[PublishBlock]], *more: PublishBlock) -> list[PublishBlock]:

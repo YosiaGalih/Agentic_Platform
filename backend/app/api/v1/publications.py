@@ -92,7 +92,7 @@ class OutFileOut(BaseModel):
     asset_version_id: uuid.UUID
     title: str
     kind: Literal["VIDEO", "PHOTO"]
-    width: int | None = Field(description="Of a photo: what goes out, not what was uploaded.")
+    width: int | None = Field(description="Of the copy that goes out, not of what was uploaded.")
     height: int | None
     blocks: list[str]
 
@@ -414,8 +414,8 @@ async def publication_file_url(
 ) -> PublicationFileOut:
     """A 5-minute signed URL of exactly one of its files. To watch: with the unit's edit permission,
     ``social.publications.approve`` or the permission to open the file in the library. To save: with the edit
-    permission, once it is approved. A photo is handed out as its copy, without the place and the camera in
-    it. It counts against the hourly quota. 409 ``NOT_APPROVED``, ``PUBLISHING_BLOCKED``."""
+    permission, once it is approved. What a post carries is handed out as its copy, without the place and the
+    camera in it. It counts against the hourly quota. 409 ``NOT_APPROVED``, ``PUBLISHING_BLOCKED``."""
     issued = await services.publications.file_url(
         uow, principal, publication_id, UrlPurpose(body.purpose), body.position
     )

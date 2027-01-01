@@ -45,7 +45,17 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from app.media_sandbox import commands, derivatives, photo, preview, qa, render, scene_step, soundtrack
+from app.media_sandbox import (
+    commands,
+    derivatives,
+    photo,
+    preview,
+    qa,
+    render,
+    scene_step,
+    soundtrack,
+    video_copy,
+)
 from app.media_sandbox.decode import DecodeReport, check_decode, parse_progress
 from app.media_sandbox.files import OutputInvalid, fresh_output, is_directory, is_regular, written_output
 from app.media_sandbox.limits import (
@@ -81,6 +91,7 @@ from app.media_sandbox.protocol import (
     SceneVideoStep,
     SoundtrackStep,
     StepResult,
+    VideoCopyStep,
 )
 
 POLL_INTERVAL_SECONDS = 0.5
@@ -344,6 +355,11 @@ def process_job_dir(
         elif isinstance(step, PhotoCopyStep):
             # The envelope makes a copy the step after the probe of its photo, which passed.
             result = photo.run_photo_copy(step, source, layout, probes[step.input], envelope.limits, execute)
+        elif isinstance(step, VideoCopyStep):
+            # And a copy of a video the step after the probe of its video.
+            result = video_copy.run_video_copy(
+                step, source, layout, probes[step.input], envelope.limits, execute
+            )
         else:
             # The envelope guarantees an earlier probe of this input; it passed, or this step was skipped.
             result = _derivatives(step, source, layout, probes[step.input], envelope.limits, execute)

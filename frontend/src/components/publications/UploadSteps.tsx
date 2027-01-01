@@ -101,11 +101,11 @@ export function UploadSteps({
                 />
               </div>
             ))}
-            {photos ? (
-              <p className="text-xs text-slate-500">
-                Ini salinan yang sudah dibersihkan dari data lokasi dan kamera; unggah yang ini{files.length > 1 ? ', dengan urutan yang sama' : ''}.
-              </p>
-            ) : null}
+            <p className="text-xs text-slate-500">
+              {publication.social_post_id === null
+                ? 'Ini file aslinya. Kalau direkam dengan HP, tempat merekamnya masih tersimpan di dalam file.'
+                : `Ini salinan yang sudah dibersihkan dari data lokasi dan kamera; unggah yang ini${files.length > 1 ? ', dengan urutan yang sama' : ''}.`}
+            </p>
           </div>
         </Step>
         <Step number={2} title="Salin teksnya">

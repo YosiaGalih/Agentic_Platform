@@ -57,6 +57,15 @@ tool ffmpeg -nostdin -y -f lavfi -i "smptebars=size=1920x1080:rate=10:duration=6
     -c:v libx264 -preset medium -crf 40 -pix_fmt yuv420p -threads 1 \
     -fflags +bitexact -flags:v +bitexact -map_metadata -1 -movflags +faststart \
     clip_stock_1080p.mp4
+# What a phone writes: clip_rotated with the place (in both spellings), the make and the model, the time, a name on
+# the picture track and a data track of its own (a timecode). The place is the National Monument in Jakarta.
+tool ffmpeg -nostdin -y -i clip_rotated.mp4 -c copy \
+    -metadata location="-06.1754+106.8272+010/" \
+    -metadata com.apple.quicktime.location.ISO6709="-06.1754+106.8272+010/" \
+    -metadata make="HP Contoh" -metadata model="HP Contoh 15" -metadata creation_time=2026-12-31T10:00:00Z \
+    -metadata:s:v:0 handler_name="RAHASIA-TEMPAT" -timecode 10:00:00:00 \
+    -fflags +bitexact -movflags use_metadata_tags \
+    clip_phone.mov
 # A 64x48 PNG.
 tool ffmpeg -nostdin -y -f lavfi -i "testsrc2=size=64x48:rate=1" -frames:v 1 \
     -fflags +bitexact -flags:v +bitexact -map_metadata -1 \
@@ -87,7 +96,8 @@ tool ffmpeg -nostdin -y -f lavfi -i "sine=frequency=330:sample_rate=44100:durati
     -fflags +bitexact -flags:a +bitexact -map_metadata -1 \
     music.mp3
 
-for file in clip_a.mp4 clip_b.mp4 clip_rotated.mp4 clip_size_switch.mp4 clip_stock_1080p.mp4 photo.png photo_rotated.jpg music.mp3; do
+for file in clip_a.mp4 clip_b.mp4 clip_rotated.mp4 clip_size_switch.mp4 clip_stock_1080p.mp4 clip_phone.mov photo.png \
+    photo_rotated.jpg music.mp3; do
     printf '%s\t%s bytes\t' "$file" "$(wc -c < "$out/$file" | tr -d ' ')"
     tool ffprobe -show_entries stream=codec_name,width,height:stream_side_data=rotation:format=duration \
         -of compact=p=0:nk=1 "$file" | tr '\n' ' '

@@ -67,6 +67,7 @@ from app.domains.publishing.files import (
     blocks_of,
     files_of,
     lock_assets,
+    needs_copies,
     price_blocks,
 )
 from app.domains.publishing.gate import PublishBlock, publish_blocks, publish_facts
@@ -167,7 +168,7 @@ async def _open_request(session: AsyncSession, version_id: uuid.UUID, new: NewPu
 
 async def _blocks(session: AsyncSession, publication: Publication, files: Sequence[OutFile]) -> None:
     """Raises what stands in the way of the whole publication, whichever of its files it is."""
-    per_file = [await blocks_of(session, file) for file in files]
+    per_file = [await blocks_of(session, file, needs_copy=needs_copies(publication)) for file in files]
     found = all_blocks(per_file, *await price_blocks(session, publication))
     if found:
         raise blocked(found)
@@ -360,6 +361,9 @@ class PublicationService:
             if publication.status not in _HANDED_OUT:
                 raise Conflict("Only an approved publication has a file to upload.", code="NOT_APPROVED")
             await _blocks(session, publication, files)
+            if publication.social_post_id is not None and file.copy is None:
+                # Online since before videos had copies: what was uploaded is never handed out again.
+                raise blocked([PublishBlock.COPY_NOT_READY])
         key = file.version.storage_key if file.copy is None else file.copy.storage_key
         if key is None or file.version.scan_status != "CLEAN" or (file.is_photo and file.copy is None):
             raise blocked([PublishBlock.FILE_NOT_READY])

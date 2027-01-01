@@ -55,3 +55,22 @@ Each says what was decided, why, and what it costs if it is wrong.
 24. **Steps of a video count in the AI queue:** the same worker does them.
 25. **The home page has one line, only while something is serious.** A line that is always there is read by nobody.
 26. **No name on the page:** not who was refused, not which job died, not a host. The audit log and the logs have them.
+
+## Milestone 3 — videos without their place
+
+27. **The film is packed anew, not compressed again.** The pictures and the sound of the copy are the very bytes of the original, so a copy
+    takes seconds and looks the same. Fourteen kinds of file (HEVC 10 bit, ProRes, fragmented, turned, cut, with a cover picture, with two
+    sound tracks …) were copied in the real sandbox and compared picture by picture. *Cost:* a copy is as large as its original.
+28. **What may be in a copy is a list, and everything else is refused.** The worker reads the file the sandbox made box by box (`media/container.py`).
+    Looking for known places of a location would miss the next phone. *If wrong:* an honest video is refused and is exported again.
+29. **After that the whole file is searched for a coordinate,** because a camera may also write one between the pictures. A chance hit refuses
+    an honest video; the patterns are long enough to make that very rare.
+30. **Messages between the pictures go too.** With them goes the moving part of HDR10+ (the video stays HDR10). The name of the program that
+    made an HEVC file stays in its header: it names no person, place or phone.
+31. **Every video of a post goes out as a copy, also one the application made.** One rule is easier to check than "only those from a phone".
+32. **The video of a Stock publication without a post stays the original,** as designed: those are AI clips and motion graphics. The page for
+    uploading says so. *If wrong* (a clip filmed with a phone): its place goes along. Sending it through a post avoids that.
+33. **A video that was asked for before this version is not handed out any more,** and what is already online is not taken down for it. The
+    request is withdrawn and made again.
+34. **The table keeps its name `photo_copies`** and says of what it is a copy (`kind`). Renaming it would rewrite guards and history for a word.
+35. **ProRes inside an `.mp4` cannot be copied** and fails with `VIDEO_FAILED`. No camera or editor we know writes that.

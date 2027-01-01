@@ -6,7 +6,7 @@
   time may still move, until it is online, and the campaign it is counted with, always. The database refuses
   the same.
 * Its files are chosen from the library: one video or up to ten photos, always the current file of each asset.
-  Choosing a photo queues the copy that goes out; choosing it again after a failure queues a new one.
+  Choosing one queues the copy that goes out; choosing it again after a failure queues a new one.
 * Every change locks the post and names the version it was made from. Audit events carry ids and the names of
   the fields, never the text or the account."""
 
@@ -44,7 +44,7 @@ from app.domains.marketing.fields import (
     usable_files,
 )
 from app.domains.marketing.views import PostDetail, post_detail
-from app.domains.media.photo_copies import queue_photo_copy
+from app.domains.media.copy_requests import queue_copy
 from app.domains.publishing.platforms import SocialPlatform
 from app.domains.publishing.post_requests import POST_RESOURCE
 from app.domains.publishing.status import FREEZING, OPEN, PublicationStatus, Visibility
@@ -332,8 +332,8 @@ class PostService:
     async def _put_files(
         self, session: AsyncSession, post: SocialPost, files: Sequence[ChosenFile], now: datetime
     ) -> bool:
-        """Whether these are others than before. A photo's copy is asked for in any case: the last one may
-        have failed."""
+        """Whether these are others than before. The copies that go out are asked for in any case: the last
+        one may have failed."""
         before = await session.scalars(
             select(SocialPostAsset.asset_version_id)
             .where(SocialPostAsset.post_id == post.id)
@@ -353,10 +353,13 @@ class PostService:
                     )
                 )
         for file in files:
-            if file.is_photo:
-                await queue_photo_copy(
-                    session, business_unit_id=post.business_unit_id, asset_version_id=file.version_id, now=now
-                )
+            await queue_copy(
+                session,
+                business_unit_id=post.business_unit_id,
+                asset_version_id=file.version_id,
+                is_photo=file.is_photo,
+                now=now,
+            )
         return others
 
     async def _add(

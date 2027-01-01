@@ -129,7 +129,7 @@ async def test_an_idea_becomes_a_draft_with_photos_a_product_and_a_time(
         (2, str(first.id), "PHOTO"),
     ]
     assert {(file["copy_status"], tuple(file["blocks"])) for file in post["files"]} == {
-        ("QUEUED", ("PHOTO_NOT_READY",))
+        ("QUEUED", ("COPY_NOT_READY",))
     }
     assert await copies(admin_db) == 2
     assert post["text"] == "Kopi susu Rp 18.000 ☕\nHari ini saja\n\n#kopi #esKopi"
@@ -180,7 +180,7 @@ async def test_the_files_are_one_video_or_up_to_ten_photos(
     ten = (await change(marketer, post, asset_ids=eleven[:10])).json()
     assert [file["asset_id"] for file in ten["files"]] == eleven[:10]
     one = (await change(marketer, ten, asset_ids=[str(clip.id)])).json()
-    assert [(file["kind"], file["copy_status"]) for file in one["files"]] == [("VIDEO", None)]
+    assert [(file["kind"], file["copy_status"]) for file in one["files"]] == [("VIDEO", "QUEUED")]
     assert (await change(marketer, one, asset_ids=[])).json()["files"] == []
 
 

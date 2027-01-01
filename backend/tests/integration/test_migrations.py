@@ -36,7 +36,7 @@ from tests.support.campaigns import insert_campaign
 from tests.support.creative import insert_asset
 from tests.support.finance import DAY, insert_cost, insert_lock, insert_proof
 from tests.support.knowledge import insert_document
-from tests.support.marketing import insert_brand_voice, insert_post, insert_run
+from tests.support.marketing import insert_brand_voice, insert_copy, insert_post, insert_run
 from tests.support.publishing import insert_publication
 
 
@@ -1006,6 +1006,31 @@ async def test_0019_keeps_what_people_were_told(scratch_database: TestDatabase) 
         )
         with pytest.raises(DBAPIError, match="roll forward, or restore from backup"):
             await asyncio.to_thread(run_migrations, url, "0018_privacy", downgrade=True)
+    finally:
+        await admin.close()
+
+
+async def test_0020_lets_videos_have_copies_and_rolls_back(scratch_database: TestDatabase) -> None:
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0019_system_health")
+    before = await _schema_of(admin_url)
+    guards = ("guard_photo_copy", "guard_publication_file")
+    sources = [" ".join((await _function_source(admin_url, name)).split()) for name in guards]
+
+    await asyncio.to_thread(run_migrations, url, "0020_video_copies")
+    await asyncio.to_thread(run_migrations, url, "0019_system_health", downgrade=True)
+    assert await _schema_of(admin_url) == before
+    again = [" ".join((await _function_source(admin_url, name)).split()) for name in guards]
+    assert len(again) == len(sources) == 2
+
+    await asyncio.to_thread(run_migrations, url, "0020_video_copies")
+    admin = await asyncpg.connect(admin_url)
+    try:
+        unit, person = await _unit_and_person(admin)
+        clip = await insert_asset(admin, unit, person, rights="CONFIRMED")
+        await insert_copy(admin, unit, clip.version_id)
+        with pytest.raises(DBAPIError, match="roll forward, or restore from backup"):
+            await asyncio.to_thread(run_migrations, url, "0019_system_health", downgrade=True)
     finally:
         await admin.close()
 

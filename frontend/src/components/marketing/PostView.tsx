@@ -50,7 +50,7 @@ function Fact({ term, children }: { term: string; children: ReactNode }) {
   );
 }
 
-function Files({ files }: { files: readonly PostFile[] }) {
+function Files({ files, draft }: { files: readonly PostFile[]; draft: boolean }) {
   if (files.length === 0) {
     return <p className="text-sm text-slate-400">Belum ada video atau foto.</p>;
   }
@@ -65,6 +65,7 @@ function Files({ files }: { files: readonly PostFile[] }) {
           </Link>
           {file.copy_status === 'QUEUED' ? <p className="text-xs text-slate-400">Salinan untuk diunggah sedang dibuat.</p> : null}
           {file.copy_status === 'FAILED' ? <p className="text-xs text-rose-300">Salinan untuk diunggah gagal dibuat.</p> : null}
+          {draft && file.copy_status === null ? <p className="text-xs text-rose-300">Salinan untuk diunggah belum dibuat.</p> : null}
         </li>
       ))}
     </ol>
@@ -86,7 +87,7 @@ function Content({ post }: { post: Post }) {
         </p>
       ) : null}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-        <Files files={post.files} />
+        <Files files={post.files} draft={!sent} />
         <div className="min-w-0 space-y-4">
           <dl className="grid gap-3 sm:grid-cols-2">
             <Fact term="Rencana tayang">{plannedText(post.planned_at)}</Fact>
@@ -312,7 +313,7 @@ export function PostView({ postId }: { postId: string }) {
               Jadikan draf
             </button>
           ) : null}
-          {post.files.some((file) => file.copy_status === 'FAILED') ? (
+          {post.files.some((file) => file.copy_status === 'FAILED' || file.copy_status === null) ? (
             <button
               type="button"
               className={buttonClass.secondary}

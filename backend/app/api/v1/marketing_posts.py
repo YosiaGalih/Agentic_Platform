@@ -138,7 +138,7 @@ class CalendarOut(BaseModel):
 
 class PostFileOut(OutFileOut):
     copy_status: Literal["QUEUED", "READY", "FAILED"] | None = Field(
-        description="Of a photo: the copy that goes out. Choosing the photo again asks for a new one."
+        description="The copy that goes out. None: nobody asked for one yet. Choosing the file again does."
     )
     outdated: bool = Field(description="The library has a newer file: choose it again.")
 

@@ -8,7 +8,7 @@ import { NewPost } from '@/components/marketing/NewPost';
 import { PostView } from '@/components/marketing/PostView';
 import { setCsrfToken } from '@/lib/api';
 import { SessionProvider } from '@/lib/session';
-import type { Me, Post } from '@/lib/types';
+import type { Me, Post, PostFile } from '@/lib/types';
 
 import { ASSET_ID, assetFixture, BU, jsonResponse, makeMe, NO_NOTIFICATIONS, signed, stubApi, unit } from './fixtures';
 import { CAMPAIGN_ID, campaignRow, MARKETER_PERMISSIONS, photoFile, POST_ID, postFixture, postRow, reading } from './marketingFixtures';
@@ -353,10 +353,10 @@ describe('a draft', () => {
 
   it('asks again for the copy of a photo that failed', async () => {
     const user = userEvent.setup();
-    let post = postFixture({ files: [photoFile({ copy_status: 'FAILED', blocks: ['PHOTO_NOT_READY'], width: null, height: null })] });
+    let post = postFixture({ files: [photoFile({ copy_status: 'FAILED', blocks: ['COPY_NOT_READY'], width: null, height: null })] });
     const api = openPost(marketer, () => post, {
       [`PATCH ${ONE}`]: () => {
-        post = postFixture({ files: [photoFile({ copy_status: 'QUEUED', blocks: ['PHOTO_NOT_READY'] })] });
+        post = postFixture({ files: [photoFile({ copy_status: 'QUEUED', blocks: ['COPY_NOT_READY'] })] });
         return jsonResponse(post);
       },
     });
@@ -364,6 +364,29 @@ describe('a draft', () => {
     await user.click(screen.getByRole('button', { name: 'Buat lagi salinannya' }));
     expect(await screen.findByText(/Salinan untuk diunggah sedang dibuat/)).toBeVisible();
     expect(bodies(api, 'PATCH', ONE)).toEqual([{ expected_version: 1, asset_ids: [ASSET_ID] }]);
+  });
+
+  it('offers a copy of a video chosen before videos had one, and only while it is a draft', async () => {
+    const user = userEvent.setup();
+    const video = (overrides: Partial<PostFile> = {}) => photoFile({ kind: 'VIDEO', title: 'Barista', copy_status: null, blocks: ['COPY_NOT_READY'], width: null, height: null, ...overrides });
+    let post = postFixture({ files: [video()] });
+    const api = openPost(marketer, () => post, {
+      [`PATCH ${ONE}`]: () => {
+        post = postFixture({ files: [video({ copy_status: 'QUEUED' })] });
+        return jsonResponse(post);
+      },
+    });
+    expect(await screen.findByText('Salinan untuk diunggah belum dibuat.')).toBeVisible();
+    expect(screen.getByTestId('send-post')).toHaveTextContent('Barista: Salinan untuk diunggah belum jadi.');
+    await user.click(screen.getByRole('button', { name: 'Buat lagi salinannya' }));
+    expect(await screen.findByText(/Salinan untuk diunggah sedang dibuat/)).toBeVisible();
+    expect(bodies(api, 'PATCH', ONE)).toEqual([{ expected_version: 1, asset_ids: [ASSET_ID] }]);
+  });
+
+  it('says nothing of a copy that a post from before never had once it is online', async () => {
+    openPost(marketer, postFixture({ state: 'PUBLISHED', files: [photoFile({ kind: 'VIDEO', copy_status: null })] }));
+    expect(await screen.findByRole('list', { name: 'File kiriman ini' })).toBeVisible();
+    expect(screen.queryByText(/Salinan untuk diunggah/)).not.toBeInTheDocument();
   });
 
   it('can be copied for another platform and put away', async () => {

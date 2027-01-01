@@ -58,7 +58,7 @@ def require_move(current: PublicationStatus, target: PublicationStatus, *, corre
 class FileHash:
     asset_version_id: uuid.UUID
     file_sha256: str
-    copy_sha256: str | None  # of a photo: what goes out instead of the file itself
+    copy_sha256: str | None  # of a post's file: what goes out instead of the file itself
 
 
 @dataclass(frozen=True)

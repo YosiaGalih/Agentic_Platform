@@ -45,7 +45,7 @@ stops; a phone's video leaves without its place; the application can be installe
 - [x] **T6** Migration `0019`, heartbeats, records, checks, nightly verification, notices.
 - [ ] **T7** Page, banner, Vitest, e2e part 2. Review of M1 and M2, fix pass.
 ### M3 — video copies and repairs
-- [ ] **T8** Migration `0020`, sandbox step, job, publishing gate, screens.
+- [x] **T8** Migration `0020`, sandbox step, job, publishing gate, screens.
 - [ ] **T9** Repairs: duplicate id in the mapping editor, CLI cost text, one log line per finished paid video, customers table at 375 px, post
   addresses that are profiles, idempotent Knowledge Base creation, cutoff hour during the day, bounded apt step in CI.
 ### M4 — server package

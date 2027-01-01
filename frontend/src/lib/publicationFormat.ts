@@ -60,7 +60,7 @@ export const VISIBILITY_LABELS: Record<Visibility, string> = { PUBLIC: 'Publik',
 const BLOCKS: Record<string, string> = {
   NOT_A_VIDEO: 'Aset ini bukan video atau foto yang bisa diunggah.',
   FILE_NOT_READY: 'Filenya tidak tersedia: masih dipindai, ditolak, atau sudah dihapus.',
-  PHOTO_NOT_READY: 'Salinan foto untuk diunggah belum jadi. Tunggu sebentar, atau pilih lagi fotonya kalau gagal.',
+  COPY_NOT_READY: 'Salinan untuk diunggah belum jadi. Tunggu sebentar, atau minta dibuat lagi di kirimannya kalau gagal.',
   ASSET_ARCHIVED: 'Asetnya sudah diarsipkan.',
   BOUND_TO_PROJECT: 'File ini milik proyek seorang klien.',
   RIGHTS_NOT_CONFIRMED: 'Hak pakainya belum dikonfirmasi.',

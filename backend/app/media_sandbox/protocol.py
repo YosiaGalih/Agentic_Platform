@@ -354,6 +354,19 @@ class PhotoCopyStep(_Message):
     demuxer: Literal["png_pipe", "jpeg_pipe"]
 
 
+# ------------------------------------------------- a video that goes out (docs/phase-10/DESIGN.md section 6)
+VIDEO_COPY_OUTPUT = "video-copy"
+
+
+class VideoCopyStep(_Message):
+    """Pack the video probed before it into a fresh file of the same kind, ``out/video-copy``: its pictures
+    and its first sound as they are, without a word, a time or another track of the original."""
+
+    op: Literal["video_copy"]
+    input: SafeName
+    container: Literal["mp4", "mov"]
+
+
 class SceneStillsStep(_Message):
     """Draw three moments of every scene of ``in/<input>`` onto one sheet, ``out/stills.jpg``, and report what
     is wrong with them (``app.media_sandbox.scene.measure``)."""
@@ -447,6 +460,7 @@ Step = Annotated[
     | QaStep
     | PreviewStep
     | PhotoCopyStep
+    | VideoCopyStep
     | SceneStillsStep
     | SceneVideoStep
     | SoundtrackStep,
@@ -486,12 +500,25 @@ class JobEnvelope(_Message):
                 ):
                     return self
             raise ValueError("a copy of a photo is a job of its own: a probe of the photo, then the copy")
+        if any(isinstance(step, VideoCopyStep) for step in self.steps):
+            match self.steps:
+                case (ProbeStep() as probe, VideoCopyStep() as film) if (
+                    probe.input == film.input and probe.demuxer == "mov" and probe.expected_kind == "VIDEO"
+                ):
+                    return self
+            raise ValueError("a copy of a video is a job of its own: a probe of the video, then the copy")
         probed: dict[str, ProbeStep] = {}
         decoded: set[str] = set()
         for step in self.steps:
             if isinstance(
                 step,
-                RenderStep | PreviewStep | PhotoCopyStep | SceneStillsStep | SceneVideoStep | SoundtrackStep,
+                RenderStep
+                | PreviewStep
+                | PhotoCopyStep
+                | VideoCopyStep
+                | SceneStillsStep
+                | SceneVideoStep
+                | SoundtrackStep,
             ):  # their jobs were checked above
                 continue
             earlier = probed.get(step.input)
@@ -528,6 +555,7 @@ class StepResult(_Message):
         "qa",
         "preview",
         "photo_copy",
+        "video_copy",
         "scene_stills",
         "scene_video",
         "soundtrack",

@@ -26,7 +26,13 @@ from tests.integration.test_publications import (
 from tests.support.assets import all_audit_text, error_of, field_errors, last_denial, signed_query
 from tests.support.creative import Member, StoredAsset, insert_asset, member
 from tests.support.kopi import PRODUCTS, create_product, publish_price
-from tests.support.marketing import insert_copy, insert_post, insert_post_asset
+from tests.support.marketing import (
+    insert_copy,
+    insert_post,
+    insert_post_asset,
+    insert_publication_file,
+)
+from tests.support.publishing import insert_publication
 from tests.support.video import DAY
 
 ADDRESS = "https://www.instagram.com/p/DAbc123_x/"
@@ -154,21 +160,22 @@ async def test_two_photos_of_the_kopi_unit_go_online(
     assert "Es kopi susu pagi ini" not in await all_audit_text(admin_db)
 
 
-async def test_a_video_of_the_stock_unit_is_published_from_a_post(
+async def test_a_video_goes_online_as_its_copy(
     harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID], admin_db: asyncpg.Connection
 ) -> None:
     operator = await member(harness, seed_user, business_units, "stok", "stock_operator", "STOCK_VIDEO")
     boss = await member(harness, seed_user, business_units, "admin2", "administrator", "STOCK_VIDEO")
     clip = await insert_asset(admin_db, operator.unit, operator.user.id, rights="CONFIRMED")
     post = await draft(admin_db, operator, clip, platform_key="tiktok")
+    assert blocks_of(await send(operator, post)) == ["COPY_NOT_READY"]
+    await insert_copy(admin_db, operator.unit, clip.version_id)
     made = await sent(operator, post)
-    assert [(file["kind"], file["width"]) for file in made["files"]] == [("VIDEO", None)]
+    assert [(file["kind"], file["width"]) for file in made["files"]] == [("VIDEO", 1080)]
     assert (await approve(boss, made)).status_code == 200
     given = await file_url(operator, made)
-    key = await admin_db.fetchval("SELECT storage_key FROM app.asset_versions WHERE id = $1", clip.version_id)
-    assert key in given.json()["url"]
+    assert await copy_key(admin_db, clip) in given.json()["url"]
     assert given.json()["filename"].endswith(".mp4")
-    # The way without a post is the one it was.
+    # The way without a post is the one it was: the clip itself.
     direct = await asked(operator, clip, platform="instagram", account_name="@lain")
     assert (direct["social_post_id"], direct["people_confirmed"], direct["title"]) == (
         None,
@@ -176,6 +183,42 @@ async def test_a_video_of_the_stock_unit_is_published_from_a_post(
         "Klip kedai",
     )
     assert [file["asset_id"] for file in direct["files"]] == [str(clip.id)]
+
+
+async def test_a_video_sent_before_videos_had_copies(
+    marketer: Member, admin: Member, admin_db: asyncpg.Connection
+) -> None:
+    """It may still carry the place: it is not handed out any more, and what is online is not taken down."""
+    clip = await insert_asset(admin_db, marketer.unit, marketer.user.id, rights="CONFIRMED")
+    post = await draft(admin_db, marketer, clip, platform_key="instagram")
+    publication = await insert_publication(
+        admin_db,
+        marketer.unit,
+        marketer.user.id,
+        clip.version_id,
+        with_file=False,
+        social_post_id=uuid.UUID(post),
+        platform_key="instagram",
+        people_confirmed=True,
+        status="APPROVED",
+    )
+    async with admin_db.transaction():
+        await admin_db.execute(
+            "ALTER TABLE app.publication_files DISABLE TRIGGER trg_publication_files_guard"
+        )
+        await insert_publication_file(admin_db, marketer.unit, publication, clip.version_id)
+        await admin_db.execute("ALTER TABLE app.publication_files ENABLE TRIGGER trg_publication_files_guard")
+    old = {"id": str(publication)}
+    shown = (await marketer.client.get(f"{PUBLICATIONS}/{publication}")).json()
+    assert shown["files"][0]["blocks"] == ["COPY_NOT_READY"]
+    assert blocks_of(await file_url(marketer, old)) == ["COPY_NOT_READY"]
+    assert (await file_url(marketer, old, "PLAY")).status_code == 200
+
+    online = (await act(marketer, shown, "record", outcome="PUBLISHED", post_url=ADDRESS)).json()
+    assert (online["status"], online["needs_takedown"]) == ("PUBLISHED", False)
+    assert blocks_of(await file_url(marketer, old)) == ["COPY_NOT_READY"]
+    plan = (await marketer.client.get(f"/api/v1/marketing/posts/{post}")).json()
+    assert [(file["copy_status"], file["blocks"]) for file in plan["files"]] == [(None, [])]
 
 
 # ---------------------------------------------------------------------- what is refused
@@ -230,7 +273,7 @@ async def test_a_photo_without_its_copy_waits(marketer: Member, admin_db: asyncp
     for state in ("QUEUED", "FAILED", None):
         waiting = await photo(admin_db, marketer, copy=state)
         assert blocks_of(await send(marketer, await draft(admin_db, marketer, ready, waiting))) == [
-            "PHOTO_NOT_READY"
+            "COPY_NOT_READY"
         ]
 
 

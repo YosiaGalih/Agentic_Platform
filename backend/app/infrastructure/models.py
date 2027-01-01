@@ -2571,13 +2571,15 @@ class PublicationFile(Base):
 
 
 class PhotoCopy(Base):
-    """What goes out for a photo: upright, at most 2160 px, without the place and the camera in it."""
+    """What goes out for a photo (upright, at most 2160 px) or, since Phase 10, for a video (its film as it
+    is), without the place and the camera in it."""
 
     __tablename__ = "photo_copies"
 
     id: Mapped[uuid.UUID] = _uuid(primary_key=True)
     business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
     asset_version_id: Mapped[uuid.UUID] = _uuid()
+    kind: Mapped[str] = mapped_column(String(5))  # PHOTO or VIDEO
     status: Mapped[str] = mapped_column(String(10))
     storage_key: Mapped[str | None] = mapped_column(String(200))
     sha256: Mapped[str | None] = mapped_column(CHAR(64))
