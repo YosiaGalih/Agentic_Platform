@@ -976,6 +976,40 @@ async def test_0018_keeps_what_was_answered(scratch_database: TestDatabase) -> N
         await admin.close()
 
 
+SYSTEM = {"system_records", "service_heartbeats", "system_queues", "most_refusals"}
+
+
+async def test_0019_adds_the_health_of_the_system_and_rolls_back(scratch_database: TestDatabase) -> None:
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0018_privacy")
+    before, before_objects = await _schema_of(admin_url), await _app_objects(admin_url)
+
+    await asyncio.to_thread(run_migrations, url, "0019_system_health")
+    assert await _app_objects(admin_url) - before_objects == SYSTEM
+
+    await asyncio.to_thread(run_migrations, url, "0018_privacy", downgrade=True)
+    assert await _app_objects(admin_url) == before_objects
+    assert await _schema_of(admin_url) == before
+
+
+async def test_0019_keeps_what_people_were_told(scratch_database: TestDatabase) -> None:
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0019_system_health")
+    admin = await asyncpg.connect(admin_url)
+    try:
+        unit, person = await _unit_and_person(admin)
+        await admin.execute(
+            "INSERT INTO app.notifications (id, business_unit_id, recipient_user_id, kind, title, link_path, "
+            "created_at) VALUES (gen_random_uuid(), $1, $2, 'SYSTEM_HEALTH', 'Gawat', '/system', now())",
+            unit,
+            person,
+        )
+        with pytest.raises(DBAPIError, match="roll forward, or restore from backup"):
+            await asyncio.to_thread(run_migrations, url, "0018_privacy", downgrade=True)
+    finally:
+        await admin.close()
+
+
 async def _authors_of_posts(admin_url: str) -> list[tuple[uuid.UUID, uuid.UUID | None]]:
     admin = await asyncpg.connect(admin_url)
     try:

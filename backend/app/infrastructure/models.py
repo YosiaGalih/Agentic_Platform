@@ -2330,6 +2330,30 @@ class SchedulerHeartbeat(Base):
     last_seen_at: Mapped[datetime] = _ts()
 
 
+class ServiceHeartbeat(Base):
+    """A service only one process can speak for, and what it says (migration 0019)."""
+
+    __tablename__ = "service_heartbeats"
+
+    service: Mapped[str] = mapped_column(String(30), primary_key=True)
+    instance: Mapped[str] = mapped_column(String(100))
+    version: Mapped[str] = mapped_column(String(40))
+    last_seen_at: Mapped[datetime] = _ts()
+    facts: Mapped[dict[str, Any]] = mapped_column(JSONB)
+
+
+class SystemRecord(Base):
+    """A backup, a rehearsed restore or a check of the night, and how it came out (migration 0019)."""
+
+    __tablename__ = "system_records"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(30))
+    ok: Mapped[bool] = mapped_column(Boolean)
+    finished_at: Mapped[datetime] = _ts()
+    facts: Mapped[dict[str, Any]] = mapped_column(JSONB)
+
+
 class SystemNotice(Base):
     """A notice that is sent once a day, whoever sends it."""
 

@@ -25,9 +25,10 @@ export function CardLink({ href, testId, label, value }: { href: string; testId:
     <Link
       href={href}
       data-testid={testId}
-      className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-200 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+      className="flex flex-wrap items-center justify-between gap-x-3 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-200 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
     >
-      <span>{label}</span>
+      {/* A word such as "Belum" goes below the label when the card is too narrow for both. */}
+      <span className="min-w-0 flex-1 basis-16">{label}</span>
       <span className="text-lg font-semibold text-white">{value}</span>
     </Link>
   );

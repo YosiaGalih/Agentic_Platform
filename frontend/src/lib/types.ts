@@ -3851,3 +3851,25 @@ export interface PrivacyRequestDetail extends PrivacyRequest {
   remains: PrivacyCount[];
   places: { kind: 'PROJECT' | 'TASK'; id: string; title: string }[];
 }
+
+export type SystemLevel = 'BAIK' | 'PERHATIAN' | 'GAWAT' | 'TIDAK_DIPASANG';
+export type SystemGroup = 'LAYANAN' | 'PEKERJAAN' | 'DATA' | 'KEAMANAN';
+
+/** One thing the system checks about itself; the words are the API's. */
+export interface SystemCheck {
+  key: string;
+  group: SystemGroup;
+  title: string;
+  level: SystemLevel;
+  summary: string;
+  action: string | null;
+  /** Only in trouble because of another one (the age of the virus list while the scanner is down). */
+  follows: boolean;
+}
+
+export interface SystemHealth {
+  checked_at: string;
+  /** The worst of the checks. */
+  level: SystemLevel;
+  checks: SystemCheck[];
+}

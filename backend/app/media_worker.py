@@ -27,6 +27,8 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
+from sqlalchemy.dialects.postgresql import insert
+
 from app.core.breaker import CircuitBreaker
 from app.core.clock import Clock, SystemClock
 from app.core.config import ConfigurationError, MediaWorkerSettings, load_media_worker_settings
@@ -35,7 +37,7 @@ from app.domains.audit.service import AuditWriter
 from app.domains.media import jobs
 from app.domains.media.context import MediaContext
 from app.domains.media.documents import DocumentScanner
-from app.domains.media.errors import LeaseLost, TransientMediaError
+from app.domains.media.errors import LeaseLost, ScannerUnavailable, TransientMediaError
 from app.domains.media.ingest import IngestProcessor
 from app.domains.media.jobs import ClaimedMediaJob, MediaJobKind
 from app.domains.media.photo_copy import PhotoCopyProcessor
@@ -46,12 +48,16 @@ from app.domains.media.scanner import ClamdClient
 from app.domains.media.spool import SpoolClient
 from app.domains.media.video_final import VideoFinalProcessor
 from app.domains.media.video_render import VideoRenderProcessor
+from app.domains.system.facts import MEDIA_WORKER
 from app.infrastructure.db import Database
+from app.infrastructure.models import ServiceHeartbeat
 from app.infrastructure.storage import ObjectStorage
 
 log = get_logger("kbt.media_worker")
 
 HEARTBEAT_INTERVAL_SECONDS = 5.0
+REPORT_INTERVAL_SECONDS = 30.0
+MEDIA_WORKER_VERSION = "0.1.0"
 LEASE_RENEW_SECONDS = 60.0
 RECLAIM_INTERVAL_SECONDS = 60.0
 READINESS_TTL_SECONDS = 5.0
@@ -116,6 +122,42 @@ class MediaWorker:
                 await asyncio.to_thread(Path(path).write_text, self.ctx.clock.now().isoformat(), "utf-8")
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=HEARTBEAT_INTERVAL_SECONDS)
+
+    async def report_forever(self, stop: asyncio.Event) -> None:
+        """Say twice a minute that the worker lives and what it can reach, also during a long job."""
+        while not stop.is_set():
+            try:
+                await self.report()
+            except Exception as exc:  # noqa: BLE001 - e.g. the database is restarting: say it next time
+                log.warning("media_report_failed", error=type(exc).__name__)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), timeout=REPORT_INTERVAL_SECONDS)
+
+    async def report(self) -> None:
+        """The scanner, the sandbox and the age of the virus list, for the page about the system
+        (docs/phase-10/DESIGN.md section 5): nobody else reaches them."""
+        scanner = await self.ctx.clamd.ping()
+        virus_list_from = None
+        if scanner:
+            with contextlib.suppress(ScannerUnavailable):
+                virus_list_from = (await self.ctx.clamd.version()).signature_date
+        said = {
+            "instance": self.ctx.worker_id,
+            "version": MEDIA_WORKER_VERSION,
+            "last_seen_at": self.ctx.clock.now(),
+            "facts": {
+                "scanner": scanner,
+                "sandbox": self.ctx.spool.sandbox_alive() and self._spool_safe,
+                "virus_list_from": virus_list_from.isoformat() if virus_list_from else None,
+            },
+        }
+        async with self.ctx.database.session() as session:
+            await session.execute(
+                insert(ServiceHeartbeat)
+                .values(service=MEDIA_WORKER, **said)
+                .on_conflict_do_update(index_elements=[ServiceHeartbeat.service], set_=said)
+            )
+            await session.commit()
 
     async def start(self) -> None:
         """At start: check the spool's permissions, wipe what a previous run left in it, and queue a purge.
@@ -332,7 +374,10 @@ class MediaWorker:
     # ------------------------------------------------------------------ the loop
     async def run_forever(self, stop: asyncio.Event) -> None:
         await self.start()
-        heartbeat = asyncio.create_task(self.heartbeat_forever(stop))
+        beside = [
+            asyncio.create_task(self.heartbeat_forever(stop)),
+            asyncio.create_task(self.report_forever(stop)),
+        ]
         next_reclaim = 0.0
         next_purge = self._monotonic() + self.ctx.settings.media_purge_interval_seconds
         poll = self.ctx.settings.media_poll_interval_seconds
@@ -356,7 +401,7 @@ class MediaWorker:
                     await asyncio.wait_for(stop.wait(), timeout=delay)
         finally:
             stop.set()
-            await heartbeat
+            await asyncio.gather(*beside)
         log.info("media_worker_stopped", worker_id=self.ctx.worker_id)
 
 

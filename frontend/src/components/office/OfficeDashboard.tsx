@@ -33,6 +33,7 @@ import {
 import { TopRecommendations } from '../insights/TopRecommendations';
 import { KopiCardList } from '../kopi/KopiCards';
 import { MarketingCardList } from '../marketing/MarketingCards';
+import { SystemAlarm } from '../system/SystemAlarm';
 import { ActivityFeed } from './ActivityFeed';
 import { OfficeFloor } from './OfficeFloor';
 
@@ -192,6 +193,7 @@ export function OfficeDashboard() {
         <p className="mt-1 text-sm text-slate-400">Ringkasan kantor berdasarkan data nyata dari unit bisnis yang dapat Anda akses.</p>
       </header>
 
+      {hasGlobal(PERMISSIONS.systemHealthRead) ? <SystemAlarm /> : null}
       {hasGlobal(PERMISSIONS.insightsRead) ? <TopRecommendations /> : null}
 
       {!canOverview ? (

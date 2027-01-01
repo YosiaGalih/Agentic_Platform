@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -38,7 +39,11 @@ def create_app(settings: Settings | None = None, *, services: Services | None = 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         get_logger("kbt.app").info("startup", env=settings.app_env.value, docs=docs)
+        nightly = asyncio.create_task(services.nightly_checks.run_forever())
         yield
+        nightly.cancel()
+        with suppress(asyncio.CancelledError):
+            await nightly
         await services.aclose()
 
     app = FastAPI(

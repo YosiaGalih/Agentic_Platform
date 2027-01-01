@@ -290,7 +290,11 @@ async def test_who_uploads_describes_assets_and_archives_only_with_the_permissio
 
     archive = await client.post(f"{ASSETS}/{upload.asset_id}/archive", json={"reason": "Dibersihkan"})
     assert error_of(archive) == (403, "PERMISSION_DENIED")
-    assert await last_denial(admin_db, marketer.id) == ("permission_denied", "asset.archive", "assets.archive")
+    assert await last_denial(admin_db, marketer.id) == (
+        "permission_denied",
+        "asset.archive",
+        "assets.archive",
+    )
 
 
 async def test_readers_cannot_edit_or_archive_and_are_audited(

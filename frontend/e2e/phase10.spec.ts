@@ -6,9 +6,9 @@ import { upload, waitUntilReady } from './media';
 import { signIn } from './support';
 
 /**
- * Phase 10 end-to-end scenarios against the real stack (docs/phase-10/DESIGN.md). Milestone 1: the marketing operator
+ * Phase 10 end-to-end scenarios against the real stack (docs/phase-10/DESIGN.md). Milestones 1 and 2: the marketing operator
  * uploads a photo of the shop themselves; the cashier corrects a customer who was typed wrong; the Owner answers what
- * that customer asks about their own data, first with a copy and then by erasing it for good.
+ * that customer asks about their own data, first with a copy and then by erasing it for good; the health of the system itself.
  */
 
 test.describe.configure({ mode: 'serial' });
@@ -104,4 +104,30 @@ test('the Owner hands out a copy and then erases the customer for good, on a pho
   await page.getByLabel('Nama, nomor telepon, atau email').fill(PHONE.slice(2));
   await page.getByRole('button', { name: 'Cari', exact: true }).click();
   await expect(page.getByText('Tidak ada pelanggan atau klien yang cocok.')).toBeVisible();
+});
+
+test('the Owner sees what runs, what waits and what to do about it, and the cashier does not', async ({ page }) => {
+  await signIn(page, 'owner@kbt.test', 'Owner Demo');
+  await page.goto('/system');
+  const services = page.getByRole('region', { name: 'Layanan' });
+  // Every worker of this stack runs and says so itself; the media worker speaks for the scanner and the sandbox too.
+  for (const part of ['Pekerja AI', 'Penjadwal', 'Pekerja media', 'Pemindai virus', 'Ruang olah video']) {
+    await expect(services.getByRole('listitem').filter({ hasText: part }).getByText('Baik', { exact: true })).toBeVisible();
+  }
+  const login = page.getByRole('region', { name: 'Keamanan' }).getByRole('listitem').filter({ hasText: 'Login' });
+  await expect(login.getByText('Perlu perhatian', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Periksa lagi' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Diperiksa' })).toBeVisible();
+  await page.setViewportSize({ width: 375, height: 800 });
+  await fits(page);
+
+  // Nothing is serious, so the home page says nothing about it.
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: /Owner Demo/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Lihat Kesehatan Sistem' })).toHaveCount(0);
+
+  await page.context().clearCookies();
+  await signIn(page, 'kasir@kbt.test', 'Kasir Demo');
+  await page.goto('/system');
+  await expect(page.getByText('Akses ditolak')).toBeVisible();
 });

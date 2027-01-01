@@ -3185,6 +3185,28 @@
         "title": "ChannelUpdate",
         "type": "object"
       },
+      "CheckKey": {
+        "enum": [
+          "AI_WORKER",
+          "SCHEDULER",
+          "MEDIA_WORKER",
+          "SCANNER",
+          "SANDBOX",
+          "VIRUS_LIST",
+          "AI_QUEUE",
+          "MEDIA_QUEUE",
+          "DEAD_JOBS",
+          "BACKUP_DATABASE",
+          "BACKUP_STORAGE",
+          "AUDIT_CHAIN",
+          "KOPI_STOCK",
+          "AI_BUDGET",
+          "REFUSALS",
+          "LOGIN"
+        ],
+        "title": "CheckKey",
+        "type": "string"
+      },
       "ClaimOut": {
         "properties": {
           "kind": {
@@ -7958,6 +7980,16 @@
         ],
         "title": "GrossOnlyOut",
         "type": "object"
+      },
+      "Group": {
+        "enum": [
+          "LAYANAN",
+          "PEKERJAAN",
+          "DATA",
+          "KEAMANAN"
+        ],
+        "title": "Group",
+        "type": "string"
       },
       "GuestsOweOut": {
         "properties": {
@@ -12766,16 +12798,6 @@
         ],
         "title": "KopiUnpaidOrderOut",
         "type": "object"
-      },
-      "Level": {
-        "description": "In order of urgency.",
-        "enum": [
-          "PENTING",
-          "PERIKSA",
-          "IDE"
-        ],
-        "title": "Level",
-        "type": "string"
       },
       "LineKey": {
         "enum": [
@@ -22509,7 +22531,7 @@
             "type": "string"
           },
           "level": {
-            "$ref": "#/components/schemas/Level"
+            "$ref": "#/components/schemas/app__domains__insights__catalog__Level"
           },
           "link": {
             "description": "The page in this application where a person acts on it.",
@@ -25553,7 +25575,7 @@
             "type": "boolean"
           },
           "level": {
-            "$ref": "#/components/schemas/Level"
+            "$ref": "#/components/schemas/app__domains__insights__catalog__Level"
           },
           "maximum": {
             "anyOf": [
@@ -29693,6 +29715,82 @@
         "title": "SupplierUpdate",
         "type": "object"
       },
+      "SystemCheckOut": {
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What to do about it. Null when nothing needs to be done.",
+            "title": "Action"
+          },
+          "follows": {
+            "description": "Only in trouble because of another one; not counted by itself.",
+            "title": "Follows",
+            "type": "boolean"
+          },
+          "group": {
+            "$ref": "#/components/schemas/Group"
+          },
+          "key": {
+            "$ref": "#/components/schemas/CheckKey"
+          },
+          "level": {
+            "$ref": "#/components/schemas/app__domains__system__checks__Level"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "group",
+          "title",
+          "level",
+          "summary",
+          "action",
+          "follows"
+        ],
+        "title": "SystemCheckOut",
+        "type": "object"
+      },
+      "SystemHealthOut": {
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/SystemCheckOut"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "level": {
+            "$ref": "#/components/schemas/app__domains__system__checks__Level",
+            "description": "The worst of the checks. What is not installed is no trouble."
+          }
+        },
+        "required": [
+          "checked_at",
+          "level",
+          "checks"
+        ],
+        "title": "SystemHealthOut",
+        "type": "object"
+      },
       "TaskCreate": {
         "additionalProperties": false,
         "properties": {
@@ -33192,6 +33290,26 @@
         ],
         "title": "PriceOut",
         "type": "object"
+      },
+      "app__domains__insights__catalog__Level": {
+        "description": "In order of urgency.",
+        "enum": [
+          "PENTING",
+          "PERIKSA",
+          "IDE"
+        ],
+        "title": "Level",
+        "type": "string"
+      },
+      "app__domains__system__checks__Level": {
+        "enum": [
+          "BAIK",
+          "PERHATIAN",
+          "GAWAT",
+          "TIDAK_DIPASANG"
+        ],
+        "title": "Level",
+        "type": "string"
       }
     }
   },
@@ -54616,6 +54734,27 @@
         "summary": "Revise Video",
         "tags": [
           "stock"
+        ]
+      }
+    },
+    "/api/v1/system/health": {
+      "get": {
+        "operationId": "system_health_api_v1_system_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemHealthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "System Health",
+        "tags": [
+          "system"
         ]
       }
     },

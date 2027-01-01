@@ -58,6 +58,7 @@ from app.api.v1 import (
     stock_royalties,
     stock_submissions,
     stock_videos,
+    system,
     tasks,
     users,
 )
@@ -97,6 +98,7 @@ for module in (
     privacy,
     search,
     integrations,
+    system,
     marketing_campaigns,
     marketing_posts,
     marketing_voice,

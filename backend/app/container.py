@@ -101,6 +101,8 @@ from app.domains.stock.platforms import PlatformService
 from app.domains.stock.reports import ReportService
 from app.domains.stock.royalties.service import RoyaltyService
 from app.domains.stock.submissions import SubmissionService
+from app.domains.system.nightly import NightlyChecks
+from app.domains.system.service import SystemHealthService
 from app.domains.tasks.service import TaskService
 from app.domains.video.captions import CaptionService
 from app.domains.video.finals import FinalService
@@ -169,6 +171,8 @@ class Services:
     knowledge: KnowledgeService
     knowledge_search: KnowledgeSearch
     privacy: PrivacyService
+    system_health: SystemHealthService
+    nightly_checks: NightlyChecks
     search: SearchService
     integrations: IntegrationService
     finance_reports: FinanceReportService
@@ -398,6 +402,8 @@ class Services:
             knowledge_search=KnowledgeSearch(authorizer=authorizer, clock=clock),
             integrations=IntegrationService(clock=clock, settings=settings),
             privacy=PrivacyService(authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa),
+            system_health=SystemHealthService(clock=clock, settings=settings),
+            nightly_checks=NightlyChecks(database=database, clock=clock, keyring=settings.audit_keyring),
             search=SearchService(documents=KnowledgeSearch(authorizer=authorizer, clock=clock)),
             stock_royalties=RoyaltyService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa

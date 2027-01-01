@@ -77,7 +77,9 @@ if [ "${1:-}" != "--drill" ]; then
     fi
     mv "$partial" "${out_dir}/${name}"
     trap - EXIT
-    echo "storage backup written: ${out_dir}/${name} ($(wc -c <"${out_dir}/${name}" | tr -d ' ') bytes)"
+    bytes="$(wc -c <"${out_dir}/${name}" | tr -d ' ')"
+    "${repo_root}/scripts/system-record.sh" BACKUP_STORAGE "$bytes"
+    echo "storage backup written: ${out_dir}/${name} (${bytes} bytes)"
     exit 0
 fi
 

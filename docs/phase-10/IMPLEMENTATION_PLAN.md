@@ -42,7 +42,7 @@ stops; a phone's video leaves without its place; the application can be installe
 - [x] **T4** Retention: unused proofs after 30 days; customers without an order for two years as a list; Owner rule `PRIVACY_REQUEST_DUE`.
 - [x] **T5** Screens, Vitest, `e2e/phase10.spec.ts` part 1.
 ### M2 — health
-- [ ] **T6** Migration `0019`, heartbeats, records, checks, nightly verification, notices.
+- [x] **T6** Migration `0019`, heartbeats, records, checks, nightly verification, notices.
 - [ ] **T7** Page, banner, Vitest, e2e part 2. Review of M1 and M2, fix pass.
 ### M3 — video copies and repairs
 - [ ] **T8** Migration `0020`, sandbox step, job, publishing gate, screens.

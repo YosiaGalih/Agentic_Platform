@@ -40,6 +40,7 @@ from tests.support.automations import (
     firings_of,
     insert,
     live_automation,
+    make_monitor,
     make_scheduler,
     notices,
     rated_ideas,
@@ -967,7 +968,7 @@ async def test_the_scheduler_shows_that_it_is_alive(
     beat = tmp_path / "beat"
     scheduler = make_scheduler(office.harness, scheduler_heartbeat_file=str(beat))
     stop = asyncio.Event()
-    running = asyncio.create_task(run_forever(scheduler, stop))
+    running = asyncio.create_task(run_forever(scheduler, make_monitor(office.harness), stop))
     for _ in range(200):
         if beat.exists():  # written last
             break

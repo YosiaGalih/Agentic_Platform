@@ -77,4 +77,5 @@ echo "restore-drill: verifying the audit hash chain of the restored copy as the 
 # shellcheck disable=SC2016
 $compose run --rm --no-deps -T migrate sh -ec \
     'DATABASE_URL="$(sed "s#/kbt\$#/'"${drill_db}"'#" /run/secrets/database_url)" exec python -m app.cli audit-verify'
+"${repo_root}/scripts/system-record.sh" RESTORE_DRILL
 echo "restore-drill: OK (scratch database dropped)"

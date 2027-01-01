@@ -31,4 +31,6 @@ $compose exec -T postgres sh -ec 'PGPASSWORD="$(cat /run/secrets/postgres_passwo
     --host=127.0.0.1 --username=postgres --dbname=kbt --set=ON_ERROR_STOP=1 --no-psqlrc --tuples-only \
     --no-align --file=-' <"${repo_root}/scripts/erased-people.sql" >"${erased}.partial"
 mv "${erased}.partial" "$erased"
-echo "backup written: ${file} ($(wc -c <"$file" | tr -d ' ') bytes)"
+bytes="$(wc -c <"$file" | tr -d ' ')"
+"${repo_root}/scripts/system-record.sh" BACKUP_DATABASE "$bytes"
+echo "backup written: ${file} (${bytes} bytes)"

@@ -345,6 +345,7 @@ export const NAV_MODULES: readonly NavModule[] = [
       },
       { key: 'audit', label: 'Audit Log', href: '/audit', requires: { global: PERMISSIONS.auditRead } },
       { key: 'privacy', label: 'Data Pribadi', href: '/privacy', requires: { global: PERMISSIONS.privacyManage } },
+      { key: 'system', label: 'Kesehatan Sistem', href: '/system', requires: { global: PERMISSIONS.systemHealthRead } },
       {
         key: 'stock-platforms',
         label: 'Marketplace Stock',
