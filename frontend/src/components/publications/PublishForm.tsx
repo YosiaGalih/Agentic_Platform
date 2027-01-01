@@ -19,6 +19,7 @@ import {
 } from '@/lib/publicationFormat';
 import { SOCIAL_PLATFORMS, VISIBILITIES, type PublicationCheck, type PublicationDetail, type SocialPlatform, type Visibility } from '@/lib/types';
 
+import { NeedsAi } from '../NeedsAi';
 import { buttonClass, ErrorBanner, FieldHint, inputClass, labelClass } from '../ui';
 import { CaptionDraft } from './CaptionDraft';
 
@@ -134,15 +135,17 @@ export function PublishForm({
         </p>
       ) : null}
       {mayDraft && check.caption_version_id !== null ? (
-        <CaptionDraft
-          versionId={check.caption_version_id}
-          platform={platform}
-          replaces={caption.trim() !== '' || tags.trim() !== ''}
-          onUse={(text, words) => {
-            setCaption(text);
-            setTags(words.map((word) => `#${word}`).join(' '));
-          }}
-        />
+        <NeedsAi>
+          <CaptionDraft
+            versionId={check.caption_version_id}
+            platform={platform}
+            replaces={caption.trim() !== '' || tags.trim() !== ''}
+            onUse={(text, words) => {
+              setCaption(text);
+              setTags(words.map((word) => `#${word}`).join(' '));
+            }}
+          />
+        </NeedsAi>
       ) : null}
       <div>
         <label htmlFor="publish-caption" className={labelClass}>

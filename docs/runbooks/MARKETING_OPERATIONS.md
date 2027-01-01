@@ -33,7 +33,7 @@
 
 | Yang tertulis | Arti | Tindakan |
 |---|---|---|
-| "Salinan untuk diunggah belum jadi" (`COPY_NOT_READY`) | salinannya masih dibuat, gagal, atau belum pernah diminta (video yang dipilih sebelum Phase 10) | tunggu satu menit. Bila gagal atau belum ada, tekan **Buat lagi salinannya** di kirimannya; bila sudah disetujui, tarik permintaannya dulu |
+| "Salinan untuk diunggah belum jadi" (`COPY_NOT_READY`) | salinannya masih dibuat, gagal, atau belum pernah diminta (video yang dipilih sebelum Phase 10) | tunggu satu menit, lalu buka kirimannya. Bila gagal, sebab dan langkahnya tertulis di bawah filenya; paling sering: ekspor ulang dari aplikasi edit. Bila belum pernah dibuat, tarik permintaannya dulu, tekan **Buat lagi salinannya**, lalu kirim ulang |
 | "Harga di teksnya sudah berubah" (`PRICE_CHANGED`) | harga produknya diganti sesudah diminta | batalkan permintaannya, lalu kirim lagi |
 | "Ada kode produk yang tidak ada di daftar harga" (`PRICE_UNKNOWN`) | kode salah ketik, produknya diarsipkan, atau belum punya harga | hapus kodenya, sisipkan lagi lewat tombol |
 | `POST_IS_FROZEN` | kirimannya sedang menunggu, disetujui, atau tayang | tarik permintaannya dulu. Hanya jamnya yang boleh digeser |

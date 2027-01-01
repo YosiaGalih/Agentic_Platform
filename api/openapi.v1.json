@@ -12959,6 +12959,11 @@
       },
       "MeResponse": {
         "properties": {
+          "ai_installed": {
+            "description": "False: every request to the AI is refused (AI_NOT_INSTALLED).",
+            "title": "Ai Installed",
+            "type": "boolean"
+          },
           "business_units": {
             "items": {
               "$ref": "#/components/schemas/MeBusinessUnit"
@@ -12997,7 +13002,8 @@
           "csrf_token",
           "roles",
           "global_permissions",
-          "business_units"
+          "business_units",
+          "ai_installed"
         ],
         "title": "MeResponse",
         "type": "object"
@@ -16520,6 +16526,18 @@
             "title": "Blocks",
             "type": "array"
           },
+          "copy_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it failed: a code of docs/runbooks/MEDIA_OPERATIONS.md.",
+            "title": "Copy Error"
+          },
           "copy_status": {
             "anyOf": [
               {
@@ -16592,6 +16610,7 @@
           "height",
           "blocks",
           "copy_status",
+          "copy_error",
           "outdated"
         ],
         "title": "PostFileOut",

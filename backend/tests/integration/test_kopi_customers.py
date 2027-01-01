@@ -330,7 +330,8 @@ async def test_the_cashier_corrects_a_name_and_a_number(
     ]
     audit = await audit_text(admin_db)
     assert "Rina" not in audit
-    assert "0812" not in audit
+    assert "0000-1111" not in audit
+    assert "00001111" not in audit
 
 
 async def test_somebody_who_was_archived_can_still_be_corrected(kasir: Member, unit: uuid.UUID) -> None:

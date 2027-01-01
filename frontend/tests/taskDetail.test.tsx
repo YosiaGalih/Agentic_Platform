@@ -6,7 +6,7 @@ import { AppShell } from '@/components/AppShell';
 import { TaskDetailView } from '@/components/tasks/TaskDetailView';
 import { setCsrfToken } from '@/lib/api';
 import { SessionProvider } from '@/lib/session';
-import type { Task } from '@/lib/types';
+import type { Me, Task } from '@/lib/types';
 
 import { BU, jsonResponse, makeMe, NO_NOTIFICATIONS, OWNER_BU_PERMISSIONS, stubApi, unit } from './fixtures';
 
@@ -38,9 +38,9 @@ function task(overrides: Partial<Task> = {}): Task {
   };
 }
 
-function renderTask(permissions: string[], routes: Parameters<typeof stubApi>[0]) {
+function renderTask(permissions: string[], routes: Parameters<typeof stubApi>[0], overrides: Partial<Me> = {}) {
   const api = stubApi({
-    'GET /api/v1/me': () => jsonResponse(makeMe({ business_units: [unit(BU.kopi, permissions)] })),
+    'GET /api/v1/me': () => jsonResponse(makeMe({ business_units: [unit(BU.kopi, permissions)], ...overrides })),
     'GET /api/v1/notifications/summary': () => jsonResponse(NO_NOTIFICATIONS),
     'GET /api/v1/agent-runs': () => jsonResponse({ items: [], next_cursor: null }),
     'GET /api/v1/agent-draft-ratings': () => jsonResponse({ items: [] }),
@@ -131,6 +131,13 @@ describe('Task detail', () => {
         .getAllByRole('button')
         .map((button) => button.textContent),
     ).toEqual(['Ubah ke Draft', 'Ubah ke Berjalan', 'Ubah ke Dibatalkan']);
+  });
+
+  it('says so where no AI is installed', async () => {
+    renderTask(OWNER_BU_PERMISSIONS, { [`GET ${TASK_PATH}`]: () => jsonResponse(task()) }, { ai_installed: false });
+
+    expect(await screen.findByText(/AI belum dipasang di server ini/)).toBeVisible();
+    expect(screen.queryByTestId('start-run')).not.toBeInTheDocument();
   });
 
   it('does not offer to start a run or change the status of a closed task', async () => {

@@ -13,6 +13,7 @@ import { useMe } from '@/lib/session';
 import type { StockVideoItem } from '@/lib/types';
 import { describeVideoError, FORMAT_LABELS, PURPOSE_LABELS, titleText, videoState } from '@/lib/videoFormat';
 
+import { NeedsAi } from '../../NeedsAi';
 import { buttonClass, Chip, EmptyState, ErrorBanner, Forbidden, LoadingState, PageHeader, Panel } from '../../ui';
 import { StockUnitSelect, useStockUnit } from '../StockUnit';
 import { VideoForm } from './VideoForm';
@@ -67,7 +68,9 @@ export function VideoDesk() {
       />
       {canGenerateVideos(me, unitId) ? (
         <Panel title="Video baru" titleId="video-new-heading">
-          <VideoForm key={unitId} businessUnitId={unitId} onStarted={(video) => router.push(`/stock/videos/${video.id}`)} />
+          <NeedsAi>
+            <VideoForm key={unitId} businessUnitId={unitId} onStarted={(video) => router.push(`/stock/videos/${video.id}`)} />
+          </NeedsAi>
         </Panel>
       ) : null}
       <Panel title="Video yang sudah dibuat" titleId="video-list-heading">

@@ -4,11 +4,14 @@ The sandbox packs the copy (``app.media_sandbox.video_copy``); this side does no
 or QuickTime file is a tree of labelled boxes, and whatever can carry words, a place or another track has a
 label of its own. So only the labels a plain film needs are accepted, every time in it must be empty, and the
 names of its tracks must be the ones the packer gives. Then the whole file is searched for a place written out
-in words, as phones (ISO 6709) and dashboard cameras (NMEA) do."""
+in words, as phones (ISO 6709) and dashboard cameras (NMEA) do, and what it holds without showing it is
+measured: a trim that only hides leaves pictures in the file for whoever looks."""
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
+from dataclasses import dataclass, field
 from typing import BinaryIO, Final
 
 from app.domains.media.errors import SandboxResultInvalid
@@ -36,6 +39,7 @@ _NO_WORDS: Final = (
 _PLACE: Final = re.compile(rb"[+-]\d{2}\.\d{3,}[+-]\d{3}\.\d{3,}|\$G[A-Z](?:RMC|GGA),")
 _PLACE_LENGTH: Final = 64
 _CHUNK: Final = MIB
+_NORMAL_SPEED: Final = 1 << 16
 
 
 def _invalid(detail: str) -> SandboxResultInvalid:
@@ -116,6 +120,106 @@ def require_plain(handle: BinaryIO) -> None:
         raise _invalid("has other tracks than pictures and one sound")
 
 
+@dataclass
+class _Track:
+    """How long a track is, and which parts of it are shown (from, until), in seconds of the track."""
+
+    held: float = 0.0
+    parts: list[tuple[float, float]] | None = None  # None: no list, so all of it is shown
+
+    @property
+    def hidden(self) -> float:
+        if self.parts is None:
+            return 0.0
+        shown, until = 0.0, 0.0
+        for start, end in sorted(self.parts):
+            start, end = max(start, until), min(end, self.held)
+            if end > start:
+                shown, until = shown + end - start, end
+        return max(0.0, self.held - shown)
+
+
+@dataclass
+class _Clock:
+    """The index counts its edits in ticks of the film and its tracks in ticks of their own."""
+
+    film: int = 0
+    edits: list[tuple[int, int, int]] | None = None  # length in film ticks, start in track ticks, speed
+    tracks: list[_Track] = field(default_factory=list)
+
+
+def _boxes(data: bytes) -> Iterator[tuple[bytes, bytes]]:
+    at = 0
+    while at < len(data):
+        length = int.from_bytes(data[at : at + 4], "big")
+        if length < 8 or at + length > len(data):
+            raise _invalid("is cut short or broken")
+        yield data[at + 4 : at + 8], data[at + 8 : at + length]
+        at += length
+
+
+def _number(body: bytes, at: int, size: int, *, signed: bool = False) -> int:
+    if at + size > len(body):
+        raise _invalid("is cut short or broken")
+    return int.from_bytes(body[at : at + size], "big", signed=signed)
+
+
+def _edits(body: bytes) -> list[tuple[int, int, int]]:
+    width = 8 if body[:1] == b"\x01" else 4
+    row = 2 * width + 4
+    return [
+        (
+            _number(body, 8 + n * row, width),
+            _number(body, 8 + n * row + width, width, signed=True),
+            _number(body, 8 + n * row + 2 * width, 4),
+        )
+        for n in range(min(_number(body, 4, 4), len(body) // row + 1))
+    ]
+
+
+def _measure(data: bytes, clock: _Clock) -> None:
+    for label, body in _boxes(data):
+        wide = body[:1] == b"\x01"
+        if label == b"mvhd":
+            clock.film = _number(body, 20 if wide else 12, 4)
+        elif label == b"trak":
+            clock.edits = None
+            _measure(body, clock)
+        elif label in (b"edts", b"mdia"):
+            _measure(body, clock)
+        elif label == b"elst":
+            clock.edits = _edits(body)
+        elif label == b"mdhd":
+            ticks = _number(body, 20 if wide else 12, 4)
+            if not ticks or not clock.film:
+                raise _invalid("has no clock")
+            clock.tracks.append(
+                _Track(
+                    held=_number(body, 24 if wide else 16, 8 if wide else 4) / ticks,
+                    parts=None
+                    if clock.edits is None
+                    else [
+                        (start / ticks, start / ticks + length / clock.film * speed / _NORMAL_SPEED)
+                        for length, start, speed in clock.edits
+                        if start >= 0  # below zero: nothing is shown for a while
+                    ],
+                )
+            )
+
+
+def hidden_seconds(handle: BinaryIO) -> float:
+    """How much of its longest hidden part a film holds that its edit list does not show. For a file
+    ``require_plain`` accepted: there the list of a track comes before the track itself."""
+    end, at, clock = handle.seek(0, 2), 0, _Clock()
+    while at < end:
+        label, start, at = _head(handle, at, end)
+        if label == b"moov":
+            handle.seek(start)
+            _measure(handle.read(at - start), clock)
+    handle.seek(0)
+    return max((track.hidden for track in clock.tracks), default=0.0)
+
+
 def names_a_place(handle: BinaryIO) -> bool:
     """Whether a place is written out anywhere in it."""
     handle.seek(0)
@@ -128,4 +232,4 @@ def names_a_place(handle: BinaryIO) -> bool:
     return found
 
 
-__all__ = ["names_a_place", "require_plain"]
+__all__ = ["hidden_seconds", "names_a_place", "require_plain"]

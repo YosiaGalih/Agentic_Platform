@@ -208,6 +208,7 @@ async def test_nothing_is_asked_of_an_ai_that_is_not_installed(
     """A server without a key has no worker: the run would wait for ever (ADR-034)."""
     harness = await make_harness(ai_installed=False)
     _, stock = await signed_in(harness, seed_user, "stock", ("stock_operator", "STOCK_VIDEO"))
+    assert (await stock.get("/api/v1/me")).json()["ai_installed"] is False  # so no page offers it
     task = await create_task(stock, business_units["STOCK_VIDEO"])
     assert _error(await start_run(stock, task["id"])) == (409, "AI_NOT_INSTALLED")
     assert await admin_db.fetchval("SELECT count(*) FROM app.agent_runs") == 0
@@ -217,6 +218,7 @@ async def test_create_conflicts_with_the_current_state(
     harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID], admin_db: asyncpg.Connection
 ) -> None:
     _, stock = await signed_in(harness, seed_user, "stock", ("stock_operator", "STOCK_VIDEO"))
+    assert (await stock.get("/api/v1/me")).json()["ai_installed"] is True
     task = await create_task(stock, business_units["STOCK_VIDEO"])
 
     await admin_db.execute("UPDATE app.agent_controls SET all_runs_paused = true, reason = 'Audit'")

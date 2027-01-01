@@ -4,7 +4,7 @@ import type { Tone } from './format';
 import { visibleText } from './safeText';
 import { stockFieldErrorText } from './stockFormat';
 import { own } from './studioFormat';
-import type { PublicationStatus, SocialPlatform, Visibility } from './types';
+import type { Publication, PublicationStatus, SocialPlatform, Visibility } from './types';
 import { describeVideoError } from './videoFormat';
 
 /**
@@ -55,12 +55,16 @@ export const PUBLICATION_STATUS_TONES: Record<string, Tone> = {
   REMOVED: 'neutral',
 };
 
+/** It has yet to go online. */
+export const isOpen = ({ status }: Publication) => status === 'WAITING' || status === 'APPROVED';
+
 export const VISIBILITY_LABELS: Record<Visibility, string> = { PUBLIC: 'Publik', PRIVATE: 'Pribadi (tidak tampil untuk umum)' };
 
 const BLOCKS: Record<string, string> = {
   NOT_A_VIDEO: 'Aset ini bukan video atau foto yang bisa diunggah.',
   FILE_NOT_READY: 'Filenya tidak tersedia: masih dipindai, ditolak, atau sudah dihapus.',
-  COPY_NOT_READY: 'Salinan untuk diunggah belum jadi. Tunggu sebentar, atau minta dibuat lagi di kirimannya kalau gagal.',
+  COPY_NOT_READY:
+    'Salinan untuk diunggah belum jadi. Tunggu sebentar, atau minta dibuat lagi di kirimannya kalau gagal. Kalau kirimannya sudah dikirim, batalkan dulu permintaannya, buat salinannya, lalu kirim ulang.',
   ASSET_ARCHIVED: 'Asetnya sudah diarsipkan.',
   BOUND_TO_PROJECT: 'File ini milik proyek seorang klien.',
   RIGHTS_NOT_CONFIRMED: 'Hak pakainya belum dikonfirmasi.',

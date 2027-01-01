@@ -12,12 +12,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from app.domains.media.container import names_a_place, require_plain
+from app.domains.media.container import hidden_seconds, names_a_place, require_plain
 from app.domains.media.errors import MediaRejected, SandboxResultInvalid
 from app.domains.media.limits import CLAMAV_MAX_FILE_BYTES
-from app.domains.media.video_copy import copy_steps, judged_copy
+from app.domains.media.spool import SandboxRun, SpoolFile
+from app.domains.media.video_copy import accepted_copy, copy_steps, judged_copy
 from app.media_sandbox import commands, video_copy
-from app.media_sandbox.protocol import JobEnvelope, JobResult
+from app.media_sandbox.protocol import VIDEO_COPY_OUTPUT, JobEnvelope, JobResult
 from pydantic import ValidationError
 
 SOURCE = Path("/spool/jobs/x/in/video")
@@ -112,8 +113,10 @@ def report(*streams: dict[str, Any], **changed: Any) -> dict[str, Any]:
     }
 
 
-def answer(made: dict[str, Any], *, probe: str = "OK", copy: str = "OK") -> JobResult:
-    before = report(PICTURES, SOUND, PLACES)
+def answer(
+    made: dict[str, Any], *, probe: str = "OK", copy: str = "OK", of: dict[str, Any] | None = None
+) -> JobResult:
+    before = of or report(PICTURES, SOUND, PLACES)
     document = {
         "version": 1,
         "job_id": str(uuid.uuid4()),
@@ -128,6 +131,20 @@ def answer(made: dict[str, Any], *, probe: str = "OK", copy: str = "OK") -> JobR
 
 def test_the_copy_is_shown_as_the_video_was() -> None:
     assert judged_copy(answer(report(PICTURES, SOUND))) == (240, 320)
+
+
+def lasting(track: dict[str, Any], seconds: float) -> dict[str, Any]:
+    return {**track, "duration_s": seconds}
+
+
+def test_a_track_that_is_left_out_on_purpose_does_not_count_for_the_length() -> None:
+    """An editor may keep a second sound, or a data track, that goes on after the film."""
+    film, sound = lasting(PICTURES, 2.0), lasting(SOUND, 2.02)
+    longer = report(film, sound, {**lasting(SOUND, 5.0), "index": 2}, duration_s=5.0)
+    assert judged_copy(answer(report(film, sound, duration_s=2.02), of=longer)) == (240, 320)
+    # A film that became shorter is another film, whatever the tracks beside it say.
+    with pytest.raises(SandboxResultInvalid):
+        judged_copy(answer(report(lasting(PICTURES, 0.5), lasting(SOUND, 0.5), duration_s=0.5), of=longer))
 
 
 @pytest.mark.parametrize(
@@ -164,15 +181,29 @@ def box(label: bytes, *parts: bytes) -> bytes:
     return struct.pack(">I4s", 8 + len(body), label) + body
 
 
-def track(handler: bytes, *, name: bytes = b"VideoHandler", made_at: int = 0, more: bytes = b"") -> bytes:
+def elst(*edits: tuple[int, int]) -> bytes:
+    """How long each part is shown, in thousandths, and from where in the track (-1: nothing is shown)."""
+    rows = b"".join(struct.pack(">Iihh", length, start, 1, 0) for length, start in edits)
+    return box(b"edts", box(b"elst", bytes(4), struct.pack(">I", len(edits)), rows))
+
+
+def track(
+    handler: bytes,
+    *,
+    name: bytes = b"VideoHandler",
+    made_at: int = 0,
+    more: bytes = b"",
+    held: int = 2_000,
+    edits: bytes = b"",
+) -> bytes:
     times = struct.pack(">II", made_at, made_at)
     return box(
         b"trak",
         box(b"tkhd", bytes(4), times, bytes(76)),
-        box(b"edts", box(b"elst", bytes(20))),
+        edits or elst((held, 0)),
         box(
             b"mdia",
-            box(b"mdhd", bytes(4), times, bytes(16)),
+            box(b"mdhd", bytes(4), times, struct.pack(">II", 1_000, held), bytes(4)),
             box(b"hdlr", bytes(8), handler, bytes(12), name, b"\x00"),
             box(
                 b"minf", box(b"vmhd", bytes(12)), box(b"stbl", box(b"stsd", b"avc1"), box(b"stco", bytes(8)))
@@ -196,7 +227,7 @@ def film(*tracks: bytes, more: bytes = b"", tail: bytes = b"", made_at: int = 0,
         (
             box(b"ftyp", b"isom", bytes(4)),
             head,
-            box(b"moov", box(b"mvhd", bytes(4), times, bytes(88)), *tracks, more),
+            box(b"moov", box(b"mvhd", bytes(4), times, struct.pack(">I", 1_000), bytes(84)), *tracks, more),
             box(b"free"),
             box(b"mdat", b"pictures and sound"),
             tail,
@@ -267,6 +298,54 @@ def test_a_place_written_anywhere_in_it_is_found(words: bytes, at: int) -> None:
     handle = io.BytesIO(bytes(at) + words + bytes(50))
     assert names_a_place(handle)
     assert handle.tell() == 0
+
+
+@pytest.mark.parametrize(
+    ("tracks", "hidden"),
+    [
+        ((track(b"vide"),), 0.0),
+        ((track(b"vide", edits=elst((500, 1_500))),), 1.5),
+        # A wait before the film is no film, and a part that is shown twice hides nothing.
+        ((track(b"vide", edits=elst((3_000, -1), (2_000, 0))),), 0.0),
+        ((track(b"vide", edits=elst((2_000, 0), (2_000, 0))),), 0.0),
+        ((track(b"vide"), track(b"soun", name=b"SoundHandler", held=9_000, edits=elst((2_000, 0)))), 7.0),
+        ((track(b"vide", edits=box(b"free")),), 0.0),  # without a list everything is shown
+    ],
+    ids=["whole", "trimmed", "waits", "repeats", "sound", "no-list"],
+)
+def test_what_a_film_holds_and_does_not_show_is_measured(tracks: tuple[bytes, ...], hidden: float) -> None:
+    handle = io.BytesIO(film(*tracks))
+    assert hidden_seconds(handle) == pytest.approx(hidden)
+    assert handle.tell() == 0
+
+
+def run_with(data: bytes) -> SandboxRun:
+    output = SpoolFile(name=VIDEO_COPY_OUTPUT, size=len(data), handle=io.BytesIO(data))
+    return SandboxRun(result=answer(report(PICTURES, SOUND)), outputs={VIDEO_COPY_OUTPUT: output})
+
+
+def test_a_copy_is_accepted_when_nothing_in_it_tells_more_than_the_film() -> None:
+    output, size = accepted_copy(run_with(film(PICTURE_TRACK)))
+    assert (output.handle.tell(), size) == (0, (240, 320))
+
+
+def test_a_place_between_the_pictures_keeps_a_video_from_going_out() -> None:
+    """Where no packing anew can leave it out: the last look before it leaves."""
+    told = film(PICTURE_TRACK).replace(b"pictures and sound", b"-06.1754+106.8272/")
+    with pytest.raises(MediaRejected, match="VIDEO_PLACE_LEFT"):
+        accepted_copy(run_with(told))
+
+
+@pytest.mark.parametrize(("shown", "fits"), [(7_000, True), (6_999, False)])
+def test_what_was_trimmed_away_does_not_go_out_unseen(shown: int, fits: bool) -> None:
+    """An edit that only hides leaves the pictures in the file. Up to the last whole picture, three seconds,
+    that cannot be avoided without compressing it again."""
+    data = film(track(b"vide", held=10_000, edits=elst((shown, 10_000 - shown))))
+    if fits:
+        accepted_copy(run_with(data))
+        return
+    with pytest.raises(MediaRejected, match="VIDEO_HIDES_PICTURES"):
+        accepted_copy(run_with(data))
 
 
 def test_numbers_that_are_no_place_are_not_one() -> None:

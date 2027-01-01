@@ -162,6 +162,7 @@ class MeResponse(BaseModel):
     roles: list[RoleGrantOut]
     global_permissions: list[str]
     business_units: list[MeBusinessUnit]
+    ai_installed: bool = Field(description="False: every request to the AI is refused (AI_NOT_INSTALLED).")
 
 
 class BusinessUnitOut(BaseModel):

@@ -353,7 +353,7 @@ describe('a draft', () => {
 
   it('asks again for the copy of a photo that failed', async () => {
     const user = userEvent.setup();
-    let post = postFixture({ files: [photoFile({ copy_status: 'FAILED', blocks: ['COPY_NOT_READY'], width: null, height: null })] });
+    let post = postFixture({ files: [photoFile({ copy_status: 'FAILED', copy_error: 'PHOTO_UNAVAILABLE', blocks: ['COPY_NOT_READY'], width: null, height: null })] });
     const api = openPost(marketer, () => post, {
       [`PATCH ${ONE}`]: () => {
         post = postFixture({ files: [photoFile({ copy_status: 'QUEUED', blocks: ['COPY_NOT_READY'] })] });
@@ -383,10 +383,32 @@ describe('a draft', () => {
     expect(bodies(api, 'PATCH', ONE)).toEqual([{ expected_version: 1, asset_ids: [ASSET_ID] }]);
   });
 
-  it('says nothing of a copy that a post from before never had once it is online', async () => {
-    openPost(marketer, postFixture({ state: 'PUBLISHED', files: [photoFile({ kind: 'VIDEO', copy_status: null })] }));
+  it.each([
+    ['VIDEO_PLACE_LEFT', /menyimpan sebuah lokasi.*Jangan unggah video aslinya/],
+    ['VIDEO_HIDES_PICTURES', /sudah dipotong.*masih ada di dalam filenya/],
+    ['VIDEO_COPY_DIFFERS', /Ekspor ulang/],
+    ['PHOTO_SOURCE_INVALID', /JPEG atau PNG/],
+    ['VIDEO_SOURCE_MISSING', /tidak ada lagi di penyimpanan/],
+    ['VIDEO_OUTPUT_INFECTED', /pemindai virus/],
+    ['SOMETHING_NEW', /SOMETHING_NEW/],
+  ])('says what to do about a copy that failed for good: %s', async (code, text) => {
+    const kind = code.startsWith('PHOTO') ? 'PHOTO' : 'VIDEO';
+    openPost(marketer, postFixture({ files: [photoFile({ kind, copy_status: 'FAILED', copy_error: code, blocks: ['COPY_NOT_READY'] })] }));
+    expect(await screen.findByText(text)).toBeVisible();
+    // The same file would fail in the same way.
+    expect(screen.queryByRole('button', { name: 'Buat lagi salinannya' })).not.toBeInTheDocument();
+  });
+
+  it.each(['PUBLISHED', 'REMOVED', 'DISCARDED'])('says nothing of a copy once the post no longer goes out: %s', async (state) => {
+    openPost(marketer, postFixture({ state, files: [photoFile({ kind: 'VIDEO', copy_status: null }), photoFile({ position: 2, copy_status: 'FAILED', copy_error: 'PHOTO_ERROR' })] }));
     expect(await screen.findByRole('list', { name: 'File kiriman ini' })).toBeVisible();
     expect(screen.queryByText(/Salinan untuk diunggah/)).not.toBeInTheDocument();
+  });
+
+  it('tells how a request that was sent without its copy gets one', async () => {
+    openPost(marketer, postFixture({ state: 'WAITING', files: [photoFile({ kind: 'VIDEO', copy_status: null, blocks: ['COPY_NOT_READY'] })] }));
+    expect(await screen.findByText(/belum dibuat. Batalkan dulu permintaannya/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Buat lagi salinannya' })).not.toBeInTheDocument();
   });
 
   it('can be copied for another platform and put away', async () => {

@@ -24,6 +24,7 @@ import { RunsList } from '../agents/RunsList';
 import { TaskDrafts, useTaskDrafts } from '../agents/TaskDrafts';
 import { ClientTaskPanels } from '../clients/ClientTaskPanel';
 import { KopiTaskPanel } from '../kopi/KopiTaskPanel';
+import { NeedsAi } from '../NeedsAi';
 import { StartRunForm } from '../agents/StartRunForm';
 import {
   buttonClass,
@@ -284,7 +285,9 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
 
         <Panel title="AI Orchestrator" titleId="task-agent-heading">
           {canStartRun ? (
-            <StartRunForm taskId={task.id} />
+            <NeedsAi>
+              <StartRunForm taskId={task.id} />
+            </NeedsAi>
           ) : (
             <p className="text-sm text-slate-400">
               {CLOSED_TASK_STATUSES.has(task.status)

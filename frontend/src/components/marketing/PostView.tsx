@@ -9,7 +9,7 @@ import { label, tone } from '@/lib/assetFormat';
 import { formatRupiah } from '@/lib/clientFormat';
 import { formatDateTime } from '@/lib/format';
 import { usePolledResource } from '@/lib/hooks';
-import { describePostError, plannedAt, plannedDay, plannedText, plannedTime, postFieldError } from '@/lib/marketingFormat';
+import { copyProblem, describePostError, mayCopyAgain, plannedAt, plannedDay, plannedText, plannedTime, postFieldError, stillGoesOut } from '@/lib/marketingFormat';
 import { canEditPosts, canKopi, PERMISSIONS } from '@/lib/permissions';
 import { PUBLICATION_STATUS_LABELS, PUBLICATION_STATUS_TONES, socialPlatformLabel, VISIBILITY_LABELS } from '@/lib/publicationFormat';
 import { isUuid, visibleText } from '@/lib/safeText';
@@ -31,7 +31,7 @@ import { PostChips, postPath, postPlace } from './PostRow';
 import { SendPost } from './SendPost';
 
 const COPY_POLL_MS = 4_000;
-const waitsForCopy = (post: Post) => post.files.some((file) => file.copy_status === 'QUEUED');
+const waitsForCopy = (post: Post) => stillGoesOut(post) && post.files.some((file) => file.copy_status === 'QUEUED');
 
 /** What is left to do once it was sent, by its state. */
 const NEXT: Record<string, string> = {
@@ -50,7 +50,25 @@ function Fact({ term, children }: { term: string; children: ReactNode }) {
   );
 }
 
-function Files({ files, draft }: { files: readonly PostFile[]; draft: boolean }) {
+/** How far the copy that goes out is. `sent`: what it goes out with is settled, so a new one needs a new request. */
+function CopyState({ file, sent }: { file: PostFile; sent: boolean }) {
+  switch (file.copy_status) {
+    case 'READY':
+      return null;
+    case 'QUEUED':
+      return <p className="text-xs text-slate-400">Salinan untuk diunggah sedang dibuat.</p>;
+    case 'FAILED':
+      return (
+        <p className="text-xs text-rose-300">
+          Salinan untuk diunggah gagal dibuat. {copyProblem(file)}
+        </p>
+      );
+    default:
+      return <p className="text-xs text-rose-300">Salinan untuk diunggah belum dibuat.{sent ? ' Batalkan dulu permintaannya, buat salinannya di sini, lalu kirim ulang.' : ''}</p>;
+  }
+}
+
+function Files({ files, sent, goesOut }: { files: readonly PostFile[]; sent: boolean; goesOut: boolean }) {
   if (files.length === 0) {
     return <p className="text-sm text-slate-400">Belum ada video atau foto.</p>;
   }
@@ -63,9 +81,7 @@ function Files({ files, draft }: { files: readonly PostFile[]; draft: boolean })
             {files.length > 1 ? `${file.position}. ` : ''}
             {visibleText(file.title)}
           </Link>
-          {file.copy_status === 'QUEUED' ? <p className="text-xs text-slate-400">Salinan untuk diunggah sedang dibuat.</p> : null}
-          {file.copy_status === 'FAILED' ? <p className="text-xs text-rose-300">Salinan untuk diunggah gagal dibuat.</p> : null}
-          {draft && file.copy_status === null ? <p className="text-xs text-rose-300">Salinan untuk diunggah belum dibuat.</p> : null}
+          {goesOut ? <CopyState file={file} sent={sent} /> : null}
         </li>
       ))}
     </ol>
@@ -87,7 +103,7 @@ function Content({ post }: { post: Post }) {
         </p>
       ) : null}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-        <Files files={post.files} draft={!sent} />
+        <Files files={post.files} sent={sent} goesOut={stillGoesOut(post)} />
         <div className="min-w-0 space-y-4">
           <dl className="grid gap-3 sm:grid-cols-2">
             <Fact term="Rencana tayang">{plannedText(post.planned_at)}</Fact>
@@ -313,7 +329,7 @@ export function PostView({ postId }: { postId: string }) {
               Jadikan draf
             </button>
           ) : null}
-          {post.files.some((file) => file.copy_status === 'FAILED' || file.copy_status === null) ? (
+          {post.files.some(mayCopyAgain) ? (
             <button
               type="button"
               className={buttonClass.secondary}

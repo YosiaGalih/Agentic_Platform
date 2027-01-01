@@ -36,7 +36,14 @@ from tests.support.campaigns import insert_campaign
 from tests.support.creative import insert_asset
 from tests.support.finance import DAY, insert_cost, insert_lock, insert_proof
 from tests.support.knowledge import insert_document
-from tests.support.marketing import insert_brand_voice, insert_copy, insert_post, insert_run
+from tests.support.marketing import (
+    insert_brand_voice,
+    insert_copy,
+    insert_post,
+    insert_post_asset,
+    insert_publication_file,
+    insert_run,
+)
 from tests.support.publishing import insert_publication
 
 
@@ -1011,6 +1018,33 @@ async def test_0019_keeps_what_people_were_told(scratch_database: TestDatabase) 
         await admin.close()
 
 
+async def _photos_only_have_copies(admin_url: str) -> None:
+    """The guards of before 0020 do again what they did."""
+    admin = await asyncpg.connect(admin_url)
+    try:
+        unit, person = await _unit_and_person(admin)
+        picture = (await insert_asset(admin, unit, person, kind="IMAGE", rights="CONFIRMED")).version_id
+        clip = (await insert_asset(admin, unit, person, rights="CONFIRMED")).version_id
+        copy = (
+            "INSERT INTO app.photo_copies (id, business_unit_id, asset_version_id, status, created_at, "
+            "updated_at) VALUES (gen_random_uuid(), $1, $2, 'QUEUED', now(), now())"
+        )
+        await admin.execute(copy, unit, picture)
+        with pytest.raises(asyncpg.PostgresError, match="photo"):
+            await admin.execute(copy, unit, clip)
+        await insert_publication(admin, unit, person, clip)  # its one clean video, without a copy
+        post = await insert_post(admin, unit, person)
+        await insert_post_asset(admin, unit, post, picture)
+        publication = await insert_publication(
+            admin, unit, person, picture, social_post_id=post, platform_key="instagram", people_confirmed=True
+        )
+        with pytest.raises(asyncpg.PostgresError, match="photos with their copies"):
+            await insert_publication_file(admin, unit, publication, picture)
+    finally:
+        await admin.execute("TRUNCATE app.assets, app.publications, app.photo_copies, app.users CASCADE")
+        await admin.close()
+
+
 async def test_0020_lets_videos_have_copies_and_rolls_back(scratch_database: TestDatabase) -> None:
     url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
     await asyncio.to_thread(run_migrations, url, "0019_system_health")
@@ -1023,6 +1057,7 @@ async def test_0020_lets_videos_have_copies_and_rolls_back(scratch_database: Tes
     assert await _schema_of(admin_url) == before
     again = [" ".join((await _function_source(admin_url, name)).split()) for name in guards]
     assert len(again) == len(sources) == 2
+    await _photos_only_have_copies(admin_url)
 
     await asyncio.to_thread(run_migrations, url, "0020_video_copies")
     admin = await asyncpg.connect(admin_url)

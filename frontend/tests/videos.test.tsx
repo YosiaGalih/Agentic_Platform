@@ -73,6 +73,22 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('a server without an AI', () => {
+  const without = { ...operator, ai_installed: false };
+
+  it('says so instead of showing the forms that would be refused', async () => {
+    renderWith(without, <VideoDesk />, page(videoItemFixture()));
+    expect(await screen.findByText(/AI belum dipasang di server ini/)).toBeVisible();
+    expect(screen.queryByLabelText('Naskah')).not.toBeInTheDocument();
+  });
+
+  it('still shows the videos that were made', async () => {
+    renderWith(without, <VideoView videoId={VIDEO_ID} />, { [`GET ${VIDEO}`]: () => jsonResponse(videoFixture()) });
+    expect(await screen.findByText(/AI belum dipasang di server ini/)).toBeVisible();
+    expect(screen.queryByLabelText('Apa yang perlu diperbaiki?')).not.toBeInTheDocument();
+  });
+});
+
 describe('who sees automatic video', () => {
   it('shows the menu to readers of the stock unit and the form to those who may spend', () => {
     const links = (me: Me) => navigationFor(me).flatMap((module) => (module.children ?? []).map((child) => child.href));

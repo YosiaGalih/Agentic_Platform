@@ -4,7 +4,7 @@ import { isCalendarDate, shiftDate, type Tone } from './format';
 import { describePublicationError, publicationFieldError } from './publicationFormat';
 import { visibleText } from './safeText';
 import { own } from './studioFormat';
-import type { CampaignCostKind, CampaignRow, Post, PostListName, PostNumbers, PostState } from './types';
+import type { CampaignCostKind, CampaignRow, Post, PostFile, PostListName, PostNumbers, PostState } from './types';
 
 /**
  * Indonesian labels, days and messages of the content calendar (docs/phase-8/DESIGN.md section 4). Its days and hours are
@@ -109,6 +109,44 @@ export function missingPieces(post: Post): string[] {
   if (post.files.length === 0) missing.push('video atau foto');
   return missing;
 }
+
+// ------------------------------------------------------------- the copies that go out
+const NEW_FILE = 'lalu unggah hasilnya dan pilih di kiriman ini';
+const SERVER = 'Beri tahu yang mengurus server.';
+/** Without PHOTO_ or VIDEO_ before it (docs/runbooks/MEDIA_OPERATIONS.md sections 12 and 13). */
+const COPY_PROBLEMS: Record<string, string> = {
+  PLACE_LEFT: `Videonya menyimpan sebuah lokasi di tempat yang tidak bisa dibersihkan di sini. Ekspor ulang dari aplikasi edit video, ${NEW_FILE}. Jangan unggah video aslinya.`,
+  HIDES_PICTURES: `Videonya sudah dipotong, tetapi bagian yang dibuang masih ada di dalam filenya dan bisa dilihat orang. Ekspor ulang dari aplikasi edit video, ${NEW_FILE}. Jangan unggah video aslinya.`,
+  SOURCE_MISSING: 'File aslinya tidak ada lagi di penyimpanan. Unggah lagi, lalu pilih di kiriman ini.',
+  SOURCE_INTEGRITY_FAILED: `Isi filenya tidak sama lagi dengan saat diunggah. Jangan dipakai. ${SERVER}`,
+  OUTPUT_INFECTED: `Hasilnya ditolak pemindai virus. ${SERVER}`,
+  OUTPUT_UNSCANNABLE: `Hasilnya ditolak pemindai virus. ${SERVER}`,
+};
+/** What another try may get past: a service that was away, or an accident. */
+const PASSING = new Set(['UNAVAILABLE', 'ERROR']);
+
+const copyCause = (code: string | null) => (code ?? '').replace(/^(PHOTO|VIDEO)_/, '');
+const isPassing = (code: string | null) => code === null || PASSING.has(copyCause(code));
+
+/** Why the copy of a file failed, and what to do about it. */
+export function copyProblem({ kind, copy_error: code }: PostFile): string {
+  if (isPassing(code)) {
+    return 'Layanannya sedang terganggu. Coba buat lagi salinannya.';
+  }
+  const known = own(COPY_PROBLEMS, copyCause(code));
+  if (known !== undefined) {
+    return known;
+  }
+  const again = kind === 'PHOTO' ? 'Simpan ulang fotonya sebagai JPEG atau PNG biasa' : 'Ekspor ulang videonya dari aplikasi edit video sebagai MP4';
+  return `Filenya tidak bisa disalin. ${again}, ${NEW_FILE}. (Kode: ${visibleText(code ?? '')})`;
+}
+
+/** Whether asking once more can help: a file that cannot be copied fails in the same way again. */
+export const mayCopyAgain = (file: PostFile) => file.copy_status === null || (file.copy_status === 'FAILED' && isPassing(file.copy_error));
+
+/** Its copies matter for as long as it can still go online. */
+const GOES_OUT = new Set(['IDEA', 'DRAFT', 'WAITING', 'APPROVED']);
+export const stillGoesOut = ({ state }: Post) => GOES_OUT.has(state);
 
 // ------------------------------------------------------------- campaigns and numbers
 const PHASE_LABELS: Record<string, string> = { UPCOMING: 'Akan datang', RUNNING: 'Berjalan', ENDED: 'Selesai' };

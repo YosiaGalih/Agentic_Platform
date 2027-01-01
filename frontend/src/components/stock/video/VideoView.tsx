@@ -25,6 +25,7 @@ import {
 } from '@/lib/videoFormat';
 
 import { VideoPlayer } from '../../studio/VideoPlayer';
+import { NeedsAi } from '../../NeedsAi';
 import { buttonClass, Chip, ErrorBanner, inputClass, LoadingState, PageHeader, Panel, UntrustedText, UpdatedStamp } from '../../ui';
 import { FinalDialog } from './FinalDialog';
 import { FinalPanel } from './FinalPanel';
@@ -278,7 +279,9 @@ export function VideoView({ videoId }: { videoId: string }) {
       {mayRevise ? (
         <div ref={revision} tabIndex={-1}>
           <Panel title="Perbaiki" titleId="video-revise-heading">
-            <RevisionForm key={`${version.id}-${draft.serial}`} video={detail} base={version} draft={draft} onStarted={started} onBehind={video.reload} />
+            <NeedsAi>
+              <RevisionForm key={`${version.id}-${draft.serial}`} video={detail} base={version} draft={draft} onStarted={started} onBehind={video.reload} />
+            </NeedsAi>
           </Panel>
         </div>
       ) : null}

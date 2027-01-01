@@ -66,6 +66,19 @@ tool ffmpeg -nostdin -y -i clip_rotated.mp4 -c copy \
     -metadata:s:v:0 handler_name="RAHASIA-TEMPAT" -timecode 10:00:00:00 \
     -fflags +bitexact -movflags use_metadata_tags \
     clip_phone.mov
+# A trim that only hides, as phones and lossless cutters make it: 2 s of a clip of 10 s, whose one whole picture is
+# its first. An edit list says what is shown; the 8 s before it are still in the file.
+tool ffmpeg -nostdin -y -f lavfi -i "testsrc2=size=160x120:rate=10:duration=10" \
+    -c:v libx264 -preset medium -crf 40 -g 100 -keyint_min 100 -sc_threshold 0 -pix_fmt yuv420p -threads 1 \
+    -fflags +bitexact -flags:v +bitexact -map_metadata -1 whole.mp4
+tool ffmpeg -nostdin -y -ss 8 -i whole.mp4 -c copy -fflags +bitexact -map_metadata -1 -movflags +faststart \
+    clip_trimmed.mp4
+rm "$out/whole.mp4"
+# clip_b with a second sound that goes on for 4 s after the film, as editors with several tracks write it.
+tool ffmpeg -nostdin -y -i clip_b.mp4 -f lavfi -i "sine=frequency=220:sample_rate=48000:duration=6" \
+    -map 0:v -map 0:a -map 1:a -c copy -c:a:1 aac -b:a:1 16k -ac:a:1 1 \
+    -fflags +bitexact -flags:a +bitexact -map_metadata -1 -movflags +faststart \
+    clip_two_sounds.mov
 # A 64x48 PNG.
 tool ffmpeg -nostdin -y -f lavfi -i "testsrc2=size=64x48:rate=1" -frames:v 1 \
     -fflags +bitexact -flags:v +bitexact -map_metadata -1 \
@@ -96,8 +109,8 @@ tool ffmpeg -nostdin -y -f lavfi -i "sine=frequency=330:sample_rate=44100:durati
     -fflags +bitexact -flags:a +bitexact -map_metadata -1 \
     music.mp3
 
-for file in clip_a.mp4 clip_b.mp4 clip_rotated.mp4 clip_size_switch.mp4 clip_stock_1080p.mp4 clip_phone.mov photo.png \
-    photo_rotated.jpg music.mp3; do
+for file in clip_a.mp4 clip_b.mp4 clip_rotated.mp4 clip_size_switch.mp4 clip_stock_1080p.mp4 clip_phone.mov \
+    clip_trimmed.mp4 clip_two_sounds.mov photo.png photo_rotated.jpg music.mp3; do
     printf '%s\t%s bytes\t' "$file" "$(wc -c < "$out/$file" | tr -d ' ')"
     tool ffprobe -show_entries stream=codec_name,width,height:stream_side_data=rotation:format=duration \
         -of compact=p=0:nk=1 "$file" | tr '\n' ' '

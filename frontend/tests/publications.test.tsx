@@ -194,7 +194,28 @@ describe('asking to publish a video', () => {
   });
 });
 
+describe('a video that went online before videos had copies', () => {
+  it.each([
+    ['PUBLISHED', /tidak diputar di sini/],
+    ['WAITING', /batalkan dulu permintaannya/],
+  ])('says why it is not played: %s', async (status, text) => {
+    const refusal = { code: 'PUBLISHING_BLOCKED', message: 'x', field_errors: [{ field: 'file', code: 'COPY_NOT_READY', message: 'x' }] };
+    const blocks = status === 'WAITING' ? ['COPY_NOT_READY'] : [];
+    openOne(operator, publicationDetail({ status, blocks, files: [outFile({ blocks })] }), { [`POST ${ONE}/file-url`]: () => jsonResponse(refusal, { status: 409 }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Putar videonya' }));
+    expect(await screen.findByText(text)).toBeVisible();
+  });
+});
+
 describe('a text drafted by the AI', () => {
+  it('is not offered where no AI is installed', async () => {
+    openPanel({ ...operator, ai_installed: false }, checkFixture());
+    await userEvent.click(await screen.findByRole('button', { name: 'Publikasikan…' }));
+    expect(await screen.findByText(/AI belum dipasang di server ini/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Minta AI/ })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Teks unggahan')).toBeEnabled();
+  });
+
   it('is written when somebody asks and used when somebody clicks', async () => {
     const user = userEvent.setup();
     let draft: ReturnType<typeof captionFixture> | null = null;

@@ -152,3 +152,15 @@ Each says what was decided, why, and what it costs if it is wrong.
 71. **The restore drill names the database it checks.** With the connection string of the server package the check of the audit log would have
     read the live database and called the copy fine.
 72. **After a restore everybody signs in again:** a session that was ended after the backup would otherwise live again.
+
+## Review of the whole phase (T13)
+
+73. **Every finding of the two reviewers was true and is fixed or named as a risk that stays;** none was turned down.
+74. **A video that was cut without being exported again is refused** when more than three seconds stay hidden in its file
+    (`VIDEO_HIDES_PICTURES`). A cut of that kind only changes what is shown; the pictures go out with the file. Up to three seconds remain,
+    because a copy has to begin at a whole picture. *If wrong:* one number, `HIDDEN_LIMIT_S`.
+75. **The length of a copy is compared track by track.** A second sound that went on after the film had made good copies fail.
+76. **A file without its copy is not played either.** Playing hands the same file to the browser as downloading does.
+77. **The page names the reason a copy failed and offers "again" only where again can help.** The same file fails in the same way.
+78. **Where no AI is installed its forms are not shown** (`ai_installed` in `/me`). Typing a whole script to be refused is worse than reading one
+    line. The server still refuses.

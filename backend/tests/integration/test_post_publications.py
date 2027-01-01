@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from datetime import timedelta
 from typing import Any
 
 import asyncpg
@@ -212,7 +213,8 @@ async def test_a_video_sent_before_videos_had_copies(
     shown = (await marketer.client.get(f"{PUBLICATIONS}/{publication}")).json()
     assert shown["files"][0]["blocks"] == ["COPY_NOT_READY"]
     assert blocks_of(await file_url(marketer, old)) == ["COPY_NOT_READY"]
-    assert (await file_url(marketer, old, "PLAY")).status_code == 200
+    # Watching hands the file to the browser as well.
+    assert blocks_of(await file_url(marketer, old, "PLAY")) == ["COPY_NOT_READY"]
 
     online = (await act(marketer, shown, "record", outcome="PUBLISHED", post_url=ADDRESS)).json()
     assert (online["status"], online["needs_takedown"]) == ("PUBLISHED", False)
@@ -275,6 +277,22 @@ async def test_a_photo_without_its_copy_waits(marketer: Member, admin_db: asyncp
         assert blocks_of(await send(marketer, await draft(admin_db, marketer, ready, waiting))) == [
             "COPY_NOT_READY"
         ]
+
+
+async def test_why_a_copy_was_not_made_is_said(marketer: Member, admin_db: asyncpg.Connection) -> None:
+    clip = await insert_asset(admin_db, marketer.unit, marketer.user.id, rights="CONFIRMED")
+    post = await draft(admin_db, marketer, clip)
+
+    async def copies() -> list[tuple[str | None, str | None]]:
+        shown = (await marketer.client.get(f"/api/v1/marketing/posts/{post}")).json()
+        return [(file["copy_status"], file["copy_error"]) for file in shown["files"]]
+
+    assert await copies() == [(None, None)]
+    await insert_copy(admin_db, marketer.unit, clip.version_id, "FAILED", error_code="VIDEO_PLACE_LEFT")
+    assert await copies() == [("FAILED", "VIDEO_PLACE_LEFT")]
+    later = DAY + timedelta(minutes=5)
+    await insert_copy(admin_db, marketer.unit, clip.version_id, "QUEUED", created_at=later)
+    assert await copies() == [("QUEUED", None)]
 
 
 async def test_the_reasons_of_every_photo_count(

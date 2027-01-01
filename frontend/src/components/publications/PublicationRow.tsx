@@ -2,7 +2,7 @@ import Link from 'next/link';
 
 import { label, tone } from '@/lib/assetFormat';
 import { formatDateTime } from '@/lib/format';
-import { PUBLICATION_STATUS_LABELS, PUBLICATION_STATUS_TONES, socialPlatformLabel } from '@/lib/publicationFormat';
+import { isOpen, PUBLICATION_STATUS_LABELS, PUBLICATION_STATUS_TONES, socialPlatformLabel } from '@/lib/publicationFormat';
 import { visibleText } from '@/lib/safeText';
 import type { Publication } from '@/lib/types';
 
@@ -10,7 +10,6 @@ import { Chip } from '../ui';
 import { StopChips } from './StopChips';
 
 /** Asked for or approved, and not online yet. */
-const isOpen = (publication: Publication) => publication.status === 'WAITING' || publication.status === 'APPROVED';
 
 export function PublicationStatusChips({ publication }: { publication: Publication }) {
   return (

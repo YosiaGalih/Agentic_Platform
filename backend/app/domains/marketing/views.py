@@ -34,6 +34,7 @@ from app.infrastructure.models import (
 class PostFile:
     file: FileView
     copy_status: str | None  # QUEUED, READY or FAILED; None: nobody asked for one yet
+    copy_error: str | None  # why it failed
     outdated: bool  # the library has a newer file: choose it again
 
 
@@ -74,14 +75,16 @@ class PostDetail:
     updated_by: Person
 
 
-async def _copy_statuses(session: AsyncSession, version_ids: Collection[uuid.UUID]) -> dict[uuid.UUID, str]:
-    """Of the newest copy of each file."""
+async def _copies(
+    session: AsyncSession, version_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, tuple[str, str | None]]:
+    """How the newest copy of each file ended, and why if it failed."""
     rows = await session.execute(
-        select(PhotoCopy.asset_version_id, PhotoCopy.status)
+        select(PhotoCopy.asset_version_id, PhotoCopy.status, PhotoCopy.error_code)
         .where(PhotoCopy.asset_version_id.in_(version_ids))
         .order_by(PhotoCopy.created_at, PhotoCopy.status == "READY")
     )
-    return dict(rows.all())
+    return {version_id: (status, error) for version_id, status, error in rows.all()}
 
 
 async def _sent(session: AsyncSession, post: SocialPost) -> list[Sent]:
@@ -109,7 +112,7 @@ async def _sent(session: AsyncSession, post: SocialPost) -> list[Sent]:
 
 async def post_detail(session: AsyncSession, post: SocialPost, now: datetime) -> PostDetail:
     files = (await files_of_posts(session, [post]))[post.id]
-    copies = await _copy_statuses(session, [file.version.id for file in files])
+    copies = await _copies(session, [file.version.id for file in files])
     sent = await _sent(session, post)
     live = next((one.view.publication for one in sent if one.view.publication.status in FREEZING), None)
     text = (
@@ -131,7 +134,8 @@ async def post_detail(session: AsyncSession, post: SocialPost, now: datetime) ->
                 file=file_view(
                     file, await blocks_of(session, file, needs_copy=live is None or needs_copies(live))
                 ),
-                copy_status=copies.get(file.version.id),
+                copy_status=copies.get(file.version.id, (None, None))[0],
+                copy_error=copies.get(file.version.id, (None, None))[1],
                 outdated=file.asset.current_version_id != file.version.id,
             )
             for file in files

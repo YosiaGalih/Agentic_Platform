@@ -68,6 +68,8 @@ export interface Me {
     idle_expires_at: string;
   };
   csrf_token: string;
+  /** False: every request to the AI is refused. */
+  ai_installed: boolean;
   roles: RoleGrant[];
   global_permissions: string[];
   business_units: MeBusinessUnit[];
@@ -1141,8 +1143,10 @@ export interface PostCalendar {
 }
 
 export interface PostFile extends OutFile {
-  /** Of a photo: the copy that goes out. Choosing the photo again asks for a new one. */
+  /** The copy that goes out. Choosing the file again asks for a new one. */
   copy_status: 'QUEUED' | 'READY' | 'FAILED' | string | null;
+  /** Why it failed. */
+  copy_error: string | null;
   /** The library has a newer file. */
   outdated: boolean;
 }

@@ -36,6 +36,7 @@ export function makeMe(overrides: Partial<Me> = {}): Me {
       idle_expires_at: '2026-01-01T00:30:00Z',
     },
     csrf_token: 'csrf-test-token',
+    ai_installed: true,
     roles: [],
     global_permissions: ['users.read', 'users.manage', 'roles.assign', 'roles.assign_privileged', 'audit.read'],
     business_units: [unit(BU.stock), unit(BU.client), unit(BU.kopi)],

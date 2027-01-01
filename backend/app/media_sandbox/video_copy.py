@@ -28,13 +28,14 @@ from app.media_sandbox.limits import (
     failure_code,
     stderr_excerpt,
 )
-from app.media_sandbox.probe import ProbeReport, check_probe, parse_probe, probe_argv
+from app.media_sandbox.probe import ProbeReport, ProbeStream, check_probe, parse_probe, probe_argv
 from app.media_sandbox.protocol import VIDEO_COPY_OUTPUT, JobLayout, SandboxLimits, StepResult, VideoCopyStep
 
 # What the virus scanner reads at most (``app.domains.media.limits.CLAMAV_MAX_FILE_BYTES``).
 OUTPUT_LIMIT_BYTES: Final = 2 * GIB - 3
 COPY_LIMITS: Final = ProcessLimits(timeout_s=900, cpu_seconds=900, file_size_bytes=OUTPUT_LIMIT_BYTES)
-# The dropped tracks may have been a little longer than the film.
+# An edit that starts between two pictures moves to one of them; a file that says the length of no track of
+# its own says that of its longest, which may have been one that is left out.
 DURATION_TOLERANCE_S: Final = 1.0
 # The messages between the pictures, by codec.
 _MESSAGES: Final[Mapping[str, str]] = {"h264": "6", "hevc": "39-40"}
@@ -73,19 +74,31 @@ def copy_argv(source: Path, target: Path, codec: str | None, container: str, bud
     ]
 
 
+def _sounds(report: ProbeReport) -> list[ProbeStream]:
+    return [stream for stream in report.streams if stream.codec_type == "audio"]
+
+
+def _last_as_long(source: ProbeReport, before: ProbeStream, made: ProbeReport, after: ProbeStream) -> bool:
+    was = before.duration_s if before.duration_s is not None else source.duration_s
+    now = after.duration_s if after.duration_s is not None else made.duration_s
+    return was is not None and now is not None and abs(now - was) <= DURATION_TOLERANCE_S
+
+
 def is_same_film(source: ProbeReport, made: ProbeReport) -> bool:
-    """Whether ``made`` is the film of ``source`` with its first sound, and nothing else."""
+    """Whether ``made`` is the film of ``source`` with its first sound, and nothing else. Each is compared
+    with the track it was made from: one that is left out may have gone on longer."""
     before, after = source.primary_video, made.primary_video
-    sounds = [stream for stream in made.streams if stream.codec_type == "audio"]
-    if before is None or after is None or source.duration_s is None or made.duration_s is None:
+    sounds = _sounds(made)
+    if before is None or after is None:
         return False
+    kept = [(before, after), *zip(_sounds(source), sounds, strict=False)]
     return (
         (after.codec_name, after.width, after.height, made.rotation)
         == (before.codec_name, before.width, before.height, source.rotation)
         and (made.display_width, made.display_height) == (source.display_width, source.display_height)
         and len(sounds) == int(source.has_audio)
         and made.stream_count == len(made.streams) == 1 + len(sounds)
-        and abs(made.duration_s - source.duration_s) <= DURATION_TOLERANCE_S
+        and all(_last_as_long(source, was, made, now) for was, now in kept)
     )
 
 

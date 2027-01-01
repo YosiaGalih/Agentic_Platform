@@ -23,7 +23,8 @@ from tests.support.creative import Member, insert_asset, member
 from tests.support.media import Factory, Uploader, keys_under, read_object
 from tests.support.storage import TestStorage
 
-PHONE = (Path(__file__).parents[1] / "fixtures" / "media" / "clip_phone.mov").read_bytes()
+MEDIA = Path(__file__).parents[1] / "fixtures" / "media"
+PHONE = (MEDIA / "clip_phone.mov").read_bytes()
 WORDS = (b"RAHASIA-TEMPAT", b"HP Contoh", b"106.8272", b"x264")
 
 
@@ -92,6 +93,37 @@ async def test_a_phone_video_goes_out_as_it_looks_and_without_its_place(
         "SELECT storage_key FROM app.asset_versions WHERE id = $1", upload.version_id
     )
     assert read_object(test_storage, BUCKETS.media, source) == PHONE
+
+
+@pytest.mark.parametrize(
+    ("name", "mime", "status", "code"),
+    [
+        # What was cut away is still in the file, and would go out with it.
+        ("clip_trimmed.mp4", "video/mp4", "FAILED", "VIDEO_HIDES_PICTURES"),
+        # The second sound is left out, and does not count for the length.
+        ("clip_two_sounds.mov", "video/quicktime", "READY", None),
+    ],
+)
+async def test_what_an_editor_left_in_the_file(
+    harness: Harness,
+    owner: Member,
+    admin_db: asyncpg.Connection,
+    make_context: Factory,
+    test_storage: TestStorage,
+    name: str,
+    mime: str,
+    status: str,
+    code: str | None,
+) -> None:
+    worker = MediaWorker(make_context())
+    upload = await Uploader(owner.client, owner.user.id, owner.unit, test_storage).upload(
+        (MEDIA / name).read_bytes(), name, mime, "VIDEO"
+    )
+    assert await worker.run_once()
+    copy = await ask(harness, owner.unit, upload.version_id)
+    assert await worker.run_once()
+    row = await row_of(admin_db, copy)
+    assert (row["status"], row["error_code"]) == (status, code)
 
 
 async def test_a_video_storage_lost_says_so_and_may_be_asked_for_again(

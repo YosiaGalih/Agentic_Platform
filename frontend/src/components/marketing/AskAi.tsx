@@ -10,6 +10,7 @@ import { visibleText } from '@/lib/safeText';
 import { SOCIAL_PLATFORMS, type AgentRun, type Me, type Task } from '@/lib/types';
 
 import { SelectField, TextField, useIntentKey } from '../kopi/fields';
+import { NeedsAi } from '../NeedsAi';
 import { buttonClass, ErrorBanner, inputClass, labelClass, Panel } from '../ui';
 
 const ABOUT_MAX = 160;
@@ -42,9 +43,11 @@ export function AskButton({ returned, onOpen, onReturned }: AskButtonProps) {
     }
   }, [returned]);
   return (
-    <button ref={button} type="button" className={buttonClass.secondary} onFocus={onReturned} onClick={onOpen}>
-      Minta AI
-    </button>
+    <NeedsAi>
+      <button ref={button} type="button" className={buttonClass.secondary} onFocus={onReturned} onClick={onOpen}>
+        Minta AI
+      </button>
+    </NeedsAi>
   );
 }
 

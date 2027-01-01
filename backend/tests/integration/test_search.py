@@ -3,6 +3,7 @@ section 7)."""
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -279,8 +280,9 @@ async def test_telephones_amounts_and_notes_are_not_searched(office: Office) -> 
     for asked in ("081234567890", "1234567", "85000", "1000000", "rahasia"):
         assert await found(office.owner, asked) == {}, asked
     text = str(await answer(office.owner, "melati"))
-    assert "0812" not in text
-    assert "85000" not in text
+    assert "81234567890" not in text
+    # As an amount, not as five digits in the middle of a random id.
+    assert re.search(r"(?<![0-9a-f])85000(?![0-9a-f])", text) is None
 
 
 async def test_what_is_put_away_or_not_approved_is_not_offered_as_current(

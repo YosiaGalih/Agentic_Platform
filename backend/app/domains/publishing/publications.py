@@ -338,7 +338,8 @@ class PublicationService:
     ) -> HandedOut:
         """One of the very files of this publication. To watch: at any time, for who may change it, approve it
         or open the file in the library. To upload: for who may change it, once it is approved and while
-        nothing stands in the way of any of its files."""
+        nothing stands in the way of any of its files. What a post carries is handed out as its copy only,
+        also to watch: a browser that plays a file has it."""
         action = "publication.file_url"
         session = uow.session
         publication = await self._visible(session, principal, publication_id, action)
@@ -361,9 +362,9 @@ class PublicationService:
             if publication.status not in _HANDED_OUT:
                 raise Conflict("Only an approved publication has a file to upload.", code="NOT_APPROVED")
             await _blocks(session, publication, files)
-            if publication.social_post_id is not None and file.copy is None:
-                # Online since before videos had copies: what was uploaded is never handed out again.
-                raise blocked([PublishBlock.COPY_NOT_READY])
+        if publication.social_post_id is not None and file.copy is None:
+            # Asked for before videos had copies.
+            raise blocked([PublishBlock.COPY_NOT_READY])
         key = file.version.storage_key if file.copy is None else file.copy.storage_key
         if key is None or file.version.scan_status != "CLEAN" or (file.is_photo and file.copy is None):
             raise blocked([PublishBlock.FILE_NOT_READY])

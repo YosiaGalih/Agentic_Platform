@@ -310,6 +310,14 @@ async def test_who_may_ask_and_for_what(
     assert error_of(await ask(operator, made.version_id, "youtube")) == (400, "VALIDATION_FAILED")
 
 
+async def test_no_draft_is_asked_of_an_ai_that_is_not_installed(
+    desk: VideoDesk, operator: Member, harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = await desk.finished()
+    monkeypatch.setitem(harness.settings.__dict__, "ai_installed", False)
+    assert error_of(await ask(operator, made.version_id)) == (409, "AI_NOT_INSTALLED")
+
+
 def test_what_a_call_reserves_is_small() -> None:
     most = worst_case_cost_for(
         "claude-opus-5-5", input_bytes=25_000, max_output_tokens=limits.MAX_OUTPUT_TOKENS["CAPTION"], images=0

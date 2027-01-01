@@ -418,8 +418,14 @@ tambahan. Worker lalu membaca hasilnya kotak demi kotak dan menolak apa pun yang
 |---|---|---|
 | `VIDEO_COPY_DIFFERS` | lama, ukuran, atau jenis gambarnya tidak sama dengan aslinya | ekspor ulang videonya dari aplikasi edit sebagai MP4 (H.264), lalu unggah |
 | `VIDEO_PLACE_LEFT` | tertulis sebuah koordinat di dalam data gambarnya, tempat yang tidak bisa dibersihkan | ekspor ulang videonya dari aplikasi edit; jangan unggah aslinya |
+| `VIDEO_HIDES_PICTURES` | videonya dipotong tanpa diekspor ulang, dan lebih dari 3 detik yang dibuang masih ada di dalam filenya | ekspor ulang videonya dari aplikasi edit, lalu unggah; jangan unggah aslinya |
 | `OUTPUT_INVALID` | hasilnya bukan video yang dikenal | ekspor ulang seperti di atas; bila berulang untuk banyak video, periksa image sandbox |
 | `VIDEO_FAILED`, `VIDEO_TIMEOUT` | FFmpeg menolak filenya, atau lebih dari 15 menit | ekspor ulang, dengan ukuran lebih kecil |
 
-Yang **masih** tertinggal di salinan: nama program pembuat video di kepala HEVC (misalnya "x265"). Itu bukan orang, tempat, atau HP. Video
-HDR10+ keluar sebagai HDR10 biasa. Publikasi **Stock Video** tanpa kiriman tetap memakai file aslinya; halamannya mengatakan itu.
+Sebabnya tertulis juga di halaman kirimannya, beserta langkahnya. Tombol **Buat lagi salinannya** hanya ada bila mencoba lagi bisa menolong
+(`VIDEO_UNAVAILABLE`, `VIDEO_ERROR`, atau belum pernah dibuat): file yang sama gagal dengan cara yang sama. Selama salinannya belum ada, video
+di kiriman juga tidak bisa ditonton dari halaman publikasinya, karena menonton pun memberikan filenya.
+
+Yang **masih** tertinggal di salinan: potongan sampai 3 detik sebelum bagian yang terlihat (salinan harus mulai dari sebuah gambar
+utuh), dan nama program pembuat video di kepala HEVC (misalnya "x265"; itu bukan orang, tempat, atau HP). Video HDR10+ keluar sebagai HDR10
+biasa. Publikasi **Stock Video** tanpa kiriman tetap memakai file aslinya; halamannya mengatakan itu.

@@ -9,7 +9,7 @@ import { formatDateTime } from '@/lib/format';
 import { useApiResource } from '@/lib/hooks';
 import { canApprovePublications, canEditPosts, canWatchPublication, isGlobalOwner } from '@/lib/permissions';
 import { formatRupiah } from '@/lib/clientFormat';
-import { blockText, describePublicationError, filesWord, PUBLICATION_STATUS_LABELS, socialPlatformLabel, VISIBILITY_LABELS } from '@/lib/publicationFormat';
+import { blocksOf, blockText, describePublicationError, filesWord, isOpen, PUBLICATION_STATUS_LABELS, socialPlatformLabel, VISIBILITY_LABELS } from '@/lib/publicationFormat';
 import { isUuid, visibleText } from '@/lib/safeText';
 import { useMe } from '@/lib/session';
 import type { PublicationDetail, SignedUrl } from '@/lib/types';
@@ -69,6 +69,12 @@ function Blocks({ publication }: { publication: PublicationDetail }) {
   );
 }
 
+/** What went online before videos had copies has none, and the original is not handed out, not even to watch. */
+const describePlayError = (publication: PublicationDetail, error: unknown) =>
+  !isOpen(publication) && blocksOf(error).includes('COPY_NOT_READY')
+    ? 'Video ini diunggah sebelum aplikasi membuat salinan tanpa lokasi, jadi tidak diputar di sini. Lihat unggahannya di platformnya, atau videonya di halaman asetnya.'
+    : describePublicationError(error);
+
 /** Everything the approval covers, as it will be pasted. */
 function Content({ publication, mayPlay }: { publication: PublicationDetail; mayPlay: boolean }) {
   const approver = publication.approved_by;
@@ -83,7 +89,7 @@ function Content({ publication, mayPlay }: { publication: PublicationDetail; may
             playLabel="Putar videonya"
             frameClass="h-[60vh] w-full"
             fetchUrl={() => api.post<SignedUrl>(`/api/v1/publications/${publication.id}/file-url`, { purpose: 'PLAY' })}
-            describeError={describePublicationError}
+            describeError={(error) => describePlayError(publication, error)}
           />
         ) : (
           <p className="text-sm text-slate-400">Lihat {filesWord(publication.files)} di halaman asetnya, lewat tautan di atas.</p>

@@ -140,6 +140,7 @@ class PostFileOut(OutFileOut):
     copy_status: Literal["QUEUED", "READY", "FAILED"] | None = Field(
         description="The copy that goes out. None: nobody asked for one yet. Choosing the file again does."
     )
+    copy_error: str | None = Field(description="Why it failed: a code of docs/runbooks/MEDIA_OPERATIONS.md.")
     outdated: bool = Field(description="The library has a newer file: choose it again.")
 
 
@@ -313,7 +314,11 @@ def _post(detail: PostDetail) -> PostOut:
             "files": [
                 PostFileOut.model_validate(
                     file_out(file.file).model_dump()
-                    | {"copy_status": file.copy_status, "outdated": file.outdated}
+                    | {
+                        "copy_status": file.copy_status,
+                        "copy_error": file.copy_error,
+                        "outdated": file.outdated,
+                    }
                 )
                 for file in detail.files
             ],

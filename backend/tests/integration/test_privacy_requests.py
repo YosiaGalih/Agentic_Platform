@@ -379,7 +379,8 @@ async def test_erasing_a_customer_leaves_the_order_and_no_name(
     assert found.json()["items"] == []
     audit = await audit_text(admin_db)
     assert "privacy.person_erased" in audit
-    for trace in ("Rina", "0813", "Antar ke rumah"):
+    # The whole number: four digits turn up in the random ids of other tests.
+    for trace in ("Rina", "9876-5432", "98765432", "Antar ke rumah"):
         assert trace not in audit
 
     # Nobody writes on them again, and there is nothing left to ask about.

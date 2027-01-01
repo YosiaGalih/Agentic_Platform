@@ -3,7 +3,8 @@ section 6; the job itself: ``app.domains.media.copies``).
 
 The sandbox packs it. The worker reads both probes against the limits again: the copy must be the same film
 (codec, size, turn, length) with at most one sound and no other track. Then it reads the file itself: a plain
-film and nothing else, without a place written out anywhere in it (``app.domains.media.container``)."""
+film and nothing else, without a place written out anywhere in it and without pictures it holds but does not
+show (``app.domains.media.container``)."""
 
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ from typing import Any, Final
 
 from pydantic import ValidationError
 
-from app.domains.media.container import MIB, names_a_place, require_plain
+from app.domains.media.container import MIB, hidden_seconds, names_a_place, require_plain
 from app.domains.media.copies import CopyMaker
 from app.domains.media.declarations import FORMATS, MediaKind
 from app.domains.media.errors import MediaRejected, SandboxResultInvalid
@@ -25,6 +26,9 @@ from app.media_sandbox.probe import ProbeReport, check_probe
 from app.media_sandbox.protocol import VIDEO_COPY_OUTPUT, JobResult, ProbeStep, SandboxLimits, VideoCopyStep
 
 VIDEO_INPUT: Final = "video"
+# A trim on a phone hides what it cuts and keeps it in the file. The copy leaves most of that out, but a film
+# starts at a whole picture, and those are up to a few seconds apart.
+HIDDEN_LIMIT_S: Final = 3.0
 
 
 def copy_steps(extension: str) -> tuple[ProbeStep, VideoCopyStep]:
@@ -76,6 +80,8 @@ def accepted_copy(run: SandboxRun) -> tuple[SpoolFile, tuple[int, int]]:
     if names_a_place(output.handle):
         # Nothing is wrong with the sandbox: this video says it where no copy can leave it out.
         raise MediaRejected("VIDEO_PLACE_LEFT")
+    if hidden_seconds(output.handle) > HIDDEN_LIMIT_S:
+        raise MediaRejected("VIDEO_HIDES_PICTURES")
     return output, size
 
 

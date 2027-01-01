@@ -17,6 +17,7 @@ export const photoFile = (overrides: Partial<PostFile> = {}): PostFile => ({
   height: 1350,
   blocks: [],
   copy_status: 'READY',
+  copy_error: null,
   outdated: false,
   ...overrides,
 });

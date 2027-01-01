@@ -68,6 +68,7 @@ async def me(request: Request, principal: PrincipalDep, services: ServicesDep, u
             )
             for u in units
         ],
+        ai_installed=services.settings.ai_installed,
     )
 
 

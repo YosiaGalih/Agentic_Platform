@@ -280,6 +280,37 @@ async def test_nothing_starts_where_no_ai_is_installed(
     assert refused.value.code == "AI_NOT_INSTALLED"
 
 
+async def test_what_was_started_before_the_ai_was_taken_away(
+    desk: VideoDesk, harness: Harness, admin_db: asyncpg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What only has to be drawn needs no AI; what has to be asked would wait for ever."""
+    ready = await desk.finished()
+    asked = await desk.create()
+    drawn = await desk.create()
+    monkeypatch.setitem(harness.settings.__dict__, "ai_installed", False)
+    with pytest.raises(Conflict) as refused:
+        await desk.revise(ready.project_id, ready.version_id, "Hapus adegan 1")
+    assert refused.value.code == "AI_NOT_INSTALLED"
+
+    # Where each of them stopped; the guard of the table wants the steps in between.
+    for version, stages in ((asked, ["PLANNING"]), (drawn, ["PLANNING", "STILLS", "DRAWING"])):
+        for stage in stages:
+            await admin_db.execute(
+                "UPDATE app.video_versions SET status = $2 WHERE id = $1", version.version_id, stage
+            )
+        await admin_db.execute(
+            "UPDATE app.video_versions SET status = 'FAILED', resume_status = $2, finished_at = now(), "
+            "failure_code = 'DRAWING_FAILED' WHERE id = $1",
+            version.version_id,
+            stages[-1],
+        )
+    with pytest.raises(Conflict) as refused:
+        await desk.retry(asked.version_id)
+    assert refused.value.code == "AI_NOT_INSTALLED"
+    await desk.retry(drawn.version_id)
+    assert (await desk.version(drawn.version_id))["status"] == "DRAWING"
+
+
 async def test_a_video_is_revised_with_the_engine_it_was_made_with(desk: VideoDesk) -> None:
     """Otherwise real drawings and those of the simulator would share a video, and its mark would be wrong."""
     ready = await desk.finished()

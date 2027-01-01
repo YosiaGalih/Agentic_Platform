@@ -101,6 +101,7 @@ class ProbeStream(Report):
     codec_name: Name | None = None
     width: Size | None = None  # the coded size, before the sample aspect ratio and the rotation
     height: Size | None = None
+    duration_s: Seconds | None = None  # its own; the file lasts as long as its longest track
     fps: Rate | None = None
     channels: Size | None = None
     sample_rate: Size | None = None
@@ -190,12 +191,14 @@ def _stream(raw: Mapping[str, Any]) -> ProbeStream | None:
         return None
     disposition = raw.get("disposition")
     attached = isinstance(disposition, Mapping) and _int(disposition.get("attached_pic")) == 1
+    duration = _float(raw.get("duration"))
     return ProbeStream(
         index=index,
         codec_type=codec_type,
         codec_name=_name(raw.get("codec_name")),
         width=_bounded(raw.get("width"), 1),
         height=_bounded(raw.get("height"), 1),
+        duration_s=None if duration is None or duration < 0 else round(min(duration, MAX_SECONDS), 3),
         fps=_rate(raw) if codec_type == "video" else None,
         channels=_bounded(raw.get("channels"), 1),
         sample_rate=_bounded(raw.get("sample_rate"), 1),

@@ -256,6 +256,12 @@ describe('asking the AI from the calendar', () => {
     expect(screen.queryByRole('button', { name: 'Minta AI' })).not.toBeInTheDocument();
   });
 
+  it('is not offered where no AI is installed, so no task is made for nothing', async () => {
+    open({ ...marketer, ai_installed: false }, <MarketingCalendar />);
+    expect(await screen.findByText(/AI belum dipasang di server ini/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Minta AI' })).not.toBeInTheDocument();
+  });
+
   it('names the campaign when it is asked from its page', async () => {
     const one = `/api/v1/marketing/campaigns/${CAMPAIGN_ID}`;
     const api = open(marketer, <CampaignView campaignId={CAMPAIGN_ID} />, {
