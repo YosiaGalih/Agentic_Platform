@@ -1,7 +1,8 @@
 # Laporan Validasi — Phase 10 (Siap dipakai sungguhan: data pribadi, alarm sistem, video tanpa lokasi, paket server)
 
 - **Tanggal:** 2027-01-01 (WIB).
-- **Kode yang divalidasi:** branch `claude/vibrant-wozniak-5rf6hg`, commit `3168b4d`. Sesudahnya hanya laporan ini yang ditambahkan.
+- **Kode yang divalidasi:** branch `claude/vibrant-wozniak-5rf6hg`, commit `3168b4d`. Sesudahnya hanya laporan ini
+  dan perbaikan tes dari CI (§5) yang ditambahkan; kode aplikasinya sama.
 - **Aturan laporan:** hanya hasil yang benar-benar dijalankan yang ditulis sebagai hasil. Yang belum dijalankan ada di §7. Label
   keyakinan seperti di [`../phase-7/VALIDATION_REPORT_M1.md`](../phase-7/VALIDATION_REPORT_M1.md).
 - **Persetujuan:** mandat pemilik pada 2027-01-01, termasuk dua izin baru di `DESIGN.md` §9: `privacy.manage` (Owner) dan
@@ -42,7 +43,7 @@
 | Gate | Hasil |
 |---|---|
 | ruff (lint + format), mypy strict | lulus; 474 file sumber backend |
-| pytest backend, seluruhnya | **8.254 tes:** 8.252 lulus dalam satu putaran penuh, dua lulus sesudah tesnya diperbaiki (§5) |
+| pytest backend, seluruhnya | **8.254 tes:** 8.252 lulus dalam satu putaran penuh, dua lulus sesudah tesnya diperbaiki (§5); dua tes ditambahkan sesudahnya |
 | eslint `--max-warnings 0`, `tsc --noEmit` | lulus |
 | Vitest | **1.198 lulus (72 berkas)** |
 | bandit | tidak ada temuan |
@@ -73,7 +74,8 @@ Satu skrip menjalani seluruh runbook dalam mode produksi dengan browser, 11 meni
 9. `perbarui` ke versi dengan tabel baru, `mundur` ke versi dan data sebelumnya, `perbarui` ke versi yang sama ditolak, lalu versi yang
    dibetulkan dipasang. Jejak audit tetap utuh di akhir.
 
-Sebelum perbaikan review, gladi yang lebih pendek sudah lulus dua kali: sebagai root dan sebagai pengguna biasa. Di luar skrip itu terbukti:
+Gladi yang sama lalu diulang penuh sebagai **pengguna biasa** dari grup Docker, seperti kebanyakan server dijalankan: `exit 0` juga. Di luar
+skrip itu terbukti:
 13 service sehat lagi sekitar 20 detik sesudah Docker dimulai ulang, dan setiap rahasia yang bisa diganti diganti pada paket yang berjalan.
 
 ### Aplikasi lokal **[Pasti]**
@@ -97,6 +99,7 @@ Sebelum perbaikan review, gladi yang lebih pendek sudah lulus dua kali: sebagai 
 | Suite penuh sebelum perbaikan review (dihentikan di tengah) | satu tes gagal karena kesalahan tes: ia mencari "0813" di seluruh log audit dan sebuah kode acak memuatnya. Tiga tes sejenis sekarang mencari nomor utuh |
 | Gladi bersih pertama | menemukan lima kesalahan nyata: layanan login disebut sehat sebelum hidup, penyimpanan mengabaikan sertifikat internal, kata sandi sementara bisa tercetak kosong, `/readyz` dijanjikan ke pemantau luar tetapi menjawab 404, dan latihan pemulihan bisa memeriksa database yang salah |
 | Suite backend penuh pada `cda35b4` | 8.252 lulus, dua gagal. Kesalahan tes: suite dijalankan lewat `nohup`, sehingga sinyal "sambungan putus" tidak pernah sampai ke skrip. Pembantunya diperbaiki, lalu berkas tes skrip server diulang, dengan dan tanpa `nohup`: lulus. Kode aplikasi tidak berubah sejak itu, jadi suite penuh tidak diulang |
+| CI pada `6e31ecf` | 11 tes backend gagal, semuanya kesalahan tes. CI memakai satu database dan pengguna biasa; mesin uji memakai tiga database dan root. Enam tes menghitung penolakan izin yang ditinggalkan tes lain di jejak audit. Lima tes memakai Docker tiruan yang salah mengenali container pengembali kepemilikan file. Keduanya diulang di mesin uji, diperbaiki, dan pemulihan oleh pengguna biasa sekarang punya tes sendiri |
 | Semua skenario browser, putaran pertama | satu gagal dan dua tidak jalan. Tes Phase 2 masih menuntut Operator Marketing **tidak** punya formulir unggah. Harapannya disesuaikan dengan izin yang disetujui, lalu semua skenario diulang dari database kosong |
 
 ## 6. Temuan review dan statusnya
