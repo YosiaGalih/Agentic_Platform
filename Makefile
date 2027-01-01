@@ -79,7 +79,7 @@ storage-restore-drill: ## restore the newest storage archive into a throw-away v
 	@scripts/backup-storage.sh --drill
 
 # ---------------------------------------------------------------- tests
-test-services: ## start the throw-away PostgreSQL, Redis, object storage and clamd used by the backend tests
+test-services: ## start the throw-away PostgreSQL, Redis, storage, clamd and login server of the backend tests
 	@docker inspect $(TEST_PG_CONTAINER) >/dev/null 2>&1 || docker run -d --name $(TEST_PG_CONTAINER) \
 		-p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=postgres --tmpfs /var/lib/postgresql postgres:18.7-alpine
 	@docker inspect $(TEST_REDIS_CONTAINER) >/dev/null 2>&1 || docker run -d --name $(TEST_REDIS_CONTAINER) \
@@ -88,10 +88,12 @@ test-services: ## start the throw-away PostgreSQL, Redis, object storage and cla
 	@until docker exec $(TEST_PG_CONTAINER) pg_isready -U postgres >/dev/null 2>&1; do sleep 1; done
 	@echo "test services ready on 127.0.0.1:55432 (postgres) and 127.0.0.1:56379 (redis)"
 	@EXTRA_CA_FILE="$(EXTRA_CA_FILE)" scripts/test-media-services.sh up
+	@scripts/test-login-service.sh up
 
 test-services-down: ## remove the backend test services
 	-docker rm -f $(TEST_PG_CONTAINER) $(TEST_REDIS_CONTAINER)
 	-scripts/test-media-services.sh down
+	-scripts/test-login-service.sh down
 
 test-backend: test-services ## backend unit + integration tests with branch coverage
 	cd backend && uv run --frozen pytest --cov --cov-report=term --cov-fail-under=85

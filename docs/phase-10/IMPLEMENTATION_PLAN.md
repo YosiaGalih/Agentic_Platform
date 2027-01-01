@@ -49,7 +49,7 @@ stops; a phone's video leaves without its place; the application can be installe
 - [x] **T9** Repairs: duplicate id in the mapping editor, CLI cost text, one log line per finished paid video, customers table at 375 px, post
   addresses that are profiles, idempotent Knowledge Base creation, cutoff hour during the day, bounded apt step in CI.
 ### M4 — server package
-- [ ] **T10** Keycloak realm and a test of the login against the real thing.
+- [x] **T10** Keycloak realm and a test of the login against the real thing.
 - [ ] **T11** Production compose, internal CA, Caddy, secrets, preflight, backup service.
 - [ ] **T12** Dry run in production mode with a browser; runbook written from what was done.
 - [ ] **T13** ADR-032…034, threat model, runbooks, guide, whole suite, review, fix pass, validation report, push.

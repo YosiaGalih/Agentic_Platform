@@ -356,7 +356,8 @@ async def make_harness(
 ) -> AsyncIterator[HarnessFactory]:
     created: list[Harness] = []
 
-    async def factory(**overrides: Any) -> Harness:
+    async def factory(*, http: httpx.AsyncClient | None = None, **overrides: Any) -> Harness:
+        """``http``: how the API reaches the identity provider when that is not the fake one."""
         settings = make_settings(test_database, **overrides)
         clock = OffsetClock()
         idp = FakeIdentityProvider(
@@ -367,7 +368,7 @@ async def make_harness(
             clock=clock,
             users=idp_directory,
         )
-        http = httpx.AsyncClient(transport=httpx.MockTransport(idp.handler))
+        http = http or httpx.AsyncClient(transport=httpx.MockTransport(idp.handler))
         services = Services.build(settings, clock=clock, http=http)
         services.limiter._clock = _RateLimitClock(clock)
         harness = Harness(

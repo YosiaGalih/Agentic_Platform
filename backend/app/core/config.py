@@ -29,6 +29,7 @@ _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0", "dev-idp"}
 _RESERVED_TEST_SUFFIXES = (".localhost", ".local", ".test", ".invalid", ".example")
 _TLS_SSL_VALUES = frozenset({"require", "verify-ca", "verify-full", "true"})
 MIN_SECRET_LENGTH = 16
+_REALM_ISSUER = re.compile(r"^https?://[^/]+/realms/([a-z0-9][a-z0-9-]{0,39})$")
 _MODEL_ID = re.compile(r"^claude-[a-z0-9][a-z0-9.-]{1,60}$")
 
 
@@ -534,8 +535,8 @@ class StorageInitSettings(BaseSettings):
     def problems(self) -> list[str]:
         hardened = self.app_env.is_hardened
         return [
-            *_storage_origin_problems("STORAGE_ENDPOINT_URL", self.storage_endpoint_url, hardened=hardened),
-            *_storage_origin_problems("STORAGE_ADMIN_URL", self.storage_admin_url, hardened=hardened),
+            *_origin_problems("STORAGE_ENDPOINT_URL", self.storage_endpoint_url, hardened=hardened),
+            *_origin_problems("STORAGE_ADMIN_URL", self.storage_admin_url, hardened=hardened),
             *_storage_key_problems(
                 "STORAGE_ROOT_CREDENTIALS", self.storage_root_credentials, hardened=hardened
             ),
@@ -554,6 +555,56 @@ class StorageInitSettings(BaseSettings):
         return self
 
 
+class LoginAdminSettings(BaseSettings):
+    """``python -m app.cli login-init|login-add|login-reset`` (docs/runbooks/PRODUCTION.md): the only settings
+    with the administration secret of the login server that the server package brings. No database."""
+
+    model_config = SettingsConfigDict(case_sensitive=False, extra="ignore", frozen=True)
+
+    app_env: AppEnv = AppEnv.LOCAL
+    app_base_url: str
+    oidc_issuer: str  # https://<login host>/realms/<realm>
+    oidc_client_id: str
+    oidc_client_secret: SecretStr
+    login_admin_url: str  # the login server on the package's own network, which the front never forwards to
+    login_admin_ca_file: str | None = None  # who signed its certificate there
+    login_admin_client_id: str = "kbt-login-admin"
+    login_admin_secret: SecretStr
+
+    @property
+    def realm(self) -> str:
+        found = _REALM_ISSUER.match(self.oidc_issuer)
+        return found.group(1) if found else ""
+
+    @property
+    def oidc_redirect_uri(self) -> str:
+        return f"{self.app_base_url.rstrip('/')}/api/v1/auth/callback"
+
+    def problems(self) -> list[str]:
+        hardened = self.app_env.is_hardened
+        problems = [
+            *_origin_problems("APP_BASE_URL", self.app_base_url, hardened=hardened),
+            *_origin_problems("LOGIN_ADMIN_URL", self.login_admin_url, hardened=hardened),
+        ]
+        if not self.realm:
+            problems.append("OIDC_ISSUER must end with /realms/<name>")
+        if self.realm == "master":
+            problems.append("OIDC_ISSUER must not be master, the realm of the login server's administrators")
+        if hardened:
+            for name, secret in (
+                ("OIDC_CLIENT_SECRET", self.oidc_client_secret),
+                ("LOGIN_ADMIN_SECRET", self.login_admin_secret),
+            ):
+                problems += _secret_strength(name, secret.get_secret_value())
+        return problems
+
+    def ensure_valid(self) -> LoginAdminSettings:
+        problems = self.problems()
+        if problems:
+            raise ConfigurationError(problems)
+        return self
+
+
 def storage_credentials_pair(credentials: SecretStr) -> tuple[str, str]:
     """Split ``<access_key_id>:<secret_access_key>`` (validated by the settings classes)."""
     access_key, _, secret = credentials.get_secret_value().partition(":")
@@ -561,14 +612,12 @@ def storage_credentials_pair(credentials: SecretStr) -> tuple[str, str]:
 
 
 def _storage_problems(endpoint: str | None, credentials: SecretStr | None, *, hardened: bool) -> list[str]:
-    return _storage_origin_problems(
-        "STORAGE_ENDPOINT_URL", endpoint, hardened=hardened
-    ) + _storage_key_problems(
+    return _origin_problems("STORAGE_ENDPOINT_URL", endpoint, hardened=hardened) + _storage_key_problems(
         "STORAGE_CREDENTIALS (secret file storage_credentials)", credentials, hardened=hardened
     )
 
 
-def _storage_origin_problems(name: str, url: str | None, *, hardened: bool) -> list[str]:
+def _origin_problems(name: str, url: str | None, *, hardened: bool) -> list[str]:
     parts = urlsplit(url or "")
     if parts.scheme not in ("http", "https") or not parts.hostname or parts.path not in ("", "/"):
         return [f"{name} must be an http(s) origin"]
@@ -641,3 +690,9 @@ def load_storage_init_settings(**overrides: Any) -> StorageInitSettings:
     """Load storage-init settings (environment + ``KBT_SECRETS_DIR``)."""
     secrets_dir = os.environ.get("KBT_SECRETS_DIR") or None
     return StorageInitSettings(_secrets_dir=secrets_dir, **overrides)
+
+
+def load_login_admin_settings(**overrides: Any) -> LoginAdminSettings:
+    """Load the settings of the login server's commands (environment + ``KBT_SECRETS_DIR``)."""
+    secrets_dir = os.environ.get("KBT_SECRETS_DIR") or None
+    return LoginAdminSettings(_secrets_dir=secrets_dir, **overrides)

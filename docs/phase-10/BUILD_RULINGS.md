@@ -110,3 +110,17 @@ Each says what was decided, why, and what it costs if it is wrong.
     The media worker already said when the drawing was finished.
 52. **The telephone number of a customer stands under the name,** in every width. Three columns fit on 375 pixels.
 53. **The apt step of CI limits every connection** to 20 seconds with three tries, and the whole step to ten minutes. Nothing is skipped.
+54. **The login server is set up by code, at every start** (`login-init`, like `storage-init`), not by a file that is read once: what is loosened by
+    hand is put back, the accounts stay. Keycloak 26.8.4, pinned by digest; its login pages are in Indonesian.
+55. **Everybody signs in with a password and a code, every time.** The application asks that only of Owner and Administrator; the login server asks
+    it of all, and remembers nobody, because the till is shared: signing out of the application must be enough. *Cost:* after half an hour
+    without use, one types the password and a code again.
+56. **The first login of a new account ends with one more login.** Keycloak sets up the code without asking for it, so the token says "password"
+    only, and the application refuses an Owner or Administrator once. We do not take the set-up as proof; the login page says what to do.
+57. **Accounts are made and reopened in the terminal of the server** (`login-add`, `login-reset`), with a temporary password shown once. The
+    application cannot make or open an account, so whoever breaks into it cannot either; the administration pages of Keycloak are not reachable
+    from outside, and its pages for people (`account`) are off. *Cost:* a forgotten password or a lost phone needs whoever runs the server.
+58. **Five wrong guesses lock an account for a minute, then longer, at most a quarter of an hour,** never for good: a lock for good would let
+    anybody who knows the address of the Owner keep them out.
+59. **Only the name of an account is asked, and only the server changes it or the address.** Many people have one name; and an address that a
+    person could change themselves would let them take somebody else's invitation.

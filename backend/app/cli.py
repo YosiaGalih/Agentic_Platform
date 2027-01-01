@@ -21,7 +21,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app import video_cli
+from app import login_cli, video_cli
 from app.api.v1.schemas import UserInvite
 from app.core.clock import SystemClock
 from app.core.config import (
@@ -440,6 +440,7 @@ def build_parser() -> argparse.ArgumentParser:
     export.add_argument("--output", type=Path, default=Path("../api/openapi.v1.json"))
     sub.add_parser("check-config", help="validate configuration (never prints secret values)")
     sub.add_parser("storage-init", help="create or update storage accounts, buckets and policies (root key)")
+    login_cli.add_arguments(sub)
     video = sub.add_parser("video", help="automatic video: create, revise, show, cancel, retry")
     video_cli.add_arguments(video)
     return parser
@@ -469,6 +470,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return cmd_check_config()
     if args.command == "storage-init":
         return cmd_storage_init()
+    if args.command in login_cli.COMMANDS:
+        code, report = login_cli.run(args)
+        _print(report)
+        return code
     if args.command == "video":
         settings = load_settings().ensure_valid()
         configure_logging("WARNING", json=True)

@@ -8,7 +8,9 @@ export const LOGIN_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   idp_error: 'Penyedia identitas membatalkan atau menolak proses masuk.',
   login_failed: 'Proses masuk gagal. Silakan coba lagi.',
   access_denied: 'Akun Anda tidak terdaftar atau sedang dinonaktifkan. Hubungi Owner untuk mendapatkan akses.',
-  mfa_required: 'Akun Anda wajib menggunakan MFA. Silakan masuk kembali dan selesaikan verifikasi MFA.',
+  mfa_required:
+    'Akun Anda perlu kode dari HP, dan proses masuk tadi belum menunjukkan kode dari aplikasi autentikator. ' +
+    'Kalau Anda baru saja memasang kodenya, masuk sekali lagi dan tunggu kode berikutnya muncul di HP.',
   rate_limited: 'Terlalu banyak percobaan masuk. Tunggu sebentar lalu coba lagi.',
   unavailable: 'Layanan masuk sedang tidak tersedia. Coba beberapa saat lagi.',
 };
