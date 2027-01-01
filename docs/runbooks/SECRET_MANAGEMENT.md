@@ -2,8 +2,7 @@
 
 - **Terkait:** ADR-004, CLAUDE.md aturan #1 dan #10, `INCIDENT_RESPONSE.md` §3, `LOCAL_DEVELOPMENT.md`.
 - **Status validasi:** prosedur §3.1–§3.6 dijalankan di stack lokal pada 2026-12-11 (§3.2 diulang 2026-12-12),
-  dan §3.7 pada 2026-12-12. Hasilnya dicatat di setiap bagian. Belum ada lingkungan produksi, jadi §4 adalah
-  rancangan dan **belum** pernah diuji.
+  dan §3.7 pada 2026-12-12. Hasilnya dicatat di setiap bagian. §4 dijalankan pada paket server di mesin latihan pada 2027-01-01.
 
 ## 1. Inventaris secret
 
@@ -230,22 +229,73 @@ Hasil validasi 2026-12-12 (stack lokal):
   (`STORAGE_ENDPOINT_URL must be an http(s) origin`).
 - **Log:** tidak ada satu pun secret storage di log ke-12 service Compose.
 
-## 4. Produksi (rancangan, belum diuji)
+## 4. Server (Phase 10)
 
-- Sumber secret: secret manager platform hosting (keputusan terbuka di DESIGN §13), disuntikkan sebagai file di
-  `KBT_SECRETS_DIR`. Akses baca dibatasi ke identitas workload API/migrator dan dicatat.
-- **Database:** rotasi dengan masa tumpang tindih (dua password/role berlaku, atau fitur rotasi layanan
-  terkelola), deploy ulang API, baru cabut password lama.
-- **Redis:** gunakan fitur ACL multi-password (`>new` ditambah sebelum `<old` dicabut) agar tanpa jeda.
-- **Client secret OIDC:** gunakan IdP yang mendukung dua secret aktif selama rotasi; bila tidak, jadwalkan
-  jendela singkat.
-- **Object storage:** S3 terkelola, atau VersityGW dengan secret dari secret manager. Satu identitas per service:
-  API hanya menandatangani URL, media worker membaca dan menulis. Rotasi memakai dua access key aktif (buat kunci
-  baru, deploy, baru cabut yang lama), karena VersityGW lokal hanya menyimpan satu secret per akun. Akun
-  root/admin tidak dipasang ke service aplikasi mana pun.
-- **Kunci audit:** idealnya di KMS/HSM. Kunci lama tetap disimpan selama entri yang ditandatanganinya masih
-  harus diverifikasi; kepala rantai dicatat di luar sistem setiap rotasi (§3.1 langkah 1).
-- Interval rotasi rutin dan pemilik prosedur: **belum ditetapkan** (keputusan Owner).
+Semuanya ada di `.secrets/server/` (hanya terbaca pengguna yang mengurus server; folder `0700`), dibuat `scripts/server.sh siapkan`, dan ikut ke dalam cadangan
+terenkripsi. Di samping yang ada di §1:
+
+| File | Dipakai oleh | Catatan |
+|---|---|---|
+| `db_login_password` | Keycloak, `db-roles` | role `kbt_login`, hanya database `keycloak` |
+| `login_admin_secret` | `login` (start pertama), `login-init`, `akun`, `reset-akun` | menguasai semua akun; tidak dipasang ke API |
+| `internal_ca`, `*_tls_cert`, `*_tls_key` | postgres, redis, storage, login; CA-nya setiap klien | kunci CA-nya tidak disimpan |
+| `backup_password` | `cadangkan`, `uji-pulih`, `pulihkan` | **simpan juga di luar server** |
+| `anthropic_api_key` | `worker` saja | hanya bila AI dipasang (`kunci-ai`) |
+| `settings.env` | Compose | bukan rahasia: alamat dan batas biaya |
+
+### 4.1 Mengganti rahasia dan sertifikat di dalam server
+
+Lakukan setelah toko tutup; kantor berhenti satu sampai dua menit. Hapus yang ingin diganti, lalu `siapkan` membuat yang baru. Yang di bawah ini boleh diganti
+sekaligus:
+
+```bash
+cd .secrets/server && rm -f db_*_password redis_password oidc_client_secret storage_*_credentials internal_ca && cd ../..
+```
+
+```bash
+scripts/server.sh siapkan kantor.domainanda.com masuk.domainanda.com anda@domainanda.com
+```
+
+```bash
+scripts/server.sh hentikan
+```
+
+```bash
+scripts/server.sh jalankan
+```
+
+```bash
+scripts/server.sh cadangkan
+```
+
+Cadangan di akhir penting: cadangan sebelumnya memuat rahasia yang lama. Menghapus `internal_ca` membuat CA dan semua sertifikat dalam yang baru.
+
+**Dijalankan 2027-01-01** pada paket server: kata sandi PostgreSQL dan Redis yang lama ditolak, seseorang masuk dengan kata sandi dan kode, file yang diunggah sebelumnya
+terbaca utuh, dan cadangan baru lolos uji pulih.
+
+### 4.2 Mengganti sandi cadangan
+
+Mengganti sandi tidak melindungi cadangan lama: siapa pun yang punya salinan lama dan sandi lama tetap bisa membukanya. Karena itu buat folder cadangan baru:
+
+```bash
+mv backups/server/repo backups/server/repo.lama && rm .secrets/server/backup_password
+```
+
+Lalu `siapkan` (seperti di atas) dan `cadangkan`. Simpan sandi yang baru di luar server. Hapus `repo.lama` dan semua salinannya di tempat lain setelah cadangan baru ada di
+sana. Dijalankan 2027-01-01.
+
+### 4.3 Kunci audit dan kunci AI
+
+- **Kunci audit:** tambahkan kunci baru **di depan** pada file `audit_hmac_keys` seperti §3.1, lalu `jalankan`. Jangan pernah membuang yang lama.
+- **Kunci Anthropic:** cabut di Claude Console, lalu `scripts/server.sh kunci-ai` dengan yang baru, lalu `jalankan`.
+
+### 4.4 Yang tidak punya perintah
+
+`postgres_password` (administrator database) dan `login_admin_secret` hanya dipakai saat pertama kali menyala, jadi menghapus filenya tidak mengganti apa pun, malah
+mengunci pemeliharaan. Keduanya hanya terjangkau dari dalam server. Kalau keduanya diduga bocor, servernya sendiri sudah tidak bisa dipercaya: ikuti
+`INCIDENT_RESPONSE.md` §9.
+
+Interval penggantian rutin belum ditetapkan (keputusan Owner). Saran: setahun sekali, dan setiap kali orang yang mengurus server berganti.
 
 ## 5. Bila secret bocor
 

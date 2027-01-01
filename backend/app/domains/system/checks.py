@@ -271,7 +271,7 @@ def _virus_list(key: CheckKey, title: str, media: MediaFacts, now: datetime) -> 
             "Nyalakan pemindai virus dulu.",
             True,
         )
-    fix = "Pastikan server boleh menghubungi database.clamav.net, lalu nyalakan ulang layanan clamav."
+    fix = "Pastikan server boleh menghubungi database.clamav.net (runbook SYSTEM_HEALTH bagian 2)."
     if media.virus_list_from is None:
         return _service(key, title, Level.PERHATIAN, "Umurnya tidak diketahui.", fix)
     age, summary = now - media.virus_list_from, f"Dibuat {moment(media.virus_list_from)}."

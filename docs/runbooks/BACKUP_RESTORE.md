@@ -128,17 +128,20 @@ bandingkan `max(seq)`/`entry_hash` hasil restore dengan jangkar terakhir yang di
 - Migrasi berikutnya wajib punya `downgrade` yang aman atau rencana rollback tertulis di docstring-nya
   (aturan CLAUDE.md).
 
-## 6. Produksi (rancangan, belum diuji)
+## 6. Server (Phase 10) — tervalidasi dalam latihan
 
-- PostgreSQL terkelola dengan PITR, enkripsi at-rest, dan salinan backup lintas zona/region. Retensi, RPO, dan
-  RTO adalah **keputusan terbuka** (DESIGN §13).
-- Restore drill terjadwal (misalnya per kuartal) ke instance terpisah dengan pemeriksaan yang sama seperti §3,
-  termasuk `audit-verify` dengan keyring dari secret manager. Bukti disimpan sebagai artefak rilis.
-- Akses ke backup dibatasi dan dicatat; backup berisi data pribadi (UU PDP).
-- Object storage produksi memakai layanan S3 terkelola dengan versioning dan replikasi lintas zona, bukan arsip
-  tar (§7 hanya untuk stack lokal). Lifecycle rule `kbt-incoming` (ADR-012) dan retensi versi lama harus
-  diselaraskan dengan retensi data. Titik pulih database dan storage dipilih berpasangan: storage tidak boleh
-  lebih tua dari database.
+Perintah dan langkahnya ada di `PRODUCTION.md` §6 dan §10; keputusannya di ADR-034. Yang perlu diketahui orang teknis:
+
+- `scripts/server-backup.sh` menyimpan satu snapshot restic sehari di `backups/server/repo`: `kbt.dump`, `keycloak.dump`, `dihapus.jsonl`, volume storage, dan
+  seluruh `.secrets/server`. Database dibuang lebih dulu, baru file, supaya setiap file yang disebut database ada.
+- Terenkripsi dengan `.secrets/server/backup_password`. Yang disimpan: 14 hari dan 8 minggu.
+- **RPO satu hari** (cadangan pukul 02.17). **RTO**: latihannya beberapa menit untuk data kosong; dengan video berpuluh GB ditentukan oleh penyalinan filenya. Yang
+  lama adalah mendapat server baru dan mengarahkan domain.
+- Uji pulih mingguan memakai §3 untuk database dan membandingkan setiap file dengan yang sedang dipakai.
+- Pemulihan hanya ke server kosong. Sesi lama dicabut lewat SQL administrator, jadi pencabutannya tidak ada di audit log.
+- Dijalankan 2027-01-01 dengan `scripts/rehearse-server.sh`: server dibuang seluruhnya, dipulihkan dari salinan folder, dan kedua orang masuk lagi dengan kata sandi dan
+  kode yang sama; fotonya sama byte demi byte; `audit-verify` ok.
+- Belum ada: pemulihan ke titik waktu tertentu (PITR), dan salinan otomatis ke tempat lain.
 
 ## 7. Object storage lokal (Phase 2) — tervalidasi
 

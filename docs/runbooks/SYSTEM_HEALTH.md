@@ -36,6 +36,9 @@ gagal dihitung sekali di "Pekerjaan gagal total".
 
 ## 2. Layanan yang mati
 
+Di laptop seperti di bawah. Di server: `scripts/server.sh status`, `scripts/server.sh log <layanan>`, dan `scripts/server.sh jalankan`
+(`PRODUCTION.md` §11).
+
 ```bash
 docker compose ps
 ```
@@ -54,7 +57,8 @@ Halaman berubah dalam satu sampai dua menit. Pekerjaan yang sedang dikerjakan sa
 (`MEDIA_OPERATIONS.md`, `AGENT_OPERATIONS.md`); tidak ada yang perlu diantrekan ulang.
 
 - **Pemindai virus baru menyala** butuh sekitar satu menit untuk memuat daftarnya; sampai itu ia "tidak menjawab".
-- **Daftar virus tua** berarti `clamav` tidak bisa menghubungi `database.clamav.net` (HTTPS keluar, hanya untuk layanan itu).
+- **Daftar virus tua.** Di laptop daftarnya ikut image: ambil image `clamav` yang lebih baru. Di server layanan `virus-list` mengambilnya tiap hari dari
+  `database.clamav.net` (HTTPS keluar, hanya untuk layanan itu); sebabnya ada di `scripts/server.sh log virus-list`.
 
 ## 3. Antrean yang panjang
 
@@ -67,7 +71,11 @@ menit per buah, dan pekerja media mengerjakannya satu per satu. Yang tertua menu
 
 `make backup` dan `make backup-storage` mencatat keberhasilannya sendiri, begitu juga `make restore-drill`. Yang gagal tidak mencatat apa
 pun, dan umurnyalah yang membunyikan alarm. Kalau pencadangannya berhasil tetapi tidak bisa dicatat (database sebelum migrasi `0019`), ia
-memberi peringatan dan tetap selesai dengan berhasil. Jadwal dan penyimpanan di luar server: `BACKUP_RESTORE.md`.
+memberi peringatan dan tetap selesai dengan berhasil. Di server `scripts/server.sh cadangkan` mencatat semuanya; jadwal dan salinan di luar
+server: `PRODUCTION.md` §6.
+
+**Ruang disk** yang dihitung adalah disk tempat data Docker berada; di laptop itu disk milik Docker Desktop. `docker system df` menunjukkan apa yang besar, dan
+`docker builder prune` membuang sisa pembangunan. Jangan pernah menambahkan `--volumes`: itu menghapus data.
 
 ## 5. Catatan audit tidak cocok
 

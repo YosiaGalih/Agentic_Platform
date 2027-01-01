@@ -216,7 +216,7 @@ For each task:
   (default 0, same value in api and worker) and the product owner's separate word on cost (ADR-023).
 - Ratings of drafts: `agents/ratings.py` + `agents/feedback.py`. An action that already says "used" or "not used"
   records it in its own transaction through `record_action`.
-- Owner page: `backend/app/domains/insights/` - `catalog.py` + `rules.py` (17 rules in code), `facts/`, `overview.py`
+- Owner page: `backend/app/domains/insights/` - `catalog.py` + `rules.py` (22 rules in code since Phase 10), `facts/`, `overview.py`
   (figures only from the units' report functions, never a total over the units), `service.py`; the text of the daily Kopi
   summary is written by code in `kopi/daily_text.py`.
 - Automations: `backend/app/domains/automations/` - `registry.py` (the only list; LOW tools, drafts and in-app notices),
@@ -309,3 +309,22 @@ For each task:
   number, note or amount) and `service.py`. A new module is a new `Source` with an allowed and a denied test; there is no index over the units.
 - Outside services: `backend/app/domains/integrations/` - the list is code, the state is read; no key is typed or shown. A real connection needs the
   product owner's approval and an ADR, and brings the place for its tokens.
+
+## Phase 10 additions to the repository map (the rules above are unchanged)
+- Personal data: `backend/app/domains/privacy/` - `requests.py` (three days, one person, no free text), `copy.py` (CSV), `erasure.py` (one
+  transaction; names are emptied, rows stay), `reapply.py` (`privacy-reapply`, after restoring an older backup). Owner only (`privacy.manage`). Migration
+  `0018_privacy`. A new column with words about a person fails `test_privacy_columns.py` until it has a decision.
+- Health: `backend/app/domains/system/` - `facts.py` + `checks.py` (one pure function behind the page `/system`, the line on Home and the notices), heartbeats
+  and records (`0019_system_health`), nightly checks in the API. Permission `system.health.read` (Owner, Administrator). It names nobody.
+- Videos of posts go out as a copy without metadata (`COPY_VIDEO`, `media_sandbox/`, migration `0020_video_copies`); uploads for Stock Video stay the
+  original, and the page says so.
+- Server package: `docker-compose.production.yml` (stands alone, never an override of the laptop file), one command `scripts/server.sh`
+  (`siapkan`, `jalankan`, `owner`, `akun`, `reset-akun`, `cadangkan`, `pulihkan`, `uji-pulih`, `jadwal`, `kunci-ai`, `status`, `log`, `hentikan`), `infra/front`
+  (Caddy), `infra/login` (Keycloak; its realm is code in `app/infrastructure/login_admin.py`), secrets in `.secrets/server/`, encrypted backups with restic.
+  Scripts that work on both stacks go through `scripts/lib/stack.sh`. A new service, secret or setting goes into both Compose files and into
+  `tests/unit/test_server_package.py`.
+- No AI key on a server means no AI worker, and every request to the AI is refused with `AI_NOT_INSTALLED` (setting `ai_installed`).
+- Commands: `make server-rehearsal` (the whole runbook in production mode with a browser, 5-7 minutes, never on a machine that holds a server),
+  `make edge-check` (both nginx configurations), `scripts/test-login-service.sh up` (Keycloak for the tests).
+- Operations: `docs/runbooks/PRODUCTION.md`, `SYSTEM_HEALTH.md`, `PRIVACY_OPERATIONS.md`. Read first for Phase 10 decisions: `docs/phase-10/DESIGN.md`,
+  `docs/phase-10/BUILD_RULINGS.md`, `adr/ADR-032`...`ADR-034`, `security/THREAT_MODEL_PHASE10.md`.

@@ -124,3 +124,31 @@ Each says what was decided, why, and what it costs if it is wrong.
     anybody who knows the address of the Owner keep them out.
 59. **Only the name of an account is asked, and only the server changes it or the address.** Many people have one name; and an address that a
     person could change themselves would let them take somebody else's invitation.
+
+## Milestone 4 — the server package
+
+60. **Two host names, and the one for signing in never changes.** The login server needs its own, so that its cookies are not those of the
+    office. Every account is bound to issuer and subject, so `siapkan` refuses another login name. *If wrong:* a company that loses its
+    domain has to invite everybody again.
+61. **Certificates inside hold ten years and the key of the authority is thrown away.** Nobody here would remember to renew them, and a kept key
+    could sign anything. *Cost:* renewing them is a step by hand (`SECRET_MANAGEMENT.md` §4).
+62. **The images are built on the server.** No registry, no account there, no second place that could be tampered with. *Cost:* the first start
+    takes a quarter of an hour and wants the memory of the whole package.
+63. **Of the login server only the pages that signing in needs can be reached,** by a list of paths; paths with `;`, `%`, `..` or `//` are refused
+    before the list is asked. Queries and headers stay out of the logs of the front door, because a login code stands in one.
+64. **The health page looks at the free disk** (below 10 GB and below 3 GB). Not in `DESIGN.md`; found while writing the runbook: one server
+    that is full stops taking orders and backups, and nothing said so.
+65. **The login server keeps writing the name that was typed at a failed login into its local log.** Somebody may type a password into that box.
+    Without the line nobody could see an attack. It stays on the server, in files of at most 50 MB.
+66. **`/readyz` is reachable from outside,** once a second for each caller, as `SYSTEM_HEALTH.md` had promised: both edges answered 404 before.
+    `/healthz` stays inside.
+67. **One encrypted snapshot a day holds everything, the secrets too.** Two databases without their keys would be a backup nobody can start.
+    The password of the backup is the one thing that must be kept elsewhere, and the command says so.
+68. **A restore takes the newest backup, and only on an empty server.** An older one can be opened with restic by somebody technical. Whoever
+    needs "back to Wednesday" on a running server needs a person who weighs what gets lost. *If wrong:* a command with a date.
+69. **Where no AI is installed a request to it is refused** (`AI_NOT_INSTALLED`) in agents and automatic video. Before, a run waited for ever and
+    the queue raised the alarm. Only the server package says so (`AI_INSTALLED`); on a laptop everything stays as it was.
+70. **Each start removes the images it replaced** and build leftovers older than a week, only after the new ones run.
+71. **The restore drill names the database it checks.** With the connection string of the server package the check of the audit log would have
+    read the live database and called the copy fine.
+72. **After a restore everybody signs in again:** a session that was ended after the backup would otherwise live again.
