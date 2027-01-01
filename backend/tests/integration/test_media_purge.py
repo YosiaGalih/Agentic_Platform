@@ -26,6 +26,7 @@ from app.media_worker import SANDBOX_READY, SCAN_ONLY, MediaWorker
 
 from tests.conftest import Harness, SeedUser
 from tests.support.agents import signed_in
+from tests.support.finance import insert_cost, insert_proof, link_proof
 from tests.support.media import (
     QUARANTINE_MARKER,
     Factory,
@@ -494,3 +495,73 @@ async def test_a_purge_job_is_claimed_before_waiting_ingest_jobs_only_when_due(
         (MediaJobKind.PURGE.value, "DONE"),
     }
     assert (await version_of(admin_db, upload))["scan_status"] == "SCANNING"
+
+
+# ------------------------------------------------------------------ proofs nobody used
+async def test_a_proof_nobody_used_for_thirty_days_is_removed_and_a_used_one_stays(
+    uploader: Uploader,
+    make_context: Factory,
+    admin_db: asyncpg.Connection,
+    test_storage: TestStorage,
+    business_units: dict[str, uuid.UUID],
+    spool: Path,
+) -> None:
+    ctx = make_context(media_spool_dir=str(spool))
+    now, unit, person = ctx.clock.now(), business_units["CLIENT_SERVICES"], uploader.user_id
+    when = {"scan_status": "CLEAN", "scanned_at": now, "created_at": now, "updated_at": now}
+    unused, used, young = [await insert_proof(admin_db, unit, person, **when) for _ in range(3)]
+    await admin_db.execute(
+        "UPDATE app.client_document_files SET created_at = created_at + interval '5 days' WHERE id = $1",
+        young,
+    )
+    await link_proof(admin_db, unit, person, await insert_cost(admin_db, unit, person), used)
+    keys = {file: f"client-documents/{unit}/{file}" for file in (unused, used, young)}
+    s3 = test_storage.s3(test_storage.root)
+    for key in keys.values():
+        await asyncio.to_thread(s3.put_object, Bucket=BUCKETS.media, Key=key, Body=PHOTO)
+    since = await last_seq(admin_db)
+
+    assert (await PurgeService(later(ctx, timedelta(days=29))).sweep()).proofs_removed == 0
+    assert (await PurgeService(later(ctx, timedelta(days=2))).sweep()).proofs_removed == 1
+
+    rows = await admin_db.fetch(
+        "SELECT id, scan_status, removed_at IS NOT NULL AS removed FROM app.client_document_files "
+        "WHERE id = ANY($1::uuid[])",
+        list(keys),
+    )
+    assert {row["id"]: (row["scan_status"], row["removed"]) for row in rows} == {
+        unused: ("PURGED", True),
+        used: ("CLEAN", False),
+        young: ("CLEAN", False),
+    }
+    left = {
+        file: await asyncio.to_thread(read_object, test_storage, BUCKETS.media, key) is not None
+        for file, key in keys.items()
+    }
+    assert left == {unused: False, used: True, young: True}
+    [event] = await purged_events(admin_db, since)
+    assert event["safe_metadata"]["proofs_removed"] == 1
+
+
+async def test_a_proof_that_storage_kept_is_removed_by_the_next_purge(
+    uploader: Uploader,
+    make_context: Factory,
+    admin_db: asyncpg.Connection,
+    business_units: dict[str, uuid.UUID],
+    spool: Path,
+) -> None:
+    ctx = make_context(media_spool_dir=str(spool))
+    now = ctx.clock.now()
+    when = {"scan_status": "REJECTED", "scanned_at": now, "created_at": now, "updated_at": now}
+    proof = await insert_proof(admin_db, business_units["CLIENT_SERVICES"], uploader.user_id, **when)
+    status = "SELECT scan_status, removed_at FROM app.client_document_files WHERE id = $1"
+
+    down = make_context(media_spool_dir=str(spool), storage_endpoint_url=f"http://127.0.0.1:{closed_port()}")
+    report = await PurgeService(later(down, timedelta(days=31))).sweep()
+    assert report.proofs_removed == 0
+    assert report.errors
+    assert tuple(await admin_db.fetchrow(status, proof)) == ("PURGED", None)
+
+    assert (await PurgeService(later(ctx, timedelta(days=31))).sweep()).proofs_removed == 1
+    assert (await admin_db.fetchrow(status, proof))["removed_at"] is not None
+    assert (await PurgeService(ctx).sweep()).proofs_removed == 0

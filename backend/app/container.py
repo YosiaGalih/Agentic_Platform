@@ -89,6 +89,7 @@ from app.domains.marketing.metrics import MetricsService
 from app.domains.marketing.posts import PostService
 from app.domains.marketing.voice import BrandVoiceService
 from app.domains.office.overview import OfficeOverviewService
+from app.domains.privacy.requests import PrivacyService
 from app.domains.publishing.post_requests import PostRequestService
 from app.domains.publishing.publications import PublicationService
 from app.domains.search.service import SearchService
@@ -167,6 +168,7 @@ class Services:
     finance_months: MonthService
     knowledge: KnowledgeService
     knowledge_search: KnowledgeSearch
+    privacy: PrivacyService
     search: SearchService
     integrations: IntegrationService
     finance_reports: FinanceReportService
@@ -395,6 +397,7 @@ class Services:
             ),
             knowledge_search=KnowledgeSearch(authorizer=authorizer, clock=clock),
             integrations=IntegrationService(clock=clock, settings=settings),
+            privacy=PrivacyService(authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa),
             search=SearchService(documents=KnowledgeSearch(authorizer=authorizer, clock=clock)),
             stock_royalties=RoyaltyService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa

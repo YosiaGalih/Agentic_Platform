@@ -468,12 +468,14 @@ async def price_order(
 async def order_customer(
     session: AsyncSession, business_unit_id: uuid.UUID, customer_id: uuid.UUID
 ) -> KopiCustomer:
-    """One of the unit's ACTIVE customers (400 ``customer_id`` ``unknown`` or ``archived``)."""
+    """One of the unit's ACTIVE customers (400 ``customer_id`` ``unknown`` or ``archived``). Held until the
+    order is written: nobody is erased in between."""
     customer = (
         await session.execute(
-            select(KopiCustomer).where(
-                KopiCustomer.id == customer_id, KopiCustomer.business_unit_id == business_unit_id
-            )
+            select(KopiCustomer)
+            .where(KopiCustomer.id == customer_id, KopiCustomer.business_unit_id == business_unit_id)
+            .with_for_update(key_share=True, read=True)
+            .execution_options(populate_existing=True)
         )
     ).scalar_one_or_none()
     if customer is None:

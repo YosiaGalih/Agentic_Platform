@@ -34,7 +34,7 @@ from tests.conftest import (
 )
 from tests.support.campaigns import insert_campaign
 from tests.support.creative import insert_asset
-from tests.support.finance import insert_cost, insert_lock, insert_proof
+from tests.support.finance import DAY, insert_cost, insert_lock, insert_proof
 from tests.support.knowledge import insert_document
 from tests.support.marketing import insert_brand_voice, insert_post, insert_run
 from tests.support.publishing import insert_publication
@@ -933,6 +933,45 @@ async def test_0017_keeps_what_was_written(scratch_database: TestDatabase) -> No
         await insert_document(admin, unit, person)
         with pytest.raises(DBAPIError, match="roll forward, or restore from backup"):
             await asyncio.to_thread(run_migrations, url, "0016_receipt_voids", downgrade=True)
+    finally:
+        await admin.close()
+
+
+PRIVACY = {
+    "privacy_requests",
+    "guard_privacy_request_change",
+    "guard_erased_person",
+    "only_empties_erased_note",
+    "erase_client_traces",
+    "retire_unused_proofs",
+}
+
+
+async def test_0018_adds_the_requests_of_people_and_rolls_back(scratch_database: TestDatabase) -> None:
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0017_knowledge")
+    before, before_objects = await _schema_of(admin_url), await _app_objects(admin_url)
+
+    await asyncio.to_thread(run_migrations, url, "0018_privacy")
+    assert await _app_objects(admin_url) - before_objects == PRIVACY
+
+    await asyncio.to_thread(run_migrations, url, "0017_knowledge", downgrade=True)
+    assert await _app_objects(admin_url) == before_objects
+    assert await _schema_of(admin_url) == before
+
+
+async def test_0018_keeps_what_was_answered(scratch_database: TestDatabase) -> None:
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0018_privacy")
+    admin = await asyncpg.connect(admin_url)
+    try:
+        unit, person = await _unit_and_person(admin)
+        proof = await insert_proof(admin, unit, person, scan_status="CLEAN", scanned_at=DAY)
+        await admin.execute(
+            "UPDATE app.client_document_files SET scan_status = 'PURGED' WHERE id = $1", proof
+        )
+        with pytest.raises(DBAPIError, match="roll forward, or restore from backup"):
+            await asyncio.to_thread(run_migrations, url, "0017_knowledge", downgrade=True)
     finally:
         await admin.close()
 

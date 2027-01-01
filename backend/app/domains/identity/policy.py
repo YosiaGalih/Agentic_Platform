@@ -117,6 +117,8 @@ class Permission(StrEnum):
     KNOWLEDGE_READ = "knowledge.read"
     KNOWLEDGE_EDIT = "knowledge.edit"
     KNOWLEDGE_APPROVE = "knowledge.approve"
+    PRIVACY_MANAGE = "privacy.manage"
+    SYSTEM_HEALTH_READ = "system.health.read"
 
 
 @dataclass(frozen=True)
@@ -467,6 +469,16 @@ PERMISSIONS: Mapping[Permission, PermissionDefinition] = MappingProxyType(
                 PermissionScope.GLOBAL,
                 "Lock a month of the company for new costs.",
             ),
+            PermissionDefinition(
+                Permission.PRIVACY_MANAGE,
+                PermissionScope.GLOBAL,
+                "Answer a person's request about their data: a copy, a correction or an erasure.",
+            ),
+            PermissionDefinition(
+                Permission.SYSTEM_HEALTH_READ,
+                PermissionScope.GLOBAL,
+                "See whether every part of the system runs, and when the last backup was made.",
+            ),
             *(
                 PermissionDefinition(code, PermissionScope.BUSINESS_UNIT, description)
                 for code, description in (
@@ -666,6 +678,7 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                     - _KOPI_ALL
                     - _FINANCE_ALL
                     - _AUTONOMY_OWNER_ONLY
+                    - {Permission.PRIVACY_MANAGE}
                 )
                 | _CLIENTS_SUMMARY
                 | _KOPI_CATALOG,
@@ -695,7 +708,13 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 requires_mfa=False,
                 global_only=False,
                 privileged=False,
-                permissions=_OPERATOR | _MEDIA_VIEWER | _KOPI_CATALOG | _MARKETING_ALL,
+                # Phase 10: uploads the photos of the shop; only the Owner and an Administrator confirm the
+                # rights.
+                permissions=_OPERATOR
+                | _MEDIA_VIEWER
+                | {Permission.ASSETS_UPLOAD}
+                | _KOPI_CATALOG
+                | _MARKETING_ALL,
             ),
             RoleDefinition(
                 RoleCode.SALES_CS,

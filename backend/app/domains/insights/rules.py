@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import uuid
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from types import MappingProxyType
 
 from app.domains.clients.pricing import format_rupiah
 from app.domains.finance.ledger import KIND_NAMES, ExpenseKind
@@ -238,6 +239,17 @@ class BestSellerFact:
     item_id: uuid.UUID
     title: str
     units: int
+
+
+@dataclass(frozen=True, slots=True)
+class PrivacyRequestFact:
+    """What somebody asked about their own data and nobody answered yet. Not whose it is."""
+
+    business_unit_id: uuid.UUID
+    request_id: uuid.UUID
+    kind: str
+    due_on: date
+    today: date
 
 
 # The facts of finance name the kind and amount of a cost, never whom it pays: the scheduler reads them too.
@@ -833,4 +845,27 @@ def finance_loss(facts: Sequence[FinanceMonthFact]) -> list[Recommendation]:
         )
         for fact in facts
         if fact.result < 0
+    ]
+
+
+# ------------------------------------------------------------------ personal data
+_ASKED: Mapping[str, str] = MappingProxyType(
+    {"SALINAN": "salinan data", "PERBAIKAN": "perbaikan data", "HAPUS": "penghapusan data"}
+)
+
+
+def privacy_request_due(facts: Sequence[PrivacyRequestFact], days: int) -> list[Recommendation]:
+    """A request at most ``days`` away from its deadline, or past it. It names nobody."""
+    return [
+        _found(
+            "PRIVACY_REQUEST_DUE",
+            fact.business_unit_id,
+            fact.request_id,
+            f"Permintaan {_ASKED[fact.kind]} {_due((fact.due_on - fact.today).days)}",
+            f"Batas menjawab {short_date(fact.due_on)}: 3 x 24 jam sejak permintaan diterima.",
+            f"/privacy/{fact.request_id}",
+            age_days=max((fact.today - fact.due_on).days, 0),
+        )
+        for fact in facts
+        if (fact.due_on - fact.today).days <= days
     ]

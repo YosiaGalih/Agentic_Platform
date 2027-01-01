@@ -190,6 +190,14 @@ class CustomerCreate(RequestModel):
     )
 
 
+class CustomerUpdate(RequestModel):
+    """Only the fields that are sent change; ``phone: null`` removes the number."""
+
+    expected_version: _Version
+    name: _Line | None = None
+    phone: _Line | None = None
+
+
 class CustomerOut(BaseModel):
     id: uuid.UUID
     business_unit_id: uuid.UUID

@@ -8,15 +8,17 @@
 * A customer *owes* what was handed over and not paid: the open rest of their finished counter orders
   (``SELESAI`` on a ``LANGSUNG`` channel), worked out in SQL from the payments that stand. An order in the
   making is no debt, and a marketplace pays for its own orders.
+* A name or number can be corrected while the customer is active; the number only by who may see it. The audit
+  log says which of them changed, never what it was.
 * Archiving is idempotent: an archived customer stays archived and nothing new is recorded. A customer is
-  never deleted (orders name it).
+  never deleted (orders name it); the Owner can erase one (``domains/privacy``).
 """
 
 from __future__ import annotations
 
 import builtins
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -26,7 +28,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import Clock
-from app.core.errors import FieldError, ValidationFailed
+from app.core.errors import Conflict, FieldError, PermissionDenied, ValidationFailed
 from app.domains.audit.unit_of_work import UnitOfWork
 from app.domains.clients.text import clean_phone
 from app.domains.identity.authz import Authorizer
@@ -36,7 +38,7 @@ from app.domains.kopi.catalog import RecordStatus
 from app.domains.kopi.channels import ChannelKind
 from app.domains.kopi.money import PAYABLE, order_money
 from app.domains.kopi.order_status import OrderStatus
-from app.domains.kopi.records import event
+from app.domains.kopi.records import event, version_conflict
 from app.domains.kopi.text import clean_name
 from app.domains.kopi.units import changeable, require_kopi_unit, visible
 from app.infrastructure.models import KopiChannel, KopiCustomer, KopiOrder
@@ -158,7 +160,9 @@ class CustomerDetail:
     more_orders: bool
 
 
-async def _debts(session: AsyncSession, customer_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, CustomerDebt]:
+async def customer_debts(
+    session: AsyncSession, customer_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, CustomerDebt]:
     if not customer_ids:
         return {}
     rows = await session.execute(_OWED, {"customer_ids": list(customer_ids)})
@@ -264,7 +268,7 @@ class CustomerService:
             statement = statement.where(KopiCustomer.status == status)
         statement = statement.order_by(KopiCustomer.name, KopiCustomer.id)
         customers = (await uow.session.execute(statement)).scalars().all()
-        debts = await _debts(uow.session, [customer.id for customer in customers])
+        debts = await customer_debts(uow.session, [customer.id for customer in customers])
         return [
             CustomerRow(
                 customer=customer_view(
@@ -299,7 +303,7 @@ class CustomerService:
         ).all()
         shown = rows[:ORDERS_SHOWN]
         money = await order_money(session, [order.id for order, _, _ in shown])
-        debts = await _debts(session, [customer.id])
+        debts = await customer_debts(session, [customer.id])
         return CustomerDetail(
             customer=customer_view(
                 customer, show_phone=self._shows_phone(principal, customer.business_unit_id)
@@ -325,6 +329,74 @@ class CustomerService:
             ),
             more_orders=len(rows) > ORDERS_SHOWN,
         )
+
+    async def update(
+        self,
+        uow: UnitOfWork,
+        principal: Principal,
+        customer_id: uuid.UUID,
+        *,
+        expected_version: int,
+        changes: Mapping[str, str | None],
+    ) -> CustomerView:
+        """Correct the name or the number (only what the request sent). Who may not see the number may not
+        replace it either: they would overwrite something they never saw."""
+        if not changes or set(changes) - {"name", "phone"}:
+            raise ValidationFailed(field_errors=[FieldError(field="body", code="no_changes")])
+        customer = await changeable(
+            uow.session,
+            principal,
+            KopiCustomer,
+            customer_id,
+            Permission.KOPI_ORDERS_MANAGE,
+            read=Permission.KOPI_ORDERS_READ,
+            resource_type="kopi_customer",
+            authorizer=self._authorizer,
+            action="kopi.customer.update",
+        )
+        if "phone" in changes and not self._shows_phone(principal, customer.business_unit_id):
+            raise await self._authorizer.deny(
+                principal,
+                action="kopi.customer.update",
+                reason="permission_denied",
+                error=PermissionDenied(),
+                permission=Permission.KOPI_CUSTOMERS_READ,
+                business_unit_id=customer.business_unit_id,
+                resource_type="kopi_customer",
+                resource_id=str(customer.id),
+            )
+        if customer.version != expected_version:
+            raise version_conflict()
+        if customer.status != RecordStatus.ACTIVE.value:
+            raise Conflict("An archived customer does not change.", code="CUSTOMER_ARCHIVED")
+        name, phone = customer.name, customer.phone
+        if "name" in changes:
+            if changes["name"] is None:
+                raise ValidationFailed(field_errors=[FieldError(field="name", code="null_not_allowed")])
+            name = clean_name(changes["name"])
+        if "phone" in changes:
+            phone = None if changes["phone"] is None else clean_phone(changes["phone"])
+        changed = [
+            field
+            for field, before, after in (("name", customer.name, name), ("phone", customer.phone, phone))
+            if before != after
+        ]
+        if changed:
+            customer.name, customer.phone = name, phone
+            customer.updated_at = self._clock.now()
+            customer.version += 1
+            await uow.session.flush()
+            uow.record(
+                event(
+                    principal,
+                    action="kopi.customer.updated",
+                    resource_type="kopi_customer",
+                    resource_id=customer.id,
+                    business_unit_id=customer.business_unit_id,
+                    metadata={"changed": changed, "version": customer.version},
+                )
+            )
+        return customer_view(customer, show_phone=self._shows_phone(principal, customer.business_unit_id))
 
     async def archive(self, uow: UnitOfWork, principal: Principal, customer_id: uuid.UUID) -> CustomerView:
         customer = await changeable(

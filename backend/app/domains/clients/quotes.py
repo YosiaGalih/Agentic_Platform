@@ -1344,8 +1344,8 @@ class QuoteService:
         ).scalar_one_or_none()
         if proof is None:
             raise NotFound()
-        if proof.scan_status == "INFECTED":
-            raise Conflict("The proof failed the malware scan.", code="PROOF_NOT_CLEAN")
+        if proof.scan_status in ("INFECTED", "PURGED"):
+            raise Conflict("The proof failed the malware scan, or was removed.", code="PROOF_NOT_CLEAN")
 
     async def _priced(
         self,

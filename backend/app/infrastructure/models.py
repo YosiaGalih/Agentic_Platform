@@ -918,6 +918,8 @@ class Client(Base):
     created_at: Mapped[datetime] = _ts()
     updated_at: Mapped[datetime] = _ts()
     version: Mapped[int] = mapped_column(Integer)
+    erased_by: Mapped[uuid.UUID | None] = _uuid()
+    erased_at: Mapped[datetime | None] = _ts()
 
 
 class ClientDocumentProfile(Base):
@@ -1001,6 +1003,7 @@ class ClientDocumentFile(Base):
     request_fingerprint: Mapped[str | None] = mapped_column(CHAR(64))
     created_at: Mapped[datetime] = _ts()
     updated_at: Mapped[datetime] = _ts()
+    removed_at: Mapped[datetime | None] = _ts()  # a proof nobody used, its file deleted (migration 0018)
 
 
 class ClientDocumentContent(Base):
@@ -1804,6 +1807,8 @@ class KopiCustomer(Base):
     archived_at: Mapped[datetime | None] = _ts()
     updated_at: Mapped[datetime] = _ts()
     version: Mapped[int] = mapped_column(Integer)
+    erased_by: Mapped[uuid.UUID | None] = _uuid()
+    erased_at: Mapped[datetime | None] = _ts()
 
 
 class KopiOrder(Base):
@@ -2807,3 +2812,31 @@ class VideoStills(Base):
     image: Mapped[bytes | None] = mapped_column(LargeBinary)
     findings: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
     created_at: Mapped[datetime] = _ts()
+
+
+class PrivacyRequest(Base):
+    """What a person asked about their data. It holds no free text, so nothing erased is written down
+    again."""
+
+    __tablename__ = "privacy_requests"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    kind: Mapped[str] = mapped_column(String(10))
+    kopi_customer_id: Mapped[uuid.UUID | None] = _uuid()
+    client_id: Mapped[uuid.UUID | None] = _uuid()
+    received_at: Mapped[datetime] = _ts()
+    received_via: Mapped[str] = mapped_column(String(10))
+    due_at: Mapped[datetime] = _ts()
+    identity_checked_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    identity_checked_at: Mapped[datetime | None] = _ts()
+    copied_at: Mapped[datetime | None] = _ts()
+    step_up_at: Mapped[datetime | None] = _ts()
+    status: Mapped[str] = mapped_column(String(7))
+    refusal: Mapped[str | None] = mapped_column(String(20))
+    closed_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    closed_at: Mapped[datetime | None] = _ts()
+    created_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)

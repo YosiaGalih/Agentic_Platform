@@ -25,6 +25,7 @@ from app.domains.insights.rules import (
     MissedPostFact,
     OpenDayFact,
     PendingPaymentFact,
+    PrivacyRequestFact,
     QuoteFact,
     ReadyItemFact,
     Recommendation,
@@ -53,6 +54,7 @@ from app.domains.insights.rules import (
     marketing_post_missed,
     marketing_week_empty,
     most_urgent,
+    privacy_request_due,
     ranked,
     short_date,
     stock_best_seller,
@@ -72,7 +74,7 @@ LINKS = re.compile(
     r"|/marketing\?(view=MISSED&)?unit=[0-9a-f-]{36}|/marketing/posts/[0-9a-f-]{36}"
     r"|/clients/(projects|quotes)/[0-9a-f-]{36}|/clients/payments|/stock/items/[0-9a-f-]{36}"
     r"|/finance/expenses/[0-9a-f-]{36}|/finance/expenses\?month=\d{4}-\d{2}&unit=[0-9a-f-]{36}"
-    r"|/finance\?month=\d{4}-\d{2}"
+    r"|/finance\?month=\d{4}-\d{2}|/privacy/[0-9a-f-]{36}"
 )
 
 
@@ -213,6 +215,10 @@ def month(result: int, *, costs: bool = True) -> FinanceMonthFact:
     return FinanceMonthFact(UNIT, date(2026, 11, 1), D(result), costs=costs)
 
 
+def asked(days_left: int, kind: str = "HAPUS") -> PrivacyRequestFact:
+    return PrivacyRequestFact(UNIT, ONE, kind, ago(-days_left), TODAY)
+
+
 def ready_or_unsent(facts: Sequence[ReadyItemFact], days: int) -> list[Recommendation]:
     return stock_ready_not_submitted(facts, [], days)
 
@@ -242,6 +248,7 @@ AT_THRESHOLD: list[
     ("FINANCE_COST_WAITING", finance_cost_waiting, 1, [waiting(1)], [waiting(0)]),
     ("FINANCE_NO_COSTS", finance_no_costs, None, [month(0, costs=False)], [month(0)]),
     ("FINANCE_LOSS", finance_loss, None, [month(-1)], [month(0)]),
+    ("PRIVACY_REQUEST_DUE", privacy_request_due, 1, [asked(1)], [asked(2)]),
 ]
 CASES = [pytest.param(*case, id=case[0]) for case in AT_THRESHOLD]
 
@@ -275,6 +282,7 @@ def test_the_catalog_is_the_table_of_the_design() -> None:
         "FINANCE_COST_WAITING": ("COMPANY", "PENTING", 1, 0, 14),
         "FINANCE_NO_COSTS": ("COMPANY", "PERIKSA", None, None, None),
         "FINANCE_LOSS": ("COMPANY", "PERIKSA", None, None, None),
+        "PRIVACY_REQUEST_DUE": ("COMPANY", "PENTING", 1, 0, 3),
     }
     assert {
         key: (spec.unit_code, spec.level.value, spec.default, spec.minimum, spec.maximum)
@@ -646,3 +654,13 @@ def test_a_month_without_costs_and_a_month_with_a_loss() -> None:
     )
     # Its own for each unit and month: putting one away hides neither the next month nor another unit.
     assert (without.subject_id, loss.subject_id) == (f"{UNIT}:2026-11", f"{UNIT}:2026-11")
+
+
+# ---------------------------------------------------------------------- personal data
+def test_a_request_about_personal_data_names_its_deadline_and_nobody() -> None:
+    [late] = privacy_request_due([asked(-2, "SALINAN")], 1)
+    assert late.title == "Permintaan salinan data lewat 2 hari"
+    assert late.age_days == 2
+    [today] = privacy_request_due([asked(0)], 1)
+    assert today.title == "Permintaan penghapusan data jatuh tempo hari ini"
+    assert "3 x 24 jam" in today.detail

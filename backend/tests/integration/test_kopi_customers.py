@@ -7,6 +7,7 @@ from __future__ import annotations
 import uuid
 
 import asyncpg
+import httpx
 import pytest
 
 from tests.conftest import Harness, SeedUser
@@ -295,3 +296,63 @@ async def test_a_customer_is_read_only_with_the_right_to_read_orders_of_the_unit
     assert "Budi" not in refused.text
     assert error_of(await outsider.client.get(f"{CUSTOMERS}/{customer['id']}")) == (404, "NOT_FOUND")
     assert error_of(await kasir.client.get(f"{CUSTOMERS}/{uuid.uuid4()}")) == (404, "NOT_FOUND")
+
+
+# ---------------------------------------------------------------------- corrections (docs/phase-10/DESIGN.md)
+async def _change(who: Member, customer: dict[str, object], **changes: object) -> httpx.Response:
+    body = {"expected_version": customer["version"], **changes}
+    return await who.client.patch(f"{CUSTOMERS}/{customer['id']}", json=body)
+
+
+async def test_the_cashier_corrects_a_name_and_a_number(
+    kasir: Member, unit: uuid.UUID, admin_db: asyncpg.Connection
+) -> None:
+    customer = await _create(kasir, unit, "Bu Rian", "0812-0000-1111")
+    named = await _change(kasir, customer, name=" Bu Rina ")
+    assert named.status_code == 200, named.text
+    assert (named.json()["name"], named.json()["phone"], named.json()["version"]) == (
+        "Bu Rina",
+        "0812-0000-1111",
+        2,
+    )
+    removed = await _change(kasir, named.json(), phone=None)
+    assert (removed.json()["name"], removed.json()["phone"], removed.json()["version"]) == (
+        "Bu Rina",
+        None,
+        3,
+    )
+    same = await _change(kasir, removed.json(), name="Bu Rina")
+    assert same.json()["version"] == 3
+    events = await client_events(admin_db, "kopi_customer", str(customer["id"]), "kopi.customer.updated")
+    assert [event[2] for event in events] == [
+        {"changed": ["name"], "version": 2},
+        {"changed": ["phone"], "version": 3},
+    ]
+    audit = await audit_text(admin_db)
+    assert "Rina" not in audit
+    assert "0812" not in audit
+
+
+async def test_a_correction_that_cannot_be_is_refused(kasir: Member, owner: Member, unit: uuid.UUID) -> None:
+    customer = await _create(kasir, unit, "Bu Rina", "0812-0000-1111")
+    assert field_errors(await _change(kasir, customer)) == [("body", "no_changes")]
+    assert field_errors(await _change(kasir, customer, name=None)) == [("name", "null_not_allowed")]
+    assert field_errors(await _change(kasir, customer, phone="bukan nomor")) == [("phone", "invalid_phone")]
+    assert (await _change(kasir, customer, status="ACTIVE")).status_code == 400
+    assert (await _change(kasir, customer, name="Bu Rini")).status_code == 200
+    assert error_of(await _change(owner, customer, name="Bu Rani")) == (409, "VERSION_CONFLICT")
+    archived = await kasir.client.post(f"{CUSTOMERS}/{customer['id']}/archive")
+    assert error_of(await _change(kasir, archived.json(), name="Bu Rani")) == (409, "CUSTOMER_ARCHIVED")
+
+
+async def test_who_may_not_record_a_customer_may_not_correct_one(
+    kasir: Member, finance: Member, outsider: Member, unit: uuid.UUID, admin_db: asyncpg.Connection
+) -> None:
+    customer = await _create(kasir, unit, "Bu Rina", "0812-0000-1111")
+    assert error_of(await _change(finance, customer, name="Bu Rini")) == (403, "PERMISSION_DENIED")
+    assert await last_denial(admin_db, finance.user.id) == (
+        "permission_denied",
+        "kopi.customer.update",
+        "kopi.orders.manage",
+    )
+    assert error_of(await _change(outsider, customer, name="Bu Rini")) == (404, "NOT_FOUND")

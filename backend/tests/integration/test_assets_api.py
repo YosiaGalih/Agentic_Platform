@@ -278,12 +278,26 @@ async def test_invalid_edits_change_nothing(
     assert await asset_events(admin_db, upload.asset_id, "asset.metadata.updated") == []
 
 
-@pytest.mark.parametrize("role", ["viewer_auditor", "marketing_operator"])
-async def test_readers_cannot_edit_or_archive_and_are_audited(
-    uploader: Uploader, harness: Harness, seed_user: SeedUser, admin_db: asyncpg.Connection, role: str
+async def test_who_uploads_describes_assets_and_archives_only_with_the_permission_for_it(
+    uploader: Uploader, harness: Harness, seed_user: SeedUser, admin_db: asyncpg.Connection
 ) -> None:
     upload = await _video(uploader, "Pagi di kebun")
-    reader, client = await signed_in(harness, seed_user, "reader", (role, "CLIENT_SERVICES"))
+    marketer, client = await signed_in(
+        harness, seed_user, "pemasaran", ("marketing_operator", "CLIENT_SERVICES")
+    )
+    edit = await _patch(client, upload.asset_id, 1, title="Pagi di kebun teh")
+    assert (edit.status_code, edit.json()["title"]) == (200, "Pagi di kebun teh")
+
+    archive = await client.post(f"{ASSETS}/{upload.asset_id}/archive", json={"reason": "Dibersihkan"})
+    assert error_of(archive) == (403, "PERMISSION_DENIED")
+    assert await last_denial(admin_db, marketer.id) == ("permission_denied", "asset.archive", "assets.archive")
+
+
+async def test_readers_cannot_edit_or_archive_and_are_audited(
+    uploader: Uploader, harness: Harness, seed_user: SeedUser, admin_db: asyncpg.Connection
+) -> None:
+    upload = await _video(uploader, "Pagi di kebun")
+    reader, client = await signed_in(harness, seed_user, "reader", ("viewer_auditor", "CLIENT_SERVICES"))
     assert (await _get(client, upload.asset_id))["title"] == "Pagi di kebun"  # reading is allowed
 
     edit = await _patch(client, upload.asset_id, 1, title="Diubah pembaca")

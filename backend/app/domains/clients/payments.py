@@ -969,8 +969,8 @@ class PaymentService:
             raise ValidationFailed(field_errors=[FieldError(field=field, code="not_found")])
         if file.purpose != purpose.value:
             raise ValidationFailed(field_errors=[FieldError(field=field, code="wrong_purpose")])
-        if file.scan_status in (ScanStatus.INFECTED.value, ScanStatus.REJECTED.value):
-            raise Conflict("The proof was refused by the malware scan.", code="PROOF_NOT_CLEAN")
+        if file.scan_status in (ScanStatus.INFECTED, ScanStatus.REJECTED, ScanStatus.PURGED):
+            raise Conflict("The proof was refused by the malware scan, or removed.", code="PROOF_NOT_CLEAN")
 
     @staticmethod
     async def _remaining(session: AsyncSession, invoice_id: uuid.UUID) -> Decimal:

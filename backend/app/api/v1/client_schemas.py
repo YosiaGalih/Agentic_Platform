@@ -677,7 +677,7 @@ class InvoicePageOut(BaseModel):
 
 # ---------------------------------------------------------------------- proofs
 ProofPurposeName = Literal["PAYMENT_PROOF", "WITHHOLDING_PROOF", "ACCEPTANCE_PROOF"]
-ScanStatusName = Literal["SCANNING", "CLEAN", "INFECTED", "REJECTED"]
+ScanStatusName = Literal["SCANNING", "CLEAN", "INFECTED", "REJECTED", "PURGED"]
 
 
 class DocumentFileOut(BaseModel):

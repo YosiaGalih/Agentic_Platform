@@ -36,6 +36,7 @@ export const RULE_INFO: Record<string, { label: string; threshold: readonly [str
   FINANCE_COST_WAITING: { label: 'Biaya menunggu persetujuan', threshold: ['Tampilkan setelah', 'hari'] },
   FINANCE_NO_COSTS: { label: 'Bulan lalu belum ada biaya', threshold: null },
   FINANCE_LOSS: { label: 'Hasil bulan lalu minus', threshold: null },
+  PRIVACY_REQUEST_DUE: { label: 'Permintaan data pribadi belum dijawab', threshold: ['Tampilkan mulai', 'hari sebelum batas waktu'] },
 };
 export const ruleLabel = (rule: string) => RULE_INFO[rule]?.label ?? rule;
 

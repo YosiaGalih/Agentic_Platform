@@ -1,8 +1,8 @@
 """KOPI BUKA TUTUP customers (docs/phase-5/DESIGN.md sections 5.3 and 7).
 
 Listing and reading need ``kopi.orders.read``, recording or archiving a customer ``kopi.orders.manage`` in its
-unit; the phone number is returned only with ``kopi.customers.read`` (``null`` otherwise). Archiving an
-archived customer returns it unchanged.
+unit; the phone number is returned only with ``kopi.customers.read`` (``null`` otherwise), and only who sees
+it may change it. Archiving an archived customer returns it unchanged.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from app.api.v1.kopi_schemas import (
     CustomerOrderOut,
     CustomerOut,
     CustomerRowOut,
+    CustomerUpdate,
     StatusName,
 )
 from app.domains.kopi.customers import CustomerDebt, CustomerInput, CustomerView
@@ -99,6 +100,27 @@ async def create_customer(
         uow,
         principal,
         CustomerInput(business_unit_id=body.business_unit_id, name=body.name, phone=body.phone),
+    )
+    await uow.commit()
+    return customer_out(customer)
+
+
+@router.patch("/customers/{customer_id}", response_model=CustomerOut)
+async def update_customer(
+    customer_id: uuid.UUID,
+    body: CustomerUpdate,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+) -> CustomerOut:
+    """Correct the name or the telephone number with ``kopi.orders.manage``; the number also needs
+    ``kopi.customers.read``. Archived customers stay as they are (409 ``CUSTOMER_ARCHIVED``)."""
+    customer = await services.kopi_customers.update(
+        uow,
+        principal,
+        customer_id,
+        expected_version=body.expected_version,
+        changes=body.model_dump(exclude_unset=True, exclude={"expected_version"}),
     )
     await uow.commit()
     return customer_out(customer)

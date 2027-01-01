@@ -23,7 +23,7 @@
 ## 2. Backup lokal
 
 ```bash
-make backup        # -> backups/kbt-<UTC>.dump, mode 0600, folder di-.gitignore
+make backup        # -> backups/kbt-<UTC>.dump dan kbt-<UTC>.erased.jsonl, mode 0600, folder di-.gitignore
 ```
 
 Dump **tidak dienkripsi**. Jangan disalin keluar laptop, jangan di-commit, hapus bila tidak diperlukan. Item
@@ -73,6 +73,16 @@ UPDATE app.user_sessions SET revoked_at = now(), revoke_reason = 'ADMIN_REVOKED'
 SQL
 docker compose up -d --no-build --force-recreate --wait migrate api worker media-worker scheduler web edge   # migrate menjalankan audit-verify
 ```
+
+**Hapus lagi orang yang sudah dihapus.** Dump lama masih memuat nama dan nomor mereka. `make backup` menulis daftar tanpa
+nama di samping setiap dump; pakai daftar yang **terbaru**, bukan yang seumur dengan dump yang dipulihkan:
+
+```bash
+docker compose exec -T api python -m app.cli privacy-reapply --list /dev/stdin < backups/kbt-<UTC terbaru>.erased.jsonl
+```
+
+Jawabannya menghitung `erased`, `already_erased`, `not_in_this_database`, dan `failed_ids`; kode keluar 1 bila ada yang gagal. Penghapusan
+setelah daftar terbaru ada di log API sebagai `privacy.person_erased` (jenis dan id saja).
 
 Pencabutan massal ini dilakukan lewat SQL superuser, jadi **tidak tercatat di audit log**. Catat waktu, pelaku,
 dan alasannya di tiket insiden.

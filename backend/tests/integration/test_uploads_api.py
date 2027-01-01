@@ -168,7 +168,12 @@ async def test_the_signed_url_stores_only_the_declared_bytes(
 
 @pytest.mark.parametrize(
     ("role", "unit"),
-    [("owner", None), ("administrator", None), ("stock_operator", "CLIENT_SERVICES")],
+    [
+        ("owner", None),
+        ("administrator", None),
+        ("stock_operator", "CLIENT_SERVICES"),
+        ("marketing_operator", "CLIENT_SERVICES"),
+    ],
 )
 async def test_other_upload_roles_may_create_intents(
     harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID], role: str, unit: str | None
@@ -178,7 +183,7 @@ async def test_other_upload_roles_may_create_intents(
     assert response.status_code == 201, response.text
 
 
-@pytest.mark.parametrize("role", ["marketing_operator", "viewer_auditor", "sales_cs", "finance"])
+@pytest.mark.parametrize("role", ["viewer_auditor", "sales_cs", "finance"])
 async def test_roles_without_assets_upload_are_denied_and_audited(
     harness: Harness,
     seed_user: SeedUser,
@@ -341,7 +346,7 @@ async def test_a_replay_needs_the_permission_still(
     payload = body(business_units["CLIENT_SERVICES"])
     assert (await create(client, payload, key="upload-key-0002")).status_code == 201
     await admin_db.execute(
-        "UPDATE app.user_roles SET role_code = 'marketing_operator' WHERE user_id = $1", user.id
+        "UPDATE app.user_roles SET role_code = 'viewer_auditor' WHERE user_id = $1", user.id
     )
     replay = await create(client, payload, key="upload-key-0002")
     assert _error(replay) == (403, "PERMISSION_DENIED")  # no fresh URL for someone who lost the right
@@ -505,7 +510,7 @@ async def test_completing_after_losing_the_permission_is_denied_and_audited(
     user, client = await signed_in(harness, seed_user, "creative", ("creative_operator", "CLIENT_SERVICES"))
     intent = (await create(client, body(business_units["CLIENT_SERVICES"]))).json()
     await admin_db.execute(
-        "UPDATE app.user_roles SET role_code = 'marketing_operator' WHERE user_id = $1", user.id
+        "UPDATE app.user_roles SET role_code = 'viewer_auditor' WHERE user_id = $1", user.id
     )
 
     assert _error(await complete(client, intent["id"])) == (403, "PERMISSION_DENIED")

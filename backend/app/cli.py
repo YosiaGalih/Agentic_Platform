@@ -40,6 +40,7 @@ from app.domains.identity.admin import USER_ADMIN_LOCK_KEY
 from app.domains.identity.policy import RoleCode, ScopeType
 from app.domains.kopi import inventory as kopi_inventory
 from app.domains.kopi.units import KOPI_UNIT_CODE
+from app.domains.privacy import reapply as privacy_reapply
 from app.infrastructure import storage_admin
 from app.infrastructure.db import Database, RlsContext
 from app.infrastructure.models import BusinessUnit, User, UserRole
@@ -296,6 +297,38 @@ async def cmd_kopi_verify_stock() -> int:
     return 0 if result.ok else 1
 
 
+async def cmd_privacy_reapply(path: Path) -> int:
+    """Erase again whom a restored backup brought back (runbook BACKUP_RESTORE): exit 1 names, by id, those
+    it could not erase."""
+    settings = load_settings().ensure_valid()
+    try:
+        with path.open(encoding="utf-8") as listed:
+            lines = privacy_reapply.read_lines(listed)
+    except (OSError, ValueError) as error:
+        reason = "the list cannot be read" if isinstance(error, OSError) else str(error)
+        _print({"command": "privacy-reapply", "ok": False, "reason": reason})
+        return 1
+    database = _database(settings)
+    clock = SystemClock()
+    try:
+        result = await privacy_reapply.reapply(
+            database, AuditWriter(database, settings.audit_keyring, clock), clock, lines
+        )
+    finally:
+        await database.dispose()
+    _print(
+        {
+            "command": "privacy-reapply",
+            "ok": not result.failed,
+            "erased": result.erased,
+            "already_erased": result.already,
+            "not_in_this_database": result.unknown,
+            "failed_ids": list(result.failed),
+        }
+    )
+    return 1 if result.failed else 0
+
+
 def build_openapi_document() -> dict[str, Any]:
     """The OpenAPI document of ``/api/v1``, built with inert settings (no connections are opened)."""
     from app.main import create_app  # local import: building the app is only needed here
@@ -395,6 +428,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("seed-dev", help="invite the local development users (APP_ENV local/test only)")
     sub.add_parser("audit-verify", help="verify the audit hash chain")
     sub.add_parser("kopi-verify-stock", help="check every Kopi stock balance against its movements")
+    again = sub.add_parser("privacy-reapply", help="erase again whom a restored backup brought back")
+    again.add_argument("--list", dest="listed", type=Path, required=True, help="kbt-<time>.erased.jsonl")
     export = sub.add_parser("export-openapi", help="write the OpenAPI document")
     export.add_argument("--output", type=Path, default=Path("../api/openapi.v1.json"))
     sub.add_parser("check-config", help="validate configuration (never prints secret values)")
@@ -420,6 +455,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return asyncio.run(cmd_audit_verify())
     if args.command == "kopi-verify-stock":
         return asyncio.run(cmd_kopi_verify_stock())
+    if args.command == "privacy-reapply":
+        return asyncio.run(cmd_privacy_reapply(args.listed))
     if args.command == "export-openapi":
         return cmd_export_openapi(args.output)
     if args.command == "check-config":

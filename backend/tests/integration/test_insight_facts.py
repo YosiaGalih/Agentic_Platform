@@ -846,3 +846,36 @@ async def test_what_is_about_the_company_can_be_put_away(
     assert hidden.status_code == 200, hidden.text
     assert await look.after(6, "FINANCE_BILL_DUE") == []
     assert len(await look.after(8, "FINANCE_BILL_DUE")) == 1
+
+
+# ---------------------------------------------------------------------- personal data
+async def test_a_request_about_personal_data_is_shown_until_it_is_answered(
+    owner: Member, business_units: dict[str, uuid.UUID], look: Look
+) -> None:
+    customer = await owner.client.post(
+        f"{KOPI}/customers", json={"business_unit_id": str(owner.unit), "name": "Rina", "phone": None}
+    )
+    asked = await owner.client.post(
+        "/api/v1/privacy/requests",
+        json={
+            "person_kind": "KOPI_CUSTOMER",
+            "person_id": customer.json()["id"],
+            "kind": "PERBAIKAN",
+            "received_at": look.clock.now().isoformat(),
+            "received_via": "WHATSAPP",
+            "identity_checked": True,
+        },
+    )
+    assert asked.status_code == 201, asked.text
+    request = asked.json()
+    assert await look.after(0, "PRIVACY_REQUEST_DUE") == []  # three days are left
+    [found] = await look.after(2, "PRIVACY_REQUEST_DUE")
+    assert (found.subject_id, found.business_unit_id) == (request["id"], business_units["KOPI_RETAIL"])
+    assert found.link == f"/privacy/{request['id']}"
+    assert "Rina" not in found.title + found.detail
+
+    done = await owner.client.post(
+        f"/api/v1/privacy/requests/{request['id']}/close", json={"expected_version": request["version"]}
+    )
+    assert done.status_code == 200, done.text
+    assert await look.after(9, "PRIVACY_REQUEST_DUE") == []

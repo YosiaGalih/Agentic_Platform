@@ -17,7 +17,7 @@ from app.domains.clients.units import CLIENT_UNIT_CODE
 from app.domains.kopi.units import KOPI_UNIT_CODE
 from app.domains.stock.units import STOCK_UNIT_CODE
 
-COMPANY = "COMPANY"  # the rules of finance: for every unit, and for what belongs to none
+COMPANY = "COMPANY"  # the rules of finance and personal data: for every unit, and for what belongs to none
 
 
 class Level(StrEnum):
@@ -67,6 +67,7 @@ _SPECS = (
     RuleSpec("FINANCE_COST_WAITING", COMPANY, Level.PENTING, 1, 0, 14),
     RuleSpec("FINANCE_NO_COSTS", COMPANY, Level.PERIKSA, None, None, None),
     RuleSpec("FINANCE_LOSS", COMPANY, Level.PERIKSA, None, None, None),
+    RuleSpec("PRIVACY_REQUEST_DUE", COMPANY, Level.PENTING, 1, 0, 3),
 )
 RULES: Mapping[str, RuleSpec] = MappingProxyType({spec.key: spec for spec in _SPECS})
 

@@ -97,6 +97,9 @@ export const PERMISSIONS = {
   knowledgeRead: 'knowledge.read',
   knowledgeEdit: 'knowledge.edit',
   knowledgeApprove: 'knowledge.approve',
+  // Phase 10: personal data and the health of the system.
+  privacyManage: 'privacy.manage',
+  systemHealthRead: 'system.health.read',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

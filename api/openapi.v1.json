@@ -4275,6 +4275,24 @@
         "title": "CostReverse",
         "type": "object"
       },
+      "CountedOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "count"
+        ],
+        "title": "CountedOut",
+        "type": "object"
+      },
       "CreativeProjectCreate": {
         "additionalProperties": false,
         "properties": {
@@ -4909,6 +4927,46 @@
           "unpaid_orders"
         ],
         "title": "CustomerRowOut",
+        "type": "object"
+      },
+      "CustomerUpdate": {
+        "additionalProperties": false,
+        "description": "Only the fields that are sent change; ``phone: null`` removes the number.",
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "CustomerUpdate",
         "type": "object"
       },
       "DecisionIn": {
@@ -5634,7 +5692,8 @@
               "SCANNING",
               "CLEAN",
               "INFECTED",
-              "REJECTED"
+              "REJECTED",
+              "PURGED"
             ],
             "title": "Scan Status",
             "type": "string"
@@ -7970,6 +8029,48 @@
           "status"
         ],
         "title": "HealthOut",
+        "type": "object"
+      },
+      "IdleCustomerListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/IdleCustomerOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "IdleCustomerListOut",
+        "type": "object"
+      },
+      "IdleCustomerOut": {
+        "properties": {
+          "last_order_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: they never ordered.",
+            "title": "Last Order On"
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonOut"
+          }
+        },
+        "required": [
+          "person",
+          "last_order_on"
+        ],
+        "title": "IdleCustomerOut",
         "type": "object"
       },
       "IntegrationKey": {
@@ -15967,6 +16068,105 @@
         "title": "PaymentVerify",
         "type": "object"
       },
+      "PersonKind": {
+        "enum": [
+          "KOPI_CUSTOMER",
+          "CLIENT"
+        ],
+        "title": "PersonKind",
+        "type": "string"
+      },
+      "PersonListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PersonOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PersonListOut",
+        "type": "object"
+      },
+      "PersonOut": {
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "business_unit_id": {
+            "format": "uuid",
+            "title": "Business Unit Id",
+            "type": "string"
+          },
+          "contact_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Name"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "erased": {
+            "title": "Erased",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PersonKind"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "business_unit_id",
+          "name",
+          "contact_name",
+          "phone",
+          "email",
+          "archived",
+          "erased"
+        ],
+        "title": "PersonOut",
+        "type": "object"
+      },
       "Phase": {
         "enum": [
           "UPCOMING",
@@ -16053,6 +16253,34 @@
           "total"
         ],
         "title": "PipelineRowOut",
+        "type": "object"
+      },
+      "PlaceOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "PROJECT",
+              "TASK"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "title"
+        ],
+        "title": "PlaceOut",
         "type": "object"
       },
       "PostCopy": {
@@ -17311,6 +17539,386 @@
         "title": "PriceListOut",
         "type": "object"
       },
+      "PrivacyRequestCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "identity_checked": {
+            "description": "Somebody made sure that this person is asking.",
+            "title": "Identity Checked",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RequestKind"
+          },
+          "person_id": {
+            "format": "uuid",
+            "title": "Person Id",
+            "type": "string"
+          },
+          "person_kind": {
+            "$ref": "#/components/schemas/PersonKind"
+          },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          },
+          "received_via": {
+            "description": "``RETENSI``: nobody asked; an erasure of a customer without an order for two years.",
+            "enum": [
+              "WHATSAPP",
+              "TELEPON",
+              "EMAIL",
+              "DATANG",
+              "LAINNYA",
+              "RETENSI"
+            ],
+            "title": "Received Via",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_kind",
+          "person_id",
+          "kind",
+          "received_at",
+          "received_via",
+          "identity_checked"
+        ],
+        "title": "PrivacyRequestCreate",
+        "type": "object"
+      },
+      "PrivacyRequestDetailOut": {
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "closed_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "copied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copied At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "due_at": {
+            "description": "72 hours after it was received.",
+            "format": "date-time",
+            "title": "Due At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "identity_checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identity Checked At"
+          },
+          "identity_checked_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RequestKind"
+          },
+          "open_work": {
+            "description": "What has to be finished before an erasure.",
+            "items": {
+              "$ref": "#/components/schemas/CountedOut"
+            },
+            "title": "Open Work",
+            "type": "array"
+          },
+          "overdue": {
+            "title": "Overdue",
+            "type": "boolean"
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonOut"
+          },
+          "places": {
+            "description": "Titles somebody typed, which may hold the name.",
+            "items": {
+              "$ref": "#/components/schemas/PlaceOut"
+            },
+            "title": "Places",
+            "type": "array"
+          },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          },
+          "received_via": {
+            "enum": [
+              "WHATSAPP",
+              "TELEPON",
+              "EMAIL",
+              "DATANG",
+              "LAINNYA",
+              "RETENSI"
+            ],
+            "title": "Received Via",
+            "type": "string"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Refusal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "remains": {
+            "description": "What an erasure leaves behind.",
+            "items": {
+              "$ref": "#/components/schemas/CountedOut"
+            },
+            "title": "Remains",
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RequestStatus"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "person",
+          "received_at",
+          "received_via",
+          "due_at",
+          "overdue",
+          "status",
+          "refusal",
+          "identity_checked_by",
+          "identity_checked_at",
+          "copied_at",
+          "closed_by",
+          "closed_at",
+          "created_by",
+          "created_at",
+          "version",
+          "open_work",
+          "remains",
+          "places"
+        ],
+        "title": "PrivacyRequestDetailOut",
+        "type": "object"
+      },
+      "PrivacyRequestListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PrivacyRequestOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PrivacyRequestListOut",
+        "type": "object"
+      },
+      "PrivacyRequestOut": {
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "closed_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "copied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copied At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "due_at": {
+            "description": "72 hours after it was received.",
+            "format": "date-time",
+            "title": "Due At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "identity_checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identity Checked At"
+          },
+          "identity_checked_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RequestKind"
+          },
+          "overdue": {
+            "title": "Overdue",
+            "type": "boolean"
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonOut"
+          },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          },
+          "received_via": {
+            "enum": [
+              "WHATSAPP",
+              "TELEPON",
+              "EMAIL",
+              "DATANG",
+              "LAINNYA",
+              "RETENSI"
+            ],
+            "title": "Received Via",
+            "type": "string"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Refusal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/RequestStatus"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "person",
+          "received_at",
+          "received_via",
+          "due_at",
+          "overdue",
+          "status",
+          "refusal",
+          "identity_checked_by",
+          "identity_checked_at",
+          "copied_at",
+          "closed_by",
+          "closed_at",
+          "created_by",
+          "created_at",
+          "version"
+        ],
+        "title": "PrivacyRequestOut",
+        "type": "object"
+      },
       "ProductCreate": {
         "additionalProperties": false,
         "properties": {
@@ -18045,7 +18653,8 @@
               "SCANNING",
               "CLEAN",
               "INFECTED",
-              "REJECTED"
+              "REJECTED",
+              "PURGED"
             ],
             "title": "Scan Status",
             "type": "string"
@@ -22284,6 +22893,16 @@
         "title": "RefundReason",
         "type": "object"
       },
+      "Refusal": {
+        "enum": [
+          "NOT_IDENTIFIED",
+          "WITHDRAWN",
+          "STILL_OPEN",
+          "KEPT_BY_LAW"
+        ],
+        "title": "Refusal",
+        "type": "string"
+      },
       "RenderJobOut": {
         "properties": {
           "created_at": {
@@ -23249,6 +23868,65 @@
           "value"
         ],
         "title": "ReportWasteOut",
+        "type": "object"
+      },
+      "RequestClose": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Refusal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Left out: the request was answered."
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "RequestClose",
+        "type": "object"
+      },
+      "RequestKind": {
+        "enum": [
+          "SALINAN",
+          "PERBAIKAN",
+          "HAPUS"
+        ],
+        "title": "RequestKind",
+        "type": "string"
+      },
+      "RequestStatus": {
+        "enum": [
+          "OPEN",
+          "DONE",
+          "REFUSED"
+        ],
+        "title": "RequestStatus",
+        "type": "string"
+      },
+      "RequestStep": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "RequestStep",
         "type": "object"
       },
       "RequiredReasonBody": {
@@ -25062,7 +25740,8 @@
           "SCANNING",
           "CLEAN",
           "INFECTED",
-          "REJECTED"
+          "REJECTED",
+          "PURGED"
         ],
         "title": "ScanStatus",
         "type": "string"
@@ -44005,6 +44684,58 @@
         "tags": [
           "kopi"
         ]
+      },
+      "patch": {
+        "description": "Correct the name or the telephone number with ``kopi.orders.manage``; the number also needs\n``kopi.customers.read``. Archived customers stay as they are (409 ``CUSTOMER_ARCHIVED``).",
+        "operationId": "update_customer_api_v1_kopi_customers__customer_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Customer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Customer",
+        "tags": [
+          "kopi"
+        ]
       }
     },
     "/api/v1/kopi/customers/{customer_id}/archive": {
@@ -49206,6 +49937,404 @@
         "summary": "Overview",
         "tags": [
           "office"
+        ]
+      }
+    },
+    "/api/v1/privacy/idle-customers": {
+      "get": {
+        "description": "Customers of the coffee shop without an order for two years, at most 100: a suggestion, never more.",
+        "operationId": "list_idle_customers_api_v1_privacy_idle_customers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdleCustomerListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Idle Customers",
+        "tags": [
+          "privacy"
+        ]
+      }
+    },
+    "/api/v1/privacy/people": {
+      "get": {
+        "description": "Customers of the coffee shop and clients, at most 20 of each; nobody who was erased.",
+        "operationId": "find_people_api_v1_privacy_people_get",
+        "parameters": [
+          {
+            "description": "Part of a name, number or email address.",
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "description": "Part of a name, number or email address.",
+              "maxLength": 200,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Find People",
+        "tags": [
+          "privacy"
+        ]
+      }
+    },
+    "/api/v1/privacy/requests": {
+      "get": {
+        "operationId": "list_requests_api_v1_privacy_requests_get",
+        "parameters": [
+          {
+            "description": "The latest 200 closed ones instead of the open ones.",
+            "in": "query",
+            "name": "closed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "The latest 200 closed ones instead of the open ones.",
+              "title": "Closed",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacyRequestListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Requests",
+        "tags": [
+          "privacy"
+        ]
+      },
+      "post": {
+        "description": "Record what somebody asked. One open request of a kind for each person (409 ``REQUEST_OPEN``).",
+        "operationId": "create_request_api_v1_privacy_requests_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrivacyRequestCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacyRequestDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Request",
+        "tags": [
+          "privacy"
+        ]
+      }
+    },
+    "/api/v1/privacy/requests/{request_id}": {
+      "get": {
+        "operationId": "get_request_api_v1_privacy_requests__request_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacyRequestDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Request",
+        "tags": [
+          "privacy"
+        ]
+      }
+    },
+    "/api/v1/privacy/requests/{request_id}/close": {
+      "post": {
+        "description": "Answered, or refused with a reason from the list. An erasure is closed by erasing.",
+        "operationId": "close_request_api_v1_privacy_requests__request_id__close_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestClose"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacyRequestDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Close Request",
+        "tags": [
+          "privacy"
+        ]
+      }
+    },
+    "/api/v1/privacy/requests/{request_id}/copy": {
+      "post": {
+        "description": "The copy for the person, and the record that it was made. Its name holds no name.",
+        "operationId": "make_copy_api_v1_privacy_requests__request_id__copy_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {}
+            },
+            "description": "What is kept about the person, as an attachment."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Make Copy",
+        "tags": [
+          "privacy"
+        ]
+      }
+    },
+    "/api/v1/privacy/requests/{request_id}/erase": {
+      "post": {
+        "description": "Erase the person and close the request; needs step-up and no open work (409 ``WORK_STILL_OPEN``).\nNobody can take this back.",
+        "operationId": "erase_person_api_v1_privacy_requests__request_id__erase_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestStep"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacyRequestDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Erase Person",
+        "tags": [
+          "privacy"
+        ]
+      }
+    },
+    "/api/v1/privacy/requests/{request_id}/identity": {
+      "post": {
+        "description": "Record that the person who asks was recognised.",
+        "operationId": "confirm_identity_api_v1_privacy_requests__request_id__identity_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestStep"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacyRequestDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm Identity",
+        "tags": [
+          "privacy"
         ]
       }
     },

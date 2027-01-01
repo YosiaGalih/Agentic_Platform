@@ -45,6 +45,7 @@ from app.domains.insights.facts import clients as client_facts
 from app.domains.insights.facts import finance as finance_facts
 from app.domains.insights.facts import kopi as kopi_facts
 from app.domains.insights.facts import marketing as marketing_facts
+from app.domains.insights.facts import privacy as privacy_facts
 from app.domains.insights.facts import stock as stock_facts
 from app.domains.insights.rules import Recommendation, most_urgent, ranked
 from app.domains.kopi.business_day import business_date, cutoff_hour
@@ -199,6 +200,15 @@ async def _finance(
     return found
 
 
+async def _privacy(
+    session: AsyncSession, unit: uuid.UUID, today: date, enabled: _Enabled
+) -> list[Recommendation]:
+    if "PRIVACY_REQUEST_DUE" not in enabled:
+        return []
+    asked = await privacy_facts.open_requests(session, unit, today)
+    return rules.privacy_request_due(asked, enabled.at("PRIVACY_REQUEST_DUE"))
+
+
 _Find = Callable[[AsyncSession, uuid.UUID, date, _Enabled], Awaitable[list[Recommendation]]]
 _FIND: Mapping[str, _Find] = MappingProxyType(
     {
@@ -293,6 +303,7 @@ async def recommendations(
         cutoff = await cutoff_hour(session, unit) if code == KOPI_UNIT_CODE else 0
         found = await find(session, unit, business_date(now, cutoff), enabled)
         found += await _finance(session, unit, code, calendar_day, enabled)
+        found += await _privacy(session, unit, calendar_day, enabled)
         await show(unit, found, cutoff)
     await show(None, await _finance(session, None, COMPANY, calendar_day, enabled), 0)
     return Recommendations(

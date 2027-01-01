@@ -78,6 +78,7 @@ class ScanStatus(StrEnum):
     CLEAN = "CLEAN"
     INFECTED = "INFECTED"
     REJECTED = "REJECTED"  # the scan job died, or the file is beyond what the scanner reads
+    PURGED = "PURGED"  # nobody used it for 30 days, and the file was removed
 
 
 UPLOAD_PERMISSION: dict[ProofPurpose, Permission] = {

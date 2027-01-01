@@ -28,6 +28,8 @@ MARKETING_ALL = {P.MARKETING_READ, P.MARKETING_EDIT, P.MARKETING_COSTS_READ, P.M
 # Phase 9 (docs/phase-9/DESIGN.md section 8).
 FINANCE_ALL = {P.FINANCE_READ, P.FINANCE_EXPENSES_RECORD, P.FINANCE_EXPENSES_APPROVE, P.FINANCE_PERIODS_CLOSE}
 KNOWLEDGE_ALL = {P.KNOWLEDGE_READ, P.KNOWLEDGE_EDIT, P.KNOWLEDGE_APPROVE}
+# Phase 10 (docs/phase-10/DESIGN.md section 9): one for the Owner alone, one for who keeps the system running.
+READINESS_MATRIX_ALL = {P.PRIVACY_MANAGE, P.SYSTEM_HEALTH_READ}
 OBSERVER = {P.AGENTS_READ, P.AGENT_RUNS_READ, P.APPROVALS_READ, P.AGENT_USAGE_READ}
 # Phase 2 (docs/phase-2/DESIGN.md section 10).
 MEDIA_PRODUCER = {
@@ -159,6 +161,7 @@ EXPECTED = {
         - CLIENTS_ALL
         - KOPI_ALL
         - FINANCE_ALL  # Phase 9: an Administrator sees no money of the company
+        - {P.PRIVACY_MANAGE}  # Phase 10: nor a customer's contacts
         - AUTONOMY_OWNER_ONLY
     )
     | {P.CLIENTS_SUMMARY_READ, P.KOPI_CATALOG_READ},
@@ -166,7 +169,12 @@ EXPECTED = {
     | MEDIA_PRODUCER
     | {P.CLIENTS_SUMMARY_READ, P.CLIENTS_PREVIEWS_DOWNLOAD},
     RoleCode.STOCK_OPERATOR: OPERATOR | MEDIA_PRODUCER | STOCK_WORKER,
-    RoleCode.MARKETING_OPERATOR: OPERATOR | MEDIA_VIEWER | {P.KOPI_CATALOG_READ} | MARKETING_ALL,
+    # Phase 10: takes the photos of the shop, so uploads them; the rights stay with Owner and Administrator.
+    RoleCode.MARKETING_OPERATOR: OPERATOR
+    | MEDIA_VIEWER
+    | {P.ASSETS_UPLOAD}
+    | {P.KOPI_CATALOG_READ}
+    | MARKETING_ALL,
     RoleCode.SALES_CS: OPERATOR | {P.CLIENT_MESSAGES_SEND} | CLIENTS_SALES | KOPI_SALES | {P.MARKETING_READ},
     RoleCode.FINANCE: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.KNOWLEDGE_READ}
     | OBSERVER
@@ -487,6 +495,35 @@ def test_an_administrator_of_one_unit_neither_reads_nor_stops_automations() -> N
     scoped = _principal(_grant(RoleCode.ADMINISTRATOR, UNIT_A))
     assert not scoped.has_global(P.AUTOMATIONS_READ)
     assert not scoped.has_global(P.AUTOMATIONS_STOP)
+
+
+# Phase 10: every cell (docs/phase-10/DESIGN.md section 9), allowed and denied.
+READINESS_MATRIX = {P.PRIVACY_MANAGE: {_O}, P.SYSTEM_HEALTH_READ: {_O, _A}}
+
+
+def test_readiness_matrix_covers_every_permission_of_the_phase() -> None:
+    assert set(READINESS_MATRIX) == READINESS_MATRIX_ALL
+    assert {p for p in Permission if p.value.startswith(("privacy.", "system."))} == READINESS_MATRIX_ALL
+
+
+@pytest.mark.parametrize("permission", sorted(READINESS_MATRIX))
+@pytest.mark.parametrize("role", sorted(RoleCode))
+def test_readiness_permission_cell(permission: Permission, role: RoleCode) -> None:
+    allowed = role in READINESS_MATRIX[permission]
+    assert (permission in ROLES[role].permissions) is allowed, (role, permission)
+
+
+def test_readiness_permissions_are_global() -> None:
+    from app.domains.identity.policy import PermissionScope, permission_scope
+
+    for permission in READINESS_MATRIX_ALL:
+        assert permission_scope(permission) is PermissionScope.GLOBAL, permission
+
+
+def test_who_uploads_a_photo_for_marketing_neither_archives_nor_confirms_it() -> None:
+    marketing = ROLES[RoleCode.MARKETING_OPERATOR].permissions
+    assert P.ASSETS_UPLOAD in marketing
+    assert not marketing & {P.ASSETS_ARCHIVE, P.ASSETS_DOWNLOAD_ORIGINAL, P.CREATIVE_EDIT, P.CREATIVE_APPROVE}
 
 
 # Phase 8: every cell of the marketing matrix (docs/phase-8/DESIGN.md section 7), allowed and denied.
