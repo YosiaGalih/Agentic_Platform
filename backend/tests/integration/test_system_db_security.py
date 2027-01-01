@@ -21,7 +21,7 @@ HEARTBEAT = (
     "VALUES ($1, 'x', '1', now(), $2)"
 )
 QUEUES = "SELECT * FROM app.system_queues(now())"
-REFUSALS = "SELECT app.most_refusals(now())"
+REFUSALS = "SELECT app.most_refusals('infinity')"  # after everything that other tests left
 
 
 async def test_the_api_records_the_night_and_no_backup(app_db: asyncpg.Connection) -> None:

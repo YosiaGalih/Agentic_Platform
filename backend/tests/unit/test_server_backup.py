@@ -63,6 +63,19 @@ def test_a_restore_ends_with_the_secrets_of_the_backup(empty: Server) -> None:
     assert not list((empty.home / ".secrets").glob("server.*"))
 
 
+@pytest.mark.parametrize(("number", "given_back"), [("0", 0), ("1234", 1)])
+def test_what_was_restored_belongs_to_who_runs_the_server(
+    number: str, given_back: int, empty: Server
+) -> None:
+    """Also where the old server was run by somebody else. Root reads everything as it is."""
+    someone = empty.state / "id"
+    someone.write_text(f"#!/bin/sh\necho {number}\n", encoding="utf-8")
+    someone.chmod(0o755)
+    done = empty.run("pulihkan", given=PASSWORD)
+    assert done.returncode == 0, done.stderr
+    assert len(empty.asked("--entrypoint chown", f"-R {number}:{number} /mine")) == given_back
+
+
 @pytest.mark.parametrize("where", ["pg_restore", ":/data/storage --target"])
 def test_a_restore_that_was_cut_off_is_never_taken_for_an_office(where: str, empty: Server) -> None:
     """The server went down half-way: nothing could be tidied up."""

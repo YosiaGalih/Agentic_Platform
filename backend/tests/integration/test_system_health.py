@@ -32,6 +32,15 @@ KIND = "SYSTEM_HEALTH"
 GOOD = {"scanner": True, "sandbox": True}
 
 
+@pytest.fixture(autouse=True)
+async def days_of_their_own(harness: Harness, admin_db: asyncpg.Connection) -> None:
+    """Nobody removes what the audit log holds, and some tests refuse one person many times or work in a later
+    year. These tests begin on a day after everything in it, at the same hour."""
+    last = await admin_db.fetchval("SELECT max(occurred_at) FROM app.audit_logs")
+    if last is not None and last > harness.clock.now() - timedelta(days=1):
+        harness.clock.advance(timedelta(days=(last - harness.clock.now()).days + 2))
+
+
 @pytest.fixture
 async def owner(harness: Harness, seed_user: SeedUser) -> tuple[SeededUser, httpx.AsyncClient]:
     return await signed_in(harness, seed_user, "pemilik", ("owner", None))
@@ -210,8 +219,6 @@ async def test_only_steps_of_a_video_that_the_worker_would_take_wait(
 
 
 async def test_one_person_refused_again_and_again_shows(harness: Harness, seed_user: SeedUser) -> None:
-    # Nobody removes what the audit log holds, so this happens in a month of its own.
-    harness.clock.advance(-timedelta(days=30))
     owner = await signed_in(harness, seed_user, "pemilik", ("owner", None))
 
     async def refused(person: uuid.UUID, times: int) -> None:
@@ -251,13 +258,18 @@ async def test_the_page_names_nobody_and_no_machine(
 async def test_the_media_worker_says_what_it_reaches(
     harness: Harness, admin_db: asyncpg.Connection, owner: Any, make_context: Factory
 ) -> None:
-    await MediaWorker(make_context()).report()
+    def media_worker(**settings: Any) -> MediaWorker:
+        ctx = make_context(**settings)
+        ctx.clock.offset = harness.clock.offset  # type: ignore[attr-defined]  # the same day as the page
+        return MediaWorker(ctx)
+
+    await media_worker().report()
     said = await admin_db.fetchval("SELECT facts FROM app.service_heartbeats")
     assert (said["scanner"], said["sandbox"]) == (True, True)
     _, checks = await health(owner[1])
     assert {checks[key]["level"] for key in ("MEDIA_WORKER", "SCANNER", "SANDBOX")} == {"BAIK"}
 
-    await MediaWorker(make_context(clamd_port=1)).report()  # the same service, another answer
+    await media_worker(clamd_port=1).report()  # the same service, another answer
     said = await admin_db.fetchval("SELECT facts FROM app.service_heartbeats")
     assert (said["scanner"], said["virus_list_from"]) == (False, None)
     _, checks = await health(owner[1])

@@ -52,6 +52,7 @@ case "$said" in
     cat >/dev/null
     echo 'REVOKE ALL ON DATABASE kbt FROM PUBLIC;'; echo 'GRANT CONNECT ON DATABASE kbt TO kbt_app;' ;;
   *--file=-*) cat >/dev/null; echo 0 ;;
+  *"--entrypoint chown"*) ;;
   *restic/restic*)
     [ "$(cat "$(key)")" = "${PASSWORD:-}" ] || [ -z "${PASSWORD:-}" ] || exit 12
     case "$said" in
