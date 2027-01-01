@@ -30,7 +30,7 @@ describe('NAV_MODULES', () => {
   });
 
   it('marks every module as live', () => {
-    expect(CURRENT_PHASE).toBe(9);
+    expect(CURRENT_PHASE).toBe(10);
     const phases = Object.fromEntries(NAV_MODULES.map((module) => [module.key, module.phase]));
     expect(phases).toEqual({
       office: 0,

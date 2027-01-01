@@ -18,7 +18,7 @@
 | Menulis kiriman, kampanye, gaya bahasa; meminta persetujuan; mencatat angka hasil; meminta draf AI | Owner, Administrator, Marketing Operator |
 | Menyetujui kiriman | Owner, Administrator (bukan pemintanya sendiri, kecuali Owner) |
 | Mencatat dan membalik biaya kampanye | Owner, Marketing Operator, Finance |
-| Mengunggah foto ke Aset | Owner, Administrator, atau Creative Operator unit Kopi. **Marketing Operator belum bisa** |
+| Mengunggah foto dan video ke Aset | Owner, Administrator, Creative Operator, dan Marketing Operator unit Kopi (sejak Phase 10) |
 | Mengonfirmasi hak pakai foto | Owner, Administrator |
 
 ## 3. Satu kiriman, dari rencana sampai tercatat

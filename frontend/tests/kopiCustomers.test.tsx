@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -140,6 +140,40 @@ describe('CustomerDetail', () => {
     });
     expect(await screen.findByText('Lewat platform')).toBeInTheDocument();
     expect(screen.queryByText('Belum lunas')).not.toBeInTheDocument();
+  });
+
+  it('corrects a name and a number that were typed wrong', async () => {
+    let name = 'Kantor Sebelah';
+    const api = show(kasir, <CustomerDetail customerId={id} />, {
+      [`GET ${LIST}/${id}`]: () => jsonResponse(detail({ name, version: 4 })),
+      [`PATCH ${LIST}/${id}`]: () => {
+        name = 'Kantor Seberang';
+        return jsonResponse(customerFixture({ name, version: 5 }));
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Ubah' }));
+    const field = screen.getByLabelText('Nama pelanggan');
+    expect(field).toHaveValue('Kantor Sebelah');
+    await userEvent.clear(field);
+    await userEvent.type(field, 'Kantor Seberang');
+    await userEvent.clear(screen.getByLabelText('Telepon (opsional)'));
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan perubahan' }));
+    expect(await screen.findByRole('heading', { name: 'Kantor Seberang' })).toBeInTheDocument();
+    const body: unknown = JSON.parse(String(api.calls.find((call) => call.method === 'PATCH')?.init?.body));
+    expect(schemaErrors('CustomerUpdate', body)).toEqual([]);
+    expect(body).toEqual({ expected_version: 4, name: 'Kantor Seberang', phone: null });
+    expect(screen.queryByTestId('kopi-customer-form')).not.toBeInTheDocument();
+  });
+
+  it('offers no correction to Finance, or for somebody who was archived', async () => {
+    const first = show(finance, <CustomerDetail customerId={id} />, { [`GET ${LIST}/${id}`]: () => jsonResponse(detail({ phone: null })) });
+    await screen.findByTestId('kopi-customer-owed');
+    expect(screen.queryByRole('button', { name: 'Ubah' })).not.toBeInTheDocument();
+    expect(first.calls.length).toBeGreaterThan(0);
+    cleanup();
+    show(kasir, <CustomerDetail customerId={id} />, { [`GET ${LIST}/${id}`]: () => jsonResponse(detail({ status: 'ARCHIVED' })) });
+    await screen.findByTestId('kopi-customer-owed');
+    expect(screen.queryByRole('button', { name: 'Ubah' })).not.toBeInTheDocument();
   });
 
   it('asks before archiving and warns about an open debt', async () => {

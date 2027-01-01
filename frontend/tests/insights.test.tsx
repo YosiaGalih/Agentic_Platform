@@ -396,6 +396,7 @@ describe('the rules behind it', () => {
       'FINANCE_COST_WAITING',
       'FINANCE_NO_COSTS',
       'FINANCE_LOSS',
+      'PRIVACY_REQUEST_DUE',
     ]);
   });
 

@@ -556,6 +556,7 @@ export const SCAN_STATUS_LABELS: Record<DocumentScanStatus, string> = {
   CLEAN: 'Bersih',
   INFECTED: 'Terinfeksi',
   REJECTED: 'Ditolak',
+  PURGED: 'Filenya sudah dihapus',
 };
 
 export const SCAN_STATUS_TONES: Record<DocumentScanStatus, Tone> = {
@@ -563,6 +564,7 @@ export const SCAN_STATUS_TONES: Record<DocumentScanStatus, Tone> = {
   CLEAN: 'success',
   INFECTED: 'danger',
   REJECTED: 'danger',
+  PURGED: 'neutral',
 };
 
 export const REFUND_STATUS_LABELS: Record<RefundStatus, string> = {

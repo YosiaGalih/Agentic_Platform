@@ -13,6 +13,7 @@ import { useMe } from '@/lib/session';
 import type { KopiCustomer, KopiCustomerDetail, KopiOrderStatus } from '@/lib/types';
 
 import { buttonClass, Chip, EmptyState, ErrorBanner, LoadingState, PageHeader, Panel } from '../ui';
+import { CustomerForm } from './CustomerForm';
 
 const PAID_STATUSES = new Set<KopiOrderStatus>(['DIKONFIRMASI', 'SELESAI']);
 
@@ -23,6 +24,7 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
   const path = `/api/v1/kopi/customers/${customerId}`;
   const customer = useApiResource<KopiCustomerDetail>(known ? path : null);
   const [asking, setAsking] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
 
@@ -65,14 +67,33 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Chip tone={active ? 'success' : 'neutral'}>{active ? 'Aktif' : 'Diarsipkan'}</Chip>
-            {canManage && active && !asking ? (
-              <button type="button" className={buttonClass.ghost} onClick={() => setAsking(true)}>
-                Arsipkan
-              </button>
+            {canManage && active && !asking && !editing ? (
+              <>
+                <button type="button" className={buttonClass.ghost} onClick={() => setEditing(true)}>
+                  Ubah
+                </button>
+                <button type="button" className={buttonClass.ghost} onClick={() => setAsking(true)}>
+                  Arsipkan
+                </button>
+              </>
             ) : null}
           </div>
         }
       />
+      {editing ? (
+        <Panel title="Perbaiki data pelanggan">
+          <CustomerForm
+            businessUnitId={data.business_unit_id}
+            customer={data}
+            withPhone={seesPhone}
+            onSaved={() => {
+              setEditing(false);
+              customer.reload();
+            }}
+            onCancel={() => setEditing(false)}
+          />
+        </Panel>
+      ) : null}
       {asking ? (
         <Panel title="Arsipkan pelanggan ini?">
           <p className="text-sm text-slate-200">

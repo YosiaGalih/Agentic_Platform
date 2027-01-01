@@ -74,6 +74,9 @@ SQL
 docker compose up -d --no-build --force-recreate --wait migrate api worker media-worker scheduler web edge   # migrate menjalankan audit-verify
 ```
 
+Pencabutan massal ini dilakukan lewat SQL superuser, jadi **tidak tercatat di audit log**. Catat waktu, pelaku,
+dan alasannya di tiket insiden.
+
 **Hapus lagi orang yang sudah dihapus.** Dump lama masih memuat nama dan nomor mereka. `make backup` menulis daftar tanpa
 nama di samping setiap dump; pakai daftar yang **terbaru**, bukan yang seumur dengan dump yang dipulihkan:
 
@@ -82,10 +85,8 @@ docker compose exec -T api python -m app.cli privacy-reapply --list /dev/stdin <
 ```
 
 Jawabannya menghitung `erased`, `already_erased`, `not_in_this_database`, dan `failed_ids`; kode keluar 1 bila ada yang gagal. Penghapusan
-setelah daftar terbaru ada di log API sebagai `privacy.person_erased` (jenis dan id saja).
-
-Pencabutan massal ini dilakukan lewat SQL superuser, jadi **tidak tercatat di audit log**. Catat waktu, pelaku,
-dan alasannya di tiket insiden.
+setelah daftar terbaru ada di log API sebagai `privacy.person_erased` (jenis dan id saja). Dicoba 2027-01-01 pada stack lokal: cadangan lama
+dipulihkan, orangnya kembali, lalu hilang lagi setelah perintah ini; dijalankan dua kali tidak mengubah apa pun.
 
 Hasil validasi 2026-12-11: ACL database setelah restore sama persis dengan sebelumnya
 (`{postgres=CTc,kbt_migrator=c,kbt_app=c}`), jumlah baris cocok (7/3/45), 18 sesi aktif dicabut, `migrate`

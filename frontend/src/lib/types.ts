@@ -2185,7 +2185,7 @@ export interface ClientInvoice {
 export type PaymentMethod = 'BANK_TRANSFER' | 'CASH' | 'LAINNYA';
 export type ClientPaymentStatus = 'PENDING_VERIFICATION' | 'VERIFIED' | 'REJECTED' | 'REVERSED';
 export type DocumentPurpose = 'PAYMENT_PROOF' | 'WITHHOLDING_PROOF' | 'ACCEPTANCE_PROOF';
-export type DocumentScanStatus = 'SCANNING' | 'CLEAN' | 'INFECTED' | 'REJECTED';
+export type DocumentScanStatus = 'SCANNING' | 'CLEAN' | 'INFECTED' | 'REJECTED' | 'PURGED';
 export type DocumentMime = 'image/jpeg' | 'image/png' | 'application/pdf';
 
 export interface ProofRef {
@@ -3788,4 +3788,66 @@ export interface Integration {
   state: 'CONNECTED' | 'UNPROVEN' | 'SIMULATED' | 'MANUAL' | 'UNKNOWN';
   model_id: string | null;
   last_answer_at: string | null;
+}
+
+// ---------------------------------------------------------------------- phase 10: personal data
+export type PersonKind = 'KOPI_CUSTOMER' | 'CLIENT';
+
+/** A customer of the coffee shop or a client, as the page "Data Pribadi" shows them. */
+export interface PrivacyPerson {
+  kind: PersonKind;
+  id: string;
+  business_unit_id: string;
+  name: string;
+  contact_name: string | null;
+  phone: string | null;
+  email: string | null;
+  archived: boolean;
+  erased: boolean;
+}
+
+export interface IdleCustomer {
+  person: PrivacyPerson;
+  /** Null: they never ordered. */
+  last_order_on: string | null;
+}
+
+export const PRIVACY_KINDS = ['SALINAN', 'PERBAIKAN', 'HAPUS'] as const;
+export type PrivacyKind = (typeof PRIVACY_KINDS)[number];
+/** `RETENSI`: nobody asked; the Owner erases a customer without an order for two years. */
+export type PrivacyVia = 'WHATSAPP' | 'TELEPON' | 'EMAIL' | 'DATANG' | 'LAINNYA' | 'RETENSI';
+export const PRIVACY_REFUSALS = ['NOT_IDENTIFIED', 'WITHDRAWN', 'STILL_OPEN', 'KEPT_BY_LAW'] as const;
+export type PrivacyRefusal = (typeof PRIVACY_REFUSALS)[number];
+
+export interface PrivacyRequest {
+  id: string;
+  kind: PrivacyKind;
+  person: PrivacyPerson;
+  received_at: string;
+  received_via: PrivacyVia;
+  due_at: string;
+  overdue: boolean;
+  status: 'OPEN' | 'DONE' | 'REFUSED';
+  refusal: PrivacyRefusal | null;
+  identity_checked_by: UserRef | null;
+  identity_checked_at: string | null;
+  copied_at: string | null;
+  closed_by: UserRef | null;
+  closed_at: string | null;
+  created_by: UserRef;
+  created_at: string;
+  version: number;
+}
+
+export interface PrivacyCount {
+  code: string;
+  count: number;
+}
+
+export interface PrivacyRequestDetail extends PrivacyRequest {
+  /** What has to be finished before an erasure. */
+  open_work: PrivacyCount[];
+  /** What an erasure leaves behind. */
+  remains: PrivacyCount[];
+  places: { kind: 'PROJECT' | 'TASK'; id: string; title: string }[];
 }

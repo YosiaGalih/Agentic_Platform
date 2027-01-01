@@ -40,7 +40,7 @@ stops; a phone's video leaves without its place; the application can be installe
 - [x] **T2** Migration `0018`, models, guards, isolation and database tests; correction of a Kopi customer.
 - [x] **T3** `privacy/` service and API: register, list, close, copy, erase; audit without personal data; denied matrix; CLI `privacy-reapply`.
 - [x] **T4** Retention: unused proofs after 30 days; customers without an order for two years as a list; Owner rule `PRIVACY_REQUEST_DUE`.
-- [ ] **T5** Screens, Vitest, `e2e/phase10.spec.ts` part 1.
+- [x] **T5** Screens, Vitest, `e2e/phase10.spec.ts` part 1.
 ### M2 — health
 - [ ] **T6** Migration `0019`, heartbeats, records, checks, nightly verification, notices.
 - [ ] **T7** Page, banner, Vitest, e2e part 2. Review of M1 and M2, fix pass.

@@ -10,7 +10,7 @@ import type { Me } from './types';
  */
 
 /** The phase this build delivers (docs/phase-9/DESIGN.md). */
-export const CURRENT_PHASE = 9;
+export const CURRENT_PHASE = 10;
 
 export interface NavRequirement {
   /** Permission that must be granted through a GLOBAL grant. */
@@ -344,6 +344,7 @@ export const NAV_MODULES: readonly NavModule[] = [
         requires: { global: PERMISSIONS.agentUsageRead },
       },
       { key: 'audit', label: 'Audit Log', href: '/audit', requires: { global: PERMISSIONS.auditRead } },
+      { key: 'privacy', label: 'Data Pribadi', href: '/privacy', requires: { global: PERMISSIONS.privacyManage } },
       {
         key: 'stock-platforms',
         label: 'Marketplace Stock',
