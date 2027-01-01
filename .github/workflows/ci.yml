@@ -173,6 +173,8 @@ jobs:
           persist-credentials: false
       - name: Generate throw-away secrets
         run: scripts/dev-secrets.sh
+      - name: Both edge configurations are valid
+        run: make edge-check
       - name: Build images
         run: make build
       - name: Start the stack

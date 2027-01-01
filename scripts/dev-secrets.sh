@@ -20,52 +20,10 @@ set -eu
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 dir="${repo_root}/.secrets"
 
-random_token() {
-    # $1 characters from [A-Za-z0-9]: safe inside URLs without escaping.
-    LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c "$1"
-}
+# shellcheck source=scripts/lib/secret-files.sh
+. "${repo_root}/scripts/lib/secret-files.sh"
 
-random_key_b64url() {
-    # 32 random bytes, base64url without padding (an AUDIT_HMAC_KEYS key).
-    head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n'
-}
-
-write_secret() {
-    # write_secret NAME VALUE: atomic write, no trailing newline, mode 0644 inside the 0700 directory.
-    tmp="${dir}/.${1}.tmp"
-    printf '%s' "$2" >"$tmp"
-    chmod 0644 "$tmp"
-    mv -f "$tmp" "${dir}/${1}"
-}
-
-ensure_random() {
-    # ensure_random NAME LENGTH: keep an existing value, otherwise generate one.
-    if [ -s "${dir}/${1}" ]; then
-        echo "kept      ${1}"
-    else
-        write_secret "$1" "$(random_token "$2")"
-        echo "generated ${1}"
-    fi
-}
-
-ensure_storage_account() {
-    # ensure_storage_account NAME ACCESS_KEY: "<access_key>:<random secret>" for an object storage account;
-    # an existing value is kept. storage-init applies the secrets on every `make up`.
-    if [ -s "${dir}/${1}" ]; then
-        echo "kept      ${1}"
-    else
-        write_secret "$1" "${2}:$(random_token 40)"
-        echo "generated ${1}"
-    fi
-}
-
-read_secret() {
-    cat "${dir}/${1}"
-}
-
-umask 077
-mkdir -p "$dir"
-chmod 0700 "$dir"
+secret_directory
 
 ensure_random postgres_password 40
 ensure_random db_migrator_password 40
@@ -79,12 +37,7 @@ ensure_storage_account storage_root_credentials kbt-root
 ensure_storage_account storage_api_credentials kbt-api
 ensure_storage_account storage_media_credentials kbt-media
 
-if [ -s "${dir}/audit_hmac_keys" ]; then
-    echo "kept      audit_hmac_keys"
-else
-    write_secret audit_hmac_keys "local-$(date -u +%Y%m%d):$(random_key_b64url)"
-    echo "generated audit_hmac_keys"
-fi
+ensure_audit_key local
 
 # Connection strings are derived from the passwords above (always rewritten, so they stay in sync).
 write_secret database_url "postgresql://kbt_app:$(read_secret db_app_password)@postgres:5432/kbt"

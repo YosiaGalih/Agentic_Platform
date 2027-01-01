@@ -303,7 +303,7 @@ class VideoService:
         return VideoStarted(row.project_id, row.id, replayed=True)
 
     async def _may_start(self, session: AsyncSession, principal: Principal) -> None:
-        await require_ai_on(session)
+        await require_ai_on(session, self._settings)
         await self._take_turn(principal)
 
     async def _take_turn(self, principal: Principal) -> None:
@@ -349,7 +349,7 @@ class VideoService:
         await require_free(session, project)
         if version.resume_status != VersionStatus.DRAWING:  # else nothing is left to ask the AI
             await require_same_engine(session, version, self._clock.now())
-            await require_ai_on(session)
+            await require_ai_on(session, self._settings)
         stage, failure = version.resume_status, version.failure_code
         await session.execute(
             update(VideoStep)

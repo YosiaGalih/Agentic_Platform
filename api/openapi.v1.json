@@ -54524,7 +54524,7 @@
         ]
       },
       "post": {
-        "description": "Start a video; the workers make it. A retry with the same ``Idempotency-Key`` returns the same video\n(header ``Idempotent-Replayed: true``). 409: ``AGENTS_PAUSED``, ``IDEMPOTENCY_KEY_REUSED``,\n``NOT_A_STOCK_UNIT``; 429 when a person starts too many an hour.",
+        "description": "Start a video; the workers make it. A retry with the same ``Idempotency-Key`` returns the same video\n(header ``Idempotent-Replayed: true``). 409: ``AI_NOT_INSTALLED``, ``AGENTS_PAUSED``,\n``IDEMPOTENCY_KEY_REUSED``, ``NOT_A_STOCK_UNIT``; 429 when a person starts too many an hour.",
         "operationId": "create_video_api_v1_stock_videos_post",
         "parameters": [
           {

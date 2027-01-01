@@ -395,6 +395,7 @@ def cmd_storage_init() -> int:
             root=storage_admin.StorageAccount.parse(settings.storage_root_credentials, name="root"),
             api=storage_admin.StorageAccount.parse(settings.storage_api_credentials, name="api"),
             media=storage_admin.StorageAccount.parse(settings.storage_media_credentials, name="media"),
+            ca_file=settings.aws_ca_bundle,
         )
     except ConfigurationError as exc:
         _print({"command": "storage-init", "ok": False, "problems": exc.problems})

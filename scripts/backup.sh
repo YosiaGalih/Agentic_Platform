@@ -1,12 +1,12 @@
 #!/bin/sh
-# Backs up the LOCAL Compose database (custom-format pg_dump) into ./backups (git-ignored).
+# Backs up the database of the local stack (custom-format pg_dump) into ./backups (git-ignored). For the server
+# package, scripts/server-backup.sh calls it, encrypts what it wrote and records that only then.
 #
 #   scripts/backup.sh            -> backups/kbt-<UTC timestamp>.dump
 #                                   backups/kbt-<UTC timestamp>.erased.jsonl
 #
 # The dump contains personal data and the audit log: it is written with mode 0600 and must never
-# be committed or shared. Production uses managed PostgreSQL backups with PITR instead
-# (docs/runbooks/BACKUP_RESTORE.md).
+# be committed or shared (docs/runbooks/BACKUP_RESTORE.md).
 #
 # The second file lists who was erased (kind, id, when, by whom; no name). An older dump still knows them:
 # after restoring one, work off all the lists with `python -m app.cli privacy-reapply`. A database from before
@@ -14,8 +14,8 @@
 set -eu
 
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
-compose="docker compose --project-directory ${repo_root} -f ${repo_root}/docker-compose.yml"
-out_dir="${repo_root}/backups"
+# shellcheck source=scripts/lib/stack.sh
+. "${repo_root}/scripts/lib/stack.sh"
 
 umask 077
 mkdir -p "$out_dir"
@@ -43,5 +43,7 @@ else
     mv "${erased}.partial" "$erased"
 fi
 bytes="$(wc -c <"$file" | tr -d ' ')"
-"${repo_root}/scripts/system-record.sh" BACKUP_DATABASE "$bytes"
+if [ "${KBT_STACK:-local}" = local ]; then
+    "${repo_root}/scripts/system-record.sh" BACKUP_DATABASE "$bytes"
+fi
 echo "backup written: ${file} (${bytes} bytes)"

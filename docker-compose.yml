@@ -506,6 +506,8 @@ services:
     command: []
     volumes:
       - ./infra/edge/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./infra/edge/kbt-http.conf:/etc/nginx/kbt-http.conf:ro
+      - ./infra/edge/kbt-routes.conf:/etc/nginx/kbt-routes.conf:ro
       - ./infra/edge/kbt-storage-proxy.conf:/etc/nginx/kbt-storage-proxy.conf:ro
     tmpfs:
       - /tmp:size=64m,mode=1777

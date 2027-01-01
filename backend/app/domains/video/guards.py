@@ -6,6 +6,7 @@ from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import BaseAppSettings
 from app.core.errors import Conflict, RateLimited, ServiceUnavailable
 from app.core.logging import get_logger
 from app.core.ratelimit import RateLimiter, RateLimiterUnavailable
@@ -19,7 +20,9 @@ log = get_logger("kbt.video.guards")
 _AN_HOUR = 3_600
 
 
-async def require_ai_on(session: AsyncSession) -> None:
+async def require_ai_on(session: AsyncSession, settings: BaseAppSettings) -> None:
+    if not settings.ai_installed:
+        raise Conflict("AI is not installed on this server.", code="AI_NOT_INSTALLED")
     if await all_paused(session):
         raise Conflict("The AI is paused by the Owner or an Administrator.", code="AGENTS_PAUSED")
 

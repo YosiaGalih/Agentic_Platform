@@ -9,7 +9,6 @@ address.
 from __future__ import annotations
 
 import argparse
-import ssl
 from typing import Any
 
 import httpx
@@ -18,6 +17,7 @@ from pydantic import ValidationError
 from app.api.v1.schemas import UserInvite
 from app.core.config import ConfigurationError, load_login_admin_settings
 from app.infrastructure.login_admin import LoginAdmin, LoginAdminError
+from app.infrastructure.tls import trust
 
 COMMANDS = ("login-init", "login-add", "login-reset")
 
@@ -48,11 +48,8 @@ def run(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
 
 def _run(args: argparse.Namespace) -> dict[str, Any]:
     settings = load_login_admin_settings().ensure_valid()
-    trust: ssl.SSLContext | bool = True
-    if settings.login_admin_ca_file:
-        trust = ssl.create_default_context(cafile=settings.login_admin_ca_file)
     # No proxy: the login server is a neighbour on the package's own network.
-    with httpx.Client(verify=trust, trust_env=False) as http:
+    with httpx.Client(verify=trust(settings.login_admin_ca_file), trust_env=False) as http:
         admin = LoginAdmin(
             http,
             url=settings.login_admin_url,

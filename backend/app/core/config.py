@@ -82,6 +82,9 @@ class BaseAppSettings(BaseSettings):
     audit_hmac_keys: SecretStr
 
     # --- AI agents (docs/phase-1/DESIGN.md section 8). Money is Decimal USD, never float.
+    # False where no worker with a key is installed (the server package without a key): nothing is asked of an
+    # AI that would never answer.
+    ai_installed: bool = True
     agent_model_planner: str = "claude-opus-5-5"
     agent_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
     agent_max_output_tokens: int = 8000
@@ -531,6 +534,7 @@ class StorageInitSettings(BaseSettings):
     storage_root_credentials: SecretStr
     storage_api_credentials: SecretStr
     storage_media_credentials: SecretStr
+    aws_ca_bundle: str | None = None  # who signed the storage's certificate; boto3 reads the same name
 
     def problems(self) -> list[str]:
         hardened = self.app_env.is_hardened

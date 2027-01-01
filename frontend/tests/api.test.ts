@@ -339,6 +339,7 @@ describe('describeApiError', () => {
     ['PAYLOAD_MISMATCH', 'Isi tindakan berbeda dari yang Anda lihat. Muat ulang halaman lalu periksa kembali.'],
     ['BUDGET_EXHAUSTED', 'Budget AI untuk hari ini sudah habis.'],
     ['VERSION_CONFLICT', 'Task telah diubah oleh orang lain. Muat ulang untuk melihat versi terbaru.'],
+    ['AI_NOT_INSTALLED', 'AI belum dipasang di server ini, jadi permintaan ini tidak dikirim. Hubungi yang mengurus server.'],
     ['AGENTS_PAUSED', 'Semua agent sedang dijeda oleh kill switch. Hubungi Owner atau Administrator.'],
     ['INVALID_STATUS_TRANSITION', 'Perubahan status tersebut tidak diizinkan.'],
   ])('has a fixed Indonesian message for the Phase 1 code %s', (code, message) => {

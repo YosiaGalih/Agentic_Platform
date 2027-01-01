@@ -7,8 +7,13 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-CONFIG = ROOT / "infra/edge/nginx.conf"
+CONFIG = ROOT / "infra/edge/kbt-routes.conf"
 OPENAPI = ROOT / "api/openapi.v1.json"
+
+
+def test_a_watcher_outside_reaches_readiness_and_nothing_else_of_the_probes() -> None:
+    assert re.search(r"location = /readyz \{[^{}]*proxy_pass http://kbt_api;", CONFIG.read_text())
+    assert "healthz" not in CONFIG.read_text()
 
 
 def _typed_routes() -> list[str]:

@@ -1,0 +1,11 @@
+# Added to docker-compose.production.yml by scripts/rehearse-server.sh only: a trial of the whole server package on a
+# machine without real addresses. The front signs its own certificates then, and the API has to trust that authority
+# when it asks the login server by its public name. A privileged action asks for the password and the code again after
+# one minute instead of fifteen, so that the trial can see it happen. Everything else runs exactly as on a server.
+services:
+  api:
+    environment:
+      SSL_CERT_FILE: /run/kbt-rehearsal-ca.crt
+      STEP_UP_MAX_AGE_SECONDS: "60"
+    volumes:
+      - ./.secrets/server-rehearsal-ca.crt:/run/kbt-rehearsal-ca.crt:ro

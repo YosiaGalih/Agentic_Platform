@@ -164,6 +164,8 @@ async def create_run(
 async def _ensure_startable(
     session: AsyncSession, task: Task, spec: AgentSpec, settings: BaseAppSettings, now: datetime
 ) -> None:
+    if not settings.ai_installed:
+        raise Conflict("AI is not installed on this server.", code="AI_NOT_INSTALLED")
     controls = (await session.execute(select(AgentControl).where(AgentControl.id == 1))).scalar_one()
     if controls.all_runs_paused:
         raise Conflict("AI agents are paused by an administrator.", code="AGENTS_PAUSED")

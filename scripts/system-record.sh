@@ -1,5 +1,5 @@
 #!/bin/sh
-# Records that a backup or a rehearsed restore of the LOCAL Compose stack succeeded, for the page
+# Records that a backup or a rehearsed restore succeeded, for the page
 # "Kesehatan Sistem" and its alarm (docs/runbooks/SYSTEM_HEALTH.md). Called by the scripts that do the work.
 #
 #   scripts/system-record.sh BACKUP_DATABASE|BACKUP_STORAGE|RESTORE_DRILL [BYTES]
@@ -13,7 +13,8 @@ case "$kind" in BACKUP_DATABASE | BACKUP_STORAGE | RESTORE_DRILL) ;; *) exit 64 
 case "$bytes" in '' | *[!0-9]*) exit 64 ;; esac
 
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
-compose="docker compose --project-directory ${repo_root} -f ${repo_root}/docker-compose.yml"
+# shellcheck source=scripts/lib/stack.sh
+. "${repo_root}/scripts/lib/stack.sh"
 
 # shellcheck disable=SC2016  # expanded inside the container
 if ! echo "INSERT INTO app.system_records (id, kind, ok, finished_at, facts)

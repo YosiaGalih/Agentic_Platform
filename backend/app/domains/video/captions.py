@@ -140,7 +140,7 @@ class CaptionService:
         )
         if version.status != VersionStatus.READY:
             raise Conflict("This version has no video yet.", code="VERSION_NOT_READY")
-        await require_ai_on(session)
+        await require_ai_on(session, self._settings)
         newest = await _latest(session, version.id)
         if newest is not None and newest.status in _OPEN:
             if newest.platform_key == platform.value:

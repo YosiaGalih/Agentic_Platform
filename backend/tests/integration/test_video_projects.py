@@ -25,7 +25,7 @@ from app.domains.video.director.base import Call
 from app.domains.video.estimate import Basis
 from app.domains.video.projects import NewVideo
 
-from tests.conftest import Harness, SeedUser
+from tests.conftest import Harness, HarnessFactory, SeedUser
 from tests.support.agents import signed_in
 from tests.support.video_desk import SCRIPT, VideoDesk, open_desk, principal_of
 
@@ -265,6 +265,19 @@ async def test_nothing_starts_while_the_ai_is_paused(desk: VideoDesk, admin_db: 
             await act()
         assert refused.value.code == "AGENTS_PAUSED"
     await desk.cancel(running.version_id)  # stopping always works
+
+
+async def test_nothing_starts_where_no_ai_is_installed(
+    make_harness: HarnessFactory,
+    seed_user: SeedUser,
+    admin_db: asyncpg.Connection,
+    business_units: dict[str, uuid.UUID],
+) -> None:
+    harness = await make_harness(ai_installed=False)
+    desk = await open_desk(harness, seed_user, admin_db, business_units["STOCK_VIDEO"])
+    with pytest.raises(Conflict) as refused:
+        await desk.create()
+    assert refused.value.code == "AI_NOT_INSTALLED"
 
 
 async def test_a_video_is_revised_with_the_engine_it_was_made_with(desk: VideoDesk) -> None:

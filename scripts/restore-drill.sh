@@ -1,5 +1,5 @@
 #!/bin/sh
-# Restore drill for the LOCAL Compose stack: restores a dump into a scratch database next to the
+# Restore drill: restores a dump into a scratch database next to the
 # live one, checks schema, row-level security, privileges, row counts and the audit hash chain on
 # the restored copy, checks the database-level privileges carried by the dump, then drops the copy.
 # The live database is only read.
@@ -8,12 +8,13 @@
 set -eu
 
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
-compose="docker compose --project-directory ${repo_root} -f ${repo_root}/docker-compose.yml"
+# shellcheck source=scripts/lib/stack.sh
+. "${repo_root}/scripts/lib/stack.sh"
 drill_db=kbt_restore_drill
 
 dump="${1:-}"
 if [ -z "$dump" ]; then
-    dump="$(ls -1t "${repo_root}"/backups/kbt-*.dump 2>/dev/null | head -n 1 || true)"
+    dump="$(ls -1t "${out_dir}"/kbt-*.dump 2>/dev/null | head -n 1 || true)"
 fi
 if [ -z "$dump" ] || [ ! -s "$dump" ]; then
     echo "restore-drill: no dump found; run scripts/backup.sh first" >&2
@@ -75,7 +76,15 @@ fi
 
 echo "restore-drill: verifying the audit hash chain of the restored copy as the runtime role"
 # shellcheck disable=SC2016
-$compose run --rm --no-deps -T migrate sh -ec \
-    'DATABASE_URL="$(sed "s#/kbt\$#/'"${drill_db}"'#" /run/secrets/database_url)" exec python -m app.cli audit-verify'
-"${repo_root}/scripts/system-record.sh" RESTORE_DRILL
+$compose run --rm --no-deps -T migrate sh -ec '
+    DATABASE_URL="$(sed "s#/kbt\(\$\|?\)#/$1\1#" /run/secrets/database_url)"
+    case "$DATABASE_URL" in
+        */"$1" | */"$1"\?*) ;;
+        *) echo "restore-drill: the copy is not what would be checked" >&2; exit 1 ;;
+    esac
+    export DATABASE_URL
+    exec python -m app.cli audit-verify' sh "$drill_db"
+if [ "${KBT_STACK:-local}" = local ]; then
+    "${repo_root}/scripts/system-record.sh" RESTORE_DRILL
+fi
 echo "restore-drill: OK (scratch database dropped)"

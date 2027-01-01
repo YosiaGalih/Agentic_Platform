@@ -172,8 +172,8 @@ async def create_video(
     idempotency_key: IdempotencyKey,
 ) -> VideoOut:
     """Start a video; the workers make it. A retry with the same ``Idempotency-Key`` returns the same video
-    (header ``Idempotent-Replayed: true``). 409: ``AGENTS_PAUSED``, ``IDEMPOTENCY_KEY_REUSED``,
-    ``NOT_A_STOCK_UNIT``; 429 when a person starts too many an hour."""
+    (header ``Idempotent-Replayed: true``). 409: ``AI_NOT_INSTALLED``, ``AGENTS_PAUSED``,
+    ``IDEMPOTENCY_KEY_REUSED``, ``NOT_A_STOCK_UNIT``; 429 when a person starts too many an hour."""
     started = await services.videos.create(
         uow,
         principal,
