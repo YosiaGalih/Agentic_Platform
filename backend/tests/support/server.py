@@ -34,6 +34,9 @@ key() {  # the file with the password that restic was given
 mount() {  # mount NAME-INSIDE: the directory outside
   printf '%s\n' "$said" | tr ' ' '\n' | sed -n "s#:$1\$##p"
 }
+case "$said" in  # a container that is given the input takes all of it, whether it wants it or not
+  "run --rm -i "* | *" -T "*) cat >/dev/null ;;
+esac
 case "$said" in
   info*) exit "${DOCKER_INFO:-0}" ;;
   "volume inspect "*) [ -e "$STATE/volumes/$3" ] ;;

@@ -50,11 +50,12 @@ stop() {
 
 restic() {
     # restic "DOCKER-RUN-ARGUMENTS" RESTIC-ARGUMENTS...: root without capabilities but those to read and write what
-    # belongs to others; the files of the storage are private to its own user.
+    # belongs to others; the files of the storage are private to its own user. Without -i: a container that is given
+    # the input takes all of it, and with it the answer to the next question.
     extra="$1"
     shift
     # shellcheck disable=SC2086  # a list of arguments, made here
-    docker run --rm -i --network none --read-only --user 0 --cap-drop ALL --cap-add DAC_OVERRIDE --label "$mine" \
+    docker run --rm --network none --read-only --user 0 --cap-drop ALL --cap-add DAC_OVERRIDE --label "$mine" \
         --security-opt no-new-privileges --hostname kbt-server --tmpfs /tmp:size=256m $extra \
         --volume "${store}:/repo" --volume "${password_file}:/run/secrets/backup_password:ro" \
         --env RESTIC_REPOSITORY=/repo --env RESTIC_PASSWORD_FILE=/run/secrets/backup_password \

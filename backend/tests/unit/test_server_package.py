@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -19,7 +18,7 @@ import pytest
 import yaml
 from app.core import config
 
-from tests.support.server import LOGIN, MAIL, OFFICE, ROOT, new_server
+from tests.support.server import LOGIN, MAIL, OFFICE, ROOT, Server, new_server
 
 
 def _compose(name: str) -> dict[str, Any]:
@@ -140,11 +139,14 @@ def test_who_asks_is_believed_from_the_neighbour_in_front_only() -> None:
 
 # ---------------------------------------------------------------- what siapkan makes
 @pytest.fixture(scope="module")
-def checkout(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A copy of the scripts, so that nothing of this checkout is touched."""
-    home = tmp_path_factory.mktemp("server")
-    shutil.copytree(ROOT / "scripts", home / "scripts")
-    return home
+def empty(tmp_path_factory: pytest.TempPathFactory) -> Server:
+    """An empty server, so that nothing of this checkout is touched and this machine's Docker is not asked."""
+    return new_server(tmp_path_factory.mktemp("server"))
+
+
+@pytest.fixture(scope="module")
+def checkout(empty: Server) -> Path:
+    return empty.home
 
 
 def _run(home: Path, *args: str, path: str | None = None, **env: str) -> subprocess.CompletedProcess[str]:
@@ -159,10 +161,10 @@ def _run(home: Path, *args: str, path: str | None = None, **env: str) -> subproc
 
 
 @pytest.fixture(scope="module")
-def prepared(checkout: Path) -> Path:
-    done = _run(checkout, "siapkan", OFFICE, LOGIN, MAIL)
+def prepared(empty: Server) -> Path:
+    done = empty.run("siapkan", OFFICE, LOGIN, MAIL)
     assert done.returncode == 0, done.stderr
-    return checkout / ".secrets/server"
+    return empty.secrets
 
 
 LOADERS: dict[str, tuple[Callable[..., Any], tuple[str, ...]]] = {
@@ -216,13 +218,13 @@ def test_every_process_accepts_what_siapkan_made(
         assert settings.cookie_secure
 
 
-def test_the_directory_is_private_and_a_second_run_keeps_everything(checkout: Path, prepared: Path) -> None:
+def test_the_directory_is_private_and_a_second_run_keeps_everything(empty: Server, prepared: Path) -> None:
     assert prepared.stat().st_mode & 0o777 == 0o700
     before = {one.name: one.read_bytes() for one in prepared.iterdir()}
     assert not [name for name in before if "ca.key" in name or name.startswith(".tls")]
     with (prepared / "settings.env").open("a", encoding="utf-8") as file:
         file.write("VIDEO_DAILY_BUDGET_USD=12\n")
-    done = _run(checkout, "siapkan", OFFICE, LOGIN, MAIL)
+    done = empty.run("siapkan", OFFICE, LOGIN, MAIL)
     assert done.returncode == 0, done.stderr
     after = {one.name: one.read_bytes() for one in prepared.iterdir()}
     assert after.pop("settings.env").decode().endswith("VIDEO_DAILY_BUDGET_USD=12\n")
@@ -268,12 +270,12 @@ def test_certificates_are_for_one_name_each_and_signed_by_this_server(prepared: 
 def test_a_wrong_answer_is_refused_in_words_that_help(
     args: tuple[str, ...], said: str, tmp_path: Path
 ) -> None:
-    shutil.copytree(ROOT / "scripts", tmp_path / "scripts")
-    done = _run(tmp_path, "siapkan", *args)
+    server = new_server(tmp_path)
+    done = server.run("siapkan", *args)
     assert done.returncode == 1
     assert "BERHENTI" in done.stderr
     assert said in done.stderr
-    assert not (tmp_path / ".secrets").exists()
+    assert not (server.home / ".secrets").exists()
 
 
 def test_the_address_of_signing_in_cannot_change_by_accident(tmp_path: Path) -> None:
