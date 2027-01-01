@@ -30,6 +30,7 @@ def client_out(client: ClientView) -> ClientOut:
         business_unit_id=client.business_unit_id,
         display_name=client.display_name,
         status=client.status,
+        erased=client.erased,
         details=(
             None
             if details is None

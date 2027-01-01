@@ -84,6 +84,7 @@ export function clientFixture(overrides: Partial<Client> = {}): Client {
     business_unit_id: BU.client.id,
     display_name: 'PT Contoh Jaya',
     status: 'ACTIVE',
+    erased: false,
     details: {
       contact_name: 'Budi',
       phone: '+62 812 3456 7890',

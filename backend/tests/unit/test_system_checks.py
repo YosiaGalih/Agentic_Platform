@@ -119,6 +119,35 @@ def test_what_cannot_be_known_is_not_called_good_and_follows() -> None:
     assert check_of(CheckKey.VIRUS_LIST, media=replace(MEDIA, scanner=False)).follows
 
 
+def test_a_queue_behind_a_dead_service_follows_and_a_stuck_one_does_not() -> None:
+    late = QueueFacts(2, NOW - 2 * HOUR)
+    for key, name, causes in (
+        (CheckKey.AI_QUEUE, "ai_queue", [{"ai_worker_seen": NOW - HOUR}]),
+        (
+            CheckKey.MEDIA_QUEUE,
+            "media_queue",
+            [
+                {"media": None},
+                {"media": replace(MEDIA, scanner=False)},
+                {"media": replace(MEDIA, sandbox=False)},
+            ],
+        ),
+    ):
+        stuck = check_of(key, **{name: late})
+        assert (stuck.level, stuck.follows) == (Level.GAWAT, False)
+        for cause in causes:
+            behind = check_of(key, **{name: late}, **cause)
+            assert (behind.level, behind.follows) == (Level.GAWAT, True)
+    # Nobody is told of a worker that was never installed, so the work that waits for it must be told.
+    assert not check_of(CheckKey.AI_QUEUE, ai_queue=late, ai_worker_seen=None).follows
+
+
+def test_what_waits_while_the_agents_are_paused_is_no_trouble() -> None:
+    queue = check_of(CheckKey.AI_QUEUE, ai_queue=QueueFacts(3, NOW - DAY), ai_paused=True)
+    assert (queue.level, queue.action) == (Level.BAIK, None)
+    assert queue.summary == "Agent sedang dijeda. 3 pekerjaan menunggu sampai jedanya dicabut."
+
+
 def test_the_login_is_left_out_where_it_cannot_be_known() -> None:
     assert CheckKey.LOGIN not in {check.key for check in all_checks(replace(GOOD, login_simulated=None))}
 

@@ -73,15 +73,18 @@ const REMAINS: Record<string, string> = {
   ORDERS: 'pesanan tetap ada di laporan, tanpa namanya',
   DOCUMENTS: 'PDF penawaran, invoice, atau kwitansi yang memuat namanya: pembukuan, wajib disimpan',
   PROOFS: 'bukti bayar atau bukti setuju yang dikirimnya: pembukuan, wajib disimpan',
-  PROJECTS: 'judul proyek yang mungkin menyebut namanya',
-  TASKS: 'judul tugas yang mungkin menyebut namanya',
+  QUOTES: 'versi penawaran tanpa PDF (draf, ditolak, atau ditarik): judul dan catatannya tetap tersimpan',
+  NOTES: 'catatan, alasan, atau referensi bayar yang kami ketik: tetap tersimpan, mungkin menyebut namanya',
+  PROJECTS: 'proyek tetap ada di laporan, dengan kodenya sebagai judul',
+  STUDIO: 'proyek studio: isi brief, storyboard, komentar, dan videonya tetap tersimpan',
+  TASKS: 'tugas kantor: judul dan isinya mungkin menyebut namanya',
 };
 const counted = (words: Record<string, string>) => ({ code, count }: PrivacyCount) => `${count} ${own(words, code) ?? visibleText(code)}`;
 export const openWorkText = counted(OPEN_WORK);
 export const remainsText = counted(REMAINS);
 
 const ERRORS: Record<string, string> = {
-  ALREADY_ERASED: 'Data orang ini sudah dihapus. Tidak ada lagi yang tersimpan tentangnya.',
+  ALREADY_ERASED: 'Data orang ini sudah dihapus. Yang masih tertinggal disebut di permintaan hapusnya.',
   REQUEST_OPEN: 'Permintaan yang sama dari orang ini masih terbuka. Bukalah dari daftar di bawah.',
   REQUEST_CLOSED: 'Permintaan ini sudah ditutup. Muat ulang halaman.',
   VERSION_CONFLICT: 'Permintaan ini baru saja diubah. Muat ulang halaman, lalu coba lagi.',

@@ -204,6 +204,7 @@ class CustomerOut(BaseModel):
     name: str
     phone: str | None = Field(description="Shown only with kopi.customers.read; null otherwise.")
     status: StatusName
+    erased: bool = Field(description="The personal data was erased for good; nothing can change any more.")
     created_at: datetime
     updated_at: datetime
     version: int

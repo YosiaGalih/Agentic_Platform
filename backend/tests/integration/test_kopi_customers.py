@@ -333,6 +333,16 @@ async def test_the_cashier_corrects_a_name_and_a_number(
     assert "0812" not in audit
 
 
+async def test_somebody_who_was_archived_can_still_be_corrected(kasir: Member, unit: uuid.UUID) -> None:
+    """Whoever asks that a wrong name or number is put right has that right, also after the last order."""
+    customer = await _create(kasir, unit, "Bu Rina", "0812-0000-1111")
+    archived = (await kasir.client.post(f"{CUSTOMERS}/{customer['id']}/archive")).json()
+    corrected = await _change(kasir, archived, name="Bu Rani", phone="0812-0000-2222")
+    assert corrected.status_code == 200, corrected.text
+    after = corrected.json()
+    assert (after["name"], after["status"], after["erased"]) == ("Bu Rani", "ARCHIVED", False)
+
+
 async def test_a_correction_that_cannot_be_is_refused(kasir: Member, owner: Member, unit: uuid.UUID) -> None:
     customer = await _create(kasir, unit, "Bu Rina", "0812-0000-1111")
     assert field_errors(await _change(kasir, customer)) == [("body", "no_changes")]
@@ -341,8 +351,6 @@ async def test_a_correction_that_cannot_be_is_refused(kasir: Member, owner: Memb
     assert (await _change(kasir, customer, status="ACTIVE")).status_code == 400
     assert (await _change(kasir, customer, name="Bu Rini")).status_code == 200
     assert error_of(await _change(owner, customer, name="Bu Rani")) == (409, "VERSION_CONFLICT")
-    archived = await kasir.client.post(f"{CUSTOMERS}/{customer['id']}/archive")
-    assert error_of(await _change(kasir, archived.json(), name="Bu Rani")) == (409, "CUSTOMER_ARCHIVED")
 
 
 async def test_who_may_not_record_a_customer_may_not_correct_one(

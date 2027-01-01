@@ -35,6 +35,12 @@ ERASED_NAME = "^(Pelanggan|Klien) dihapus [0-9A-F]{4}$"
 PROOFS = "'PAYMENT_PROOF','WITHHOLDING_PROOF','ACCEPTANCE_PROOF','EXPENSE_PROOF'"
 # What decides a request; who asked what, when and how is written once.
 DECISIONS = "identity_checked_by, identity_checked_at, copied_at, step_up_at, status, refusal, closed_by, closed_at, updated_at, version"
+UNUSED = """NOT EXISTS (SELECT 1 FROM app.client_quote_transitions t WHERE t.proof_file_id = f.id)
+                    AND NOT EXISTS (
+                        SELECT 1 FROM app.client_payments p
+                        WHERE f.id IN (p.payment_proof_file_id, p.withholding_proof_file_id)
+                    )
+                    AND NOT EXISTS (SELECT 1 FROM app.expense_files e WHERE e.file_id = f.id)"""
 ORDER_GUARDS = ("guard_kopi_order_update()", "guard_kopi_day_open()")
 NOTE_EMPTIED = "IF app.only_empties_erased_note(TG_TABLE_NAME::text, TG_OP, to_jsonb(OLD), to_jsonb(NEW)) THEN RETURN NEW; END IF;"
 
@@ -205,8 +211,9 @@ def _let_an_erasure_empty_notes() -> None:
 
 
 def _let_an_erasure_reach_the_agent(runtime: str) -> None:
-    """What the system itself copied of a client: into the run the agent was shown, into its drafts and into the first
-    brief of a studio project. The API may change none of it alone, so this function does, for an erased client only."""
+    """What the system itself copied of a client: into the runs of their tasks and of their studio projects, into the
+    notices about them, into the drafts, into the brief of a studio project; and the titles nobody can change once the
+    work is closed. The API may change none of it alone, so this function does, for an erased client only."""
     op.execute(
         """
         CREATE FUNCTION app.erase_client_traces(p_client uuid, p_name text) RETURNS void
@@ -214,34 +221,81 @@ def _let_an_erasure_reach_the_agent(runtime: str) -> None:
             SET search_path = pg_catalog, pg_temp
         AS $$
         DECLARE
-            now_named text;
+            erased app.clients%ROWTYPE;
             projects uuid[];
+            studios uuid[];
             runs uuid[];
         BEGIN
-            SELECT c.display_name INTO now_named FROM app.clients c WHERE c.id = p_client AND c.erased_at IS NOT NULL;
+            SELECT * INTO erased FROM app.clients c WHERE c.id = p_client AND c.erased_at IS NOT NULL;
             IF NOT FOUND THEN
                 RAISE EXCEPTION 'the client was not erased' USING ERRCODE = 'insufficient_privilege';
             END IF;
             projects := ARRAY(SELECT p.id FROM app.client_projects p WHERE p.client_id = p_client);
-            runs := ARRAY(
-                SELECT r.id FROM app.agent_runs r WHERE r.input_snapshot #>> '{client_link,client_id}' = p_client::text
+            studios := ARRAY(
+                SELECT v.creative_project_id FROM app.client_project_videos v
+                WHERE v.client_project_id = ANY (projects) AND v.creative_project_id IS NOT NULL
             );
+            runs := ARRAY(SELECT app.client_run_ids(p_client));
+
             DELETE FROM app.client_agent_drafts WHERE client_id = p_client OR client_project_id = ANY (projects);
-            UPDATE app.agent_runs SET plan_summary = NULL, result_summary = NULL,
-                input_snapshot = jsonb_set(input_snapshot, '{client,display_name}', to_jsonb(now_named))
-                WHERE id = ANY (runs);
+            -- Ids and the passages of our own documents stay; what the run was told of the work goes as a whole.
+            UPDATE app.agent_runs SET plan_summary = NULL, result_summary = NULL, input_snapshot = (
+                SELECT coalesce(jsonb_object_agg(k.key, k.value), '{}'::jsonb) || '{"erased": true}'::jsonb
+                FROM jsonb_each(input_snapshot) k WHERE k.key IN ('client_link', 'company_documents', 'automation')
+            ) WHERE id = ANY (runs);
             UPDATE app.tool_executions SET input = '{"erased": true}'::jsonb WHERE run_id = ANY (runs);
             UPDATE app.agent_events SET payload = payload - 'result_summary'
                 WHERE run_id = ANY (runs) AND payload ? 'result_summary';
-            UPDATE app.creative_briefs SET audience = now_named
-                WHERE audience = btrim(left(p_name, 200)) AND project_id IN (
-                    SELECT v.creative_project_id FROM app.client_project_videos v
-                    WHERE v.client_project_id = ANY (projects)
-                );
+            UPDATE app.notifications SET title = split_part(title, ':', 1), body = NULL
+                WHERE run_id = ANY (runs) OR link_path IN (SELECT '/studio/' || s FROM unnest(studios) s);
+
+            UPDATE app.assets a SET title = v.code
+                FROM app.client_project_videos v JOIN app.creative_projects c ON c.id = v.creative_project_id
+                WHERE v.client_project_id = ANY (projects) AND a.id = c.output_asset_id;
+            UPDATE app.creative_projects c
+                SET title = v.code, description = NULL, updated_at = erased.erased_at, version = c.version + 1
+                FROM app.client_project_videos v
+                WHERE v.client_project_id = ANY (projects) AND c.id = v.creative_project_id;
+            UPDATE app.client_project_videos SET title = code, updated_at = erased.erased_at, version = version + 1
+                WHERE client_project_id = ANY (projects);
+            UPDATE app.client_projects SET title = code, updated_at = erased.erased_at, version = version + 1
+                WHERE id = ANY (projects);
+            -- The first brief was written by the system with the name of that day; the next ones were copied from it.
+            UPDATE app.creative_briefs b SET audience = erased.display_name
+                WHERE b.project_id = ANY (studios) AND (b.audience = btrim(left(p_name, 200)) OR b.audience = (
+                    SELECT f.audience FROM app.creative_briefs f
+                    WHERE f.project_id = b.project_id AND f.version_number = 1
+                ));
         END;
         $$
         """
     )
+    # Every run that was shown something of the client: through the task, also when it was linked later, and
+    # through the studio project of one of their videos.
+    op.execute(
+        """
+        CREATE FUNCTION app.client_run_ids(p_client uuid) RETURNS SETOF uuid
+            LANGUAGE sql STABLE
+            SET search_path = pg_catalog, pg_temp
+        AS $$
+            WITH studios AS (
+                SELECT c.id, c.task_id FROM app.client_projects p
+                JOIN app.client_project_videos v ON v.client_project_id = p.id
+                JOIN app.creative_projects c ON c.id = v.creative_project_id
+                WHERE p.client_id = p_client
+            )
+            SELECT r.id FROM app.agent_runs r
+            WHERE r.task_id IN (
+                    SELECT l.task_id FROM app.client_task_links l WHERE l.client_id = p_client
+                    UNION SELECT s.task_id FROM studios s WHERE s.task_id IS NOT NULL
+                )
+                OR r.input_snapshot #>> '{client_link,client_id}' = p_client::text
+                OR r.input_snapshot #>> '{creative_project,id}' IN (SELECT s.id::text FROM studios s)
+        $$
+        """
+    )
+    op.execute("REVOKE ALL ON FUNCTION app.client_run_ids(uuid) FROM PUBLIC")
+    op.execute(f"GRANT EXECUTE ON FUNCTION app.client_run_ids(uuid) TO {runtime}")
     op.execute("REVOKE ALL ON FUNCTION app.erase_client_traces(uuid, text) FROM PUBLIC")
     op.execute(f"GRANT EXECUTE ON FUNCTION app.erase_client_traces(uuid, text) TO {runtime}")
 
@@ -281,23 +335,21 @@ def _purge_unused_proofs(media: str) -> None:
             LANGUAGE plpgsql SECURITY DEFINER
             SET search_path = pg_catalog, pg_temp
         AS $$
+        DECLARE
+            held uuid[];
         BEGIN
-            RETURN QUERY WITH unused AS (
+            held := ARRAY(
                 SELECT f.id FROM app.client_document_files f
                 WHERE f.purpose IN ({PROOFS}) AND f.scan_status IN ('CLEAN', 'INFECTED', 'REJECTED')
-                    AND f.created_at < least(p_before, p_now - interval '7 days')
-                    AND NOT EXISTS (SELECT 1 FROM app.client_quote_transitions t WHERE t.proof_file_id = f.id)
-                    AND NOT EXISTS (
-                        SELECT 1 FROM app.client_payments p
-                        WHERE f.id IN (p.payment_proof_file_id, p.withholding_proof_file_id)
-                    )
-                    AND NOT EXISTS (SELECT 1 FROM app.expense_files e WHERE e.file_id = f.id)
+                    AND f.created_at < least(p_before, p_now - interval '7 days') AND {UNUSED}
                 ORDER BY f.created_at, f.id
                 LIMIT p_limit
                 FOR UPDATE OF f SKIP LOCKED
-            ), retired AS (
+            );
+            -- Looked at again under the lock: a payment may have named the file while the lock was being taken.
+            RETURN QUERY WITH retired AS (
                 UPDATE app.client_document_files f SET scan_status = 'PURGED', updated_at = p_now
-                FROM unused WHERE f.id = unused.id
+                WHERE f.id = ANY (held) AND {UNUSED}
                 RETURNING f.id, f.business_unit_id, f.storage_key
             )
             SELECT r.id, r.business_unit_id, r.storage_key FROM retired r
@@ -361,6 +413,9 @@ def upgrade() -> None:
         f"GRANT SELECT, INSERT, UPDATE ({DECISIONS}) ON app.privacy_requests TO {runtime}",
         f"GRANT UPDATE (name, phone, erased_by, erased_at) ON app.kopi_customers TO {runtime}",
         f"GRANT UPDATE (erased_by, erased_at) ON app.clients TO {runtime}",
+        # To hold a proof while it is being linked (FOR KEY SHARE asks for the right to update something);
+        # guard_client_document_file_update refuses the change itself once the file was scanned.
+        f"GRANT UPDATE (updated_at) ON app.client_document_files TO {runtime}",
         f"GRANT SELECT (id, business_unit_id, kind, due_at, status) ON app.privacy_requests TO {scheduler}",
     ):
         op.execute(statement)
@@ -383,7 +438,9 @@ def downgrade() -> None:
         """
     )
     op.execute("DROP FUNCTION app.erase_client_traces(uuid, text)")
+    op.execute("DROP FUNCTION app.client_run_ids(uuid)")
     op.execute(f"REVOKE UPDATE (name, phone) ON app.kopi_customers FROM {runtime}")
+    op.execute(f"REVOKE UPDATE (updated_at) ON app.client_document_files FROM {runtime}")
     op.execute("DROP FUNCTION app.retire_unused_proofs(timestamptz, timestamptz, integer)")
     for function in (*ORDER_GUARDS, "guard_client_document_file_update()"):
         op.execute(

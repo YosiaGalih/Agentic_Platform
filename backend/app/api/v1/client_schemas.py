@@ -71,6 +71,7 @@ class ClientOut(BaseModel):
     business_unit_id: uuid.UUID
     display_name: str
     status: ClientStatusName
+    erased: bool = Field(description="The personal data was erased for good; nothing can change any more.")
     details: ClientDetailsOut | None = Field(
         description="Null unless the reader holds clients.read in the client's unit (names-only readers)."
     )

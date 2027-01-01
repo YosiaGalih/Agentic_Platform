@@ -59,6 +59,9 @@ DECIDED = {
     "kopi_orders.note": SHOWN_AND_GONE,
     # A draft of the agent says nothing the other rows do not say.
     "client_agent_drafts.content": NOT_SHOWN_BUT_GONE,
+    # Nobody can change these afterwards, so an erasure puts the code in their place.
+    "client_projects.title": SHOWN_AND_GONE,
+    "client_project_videos.title": NOT_SHOWN_BUT_GONE,
     # The bookkeeping of ten years: what was sold, paid, given back, and why.
     "kopi_orders.cancel_reason": SHOWN_AND_KEPT,
     "kopi_order_lines.product_name": SHOWN_AND_KEPT,
@@ -70,7 +73,6 @@ DECIDED = {
     "client_quote_versions.scope": SHOWN_AND_KEPT,
     "client_quote_versions.exclusions": SHOWN_AND_KEPT,
     "client_quote_versions.client_note": SHOWN_AND_KEPT,
-    "client_projects.title": SHOWN_AND_KEPT,
     "client_projects.cancel_reason": SHOWN_AND_KEPT,
     "client_invoices.void_reason": SHOWN_AND_KEPT,
     "client_payments.note": SHOWN_AND_KEPT,
@@ -95,9 +97,8 @@ DECIDED = {
     "client_refund_transitions.note": KEPT,
     "client_refunds.reject_reason": KEPT,
     "client_refunds.cancel_reason": KEPT,
-    # On the page of the project, which the Owner is pointed to after an erasure.
+    # Kinds of steps, and what a link was made for.
     "client_project_milestones.title": KEPT,
-    "client_project_videos.title": KEPT,
     "delivery_links.label": KEPT,
 }
 

@@ -941,6 +941,7 @@ PRIVACY = {
     "privacy_requests",
     "guard_privacy_request_change",
     "guard_erased_person",
+    "client_run_ids",
     "only_empties_erased_note",
     "erase_client_traces",
     "retire_unused_proofs",

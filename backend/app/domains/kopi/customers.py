@@ -101,6 +101,7 @@ class CustomerView:
     name: str
     phone: str | None  # None unless the reader holds kopi.customers.read
     status: str
+    erased: bool
     created_at: datetime
     updated_at: datetime
     version: int
@@ -196,6 +197,7 @@ def customer_view(customer: KopiCustomer, *, show_phone: bool) -> CustomerView:
         name=customer.name,
         phone=customer.phone if show_phone else None,
         status=customer.status,
+        erased=customer.erased_at is not None,
         created_at=customer.created_at,
         updated_at=customer.updated_at,
         version=customer.version,
@@ -367,8 +369,8 @@ class CustomerService:
             )
         if customer.version != expected_version:
             raise version_conflict()
-        if customer.status != RecordStatus.ACTIVE.value:
-            raise Conflict("An archived customer does not change.", code="CUSTOMER_ARCHIVED")
+        if customer.erased_at is not None:
+            raise Conflict("What was erased does not change.", code="PERSON_ERASED")
         name, phone = customer.name, customer.phone
         if "name" in changes:
             if changes["name"] is None:

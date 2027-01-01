@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.agents.states import ACTIVE_RUN_STATUSES
 from app.domains.kopi.customers import customer_debts
-from app.infrastructure.models import Client, ClientProject, ClientTaskLink, KopiCustomer, Task
+from app.infrastructure.models import Client, ClientTaskLink, KopiCustomer, Task
 
 FOUND_MAX: Final = 20  # of each kind
 PLACES_MAX: Final = 50  # of each kind
@@ -55,9 +55,9 @@ class Counted:
 
 @dataclass(frozen=True)
 class Place:
-    """Where somebody may have typed the name of an erased client: the page to look at."""
+    """A task where somebody may have typed the name of an erased client: the page to look at."""
 
-    kind: str  # PROJECT or TASK
+    kind: str  # TASK
     id: uuid.UUID
     title: str
 
@@ -195,22 +195,55 @@ _CLIENT_OPEN = text(
             AND p.status = 'PENDING_VERIFICATION') AS "PAYMENTS",
         (SELECT count(*) FROM app.client_refunds r WHERE r.client_project_id IN (SELECT id FROM projects)
             AND r.status IN ('REQUESTED', 'APPROVED')) AS "REFUNDS",
-        (SELECT count(*) FROM app.agent_runs r JOIN app.client_task_links l ON l.task_id = r.task_id
-            WHERE l.client_id = :person AND r.status = ANY (:active)) AS "AGENT_RUNS"
+        (SELECT count(*) FROM app.agent_runs r WHERE r.status = ANY (:active)
+            AND r.id IN (SELECT app.client_run_ids(:person))) AS "AGENT_RUNS"
     """
 )
-_KOPI_REMAINS = text('SELECT count(*) AS "ORDERS" FROM app.kopi_orders o WHERE o.customer_id = :person')
+# NOTES: reasons, notes and references somebody typed beside the money. No screen empties them, so the page
+# says how many there are.
+_KOPI_REMAINS = text(
+    """
+    WITH orders AS (SELECT o.id, o.cancel_reason FROM app.kopi_orders o WHERE o.customer_id = :person),
+    refunds AS (SELECT r.* FROM app.kopi_refunds r WHERE r.order_id IN (SELECT id FROM orders)),
+    notes AS (
+        SELECT cancel_reason AS words FROM orders
+        UNION ALL SELECT t.reason FROM app.kopi_order_transitions t
+            WHERE t.order_id IN (SELECT id FROM orders)
+        UNION ALL SELECT a.reason FROM app.kopi_discount_approvals a
+            WHERE a.order_id IN (SELECT id FROM orders)
+        UNION ALL SELECT concat(p.reference, p.reverse_reason) FROM app.kopi_payments p
+            WHERE p.order_id IN (SELECT id FROM orders)
+        UNION ALL SELECT concat(reason, reference, decision_reason, cancel_reason) FROM refunds
+        UNION ALL SELECT t.reason FROM app.kopi_refund_transitions t
+            WHERE t.refund_id IN (SELECT id FROM refunds)
+    )
+    SELECT (SELECT count(*) FROM orders) AS "ORDERS",
+        (SELECT count(DISTINCT words) FROM notes WHERE words <> '') AS "NOTES"
+    """
+)
 _CLIENT_REMAINS = text(
     """
     WITH projects AS (SELECT p.id FROM app.client_projects p WHERE p.client_id = :person),
     invoices AS (
         SELECT i.id FROM app.client_invoices i WHERE i.client_project_id IN (SELECT id FROM projects)
     ),
-    payments AS (
-        SELECT p.id, p.payment_proof_file_id, p.withholding_proof_file_id FROM app.client_payments p
-        WHERE p.invoice_id IN (SELECT id FROM invoices)
-    ),
-    quotes AS (SELECT q.id FROM app.client_quotes q WHERE q.client_id = :person)
+    payments AS (SELECT p.* FROM app.client_payments p WHERE p.invoice_id IN (SELECT id FROM invoices)),
+    refunds AS (SELECT r.* FROM app.client_refunds r WHERE r.client_project_id IN (SELECT id FROM projects)),
+    quotes AS (SELECT q.id FROM app.client_quotes q WHERE q.client_id = :person),
+    notes AS (
+        SELECT t.note AS words FROM app.client_quote_transitions t WHERE t.quote_id IN (SELECT id FROM quotes)
+        UNION ALL SELECT p.cancel_reason FROM app.client_projects p WHERE p.client_id = :person
+        UNION ALL SELECT i.void_reason FROM app.client_invoices i WHERE i.id IN (SELECT id FROM invoices)
+        UNION ALL SELECT concat(note, withholding_ref, bank_reference, reject_reason, reverse_reason)
+            FROM payments
+        UNION ALL SELECT t.note FROM app.client_payment_transitions t
+            WHERE t.payment_id IN (SELECT id FROM payments)
+        UNION ALL SELECT concat(reason, bank_reference, reject_reason, cancel_reason) FROM refunds
+        UNION ALL SELECT t.note FROM app.client_refund_transitions t
+            WHERE t.refund_id IN (SELECT id FROM refunds)
+        UNION ALL SELECT o.reason FROM app.client_overrides o
+            WHERE o.client_project_id IN (SELECT id FROM projects)
+    )
     SELECT
         (SELECT count(*) FROM app.client_quote_versions v
             WHERE v.quote_id IN (SELECT id FROM quotes) AND v.pdf_file_id IS NOT NULL)
@@ -220,7 +253,13 @@ _CLIENT_REMAINS = text(
         (SELECT count(payment_proof_file_id) + count(withholding_proof_file_id) FROM payments)
         + (SELECT count(*) FROM app.client_quote_transitions t
             WHERE t.quote_id IN (SELECT id FROM quotes) AND t.proof_file_id IS NOT NULL) AS "PROOFS",
+        (SELECT count(*) FROM app.client_quote_versions v
+            WHERE v.quote_id IN (SELECT id FROM quotes) AND v.pdf_file_id IS NULL) AS "QUOTES",
+        (SELECT count(DISTINCT words) FROM notes WHERE words <> '') AS "NOTES",
         (SELECT count(*) FROM projects) AS "PROJECTS",
+        (SELECT count(*) FROM app.client_project_videos v
+            WHERE v.client_project_id IN (SELECT id FROM projects) AND v.creative_project_id IS NOT NULL
+        ) AS "STUDIO",
         (SELECT count(*) FROM app.client_task_links l WHERE l.client_id = :person) AS "TASKS"
     """
 )
@@ -246,15 +285,9 @@ async def remains(session: AsyncSession, row: PersonRow) -> Sequence[Counted]:
 
 
 async def places(session: AsyncSession, row: PersonRow) -> Sequence[Place]:
-    """The projects and tasks of a client; an order of the coffee shop is found through the customer."""
+    """The tasks of a client, whose title and description people typed and can change."""
     if not isinstance(row, Client):
         return ()
-    projects = await session.execute(
-        select(ClientProject.id, ClientProject.code, ClientProject.title)
-        .where(ClientProject.client_id == row.id)
-        .order_by(ClientProject.created_at.desc(), ClientProject.id)
-        .limit(PLACES_MAX)
-    )
     tasks = await session.execute(
         select(Task.id, Task.title)
         .join(ClientTaskLink, ClientTaskLink.task_id == Task.id)
@@ -262,7 +295,4 @@ async def places(session: AsyncSession, row: PersonRow) -> Sequence[Place]:
         .order_by(Task.created_at.desc(), Task.id)
         .limit(PLACES_MAX)
     )
-    return [
-        *(Place("PROJECT", project.id, f"{project.code} - {project.title}") for project in projects),
-        *(Place("TASK", task.id, task.title) for task in tasks),
-    ]
+    return [Place("TASK", task.id, task.title) for task in tasks]

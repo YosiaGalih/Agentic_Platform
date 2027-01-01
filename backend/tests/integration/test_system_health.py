@@ -24,6 +24,7 @@ from tests.support.automations import insert, make_monitor, make_scheduler, noti
 from tests.support.creative import Member, member
 from tests.support.kopi import kopi_menu, seed_balance
 from tests.support.media import Factory
+from tests.support.video import insert_project, insert_version
 
 HEALTH = "/api/v1/system/health"
 KIND = "SYSTEM_HEALTH"
@@ -159,6 +160,40 @@ async def test_a_job_that_waits_and_one_that_died_are_counted(
     assert checks["MEDIA_QUEUE"]["level"] == "PERHATIAN"
     assert checks["MEDIA_QUEUE"]["summary"].startswith("1 pekerjaan menunggu")
     assert checks["DEAD_JOBS"]["summary"] == "1 media dalam 24 jam terakhir."
+
+
+async def _video(
+    admin_db: asyncpg.Connection, unit: uuid.UUID, by: uuid.UUID, status: str, *steps: str, at: datetime
+) -> None:
+    """A version of a video with one step in each of these states, due since ``at``."""
+    project = await insert_project(admin_db, unit, by)
+    version = await insert_version(admin_db, unit, project, by, status, updated_at=at)
+    for position, state in enumerate(steps, start=1):
+        row = {"id": uuid.uuid4(), "business_unit_id": unit, "version_id": version, "kind": "SCENE"}
+        row |= {"position": position, "status": state, "run_after": at, "created_at": at, "updated_at": at}
+        if state == "FAILED":
+            row |= {"error_code": "SCENE_INVALID", "finished_at": at}
+        await insert(admin_db, "video_steps", **row)
+
+
+async def test_only_steps_of_a_video_that_the_worker_would_take_wait(
+    harness: Harness, admin_db: asyncpg.Connection, owner: Any, business_units: dict[str, uuid.UUID]
+) -> None:
+    """What a cancelled or failed version left behind is never done, and no screen could clear it."""
+    unit, by, now = business_units["STOCK_VIDEO"], owner[0].id, harness.clock.now()
+    await _video(admin_db, unit, by, "CANCELLED", "PENDING", "PENDING", at=now - timedelta(days=3))
+    await _video(admin_db, unit, by, "FAILED", "FAILED", "PENDING", at=now - timedelta(hours=25))
+    await _video(admin_db, unit, by, "WRITING", "FAILED", "PENDING", at=now - timedelta(hours=2))  # stopping
+    _, checks = await health(owner[1])
+    assert checks["AI_QUEUE"]["summary"] == "Tidak ada yang menunggu."
+    assert checks["DEAD_JOBS"]["level"] == "BAIK"
+
+    await _video(admin_db, unit, by, "WRITING", "PENDING", at=now - timedelta(hours=2))
+    await _video(admin_db, unit, by, "FAILED", "FAILED", "FAILED", "PENDING", at=now - timedelta(hours=3))
+    _, checks = await health(owner[1])
+    assert checks["AI_QUEUE"]["level"] == "GAWAT"
+    assert checks["AI_QUEUE"]["summary"].startswith("1 pekerjaan menunggu")
+    assert checks["DEAD_JOBS"]["summary"] == "1 AI dalam 24 jam terakhir."  # one video, not its steps
 
 
 async def test_one_person_refused_again_and_again_shows(harness: Harness, seed_user: SeedUser) -> None:
@@ -308,6 +343,42 @@ async def test_the_night_checks_both_once_and_catches_up(
     assert (checks["AUDIT_CHAIN"]["level"], checks["KOPI_STOCK"]["level"]) == ("BAIK", "BAIK")
     harness.clock.advance(timedelta(days=1))
     assert await nightly.catch_up() == both
+
+
+async def test_a_check_that_cannot_be_made_does_not_hold_up_the_other(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    nightly = harness.services.nightly_checks
+
+    async def broken(session: Any) -> Any:
+        raise RuntimeError("broken")
+
+    monkeypatch.setitem(nightly._checks, RecordKind.AUDIT_CHAIN, broken)
+    assert await nightly.catch_up() == [RecordKind.KOPI_STOCK]
+
+
+async def test_the_ai_worker_says_it_lives_during_a_long_call(
+    harness: Harness, admin_db: asyncpg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    worker, stop = make_worker(harness), asyncio.Event()
+    monkeypatch.setattr("app.worker.HEARTBEAT_INTERVAL_SECONDS", 0.05)
+
+    async def long_call() -> bool:
+        await stop.wait()
+        return False
+
+    monkeypatch.setattr(worker, "run_once", long_call)
+    running = asyncio.create_task(worker.run_forever(stop))
+    seen = set()
+    for _ in range(40):
+        harness.clock.advance(timedelta(seconds=1))
+        await asyncio.sleep(0.05)
+        seen.add(await admin_db.fetchval("SELECT max(last_seen_at) FROM app.worker_heartbeats"))
+        if len(seen - {None}) >= 3:
+            break
+    stop.set()
+    await running
+    assert len(seen - {None}) >= 3
 
 
 async def _make(harness: Harness, admin_db: asyncpg.Connection, kind: RecordKind) -> asyncpg.Record:

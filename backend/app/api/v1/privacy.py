@@ -65,7 +65,7 @@ class CountedOut(BaseModel):
 
 
 class PlaceOut(BaseModel):
-    kind: Literal["PROJECT", "TASK"]
+    kind: Literal["TASK"]
     id: uuid.UUID
     title: str
 
@@ -97,7 +97,7 @@ class PrivacyRequestListOut(BaseModel):
 class PrivacyRequestDetailOut(PrivacyRequestOut):
     open_work: list[CountedOut] = Field(description="What has to be finished before an erasure.")
     remains: list[CountedOut] = Field(description="What an erasure leaves behind.")
-    places: list[PlaceOut] = Field(description="Titles somebody typed, which may hold the name.")
+    places: list[PlaceOut] = Field(description="Tasks whose title or text may name the person.")
 
 
 class PrivacyRequestCreate(RequestModel):

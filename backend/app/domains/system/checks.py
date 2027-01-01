@@ -126,17 +126,12 @@ def moment(at: datetime) -> str:
 
 
 def all_checks(facts: SystemFacts) -> tuple[Check, ...]:
+    ai_worker, media = _ai_worker(facts), _media(facts)
     checks = [
-        _ai_worker(facts),
+        ai_worker,
         _scheduler(facts),
-        *_media(facts),
-        _queue(
-            CheckKey.AI_QUEUE,
-            "Antrean AI",
-            facts.ai_queue,
-            facts.now,
-            "Periksa Pekerja AI di atas. Kalau ia hidup, lihat lognya (runbook SYSTEM_HEALTH).",
-        ),
+        *media,
+        _ai_queue(facts, ai_worker),
         _queue(
             CheckKey.MEDIA_QUEUE,
             "Antrean media",
@@ -144,6 +139,7 @@ def all_checks(facts: SystemFacts) -> tuple[Check, ...]:
             facts.now,
             "Periksa Pekerja media, Pemindai virus dan Ruang olah video di atas. "
             "Kalau semuanya hidup, mungkin ada video panjang yang sedang dikerjakan.",
+            any(check.level is Level.GAWAT for check in media if check.key is not CheckKey.VIRUS_LIST),
         ),
         _dead_jobs(facts),
         _backup(CheckKey.BACKUP_DATABASE, "Cadangan database", facts.backup_database, facts),
@@ -280,7 +276,19 @@ def _virus_list(key: CheckKey, title: str, media: MediaFacts, now: datetime) -> 
 
 
 # ---------------------------------------------------------------------- work
-def _queue(key: CheckKey, title: str, queue: QueueFacts, now: datetime, action: str) -> Check:
+def _ai_queue(facts: SystemFacts, worker: Check) -> Check:
+    key, title, queue = CheckKey.AI_QUEUE, "Antrean AI", facts.ai_queue
+    if facts.ai_paused and queue.waiting:
+        summary = f"Agent sedang dijeda. {queue.waiting} pekerjaan menunggu sampai jedanya dicabut."
+        return Check(key, Group.PEKERJAAN, title, Level.BAIK, summary)
+    action = "Periksa Pekerja AI di atas. Kalau ia hidup, lihat lognya (runbook SYSTEM_HEALTH)."
+    return _queue(key, title, queue, facts.now, action, worker.level is Level.GAWAT)
+
+
+def _queue(
+    key: CheckKey, title: str, queue: QueueFacts, now: datetime, action: str, behind: bool = False
+) -> Check:
+    """``behind``: a service above is dead, and this is what comes of it."""
     if queue.waiting_since is None:
         return Check(key, Group.PEKERJAAN, title, Level.BAIK, "Tidak ada yang menunggu.")
     summary = f"{queue.waiting} pekerjaan menunggu, yang tertua sejak {moment(queue.waiting_since)}."
@@ -288,7 +296,7 @@ def _queue(key: CheckKey, title: str, queue: QueueFacts, now: datetime, action: 
     if waited < WAITS_LONG:
         return Check(key, Group.PEKERJAAN, title, Level.BAIK, summary)
     level = Level.GAWAT if waited >= WAITS_TOO_LONG else Level.PERHATIAN
-    return Check(key, Group.PEKERJAAN, title, level, summary, action)
+    return Check(key, Group.PEKERJAAN, title, level, summary, action, behind)
 
 
 def _dead_jobs(facts: SystemFacts) -> Check:

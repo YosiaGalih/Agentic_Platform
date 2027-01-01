@@ -78,15 +78,17 @@ Pencabutan massal ini dilakukan lewat SQL superuser, jadi **tidak tercatat di au
 dan alasannya di tiket insiden.
 
 **Hapus lagi orang yang sudah dihapus.** Dump lama masih memuat nama dan nomor mereka. `make backup` menulis daftar tanpa
-nama di samping setiap dump; pakai daftar yang **terbaru**, bukan yang seumur dengan dump yang dipulihkan:
+nama di samping setiap dump (tidak ada pada dump dari database sebelum migrasi `0018`, yang belum mengenal penghapusan). Pakai **semua**
+daftar yang ada, bukan hanya yang terbaru: setelah satu kali pemulihan, daftar terbaru dibuat dari database yang lebih tua.
 
 ```bash
-docker compose exec -T api python -m app.cli privacy-reapply --list /dev/stdin < backups/kbt-<UTC terbaru>.erased.jsonl
+cat backups/kbt-*.erased.jsonl | docker compose exec -T api python -m app.cli privacy-reapply --list /dev/stdin
 ```
 
-Jawabannya menghitung `erased`, `already_erased`, `not_in_this_database`, dan `failed_ids`; kode keluar 1 bila ada yang gagal. Penghapusan
-setelah daftar terbaru ada di log API sebagai `privacy.person_erased` (jenis dan id saja). Dicoba 2027-01-01 pada stack lokal: cadangan lama
-dipulihkan, orangnya kembali, lalu hilang lagi setelah perintah ini; dijalankan dua kali tidak mengubah apa pun.
+Jawabannya menghitung `erased`, `already_erased`, `not_in_this_database`, dan `failed_ids`; kode keluar 1 bila ada yang gagal, dengan
+sebabnya di log. Satu orang yang gagal tidak menahan yang lain. Penghapusan setelah daftar terbaru ada di log API sebagai
+`privacy.person_erased` (jenis dan id saja). Dicoba 2027-01-01 pada stack lokal: cadangan lama dipulihkan, orangnya kembali, lalu hilang
+lagi setelah perintah ini; dijalankan dua kali tidak mengubah apa pun.
 
 Hasil validasi 2026-12-11: ACL database setelah restore sama persis dengan sebelumnya
 (`{postgres=CTc,kbt_migrator=c,kbt_app=c}`), jumlah baris cocok (7/3/45), 18 sesi aktif dicabut, `migrate`

@@ -43,7 +43,7 @@ stops; a phone's video leaves without its place; the application can be installe
 - [x] **T5** Screens, Vitest, `e2e/phase10.spec.ts` part 1.
 ### M2 — health
 - [x] **T6** Migration `0019`, heartbeats, records, checks, nightly verification, notices.
-- [ ] **T7** Page, banner, Vitest, e2e part 2. Review of M1 and M2, fix pass.
+- [x] **T7** Page, banner, Vitest, e2e part 2. Review of M1 and M2, fix pass.
 ### M3 — video copies and repairs
 - [x] **T8** Migration `0020`, sandbox step, job, publishing gate, screens.
 - [ ] **T9** Repairs: duplicate id in the mapping editor, CLI cost text, one log line per finished paid video, customers table at 375 px, post

@@ -82,7 +82,9 @@ def upgrade() -> None:
     )
 
     # Jobs that could run now and do not, and those that used up their attempts in the last day. A job whose lease
-    # ran out waits again since then: its worker died with it.
+    # ran out waits again since then: its worker died with it. Of a video only the steps count that the worker would
+    # take (app/domains/video/steps.py): a version that was cancelled or is failing leaves its other steps as they are.
+    # A video that failed counts once, however many of its steps did.
     op.execute(
         """
         CREATE FUNCTION app.system_queues(at timestamptz)
@@ -93,8 +95,18 @@ def upgrade() -> None:
             WITH jobs AS (
                 SELECT 'AI' AS queue, status, run_after, locked_until, updated_at FROM app.agent_jobs
                 UNION ALL
-                SELECT 'AI', CASE status WHEN 'PENDING' THEN 'QUEUED' ELSE status END, run_after, locked_until, updated_at
-                FROM app.video_steps
+                SELECT 'AI', CASE s.status WHEN 'PENDING' THEN 'QUEUED' ELSE s.status END, s.run_after, s.locked_until,
+                    s.updated_at
+                FROM app.video_steps s JOIN app.video_versions v ON v.id = s.version_id
+                WHERE v.status NOT IN ('READY', 'FAILED', 'CANCELLED') AND (s.status = 'RUNNING' OR s.status = 'PENDING'
+                    AND NOT EXISTS (
+                        SELECT 1 FROM app.video_steps o WHERE o.version_id = s.version_id AND o.status = 'FAILED'
+                    ))
+                UNION ALL
+                SELECT 'AI', 'DEAD', v.updated_at, NULL, v.updated_at FROM app.video_versions v
+                WHERE v.status = 'FAILED' AND EXISTS (
+                    SELECT 1 FROM app.video_steps s WHERE s.version_id = v.id AND s.status = 'FAILED'
+                )
                 UNION ALL
                 SELECT 'MEDIA', status, run_after, locked_until, updated_at FROM app.media_jobs
             ), seen AS (

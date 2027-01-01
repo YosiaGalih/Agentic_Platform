@@ -165,15 +165,23 @@ describe('CustomerDetail', () => {
     expect(screen.queryByTestId('kopi-customer-form')).not.toBeInTheDocument();
   });
 
-  it('offers no correction to Finance, or for somebody who was archived', async () => {
+  it('offers no correction to Finance, or for somebody who was erased', async () => {
     const first = show(finance, <CustomerDetail customerId={id} />, { [`GET ${LIST}/${id}`]: () => jsonResponse(detail({ phone: null })) });
     await screen.findByTestId('kopi-customer-owed');
     expect(screen.queryByRole('button', { name: 'Ubah' })).not.toBeInTheDocument();
     expect(first.calls.length).toBeGreaterThan(0);
     cleanup();
-    show(kasir, <CustomerDetail customerId={id} />, { [`GET ${LIST}/${id}`]: () => jsonResponse(detail({ status: 'ARCHIVED' })) });
+    show(kasir, <CustomerDetail customerId={id} />, { [`GET ${LIST}/${id}`]: () => jsonResponse(detail({ status: 'ARCHIVED', erased: true })) });
     await screen.findByTestId('kopi-customer-owed');
+    expect(screen.getByText('Dihapus')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Ubah' })).not.toBeInTheDocument();
+  });
+
+  it('still corrects somebody who was archived, and archives nobody twice', async () => {
+    show(kasir, <CustomerDetail customerId={id} />, { [`GET ${LIST}/${id}`]: () => jsonResponse(detail({ status: 'ARCHIVED' })) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Ubah' }));
+    expect(screen.getByLabelText('Nama pelanggan')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Arsipkan' })).not.toBeInTheDocument();
   });
 
   it('asks before archiving and warns about an open debt', async () => {

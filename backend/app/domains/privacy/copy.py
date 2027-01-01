@@ -48,11 +48,13 @@ STATUS: Final = {
     "VERIFIED": "diperiksa",
     "REVERSED": "dibalik",
     "REQUESTED": "diminta",
+    "SUPERSEDED": "diganti versi lain",
 }
 NOT_INCLUDED: Final = {
     "DOCUMENTS": "Dokumen PDF (penawaran, invoice, kwitansi)",
     "PROOFS": "File bukti (transfer, potong pajak, persetujuan)",
-    "PROJECTS": "Proyek, termasuk video dan catatan pengerjaannya",
+    "PROJECTS": "Proyek: catatan pengerjaan, tahap, dan video yang dikirim",
+    "STUDIO": "Proyek studio: brief, storyboard, komentar, dan videonya",
     "TASKS": "Tugas kantor yang terhubung, termasuk draf pesan yang disiapkan AI",
 }
 _CLIENT_FIELDS: Final = (
@@ -82,17 +84,18 @@ _KOPI_LINES = text(
     )
     SELECT 1 AS part, 'Pesanan' AS section, o.number, o.business_date AS day, o.status, o.total AS amount,
            concat_ws('. ', l.words, 'Catatan: ' || o.note, 'Alasan batal: ' || o.cancel_reason) AS words,
-           o.created_at AS written
+           o.created_at AS written, CAST(NULL AS text) AS which
     FROM orders o LEFT JOIN lines l ON l.order_id = o.id
     UNION ALL
     SELECT 2, 'Pembayaran', o.number, p.business_date, p.status, p.amount,
-           concat_ws('. ', p.method, 'Referensi: ' || p.reference), p.recorded_at
+           concat_ws('. ', p.method, 'Referensi: ' || p.reference), p.recorded_at, NULL
     FROM app.kopi_payments p JOIN orders o ON o.id = p.order_id
     UNION ALL
     SELECT 3, 'Uang kembali', o.number,
            coalesce(r.completed_business_date, CAST(timezone('Asia/Jakarta', r.requested_at) AS date)),
            r.status, r.amount,
-           concat_ws('. ', r.method, 'Alasan: ' || r.reason, 'Referensi: ' || r.reference), r.requested_at
+           concat_ws('. ', r.method, 'Alasan: ' || r.reason, 'Referensi: ' || r.reference),
+           r.requested_at, NULL
     FROM app.kopi_refunds r JOIN orders o ON o.id = r.order_id
     ORDER BY part, written
     """
@@ -105,21 +108,23 @@ _CLIENT_LINES = text(
     ),
     payments AS (SELECT p.*, i.number FROM app.client_payments p JOIN invoices i ON i.id = p.invoice_id)
     SELECT 1 AS part, 'Penawaran' AS section, q.number,
-           CAST(timezone('Asia/Jakarta', q.created_at) AS date) AS day, q.status, v.total AS amount,
+           CAST(timezone('Asia/Jakarta', v.created_at) AS date) AS day,
+           CASE WHEN v.id = q.current_version_id THEN q.status ELSE 'SUPERSEDED' END AS status,
+           v.total AS amount,
            concat_ws('. ', v.title, v.scope, 'Tidak termasuk: ' || v.exclusions,
                      'Catatan: ' || v.client_note) AS words,
-           q.created_at AS written
-    FROM app.client_quotes q LEFT JOIN app.client_quote_versions v ON v.id = q.current_version_id
+           v.created_at AS written, 'versi ' || v.version_no || ', ' AS which
+    FROM app.client_quotes q JOIN app.client_quote_versions v ON v.quote_id = q.id
     WHERE q.client_id = :person
     UNION ALL
     SELECT 2, 'Proyek', p.code, CAST(timezone('Asia/Jakarta', p.created_at) AS date), p.lifecycle,
-           p.contract_total, concat_ws('. ', p.title, 'Alasan batal: ' || p.cancel_reason), p.created_at
+           p.contract_total, concat_ws('. ', p.title, 'Alasan batal: ' || p.cancel_reason), p.created_at, NULL
     FROM projects p
     UNION ALL
     SELECT 3, 'Invoice', i.number, i.issued_on, i.state, i.amount,
            concat_ws('. ', 'Jatuh tempo ' || to_char(i.due_on, 'YYYY-MM-DD'),
                      'Alasan batal: ' || i.void_reason),
-           i.issued_at
+           i.issued_at, NULL
     FROM invoices i
     UNION ALL
     SELECT 4, 'Pembayaran', p.number, p.received_on, p.status, p.cash_amount,
@@ -127,15 +132,15 @@ _CLIENT_LINES = text(
                      'Bukti potong: ' || p.withholding_ref, 'Referensi bank: ' || p.bank_reference,
                      'Catatan: ' || p.note, 'Alasan ditolak: ' || p.reject_reason,
                      'Alasan dibalik: ' || p.reverse_reason),
-           p.recorded_at
+           p.recorded_at, NULL
     FROM payments p
     UNION ALL
-    SELECT 5, 'Kwitansi', r.number, r.issued_on, r.status, r.amount, '', r.issued_at
+    SELECT 5, 'Kwitansi', r.number, r.issued_on, r.status, r.amount, '', r.issued_at, NULL
     FROM app.client_receipts r WHERE r.payment_id IN (SELECT id FROM payments)
     UNION ALL
     SELECT 6, 'Uang kembali', p.code, CAST(timezone('Asia/Jakarta', r.requested_at) AS date), r.status,
            r.amount, concat_ws('. ', 'Alasan: ' || r.reason, 'Referensi bank: ' || r.bank_reference),
-           r.requested_at
+           r.requested_at, NULL
     FROM app.client_refunds r JOIN projects p ON p.id = r.client_project_id
     ORDER BY part, written
     """
@@ -156,7 +161,8 @@ async def copy_lines(session: AsyncSession, row: PersonRow) -> list[Sequence[Cel
     lines.append(("Data diri", None, since, f"Tercatat sejak tanggal ini, {STATUS[row.status]}", None))
     statement = _CLIENT_LINES if isinstance(row, Client) else _KOPI_LINES
     for found in await session.execute(statement, {"person": row.id}):
-        words = ". ".join(part for part in (STATUS.get(found.status, found.status), found.words) if part)
+        state = f"{found.which or ''}{STATUS.get(found.status, found.status)}"
+        words = ". ".join(part for part in (state, found.words) if part)
         amount = None if found.amount is None else Decimal(found.amount)
         lines.append((found.section, found.number, found.day, words, amount))
     lines += [

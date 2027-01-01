@@ -39,7 +39,7 @@ function Step({ number, title, done, children }: { number: number; title: string
   );
 }
 
-/** What an erasure leaves behind, said before and after it, with a link to every title somebody typed. */
+/** What an erasure leaves behind, said before and after it, with a link to every task that may name the person. */
 function Remains({ request }: { request: PrivacyRequestDetail }) {
   return (
     <Panel title={request.person.erased ? 'Yang masih tertinggal' : 'Yang tetap tertinggal setelah dihapus'} titleId="privacy-remains-heading" data-testid="privacy-remains">
@@ -51,12 +51,12 @@ function Remains({ request }: { request: PrivacyRequestDetail }) {
       </ul>
       {request.places.length > 0 ? (
         <div className="mt-3 text-sm text-slate-300">
-          <p>Periksa judul dan isi yang diketik orang ini, dan ganti sendiri bila menyebut namanya:</p>
+          <p>Judul dan isi tugas berikut diketik orang kantor. Buka, lalu ganti sendiri bila menyebut namanya:</p>
           <ul className="mt-1 space-y-1">
             {request.places.map((place) => (
               <li key={`${place.kind}:${place.id}`}>
-                <Link href={place.kind === 'TASK' ? `/tasks/${place.id}` : `/clients/projects/${place.id}`} className={`break-words ${linkClass}`}>
-                  {`${place.kind === 'TASK' ? 'Tugas' : 'Proyek'}: ${visibleText(place.title)}`}
+                <Link href={`/tasks/${place.id}`} className={`break-words ${linkClass}`}>
+                  {`Tugas: ${visibleText(place.title)}`}
                 </Link>
               </li>
             ))}
@@ -183,7 +183,9 @@ export function RequestView({ id }: { id: string }) {
             ) : null}
             {request.kind === 'SALINAN' ? (
               <Step number={2} title="Unduh salinannya dan kirim" done={request.copied_at !== null}>
-                <p>Satu file berisi semua yang tersimpan tentang orang ini, bisa dibuka dengan Excel atau Google Sheets. Tanpa harga pokok dan tanpa data orang lain.</p>
+                <p>
+                  {`Satu file, bisa dibuka dengan Excel atau Google Sheets: data dirinya, ${request.person.kind === 'CLIENT' ? 'penawaran, proyek, invoice, dan pembayarannya' : 'pesanan, pembayaran, dan uang kembalinya'}. Tanpa harga pokok dan tanpa data orang lain. Yang tersimpan di luar file ini disebut di baris-baris terakhirnya.`}
+                </p>
                 <button type="button" className={buttonClass.primary} disabled={busy || !identified} onClick={() => void download()}>
                   {request.copied_at === null ? 'Unduh salinannya' : 'Unduh lagi'}
                 </button>

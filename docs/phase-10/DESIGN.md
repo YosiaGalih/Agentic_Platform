@@ -41,17 +41,20 @@ foto tidak bisa dipublikasikan. Konsekuensi yang ikut dengan izin ini: ia juga d
 - **Permintaan** berisi: pelanggan yang dimaksud (pelanggan Kopi atau klien), jenis (`SALINAN`, `PERBAIKAN`, `HAPUS`), kapan diterima, lewat
   apa, dan pernyataan bahwa Owner sudah memastikan orangnya. **Tenggat 3 × 24 jam** sejak diterima. Tidak ada kolom teks bebas, supaya nama
   dan nomor yang dihapus tidak tertulis lagi di catatannya sendiri.
-- **Salinan:** satu file CSV berisi semua yang tersimpan tentang orang itu: kontak, pesanan atau proyek, pembayaran, dokumen. Tanpa
-  harga pokok, catatan internal orang lain, atau data pelanggan lain.
+- **Salinan:** satu file CSV: kontak, pesanan atau penawaran (semua versi), proyek, invoice, pembayaran, dan uang kembali. Tanpa harga pokok,
+  catatan internal orang lain, atau data pelanggan lain. Yang tersimpan di luar file itu (PDF, bukti, video, brief, tugas) dihitung di
+  baris-baris terakhirnya.
 - **Perbaikan:** klien sudah bisa diedit; pelanggan Kopi sekarang belum bisa. Ditambahkan: ubah nama dan telepon, oleh peran yang
-  boleh mencatat pelanggan.
+  boleh mencatat pelanggan. Juga untuk pelanggan yang sudah diarsipkan; tidak untuk yang sudah dihapus.
 - **Hapus** (Owner, verifikasi ulang, tidak bisa dibatalkan): nama menjadi "Pelanggan dihapus" dengan empat huruf/angka, semua kontak dan catatan
-  dikosongkan, diarsipkan. Draf pesan AI untuk klien itu dan catatan bebas pada pesanan Kopi orang itu dihapus. **Ditolak** selama masih
+  dikosongkan, diarsipkan. Catatan bebas pada pesanan Kopi orang itu dihapus. Untuk klien: draf AI, yang dibaca dan dijawab AI tentangnya,
+  pemberitahuannya, dan target penonton di brief ikut dihapus; judul proyek dan videonya menjadi kodenya. **Ditolak** selama masih
   ada pesanan berjalan, utang, proyek berjalan, atau invoice terbuka. Setelah dihapus barisnya tidak bisa diubah lagi, oleh siapa pun.
 - **Yang tertinggal dan disebut di halaman:** PDF penawaran, invoice, kwitansi, dan bukti bayar (pembukuan, **[Kemungkinan Besar]** 10 tahun, UU
-  KUP); judul proyek, brief, dan tugas yang diketik orang dan mungkin menyebut nama: jumlahnya ditampilkan dengan tautan ke tempatnya.
+  KUP); versi penawaran tanpa PDF; alasan, catatan, dan referensi bayar yang diketik orang; isi studio; dan tugas. Semuanya dihitung, dan
+  tugas ditautkan karena masih bisa diubah.
 - **Cadangan** lama masih memuat data itu sampai cadangan tersebut habis masa simpannya. Di samping setiap cadangan ditulis daftar siapa
-  yang sudah dihapus (tanpa nama); setelah memulihkan cadangan lama, penghapusan diulang dari daftar terbaru (perintah `privacy-reapply`).
+  yang sudah dihapus (tanpa nama); setelah memulihkan cadangan lama, penghapusan diulang dari semua daftar (perintah `privacy-reapply`).
 - **Masa simpan:** bukti bayar yang diunggah tetapi tidak pernah dipakai dihapus setelah 30 hari. Pelanggan Kopi tanpa pesanan dua tahun
   ditampilkan sebagai usulan untuk dihapus; tidak ada yang dihapus sendiri.
 

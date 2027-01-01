@@ -4,6 +4,7 @@ an erasure leaves no name behind where the system itself had written it."""
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 import json
@@ -17,23 +18,33 @@ import asyncpg
 import httpx
 import pytest
 from app.domains.identity.policy import ROLES, RoleCode
+from app.domains.privacy.erasure import erase_person
+from app.domains.privacy.people import PersonKind
+from app.domains.privacy.reapply import ErasedLine, reapply
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.conftest import Harness, SeedUser, TestDatabase, cli_env
-from tests.integration.test_agent_client_tools import INTAKE, linked_task, run_task
-from tests.support.agents import FakeProvider, plan
+from tests.integration.test_agent_client_tools import INTAKE, linked_task, put_link, run_task
+from tests.support.agents import FakeProvider, create_task, drain, make_worker, plan, start_run
 from tests.support.assets import error_of, field_errors, last_denial
 from tests.support.cli import run_cli
 from tests.support.clients import (
+    CLIENT_PROJECTS,
     accepted_project,
     audit_text,
     client_events,
     create_client,
     create_quote,
+    quote_action,
+    quote_content,
     ready_unit,
     seed_invoice,
     seed_payment,
     seed_refund,
     stale,
+    submit_quote,
+    video_ids,
 )
 from tests.support.creative import Member, member
 from tests.support.kopi import (
@@ -292,6 +303,14 @@ async def test_the_copy_of_a_client_holds_their_money_and_names_what_is_not_in_i
     other = await create_client(sales.client, sales.unit, display_name="PT Lain Sendiri")
     await create_quote(sales.client, client_id=other["id"], title="Rahasia pelanggan lain")
     quote, project = await accepted_project(harness, sales, owner, client)
+    first = await create_quote(sales.client, client_id=client["id"], title="Paket Lebaran")
+    first = await submit_quote(sales.client, first)
+    refused = (await quote_action(owner.client, first, "reject", reason="Terlalu mahal")).json()
+    second = await sales.client.post(
+        f"/api/v1/client-quotes/{first['id']}/versions",
+        json={**quote_content(title="Paket Lebaran hemat"), "expected_version": refused["version"]},
+    )
+    assert second.status_code == 200, second.text
     invoice = await seed_invoice(admin_db, quote["id"], kind="DP", amount="1000000", issued_by=owner.user.id)
     await seed_payment(
         admin_db,
@@ -313,6 +332,8 @@ async def test_the_copy_of_a_client_holds_their_money_and_names_what_is_not_in_i
         project["code"],
         "BP-77",
         "980000",
+        "versi 1, diganti versi lain. Paket Lebaran.",
+        "versi 2, draf. Paket Lebaran hemat.",
     ):
         assert part in text
     assert "PT Lain" not in text
@@ -350,7 +371,7 @@ async def test_erasing_a_customer_leaves_the_order_and_no_name(
     name = f"Pelanggan dihapus {rina['id'][-4:].upper()}"
     assert (after["status"], after["person"]["name"], after["person"]["phone"]) == ("DONE", name, None)
     assert (after["person"]["erased"], after["open_work"]) == (True, [])
-    assert after["remains"] == [{"code": "ORDERS", "count": 1}]
+    assert after["remains"] == [{"code": "ORDERS", "count": 1}]  # nobody wrote a reason or a reference
 
     shown = (await kasir.client.get(f"{KOPI}/orders/{order['id']}")).json()
     assert (shown["note"], shown["totals"]["total"]) == (None, order["totals"]["total"])
@@ -362,8 +383,11 @@ async def test_erasing_a_customer_leaves_the_order_and_no_name(
         assert trace not in audit
 
     # Nobody writes on them again, and there is nothing left to ask about.
-    change = {"expected_version": 9, "name": "Rina lagi"}
-    assert (await owner.client.patch(f"{CUSTOMERS}/{rina['id']}", json=change)).status_code == 409
+    kept = (await kasir.client.get(f"{CUSTOMERS}/{rina['id']}")).json()
+    assert kept["erased"] is True
+    change = {"expected_version": kept["version"], "name": "Rina lagi"}
+    changed = await owner.client.patch(f"{CUSTOMERS}/{rina['id']}", json=change)
+    assert error_of(changed) == (409, "PERSON_ERASED")
     again = await owner.client.post(REQUESTS, json=body_of(rina, "SALINAN"))
     assert error_of(again) == (409, "ALREADY_ERASED")
     assert error_of(await step(owner.client, after, "erase")) == (409, "REQUEST_CLOSED")
@@ -401,21 +425,137 @@ async def test_erasing_a_client_reaches_what_the_assistant_was_shown(
     # The title of the task was typed by a person: the page says where to look.
     assert done.json()["places"] == [{"kind": "TASK", "id": task["id"], "title": "Brief Kedai Melati Sari"}]
     left = await kept()
-    snapshot = json.loads(
-        await admin_db.fetchval(
-            "SELECT input_snapshot::text FROM app.agent_runs WHERE id = $1", uuid.UUID(run_id)
-        )
-    )
-    assert snapshot["client"]["display_name"] == f"Klien dihapus {client['id'][-4:].upper()}"
-    title = json.dumps(snapshot["task"]["title"])
-    assert "Melati" in title
-    assert "Melati" not in left.replace(title, "").replace("Brief Kedai Melati Sari", "")
+    assert "Melati" not in left
+    detail = await owner.client.get(f"/api/v1/agent-runs/{run_id}")
+    assert (detail.status_code, detail.json()["run"]["plan_summary"]) == (200, None)
     assert await admin_db.fetchval("SELECT count(*) FROM app.client_agent_drafts") == 0
     row = await admin_db.fetchrow("SELECT * FROM app.clients WHERE id = $1", uuid.UUID(client["id"]))
     assert {row[name] for name in ("contact_name", "phone", "email", "billing_address", "npwp", "note")} == {
         None
     }
     assert row["status"] == "ARCHIVED"
+    shown = (await sales.client.get(f"/api/v1/clients/{client['id']}")).json()
+    assert shown["erased"] is True
+    again = {"expected_version": shown["version"], "phone": "+62 812-3456-7890"}
+    changed = await sales.client.patch(f"/api/v1/clients/{client['id']}", json=again)
+    assert error_of(changed) == (409, "PERSON_ERASED")
+
+
+KEPT_ABOUT_RUNS = (
+    "SELECT to_jsonb(r)::text FROM app.agent_runs r "
+    "UNION ALL SELECT to_jsonb(t)::text FROM app.tool_executions t "
+    "UNION ALL SELECT to_jsonb(e)::text FROM app.agent_events e "
+    "UNION ALL SELECT to_jsonb(n)::text FROM app.notifications n"
+)
+KEPT_ABOUT_WORK = (
+    "SELECT title FROM app.client_projects UNION ALL SELECT title FROM app.client_project_videos "
+    "UNION ALL SELECT concat(title, description) FROM app.creative_projects "
+    "UNION ALL SELECT audience FROM app.creative_briefs"
+)
+
+
+async def _named(admin_db: asyncpg.Connection, statement: str, name: str) -> int:
+    return sum(name in str(row[0]) for row in await admin_db.fetch(statement))
+
+
+async def test_erasing_a_client_reaches_the_work_that_was_made_for_them(
+    harness: Harness, owner: Member, sales: Member, admin_db: asyncpg.Connection
+) -> None:
+    """A run of a task that was linked later, and one of the studio project of their video, were shown the
+    client too. Titles nobody may change any more become the code of the project."""
+    await ready_unit(replace(owner, unit=sales.unit))
+    client = await create_client(sales.client, sales.unit, display_name="Kedai Melati Sari")
+    loose = await create_task(sales.client, sales.unit, "Ide untuk Melati")
+    summary = FakeProvider(plan(text="Rencana untuk Melati."))
+    await run_task(harness, sales, loose["id"], summary)
+    linked = await put_link(sales.client, loose["id"], client_id=client["id"], project_id=None)
+    assert linked.status_code == 200, linked.text
+    _, project = await accepted_project(
+        harness, sales, owner, client, title="Profil Kedai Melati Sari", dp_percent=0
+    )
+    video = (await video_ids(admin_db, project["id"]))[0]
+    path = f"{CLIENT_PROJECTS}/{project['id']}"
+    started = await owner.client.post(f"{path}/videos/{video}/studio-project")
+    assert started.status_code == 201, started.text
+    studio = uuid.UUID(
+        next(v["studio_project"]["id"] for v in started.json()["videos"] if v["id"] == str(video))
+    )
+    work = await create_task(sales.client, sales.unit, "Susun adegan")
+    await admin_db.execute(
+        "UPDATE app.creative_projects SET task_id = $2, title = 'Melati di pagi hari', "
+        "description = 'Melati' WHERE id = $1",
+        studio,
+        uuid.UUID(work["id"]),
+    )
+    # The brief of the studio still names the client as they were called then.
+    renamed = await sales.client.patch(
+        f"/api/v1/clients/{client['id']}",
+        json={"expected_version": client["version"], "display_name": "Kedai Kenanga"},
+    )
+    assert renamed.status_code == 200, renamed.text
+    waiting = await start_run(owner.client, work["id"])
+    assert waiting.status_code == 202, waiting.text
+    request = await ask(owner, client, "HAPUS")
+    assert {"code": "AGENT_RUNS", "count": 1} in request["open_work"]
+    await drain(make_worker(harness, summary))
+    cancelled = await owner.client.post(
+        f"{path}/cancel",
+        json={"reason": "Melati pindah kota"},
+        headers={"Idempotency-Key": "batal-melati"},
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    assert await _named(admin_db, KEPT_ABOUT_RUNS, "Melati") >= 3
+    assert await _named(admin_db, KEPT_ABOUT_WORK, "Melati") >= 3
+
+    done = await step(owner.client, request, "erase")
+    assert done.status_code == 200, done.text
+    assert await _named(admin_db, KEPT_ABOUT_RUNS, "Melati") == 0
+    assert await _named(admin_db, KEPT_ABOUT_WORK, "Melati") == 0
+    row = await admin_db.fetchrow(
+        "SELECT p.title, p.code, v.title AS video, v.code AS video_code, c.title AS studio "
+        "FROM app.client_projects p JOIN app.client_project_videos v ON v.client_project_id = p.id "
+        "JOIN app.creative_projects c ON c.id = v.creative_project_id"
+    )
+    assert row["title"] == row["code"]
+    assert (row["video"], row["studio"]) == (row["video_code"], row["video_code"])
+    # What stays is counted: the quote with its PDF, how it was accepted, why the project stopped, and so on.
+    left = {found["code"]: found["count"] for found in done.json()["remains"]}
+    assert left == {"DOCUMENTS": 1, "NOTES": 2, "PROJECTS": 1, "STUDIO": 1, "TASKS": 1}
+    assert [place["kind"] for place in done.json()["places"]] == ["TASK"]
+
+
+async def test_a_quote_that_was_never_sent_and_our_notes_are_counted(
+    owner: Member, sales: Member, admin_db: asyncpg.Connection
+) -> None:
+    """They hold what was written about the client, and no screen empties them."""
+    await ready_unit(replace(owner, unit=sales.unit))
+    client = await create_client(sales.client, sales.unit)
+    quote = await create_quote(sales.client, client_id=client["id"], client_note="Untuk Ibu Rina")
+    asked = await submit_quote(sales.client, quote)
+    rejected = await quote_action(owner.client, asked, "reject", reason="Ibu Rina sudah pindah")
+    assert rejected.status_code == 200, rejected.text
+    request = await ask(owner, client, "HAPUS")
+    assert request["remains"] == [{"code": "QUOTES", "count": 1}, {"code": "NOTES", "count": 1}]
+
+
+async def test_a_run_asked_for_during_an_erasure_is_not_shown_the_old_name(
+    owner: Member, sales: Member, admin_db: asyncpg.Connection
+) -> None:
+    await ready_unit(replace(owner, unit=sales.unit))
+    client = await create_client(sales.client, sales.unit, display_name="Kedai Melati Sari")
+    task = await linked_task(sales, "Brief", client_id=client["id"])
+    async with admin_db.transaction():  # an erasure that is not finished yet
+        await admin_db.execute("SELECT 1 FROM app.clients WHERE id = $1 FOR UPDATE", uuid.UUID(client["id"]))
+        run = asyncio.create_task(start_run(sales.client, task["id"]))
+        await asyncio.sleep(0.5)
+        assert not run.done()
+        await admin_db.execute(
+            "UPDATE app.clients SET display_name = 'Klien dihapus 0000' WHERE id = $1",
+            uuid.UUID(client["id"]),
+        )
+    started = await run
+    assert started.status_code == 202, started.text
+    assert await _named(admin_db, "SELECT input_snapshot::text FROM app.agent_runs", "Melati") == 0
 
 
 async def test_a_client_with_open_work_is_not_erased(
@@ -498,6 +638,35 @@ async def test_a_restored_database_erases_again_from_the_list(
     bad = await run_cli("privacy-reapply", "--list", str(listed), env=env)
     assert (bad.code, bad.report["reason"]) == (1, "line 1 is not an erasure")
     assert "Rina" not in bad.output
+
+
+async def test_one_person_who_cannot_be_erased_again_does_not_hold_up_the_others(
+    harness: Harness,
+    owner: Member,
+    kasir: Member,
+    unit: uuid.UUID,
+    rina: dict[str, Any],
+    admin_db: asyncpg.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    budi = await _customer(kasir, unit, "Budi Santoso", "0899-1111-2222")
+
+    async def erase(session: AsyncSession, row: Any, **how: Any) -> None:
+        if str(row.id) == rina["id"]:
+            await session.execute(text("SELECT 1 / 0"))
+        await erase_person(session, row, **how)
+
+    monkeypatch.setattr("app.domains.privacy.reapply.erase_person", erase)
+    line = {"kind": PersonKind.KOPI_CUSTOMER, "erased_at": datetime.now(UTC), "erased_by": owner.user.id}
+    done = await reapply(
+        harness.services.database,
+        harness.services.audit,
+        harness.clock,
+        [ErasedLine(id=uuid.UUID(person["id"]), **line) for person in (rina, budi)],
+    )
+    assert (done.erased, done.failed) == (1, (rina["id"],))
+    names = await admin_db.fetch("SELECT name FROM app.kopi_customers ORDER BY name")
+    assert [row["name"] for row in names] == [f"Pelanggan dihapus {budi['id'][-4:].upper()}", rina["name"]]
 
 
 # ------------------------------------------------------------------ customers nobody asked about

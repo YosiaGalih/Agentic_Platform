@@ -134,7 +134,7 @@ export function ClientDetail({ clientId }: { clientId: string }) {
   if (!client) {
     return <LoadingState label="Memuat klien…" />;
   }
-  const mayEdit = canEditClients(me, client.business_unit_id);
+  const mayEdit = canEditClients(me, client.business_unit_id) && !client.erased;
 
   async function archive(current: Client) {
     setBusy(true);

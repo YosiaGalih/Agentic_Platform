@@ -35,6 +35,7 @@ def customer_out(customer: CustomerView) -> CustomerOut:
         name=customer.name,
         phone=customer.phone,
         status=customer.status,
+        erased=customer.erased,
         created_at=customer.created_at,
         updated_at=customer.updated_at,
         version=customer.version,
@@ -114,7 +115,8 @@ async def update_customer(
     uow: UowDep,
 ) -> CustomerOut:
     """Correct the name or the telephone number with ``kopi.orders.manage``; the number also needs
-    ``kopi.customers.read``. Archived customers stay as they are (409 ``CUSTOMER_ARCHIVED``)."""
+    ``kopi.customers.read``. Also of somebody who was archived; not of an erased one
+    (409 ``PERSON_ERASED``)."""
     customer = await services.kopi_customers.update(
         uow,
         principal,

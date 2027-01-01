@@ -259,6 +259,7 @@ const CLIENT_ERRORS: Record<string, string> = {
   TOO_MANY_VIDEOS: 'Proyek klien paling banyak 99 video.',
   NOT_A_CLIENT_UNIT: 'Unit bisnis ini bukan unit layanan video klien.',
   RATE_CARD_LOCKED: 'Versi ini sudah diaktifkan dan tidak bisa diubah. Buat versi baru.',
+  PERSON_ERASED: 'Data klien ini sudah dihapus dan tidak bisa diubah lagi.',
   VERSION_CONFLICT: 'Data telah diubah oleh orang lain. Muat ulang untuk melihat versi terbaru.',
   // Projects, gates and previews (Tasks 7 to 9).
   DP_NOT_PAID: GATE_MESSAGES.DP_NOT_PAID,

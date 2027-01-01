@@ -74,3 +74,28 @@ Each says what was decided, why, and what it costs if it is wrong.
     request is withdrawn and made again.
 34. **The table keeps its name `photo_copies`** and says of what it is a copy (`kind`). Renaming it would rewrite guards and history for a word.
 35. **ProRes inside an `.mp4` cannot be copied** and fails with `VIDEO_FAILED`. No camera or editor we know writes that.
+
+## Review of milestones 1 and 2
+
+36. **The AI queue counts only what the worker would take.** Steps of a finished, stopped or failed video never run, so they do not wait. A
+    paused assistant waits on purpose: the page says how many and calls it fine.
+37. **A queue follows its worker.** When the worker is dead the queue behind it is not told and not counted a second time; a worker that was
+    never installed is no cause, so then the queue speaks for itself.
+38. **The AI worker says that it lives beside its jobs, not between them.** One call of the model can take longer than the alarm allows.
+39. **An erasure of a client reaches the work of the assistant and the studio.** What a run was shown, answered and did, its notifications,
+    and the target audience of a brief go. A run belongs to a client by its task, by its studio project, or by what it was shown. *Cost:*
+    the history of those runs is empty afterwards; their cost and outcome stay.
+40. **Titles of projects and videos become their codes.** They hold a name more often than not and no screen can change them afterwards, so
+    pointing the Owner to them was a dead end. Only tasks are pointed to now. *If wrong:* an honest title is gone; the code still finds it.
+41. **The audience of a linked studio project goes when it is the old name or what the first version said,** because the first version was
+    filled with the name by the system. *Cost:* an audience somebody typed in a first version goes too.
+42. **Reasons, notes and references of payment are counted, not emptied.** They explain decisions about money, and the bookkeeping is kept.
+    The page says how many there are, each wording once.
+43. **Whoever reads a client or a proof to use it holds the row** (`FOR KEY SHARE`), so an erasure or the purge waits for them, or they for it.
+    The purge looks a second time under its own lock.
+44. **`privacy-reapply` goes on past a person it cannot erase,** names them by id and ends with exit code 1. All lists are worked off, not the
+    newest: after one restore the newest list comes from the older database.
+45. **The first backup after an update is made before the migration,** so a database that does not know erasures is backed up without a list.
+    Any other failure stays a failure, and no half file is left.
+46. **A coffee customer who was archived can still be corrected;** one who was erased cannot (`PERSON_ERASED`), and neither can a client.
+47. **The copy holds every version of a quote,** not only the current one, and its last lines count what is not in it.

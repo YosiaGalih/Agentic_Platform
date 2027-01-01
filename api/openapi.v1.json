@@ -3698,6 +3698,11 @@
             "title": "Display Name",
             "type": "string"
           },
+          "erased": {
+            "description": "The personal data was erased for good; nothing can change any more.",
+            "title": "Erased",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -3726,6 +3731,7 @@
           "business_unit_id",
           "display_name",
           "status",
+          "erased",
           "details",
           "created_by",
           "created_at",
@@ -4627,6 +4633,11 @@
             "title": "Created At",
             "type": "string"
           },
+          "erased": {
+            "description": "The personal data was erased for good; nothing can change any more.",
+            "title": "Erased",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -4693,6 +4704,7 @@
           "name",
           "phone",
           "status",
+          "erased",
           "created_at",
           "updated_at",
           "version",
@@ -4824,6 +4836,11 @@
             "title": "Created At",
             "type": "string"
           },
+          "erased": {
+            "description": "The personal data was erased for good; nothing can change any more.",
+            "title": "Erased",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -4869,6 +4886,7 @@
           "name",
           "phone",
           "status",
+          "erased",
           "created_at",
           "updated_at",
           "version"
@@ -4887,6 +4905,11 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "erased": {
+            "description": "The personal data was erased for good; nothing can change any more.",
+            "title": "Erased",
+            "type": "boolean"
           },
           "id": {
             "format": "uuid",
@@ -4942,6 +4965,7 @@
           "name",
           "phone",
           "status",
+          "erased",
           "created_at",
           "updated_at",
           "version",
@@ -16285,10 +16309,7 @@
             "type": "string"
           },
           "kind": {
-            "enum": [
-              "PROJECT",
-              "TASK"
-            ],
+            "const": "TASK",
             "title": "Kind",
             "type": "string"
           },
@@ -17706,7 +17727,7 @@
             "$ref": "#/components/schemas/PersonOut"
           },
           "places": {
-            "description": "Titles somebody typed, which may hold the name.",
+            "description": "Tasks whose title or text may name the person.",
             "items": {
               "$ref": "#/components/schemas/PlaceOut"
             },
@@ -44804,7 +44825,7 @@
         ]
       },
       "patch": {
-        "description": "Correct the name or the telephone number with ``kopi.orders.manage``; the number also needs\n``kopi.customers.read``. Archived customers stay as they are (409 ``CUSTOMER_ARCHIVED``).",
+        "description": "Correct the name or the telephone number with ``kopi.orders.manage``; the number also needs\n``kopi.customers.read``. Also of somebody who was archived; not of an erased one\n(409 ``PERSON_ERASED``).",
         "operationId": "update_customer_api_v1_kopi_customers__customer_id__patch",
         "parameters": [
           {

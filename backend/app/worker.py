@@ -157,26 +157,35 @@ class Worker:
 
     async def run_forever(self, stop: asyncio.Event) -> None:
         """The agents' jobs and the videos beside each other, until ``stop`` is set."""
+        beats = asyncio.create_task(self._heartbeat_forever(stop))
         videos = asyncio.create_task(self.videos.run(stop))
         try:
             await self._run_jobs(stop)
             await asyncio.wait({videos}, timeout=VIDEO_STOP_GRACE_SECONDS)
         finally:
-            videos.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await videos
+            for task in (videos, beats):
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+
+    async def _heartbeat_forever(self, stop: asyncio.Event) -> None:
+        """Say that the process lives, also during a long call of the model. Work that stands still
+        although it lives shows in its queue."""
+        while not stop.is_set():
+            try:
+                await self.heartbeat()
+            except Exception as exc:  # noqa: BLE001 - e.g. the database is restarting: say it next time
+                log.warning("worker_heartbeat_failed", error=type(exc).__name__)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), timeout=HEARTBEAT_INTERVAL_SECONDS)
 
     async def _run_jobs(self, stop: asyncio.Event) -> None:
-        next_heartbeat = 0.0
         next_sweep = 0.0
         poll = self.ctx.settings.worker_poll_interval_seconds
         log.info("worker_started", worker_id=self.ctx.worker_id, provider=self.ctx.provider.name)
         while not stop.is_set():
             try:
                 now = self._monotonic()
-                if now >= next_heartbeat:
-                    await self.heartbeat()
-                    next_heartbeat = now + HEARTBEAT_INTERVAL_SECONDS
                 if now >= next_sweep:
                     report = await self.sweeper.sweep()
                     next_sweep = now + SWEEP_INTERVAL_SECONDS

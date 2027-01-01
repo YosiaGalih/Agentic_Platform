@@ -1768,6 +1768,8 @@ export interface Client {
   business_unit_id: string;
   display_name: string;
   status: ClientStatus;
+  /** The personal data was erased for good; nothing can change any more. */
+  erased: boolean;
   /** Null unless the reader holds clients.read in the client's unit (names-only readers). */
   details: ClientDetails | null;
   created_by: UserRef;
@@ -2903,6 +2905,8 @@ export interface KopiCustomer {
   name: string;
   phone: string | null;
   status: KopiRecordStatus;
+  /** The personal data was erased for good; nothing can change any more. */
+  erased: boolean;
   created_at: string;
   updated_at: string;
   version: number;
@@ -3849,7 +3853,7 @@ export interface PrivacyRequestDetail extends PrivacyRequest {
   open_work: PrivacyCount[];
   /** What an erasure leaves behind. */
   remains: PrivacyCount[];
-  places: { kind: 'PROJECT' | 'TASK'; id: string; title: string }[];
+  places: { kind: 'TASK'; id: string; title: string }[];
 }
 
 export type SystemLevel = 'BAIK' | 'PERHATIAN' | 'GAWAT' | 'TIDAK_DIPASANG';

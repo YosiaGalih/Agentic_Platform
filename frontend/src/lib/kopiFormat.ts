@@ -426,6 +426,7 @@ const KOPI_ERRORS: Record<string, string> = {
   ITEM_IN_PENDING_COUNT: 'Sebagian barang masih ada di stock opname yang menunggu persetujuan.',
   STOCK_COUNT_NOT_PENDING: 'Stock opname ini sudah diputuskan.',
   SELF_APPROVAL: 'Pengajuan Anda sendiri harus disetujui orang lain.',
+  PERSON_ERASED: 'Data pelanggan ini sudah dihapus dan tidak bisa diubah lagi.',
   VERSION_CONFLICT: 'Data ini telah diubah orang lain. Muat ulang untuk melihat versi terbaru.',
   IDEMPOTENCY_KEY_REUSED:
     'Isian berubah setelah dikirim, dan kiriman sebelumnya mungkin sudah tersimpan. Periksa daftar di halaman ini sebelum mencatat lagi.',

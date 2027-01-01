@@ -3,8 +3,12 @@
 * The row stays, because orders and invoices refer to it, with a name that says what happened, no contact and
   no note. From then on no role can change it (trigger ``guard_erased_person``).
 * What the system copied of the person goes with it: the free note on orders of the coffee shop; for a client
-  the drafts of the agent, what its runs were shown and the audience of a studio brief.
-* What people typed elsewhere and the documents of the bookkeeping stay; ``people.remains`` counts them.
+  (``app.erase_client_traces``) the drafts of the agent, what its runs were shown, answered and did, the
+  notifications about them, and the audience of a studio brief.
+* Titles of a client's projects and videos, here and in the studio, become their codes: they often hold the
+  name, and nobody can change them afterwards.
+* What people typed elsewhere and the documents of the bookkeeping stay; ``people.remains`` counts them, and
+  ``people.places`` names the tasks, which somebody can still change.
 
 The new name comes from the id, so an erasure that is repeated after a restore ends with the same row."""
 

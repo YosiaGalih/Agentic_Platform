@@ -58,7 +58,10 @@ const requestFixture = (overrides: Partial<PrivacyRequestDetail> = {}): PrivacyR
   created_at: '2027-01-01T03:00:00Z',
   version: 2,
   open_work: [],
-  remains: [{ code: 'ORDERS', count: 3 }],
+  remains: [
+    { code: 'ORDERS', count: 3 },
+    { code: 'NOTES', count: 2 },
+  ],
   places: [],
   ...overrides,
 });
@@ -226,6 +229,7 @@ describe('RequestView', () => {
     });
     const remains = await screen.findByTestId('privacy-remains');
     expect(remains).toHaveTextContent('3 pesanan tetap ada di laporan, tanpa namanya');
+    expect(remains).toHaveTextContent('2 catatan, alasan, atau referensi bayar yang kami ketik');
     expect(remains).toHaveTextContent('Cadangan (backup) lama masih memuatnya');
     expect(within(remains).getByRole('link', { name: 'Tugas: Antar ke Bu Rina' })).toHaveAttribute('href', `/tasks/${SAGARA.id}`);
     await userEvent.click(screen.getByRole('button', { name: 'Hapus datanya' }));

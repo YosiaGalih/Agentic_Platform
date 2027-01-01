@@ -958,11 +958,13 @@ class PaymentService:
             return
         file = (
             await session.execute(
-                select(ClientDocumentFile).where(
+                select(ClientDocumentFile)
+                .where(
                     ClientDocumentFile.id == file_id,
                     ClientDocumentFile.business_unit_id == invoice.business_unit_id,
                     ClientDocumentFile.uploaded_by == principal.user_id,
                 )
+                .with_for_update(read=True, key_share=True)  # or the purge removes it meanwhile
             )
         ).scalar_one_or_none()
         if file is None:

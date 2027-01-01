@@ -72,15 +72,16 @@ class NightlyChecks:
                 await self.catch_up()
 
     async def catch_up(self) -> list[RecordKind]:
-        """Make the checks that were not made since the night began. Returns which."""
+        """Make the checks that were not made since the night began. Returns which. One that cannot be
+        made does not hold up the other; the next round tries it again, and after two days its age shows
+        it."""
         made = []
         for kind, check in self._checks.items():
             try:
                 if await self._once(kind, check):
                     made.append(kind)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.error("nightly_check_failed", check=kind.value, error=type(exc).__name__)
-                raise
         return made
 
     async def _once(self, kind: RecordKind, check: Callable[[AsyncSession], Awaitable[Outcome]]) -> bool:

@@ -10,7 +10,7 @@
 - **Home** menampilkan satu baris merah hanya bila ada yang **Gawat**.
 - **Pemberitahuan** dikirim penjadwal kepada semua Owner. Ia melihat tiap lima menit, pertama kali lima menit setelah menyala. Satu
   pemeriksaan diberitahukan sekali sehari, dan sekali lagi bila dari "perlu perhatian" menjadi "gawat". Yang hanya akibat dari yang lain
-  (umur daftar virus saat pemindai mati) tidak diberitahukan sendiri. Anggaran AI punya pemberitahuan sendiri (`BUDGET_WARNING`).
+  (umur daftar virus saat pemindai mati, antrean saat pekerjanya mati) tidak diberitahukan sendiri. Anggaran AI punya pemberitahuan sendiri (`BUDGET_WARNING`).
 - **Kalau penjadwal atau API mati, tidak ada pemberitahuan dari dalam.** Pasang pemantau dari luar: panggil `https://<domain>/readyz` tiap
   menit dari layanan lain (pemantau uptime mana pun) dan minta ia mengirim pesan bila jawabannya bukan 200. `/readyz` tidak memuat rahasia.
 
@@ -29,7 +29,9 @@ Batasnya ada di `backend/app/domains/system/checks.py`. Mengubahnya berarti meng
 | Penolakan izin | satu orang ditolak 20 kali dalam satu jam | |
 | Login | masih simulasi | |
 
-Pekerja AI yang belum pernah menyala, atau mati selagi agent dijeda, berlabel **Tidak dipasang** dan bukan masalah.
+Pekerja AI yang belum pernah menyala, atau mati selagi agent dijeda, berlabel **Tidak dipasang** dan bukan masalah. Selama jeda, antrean AI
+juga bukan masalah; halamannya menyebut berapa yang menunggu. Langkah video yang dibatalkan atau gagal tidak dihitung menunggu, dan video yang
+gagal dihitung sekali di "Pekerjaan gagal total".
 
 ## 2. Layanan yang mati
 
@@ -95,6 +97,13 @@ Siapa pun yang memegang akun administrator bisa menghapus catatan pemeriksaannya
 
 Saldo suatu barang berbeda dari jumlah geraknya. Aplikasi menulis keduanya dalam satu transaksi, jadi ini tidak terjadi dari layar. Ikuti
 `KOPI_OPERATIONS.md` (`kopi-verify-stock`): jangan membetulkannya dengan stock opname.
+
+Pemeriksaannya malam hari, jadi halaman ini tetap `GAWAT` sampai pemeriksaan malam berikutnya, juga bila sebabnya sudah dibereskan. Untuk
+tahu sekarang juga:
+
+```bash
+docker compose exec -T api python -m app.cli kopi-verify-stock
+```
 
 ## 7. Penolakan izin
 

@@ -66,15 +66,17 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
         description={`Dicatat ${formatDateTime(data.created_at)}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Chip tone={active ? 'success' : 'neutral'}>{active ? 'Aktif' : 'Diarsipkan'}</Chip>
-            {canManage && active && !asking && !editing ? (
+            <Chip tone={active ? 'success' : 'neutral'}>{active ? 'Aktif' : data.erased ? 'Dihapus' : 'Diarsipkan'}</Chip>
+            {canManage && !data.erased && !asking && !editing ? (
               <>
                 <button type="button" className={buttonClass.ghost} onClick={() => setEditing(true)}>
                   Ubah
                 </button>
-                <button type="button" className={buttonClass.ghost} onClick={() => setAsking(true)}>
-                  Arsipkan
-                </button>
+                {active ? (
+                  <button type="button" className={buttonClass.ghost} onClick={() => setAsking(true)}>
+                    Arsipkan
+                  </button>
+                ) : null}
               </>
             ) : null}
           </div>

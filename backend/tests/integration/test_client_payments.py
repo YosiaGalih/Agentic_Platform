@@ -5,6 +5,7 @@ reversal by someone other than the verifier."""
 
 from __future__ import annotations
 
+import asyncio
 import io
 import uuid
 from datetime import timedelta
@@ -804,6 +805,33 @@ async def test_reversal_by_another_person_voids_the_receipt(
 
 
 # ---------------------------------------------------------------------- proofs
+async def test_a_proof_that_is_being_removed_is_not_linked(
+    harness: Harness,
+    sales: Member,
+    owner: Member,
+    client: dict[str, Any],
+    admin_db: asyncpg.Connection,
+) -> None:
+    """The media worker removes a proof nobody used in a week; a payment at that moment waits for it."""
+    invoice_id = await big_invoice(harness, sales, owner, client, admin_db)
+    proof = await upload_proof(sales)
+    file = uuid.UUID(proof["id"])
+    await admin_db.execute(
+        "UPDATE app.client_document_files SET scan_status = 'CLEAN', scanned_at = now() WHERE id = $1", file
+    )
+    async with admin_db.transaction():
+        await admin_db.execute("SELECT 1 FROM app.client_document_files WHERE id = $1 FOR UPDATE", file)
+        payment = asyncio.create_task(
+            record(sales, invoice_id, "9800000", "0", payment_proof_file_id=proof["id"])
+        )
+        await asyncio.sleep(0.5)
+        assert not payment.done()
+        await admin_db.execute(
+            "UPDATE app.client_document_files SET scan_status = 'PURGED' WHERE id = $1", file
+        )
+    assert error_of(await payment) == (409, "PROOF_NOT_CLEAN")
+
+
 async def test_proofs_are_linked_by_the_person_who_sent_them(
     harness: Harness,
     sales: Member,

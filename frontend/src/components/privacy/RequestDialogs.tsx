@@ -59,9 +59,9 @@ export function EraseDialog(props: Props) {
         <form className="space-y-4" onSubmit={(event) => void send(event)}>
           <p className="text-sm text-slate-300">
             {client
-              ? 'Nama, kontak, alamat, NPWP, dan catatan klien ini dikosongkan, begitu juga draf pesan AI untuknya.'
+              ? 'Nama, kontak, alamat, NPWP, dan catatan klien ini dikosongkan, begitu juga draf AI untuknya. Judul proyek dan videonya diganti dengan kodenya.'
               : 'Nama dan nomor teleponnya dikosongkan, begitu juga catatan pada pesanannya.'}{' '}
-            Namanya menjadi “Pelanggan dihapus” dengan kode pendek. Angka penjualan tidak berubah.
+            {`Namanya menjadi “${client ? 'Klien' : 'Pelanggan'} dihapus” dengan kode pendek.`} Angka penjualan tidak berubah.
           </p>
           <p className="text-sm font-medium text-rose-200">Ini tidak bisa dibatalkan, oleh siapa pun.</p>
           <label className="flex items-start gap-3 text-sm text-slate-100">
