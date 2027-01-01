@@ -25,6 +25,8 @@ WAITS_LONG: Final = timedelta(minutes=15)
 WAITS_TOO_LONG: Final = timedelta(minutes=60)
 BACKUP_OLD: Final = timedelta(hours=36)
 BACKUP_TOO_OLD: Final = timedelta(hours=72)
+DRILL_OLD: Final = timedelta(days=10)  # a server rehearses it once a week
+DRILL_TOO_OLD: Final = timedelta(days=30)
 VERIFIED_FOR: Final = timedelta(hours=48)
 REFUSED_WITHIN: Final = timedelta(hours=1)
 REFUSED_OFTEN: Final = 20
@@ -346,17 +348,31 @@ def _backup(key: CheckKey, title: str, made_at: datetime | None, facts: SystemFa
     if made_at is None:
         return Check(key, Group.DATA, title, Level.PERHATIAN, "Belum pernah dicadangkan.", fix)
     summary = f"Terakhir {moment(made_at)}."
+    tried = Level.BAIK
     if key is CheckKey.BACKUP_DATABASE:
-        summary += (
-            " Memulihkannya belum pernah dicoba."
-            if facts.restore_drill is None
-            else f" Memulihkannya terakhir dicoba {moment(facts.restore_drill)}."
-        )
+        said, tried = _drill(facts)
+        summary = f"{summary} {said}"
     age = facts.now - made_at
-    if age <= BACKUP_OLD:
-        return Check(key, Group.DATA, title, Level.BAIK, summary)
-    level = Level.GAWAT if age > BACKUP_TOO_OLD else Level.PERHATIAN
-    return Check(key, Group.DATA, title, level, summary, fix)
+    if age > BACKUP_OLD:
+        serious = age > BACKUP_TOO_OLD or tried is Level.GAWAT
+        return Check(key, Group.DATA, title, Level.GAWAT if serious else Level.PERHATIAN, summary, fix)
+    if tried is not Level.BAIK:
+        fix = (
+            "Jalankan uji pulih, dan baca mengapa ia gagal (runbook BACKUP_RESTORE). Cadangan yang tidak "
+            "bisa dipulihkan tidak menolong."
+        )
+        return Check(key, Group.DATA, title, tried, summary, fix)
+    return Check(key, Group.DATA, title, Level.BAIK, summary)
+
+
+def _drill(facts: SystemFacts) -> tuple[str, Level]:
+    """When a restore was rehearsed for the last time, and what to think of it."""
+    at = facts.restore_drill
+    if at is None:
+        return "Memulihkannya belum pernah dicoba.", Level.PERHATIAN
+    age = facts.now - at
+    level = Level.GAWAT if age > DRILL_TOO_OLD else Level.PERHATIAN if age > DRILL_OLD else Level.BAIK
+    return f"Memulihkannya terakhir dicoba {moment(at)}.", level
 
 
 def _verified(key: CheckKey, title: str, record: RecordFacts | None, now: datetime, good: str) -> Check:

@@ -126,3 +126,21 @@ boleh melihat teleponnya (`kopi.customers.read`) bila telepon yang diubah.
 ## 10. Yang diputuskan pembangun
 
 Keputusan kecil ditulis di `BUILD_RULINGS.md`. Keputusan yang mengubah uang, izin di luar §9, atau yang keluar dari aplikasi tetap ditanyakan.
+
+## 11. Yang dibangun berbeda dari rancangan
+
+| Rancangan | Yang dibangun | Mengapa |
+|---|---|---|
+| Audit dan stok Kopi diperiksa penuh oleh **penjadwal** (§5) | diperiksa oleh **API** pada malam hari | penjadwal tidak boleh membaca isi catatan audit; larangan itu lebih berharga daripada tempatnya (keputusan 15) |
+| Daftar pemeriksaan di §5 | ditambah **Ruang disk**: perhatian di bawah 10 GB, gawat di bawah 3 GB | satu server yang penuh berhenti menerima pesanan dan cadangan, dan tidak ada yang memberi tahu (keputusan 64) |
+| `privacy-reapply` membaca permintaan di database | membaca **daftar di samping setiap cadangan** | database lama tidak tahu siapa yang dihapus sesudahnya (keputusan 8) |
+| Video dari HP yang dipublikasikan (§6) | **setiap** video kiriman Kopi keluar sebagai salinan | satu aturan lebih mudah diperiksa daripada "hanya yang dari HP" (keputusan 31) |
+| "AI boleh tidak dipasang" (§7) | permintaan ke AI **ditolak dengan kalimat** selama AI tidak dipasang | sebelumnya pekerjaannya menunggu selamanya dan antreannya membunyikan alarm (keputusan 69) |
+| Faktor kedua untuk Owner dan Administrator | login sungguhan memintanya dari **setiap orang, setiap kali** | kasir dipakai bergantian; keluar dari aplikasi harus cukup (keputusan 55) |
+| Pemulihan cadangan | hanya cadangan **terbaru**, dan hanya ke server yang **kosong** | memilih tanggal lama berarti memilih apa yang hilang; itu pekerjaan orang, bukan perintah (keputusan 68) |
+
+Kecil tetapi mengubah yang dilihat orang, dan tidak ada di rancangan: alamat profil ditolak sebagai alamat kiriman (48), jam pergantian hari tidak bisa
+diubah selagi jam itu sedang menentukan harinya (50), dokumen Knowledge Base tidak lagi terbuat dua kali (49), dan video berbayar mencatat
+kemajuannya di log (51).
+
+Keputusan pembangun ada di `BUILD_RULINGS.md`; ancaman dan buktinya di `security/THREAT_MODEL_PHASE10.md`.

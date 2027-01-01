@@ -67,5 +67,6 @@ if problems:
 for problem in problems[:20]:
     print(f'PROBLEM {problem}')
 if not restored:
-    print('PROBLEM the archive holds no objects, so nothing was verified')
-sys.exit(1 if problems or not restored else 0)
+    print('no object was stored yet' if not live else
+          'PROBLEM the archive is from before the first upload, so nothing was verified: make a new one (cadangkan)')
+sys.exit(1 if problems or (live and not restored) else 0)

@@ -22,6 +22,7 @@ mkdir -p "$out_dir"
 file="${out_dir}/kbt-$(date -u +%Y%m%dT%H%M%SZ).dump"
 erased="${file%.dump}.erased.jsonl"
 trap 'rm -f "${file}.partial" "${erased}.partial"' EXIT
+trap 'exit 130' HUP INT TERM
 
 # shellcheck disable=SC2016  # expanded inside the container
 $compose exec -T postgres sh -ec 'PGPASSWORD="$(cat /run/secrets/postgres_password)" exec pg_dump \

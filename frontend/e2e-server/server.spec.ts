@@ -15,6 +15,7 @@ const SECOND = process.env.REHEARSE_SECOND ?? '';
 const TEMPORARY = process.env.REHEARSE_TEMPORARY ?? '';
 const SCAN_TIMEOUT = 180_000;
 const TITLE = 'Klip latihan server';
+const LATER = 'Dicatat sesudah pembaruan';
 const CLIP = path.resolve(__dirname, '../../backend/tests/fixtures/media/clip_a.mp4');
 
 function somebody(email: string, name: string, password: string): Person {
@@ -155,4 +156,22 @@ test('5 a lost telephone: the old password is gone, the account is the same', as
 
   await firstTime(page, somebody(SECOND, second.name, 'stock-baru-hp-baru-58'), TEMPORARY);
   await expect(page.getByTestId('current-user-name')).toHaveText(second.name);
+});
+
+test('6 after the update the office works, and something new is written down', async ({ page }) => {
+  await signIn(page, person(OWNER));
+  await page.goto('/tasks');
+  await page.locator('#task-title').fill(LATER);
+  await page.getByRole('button', { name: 'Simpan draft' }).click();
+  await expect(page.getByTestId('task-rows')).toContainText(LATER);
+});
+
+test('7 after going back everything of the backup is there, and what came later is not', async ({ page }) => {
+  await signIn(page, person(OWNER));
+  await page.goto('/assets');
+  await expect(page.getByTestId('asset-card').filter({ hasText: TITLE }).getByTestId('asset-status')).toHaveText('Siap');
+  await expectTheOriginal(page);
+  const tasks = await ask(page, '/api/v1/tasks');
+  expect(tasks.status).toBe(200);
+  expect(JSON.stringify(tasks.body)).not.toContain(LATER);
 });

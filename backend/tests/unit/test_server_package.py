@@ -19,8 +19,7 @@ import pytest
 import yaml
 from app.core import config
 
-ROOT = Path(__file__).resolve().parents[3]
-OFFICE, LOGIN, MAIL = "kantor.kopibukatutup.com", "masuk.kopibukatutup.com", "owner@kopibukatutup.com"
+from tests.support.server import LOGIN, MAIL, OFFICE, ROOT, new_server
 
 
 def _compose(name: str) -> dict[str, Any]:
@@ -258,6 +257,7 @@ def test_certificates_are_for_one_name_each_and_signed_by_this_server(prepared: 
         (("localhost", LOGIN, MAIL), "bukan nama domain"),
         (("kantor.test", LOGIN, MAIL), "hanya nama percobaan"),
         ((OFFICE, "masuk.local", MAIL), "Alamat masuk"),
+        (("kantor.domainanda.com", LOGIN, MAIL), "masih contoh"),
         ((OFFICE, OFFICE, MAIL), "dua nama yang berbeda"),
         ((OFFICE, LOGIN, "bukan-email"), "bukan alamat email"),
         ((OFFICE, LOGIN, "a@b.com }"), "bukan alamat email"),
@@ -276,13 +276,45 @@ def test_a_wrong_answer_is_refused_in_words_that_help(
     assert not (tmp_path / ".secrets").exists()
 
 
-def test_the_address_of_signing_in_cannot_change_by_accident(checkout: Path, prepared: Path) -> None:
-    """Every account is bound to it (issuer and subject): nobody could sign in any more."""
-    before = (prepared / "settings.env").read_bytes()
-    done = _run(checkout, "siapkan", OFFICE, "login.kopibukatutup.com", MAIL)
+def test_the_address_of_signing_in_cannot_change_by_accident(tmp_path: Path) -> None:
+    """Every account is bound to it (issuer and subject): nobody could sign in any more. Before the office was
+    started for the first time there is no account, and a slip of the pen is put right."""
+    server = new_server(tmp_path)
+    slip, right = "masuk.kopibukatutp.com", LOGIN
+    first = server.run("siapkan", OFFICE, slip, MAIL)
+    assert f"masuk   {slip}" in first.stdout
+    assert server.run("siapkan", OFFICE, right, MAIL, DOCKER_INFO="1").returncode == 1  # nobody knows
+    assert f"KBT_LOGIN_DOMAIN={slip}" in (server.secrets / "settings.env").read_text(encoding="utf-8")
+    again = server.run("siapkan", OFFICE, right, MAIL)
+    assert again.returncode == 0, again.stderr
+    before = (server.secrets / "settings.env").read_bytes()
+    assert f"KBT_LOGIN_DOMAIN={right}".encode() in before
+
+    (server.state / "volumes/kbt-server_pgdata").touch()
+    late = server.run("siapkan", OFFICE, slip, MAIL)
+    assert late.returncode == 1
+    assert "alamat masuk lain" in late.stderr
+    assert (server.secrets / "settings.env").read_bytes() == before
+
+
+def test_new_secrets_are_not_made_for_old_data(tmp_path: Path) -> None:
+    server = new_server(tmp_path)
+    (server.state / "volumes/kbt-server_pgdata").touch()
+    done = server.run("siapkan", OFFICE, LOGIN, MAIL)
     assert done.returncode == 1
-    assert "alamat masuk lain" in done.stderr
-    assert (prepared / "settings.env").read_bytes() == before
+    assert "rahasianya" in done.stderr
+    assert not server.secrets.exists()
+
+
+def test_a_new_ai_key_is_the_one_that_is_used(tmp_path: Path) -> None:
+    """The worker reads it when it starts, so one that still runs would go on with the old one."""
+    server = new_server(tmp_path)
+    assert server.run("siapkan", OFFICE, LOGIN, MAIL).returncode == 0
+    for args in ((), ("--hapus",)):
+        server.forget()
+        done = server.run("kunci-ai", *args, given="sk-ant-api03-" + "x" * 40)
+        assert done.returncode == 0, done.stderr
+        assert server.asked("--profile ai rm --stop --force worker")
 
 
 @pytest.fixture
@@ -306,7 +338,7 @@ def test_an_unknown_word_shows_the_commands(checkout: Path) -> None:
     assert "scripts/server.sh jalankan" in done.stderr
     helped = _run(checkout)
     assert helped.returncode == 0
-    for word in ("siapkan", "owner", "reset-akun", "pulihkan", "jadwal"):
+    for word in ("siapkan", "owner", "reset-akun", "pulihkan", "jadwal", "perbarui", "mundur"):
         assert f"scripts/server.sh {word}" in helped.stdout
 
 
@@ -382,10 +414,15 @@ def test_the_nightly_backup_is_scheduled_once_and_other_lines_stay(
     cron.write_text(f'#!/bin/sh\n[ "$1" = -l ] && exec cat {table}\nexec cat >{table}\n', encoding="utf-8")
     cron.chmod(0o755)
     for _ in range(2):
-        done = _run(checkout, "jadwal", path=with_docker)
+        done = _run(checkout, "jadwal", path=with_docker, TZ="UTC")
         assert done.returncode == 0, done.stderr
+        assert "pukul 09.17 WIB" in done.stdout
+        assert "timedatectl set-timezone Asia/Jakarta" in done.stderr
     lines = table.read_text(encoding="utf-8").splitlines()
     assert lines[0] == "5 4 * * * other"
     assert len(lines) == 2
     assert lines[1].startswith(f"17 2 * * * cd '{checkout}' && scripts/server.sh cadangkan >>")
     assert lines[1].endswith("# kbt-server")
+    at_home = _run(checkout, "jadwal", path=with_docker, TZ="Asia/Jakarta")
+    assert "pukul 02.17 WIB" in at_home.stdout
+    assert at_home.stderr == ""

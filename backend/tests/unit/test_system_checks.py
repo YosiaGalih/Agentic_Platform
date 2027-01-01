@@ -154,6 +154,30 @@ def test_what_waits_while_the_agents_are_paused_is_no_trouble() -> None:
     assert queue.summary == "Agent sedang dijeda. 3 pekerjaan menunggu sampai jedanya dicabut."
 
 
+@pytest.mark.parametrize(
+    ("drill", "level", "said"),
+    [
+        (NOW - 10 * DAY, Level.BAIK, "terakhir dicoba 26 Des 2026"),
+        (NOW - 10 * DAY - SECOND, Level.PERHATIAN, "terakhir dicoba 26 Des 2026"),
+        (NOW - 30 * DAY, Level.PERHATIAN, "terakhir dicoba 6 Des 2026"),
+        (NOW - 30 * DAY - SECOND, Level.GAWAT, "terakhir dicoba 6 Des 2026"),
+        (None, Level.PERHATIAN, "belum pernah dicoba"),
+    ],
+)
+def test_a_backup_nobody_could_restore_is_not_called_good(
+    drill: datetime | None, level: Level, said: str
+) -> None:
+    """It is rehearsed once a week by itself; when that fails week after week, somebody has to know."""
+    database = check_of(CheckKey.BACKUP_DATABASE, restore_drill=drill)
+    assert (database.level, said in database.summary) == (level, True)
+    assert ("uji pulih" in (database.action or "")) is (level is not Level.BAIK)
+    assert check_of(CheckKey.BACKUP_STORAGE, restore_drill=drill).level is Level.BAIK
+    # No backup at all is the first thing to do something about.
+    late = check_of(CheckKey.BACKUP_DATABASE, restore_drill=drill, backup_database=NOW - 4 * DAY)
+    assert late.level is Level.GAWAT
+    assert "Jalankan pencadangan sekarang" in (late.action or "")
+
+
 def test_the_login_is_left_out_where_it_cannot_be_known() -> None:
     assert CheckKey.LOGIN not in {check.key for check in all_checks(replace(GOOD, login_simulated=None))}
 
@@ -175,6 +199,4 @@ def test_the_words_hold_the_figures() -> None:
     assert changed.summary.startswith("Catatan nomor 4 tidak cocok")
     cut = check_of(CheckKey.AUDIT_CHAIN, audit_chain=RecordFacts(False, NOW, 3, 0))
     assert cut.summary.startswith("Catatan yang terakhir hilang")
-    assert "belum pernah dicoba" in check_of(CheckKey.BACKUP_DATABASE, restore_drill=None).summary
-    assert "belum pernah dicoba" not in check_of(CheckKey.BACKUP_STORAGE, restore_drill=None).summary
     assert check_of(CheckKey.AI_BUDGET).summary == "Terpakai US$0.10 dari US$5.00."

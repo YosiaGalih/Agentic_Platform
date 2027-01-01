@@ -34,6 +34,7 @@ cleanup() {
     psql_as_postgres postgres -c "DROP DATABASE IF EXISTS ${drill_db} WITH (FORCE)" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
+trap 'exit 130' HUP INT TERM
 
 echo "restore-drill: restoring $(basename "$dump") into ${drill_db}"
 psql_as_postgres postgres -c "DROP DATABASE IF EXISTS ${drill_db} WITH (FORCE)" -c "CREATE DATABASE ${drill_db}" >/dev/null
