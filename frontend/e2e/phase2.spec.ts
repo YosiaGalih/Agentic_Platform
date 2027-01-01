@@ -133,7 +133,7 @@ test('The Owner uploads a photo into KOPI BUKA TUTUP and confirms its rights', a
   await expect(page.getByTestId('rights-note')).toHaveText('Difoto sendiri oleh tim KOPI.');
 });
 
-test('A marketing operator sees KOPI assets but no original, and nothing of another unit', async ({ page }) => {
+test('A marketing operator sees KOPI assets and the upload form but no original, and nothing of another unit', async ({ page }) => {
   expect(photoAssetId).not.toBeNull();
   expect(videoAssetId).not.toBeNull();
   await signIn(page, 'kopi@kbt.test', 'Kopi Marketing Demo');
@@ -141,7 +141,8 @@ test('A marketing operator sees KOPI assets but no original, and nothing of anot
   await page.goto('/assets');
   await expect(card(page, photoAssetId ?? '')).toBeVisible();
   await expect(card(page, videoAssetId ?? '')).toHaveCount(0);
-  await expect(page.getByTestId('upload-panel')).toHaveCount(0);
+  // Uploading is theirs since Phase 10; the original and the rights stay with others.
+  await expect(page.getByTestId('upload-panel')).toBeVisible();
 
   await page.goto(`/assets/${photoAssetId}`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(PHOTO_TITLE);
