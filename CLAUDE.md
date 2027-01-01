@@ -324,7 +324,7 @@ For each task:
   Scripts that work on both stacks go through `scripts/lib/stack.sh`. A new service, secret or setting goes into both Compose files and into
   `tests/unit/test_server_package.py`.
 - No AI key on a server means no AI worker, and every request to the AI is refused with `AI_NOT_INSTALLED` (setting `ai_installed`).
-- Commands: `make server-rehearsal` (the whole runbook in production mode with a browser, 5-7 minutes, never on a machine that holds a server),
+- Commands: `make server-rehearsal` (the whole runbook in production mode with a browser and with mishaps, about 11 minutes, never on a machine that holds a server),
   `make edge-check` (both nginx configurations), `scripts/test-login-service.sh up` (Keycloak for the tests).
 - Operations: `docs/runbooks/PRODUCTION.md`, `SYSTEM_HEALTH.md`, `PRIVACY_OPERATIONS.md`. Read first for Phase 10 decisions: `docs/phase-10/DESIGN.md`,
   `docs/phase-10/BUILD_RULINGS.md`, `adr/ADR-032`...`ADR-034`, `security/THREAT_MODEL_PHASE10.md`.

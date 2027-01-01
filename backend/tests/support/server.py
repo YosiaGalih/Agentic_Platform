@@ -84,7 +84,19 @@ class Server:
         return self.home / "backups/server"
 
     def run(self, *args: str, given: str = "", **env: str) -> subprocess.CompletedProcess[str]:
-        """One command of the operator, in a process group of its own."""
+        """One command of the operator, in a process group of its own.
+
+        It hears when the connection is lost, also where these tests run under ``nohup``: a shell cannot
+        listen for a signal that its parent ignores."""
+        before = signal.signal(signal.SIGHUP, signal.SIG_DFL)
+        try:
+            return self._run(args, given, env)
+        finally:
+            signal.signal(signal.SIGHUP, before)
+
+    def _run(
+        self, args: tuple[str, ...], given: str, env: dict[str, str]
+    ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(  # noqa: S603 - our own script, in a directory of this test
             [str(self.home / "scripts/server.sh"), *args],
             env={

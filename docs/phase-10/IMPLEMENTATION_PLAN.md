@@ -52,4 +52,4 @@ stops; a phone's video leaves without its place; the application can be installe
 - [x] **T10** Keycloak realm and a test of the login against the real thing.
 - [x] **T11** Production compose, internal CA, Caddy, secrets, preflight, backup service.
 - [x] **T12** Dry run in production mode with a browser; runbook written from what was done.
-- [ ] **T13** ADR-032…034, threat model, runbooks, guide, whole suite, review, fix pass, validation report, push.
+- [x] **T13** ADR-032…034, threat model, runbooks, guide, whole suite, review, fix pass, validation report, push.
