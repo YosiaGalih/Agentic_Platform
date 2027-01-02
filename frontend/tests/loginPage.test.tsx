@@ -37,7 +37,7 @@ describe('/login page', () => {
 
   it('renders the fixed message for mfa_required', async () => {
     await renderLogin({ error: 'mfa_required' });
-    expect(screen.getByTestId('login-error')).toHaveTextContent('Akun Anda wajib menggunakan MFA.');
+    expect(screen.getByTestId('login-error')).toHaveTextContent('belum menunjukkan kode dari aplikasi autentikator');
   });
 
   it('never renders the raw error query value', async () => {

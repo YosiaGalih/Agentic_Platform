@@ -55,7 +55,15 @@ PIPELINE_HEADER = ("Bulan", "Status", "Jumlah", "Nilai")
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 _BOM = "\ufeff"
 
-Cell = str | Decimal | int | date | None
+
+@dataclass(frozen=True)
+class Exact:
+    """A number that is written as it is, such as an amount in another currency with its decimals."""
+
+    text: str
+
+
+Cell = str | Decimal | int | date | Exact | None
 
 
 class AgeBucket(StrEnum):
@@ -406,6 +414,8 @@ def _cell(value: Cell) -> str:
         return ""
     if isinstance(value, str):
         return f"'{value}" if value.lstrip(" ").startswith(_FORMULA_PREFIXES) else value
+    if isinstance(value, Exact):
+        return value.text
     if isinstance(value, Decimal):
         return rupiah_text(value)
     if isinstance(value, date):

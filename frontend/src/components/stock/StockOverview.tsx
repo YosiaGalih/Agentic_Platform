@@ -143,6 +143,10 @@ export function StockOverview() {
       {canReadStock(me) ? (
         <Panel title="Katalog" titleId="stock-catalogue-heading">
           <div className="grid gap-4 md:grid-cols-2">
+            <Link href="/stock/videos" className={CARD}>
+              <p className="font-medium text-white">Video Otomatis</p>
+              <p className="mt-1 text-sm text-slate-400">Tulis naskah, AI menggambarnya menjadi video; perbaiki dengan satu kalimat sampai pas.</p>
+            </Link>
             <Link href="/stock/ideas" className={CARD}>
               <p className="font-medium text-white">Ide</p>
               <p className="mt-1 text-sm text-slate-400">Backlog ide klip, termasuk usulan agent yang menunggu keputusan.</p>

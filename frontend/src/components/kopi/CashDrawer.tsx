@@ -115,7 +115,7 @@ export function CashDrawer() {
                   </p>
                   <p className="text-xs text-slate-400">{formatDateTime(movement.recorded_at)}</p>
                   {movement.status === 'DIBALIK' ? <p className="text-xs text-amber-200">{`Dibalik: ${visibleText(movement.reverse_reason ?? '')}`}</p> : null}
-                  {movement.source_type !== null ? <p className="text-xs text-slate-400">Dari penerimaan barang (koreksi lewat setoran Owner).</p> : null}
+                  {movement.source_type !== null ? <p className="text-xs text-slate-400">Dari penerimaan barang (salah? Batalkan penerimaannya di Pembelian).</p> : null}
                 </div>
                 <div className="flex items-center gap-2">
                   <Chip tone={movement.status === 'DIBALIK' ? 'neutral' : 'success'}>{labelOf(CASH_STATUS_LABELS, movement.status)}</Chip>

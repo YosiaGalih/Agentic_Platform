@@ -36,10 +36,18 @@ export const PERMISSIONS = {
   stockRead: 'stock.read',
   stockEdit: 'stock.edit',
   stockApprove: 'stock.approve',
+  stockVideosGenerate: 'stock.videos.generate',
+  stockVideosRaiseLimit: 'stock.videos.raise_limit',
   stockPlatformsManage: 'stock.platforms.manage',
   stockRoyaltiesRead: 'stock.royalties.read',
   stockRoyaltiesImport: 'stock.royalties.import',
   stockRoyaltiesApprove: 'stock.royalties.approve',
+  socialPublicationsApprove: 'social.publications.approve',
+  // Phase 8: Marketing & Social Media.
+  marketingRead: 'marketing.read',
+  marketingEdit: 'marketing.edit',
+  marketingCostsRead: 'marketing.costs.read',
+  marketingCostsRecord: 'marketing.costs.record',
   // Phase 4: Client Video Services.
   clientsSummaryRead: 'clients.summary.read',
   clientsRead: 'clients.read',
@@ -82,6 +90,17 @@ export const PERMISSIONS = {
   automationsStop: 'automations.stop',
   insightsRead: 'insights.read',
   insightsManage: 'insights.manage',
+  // Phase 9: finance over the units.
+  financeRead: 'finance.read',
+  financeExpensesRecord: 'finance.expenses.record',
+  financeExpensesApprove: 'finance.expenses.approve',
+  financePeriodsClose: 'finance.periods.close',
+  knowledgeRead: 'knowledge.read',
+  knowledgeEdit: 'knowledge.edit',
+  knowledgeApprove: 'knowledge.approve',
+  // Phase 10: personal data and the health of the system.
+  privacyManage: 'privacy.manage',
+  systemHealthRead: 'system.health.read',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -113,6 +132,24 @@ export function businessUnitName(me: Me | null | undefined, businessUnitId: stri
     return 'Global';
   }
   return me?.business_units.find((bu) => bu.id === businessUnitId)?.name ?? `Unit ${businessUnitId.slice(0, 8)}`;
+}
+
+/** The roles that act for the whole company when they hold everywhere (policy.py). */
+const COMPANY_ROLES: Readonly<Record<string, readonly string[]>> = {
+  [PERMISSIONS.financeRead]: ['owner', 'finance', 'viewer_auditor'],
+  [PERMISSIONS.financeExpensesRecord]: ['owner', 'finance'],
+  [PERMISSIONS.financeExpensesApprove]: ['owner'],
+  [PERMISSIONS.knowledgeEdit]: ['owner', 'administrator'],
+  [PERMISSIONS.knowledgeApprove]: ['owner'],
+};
+
+/** A permission for records of one unit, or for those of the whole company (`null`: "Bersama" in finance, "Semua unit" in the Knowledge Base). */
+export function canForUnit(me: Me | null | undefined, permission: string, businessUnitId: string | null): boolean {
+  if (businessUnitId !== null) {
+    return hasInBu(me, permission, businessUnitId);
+  }
+  const roles = COMPANY_ROLES[permission] ?? [];
+  return (me?.roles ?? []).some((grant) => grant.scope_type === 'GLOBAL' && roles.includes(grant.role));
 }
 
 /** The unit code whose data the stock module holds (docs/phase-3/DESIGN.md section 5). */
@@ -151,6 +188,16 @@ export function canEditStock(me: Me | null | undefined, businessUnitId?: string)
 
 export function canApproveStock(me: Me | null | undefined, businessUnitId?: string): boolean {
   return stockCan(me, PERMISSIONS.stockApprove, businessUnitId);
+}
+
+/** Starting, revising, stopping and continuing automatic video: what costs AI money (docs/phase-7/DESIGN.md §9). */
+export function canGenerateVideos(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return stockCan(me, PERMISSIONS.stockVideosGenerate, businessUnitId);
+}
+
+/** Letting one video cost more than the limit per video is the Owner's word (docs/phase-11/DESIGN.md §3). */
+export function canRaiseVideoLimit(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return stockCan(me, PERMISSIONS.stockVideosRaiseLimit, businessUnitId);
 }
 
 export function canManagePlatforms(me: Me | null | undefined, businessUnitId?: string): boolean {
@@ -278,4 +325,46 @@ export function kopiUnitsWith(me: Me | null | undefined, permission: string): Me
 export function canKopi(me: Me | null | undefined, permission: string, businessUnitId?: string): boolean {
   const units = kopiUnitsWith(me, permission);
   return businessUnitId === undefined ? units.length > 0 : units.some((bu) => bu.id === businessUnitId);
+}
+
+/**
+ * The units that publish, each with its own permissions (docs/phase-8/DESIGN.md section 5): one of them counts only in
+ * the unit it is for, so `marketing.edit` in the Stock unit opens nothing. Client Services publishes nothing.
+ */
+const PUBLISHING: Readonly<Record<string, { read: string; edit: string }>> = {
+  [STOCK_UNIT_CODE]: { read: PERMISSIONS.stockRead, edit: PERMISSIONS.stockEdit },
+  [KOPI_UNIT_CODE]: { read: PERMISSIONS.marketingRead, edit: PERMISSIONS.marketingEdit },
+};
+
+const publishingRules = (code: string) => (Object.hasOwn(PUBLISHING, code) ? PUBLISHING[code] : undefined);
+
+/** Units whose calendar and publications the user may read, or write. */
+export function publishingUnitsWith(me: Me | null | undefined, action: 'read' | 'edit'): MeBusinessUnit[] {
+  return (me?.business_units ?? []).filter((bu) => {
+    const rules = publishingRules(bu.code);
+    return rules !== undefined && bu.permissions.includes(rules[action]);
+  });
+}
+
+export function canReadPublications(me: Me | null | undefined, businessUnitId: string): boolean {
+  return publishingUnitsWith(me, 'read').some((bu) => bu.id === businessUnitId);
+}
+
+/** Planning posts, asking to publish them, uploading what was approved and recording its address. */
+export function canEditPosts(me: Me | null | undefined, businessUnitId: string): boolean {
+  return publishingUnitsWith(me, 'edit').some((bu) => bu.id === businessUnitId);
+}
+
+/** Deciding on a publication (docs/phase-7/DESIGN.md §9); the API asks for a second factor as well. */
+export function canApprovePublications(me: Me | null | undefined, businessUnitId: string): boolean {
+  return busWith(me, PERMISSIONS.socialPublicationsApprove).some((bu) => bu.id === businessUnitId && publishingRules(bu.code) !== undefined);
+}
+
+/** Watching the very file that goes out. Who may not sees the library's own preview of it. */
+export function canWatchPublication(me: Me | null | undefined, businessUnitId: string): boolean {
+  return (
+    canEditPosts(me, businessUnitId) ||
+    canApprovePublications(me, businessUnitId) ||
+    hasInBu(me, PERMISSIONS.assetsDownloadOriginal, businessUnitId)
+  );
 }

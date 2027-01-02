@@ -20,7 +20,7 @@ import secrets
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime, time
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -34,12 +34,15 @@ from app.container import Services
 from app.core.clock import OffsetClock
 from app.core.config import Settings, to_asyncpg_url
 from app.domains.agents import registry as agent_registry
+from app.domains.clients.numbering import JAKARTA
 from app.domains.identity import rbac_sync
+from app.domains.kopi.business_day import DEFAULT_CUTOFF_HOUR, business_date
 from app.main import create_app
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
+import tests.support.drawing  # noqa: F401 - first of all: it decides which drawing library every test gets
 from tests.support import storage as test_s3
 from tests.support.fake_oidc import FakeIdentityProvider, IdpUser
 
@@ -208,6 +211,12 @@ async def admin_db(test_database: TestDatabase) -> AsyncIterator[asyncpg.Connect
 
 
 @pytest.fixture(autouse=True)
+def _room_on_the_disk(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What the machine of the tests has left is no matter of theirs."""
+    monkeypatch.setattr("app.domains.system.facts.free_disk", lambda: 50 * 10**9)
+
+
+@pytest.fixture(autouse=True)
 async def _clean_state(request: pytest.FixtureRequest) -> AsyncIterator[None]:
     """Each integration test starts with no users/sessions/tasks/agent runs, agents enabled and not
     paused, and an empty Redis database.
@@ -223,12 +232,12 @@ async def _clean_state(request: pytest.FixtureRequest) -> AsyncIterator[None]:
     try:
         # CASCADE also empties every agent table that references tasks/users (runs, steps, approvals,
         # events, ledger, jobs, notifications).
-        # media_jobs, the counters, scheduler_heartbeats and system_notices reference no user or task: they
-        # are listed explicitly.
+        # media_jobs, the counters, the heartbeats, system_notices and system_records reference no user or
+        # task: they are listed explicitly.
         await conn.execute(
             "TRUNCATE app.tasks, app.user_sessions, app.user_roles, app.users, app.worker_heartbeats, "
             "app.media_jobs, app.document_counters, app.kopi_order_counters, app.scheduler_heartbeats, "
-            "app.system_notices CASCADE"
+            "app.service_heartbeats, app.system_notices, app.system_records CASCADE"
         )
         await conn.execute(
             "UPDATE app.agent_controls SET all_runs_paused = false, reason = NULL, updated_by = NULL"
@@ -353,7 +362,8 @@ async def make_harness(
 ) -> AsyncIterator[HarnessFactory]:
     created: list[Harness] = []
 
-    async def factory(**overrides: Any) -> Harness:
+    async def factory(*, http: httpx.AsyncClient | None = None, **overrides: Any) -> Harness:
+        """``http``: how the API reaches the identity provider when that is not the fake one."""
         settings = make_settings(test_database, **overrides)
         clock = OffsetClock()
         idp = FakeIdentityProvider(
@@ -364,7 +374,7 @@ async def make_harness(
             clock=clock,
             users=idp_directory,
         )
-        http = httpx.AsyncClient(transport=httpx.MockTransport(idp.handler))
+        http = http or httpx.AsyncClient(transport=httpx.MockTransport(idp.handler))
         services = Services.build(settings, clock=clock, http=http)
         services.limiter._clock = _RateLimitClock(clock)
         harness = Harness(
@@ -391,6 +401,16 @@ async def make_harness(
 @pytest.fixture
 async def harness(make_harness: HarnessFactory) -> Harness:
     return await make_harness()
+
+
+@pytest.fixture
+def midday(harness: Harness) -> None:
+    """It is noon of the running day of the shop for the application. That day, and with it the month, turns
+    at four in the morning: what a test sells "today" and reads in "this month" agrees only after that hour.
+    For single tests: rows a test writes itself carry the real time."""
+    now = datetime.now(UTC)
+    day = business_date(now, DEFAULT_CUTOFF_HOUR)
+    harness.clock.offset = datetime.combine(day, time(12), JAKARTA) - now
 
 
 # ---------------------------------------------------------------------- users & login

@@ -99,3 +99,20 @@ export function collectCspViolations(page: Page): string[] {
   });
   return violations;
 }
+
+/** As `apiCall`, with the answer. */
+export async function apiRequest<T>(page: Page, method: 'GET' | 'POST', apiPath: string, body?: unknown): Promise<{ status: number; body: T }> {
+  return page.evaluate(
+    async ({ method, apiPath, body }) => {
+      const me = (await (await fetch('/api/v1/me')).json()) as { csrf_token: string };
+      const response = await fetch(apiPath, {
+        method,
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': me.csrf_token },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      const text = await response.text();
+      return { status: response.status, body: (text ? JSON.parse(text) : null) as T };
+    },
+    { method, apiPath, body },
+  );
+}

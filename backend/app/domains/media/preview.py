@@ -33,7 +33,6 @@ The media worker's role reads the video's id, code and project, never a client, 
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import math
 import uuid
 from collections.abc import Mapping
@@ -55,12 +54,18 @@ from app.domains.media.errors import (
     LeaseLost,
     MediaRejected,
     SandboxResultInvalid,
-    SandboxUnavailable,
     StorageUnreachable,
 )
 from app.domains.media.jobs import ClaimedMediaJob, MediaJobKind, MediaJobStatus, finish, renew_lease
+from app.domains.media.sandbox_jobs import (
+    MAX_STEP_SECONDS,
+    RESULT_SLACK_SECONDS,
+    digest_of,
+    head_of,
+    run_steps,
+)
 from app.domains.media.scanner import ScanKind
-from app.domains.media.spool import SandboxRun, SpoolFile, Workspace
+from app.domains.media.spool import SandboxRun, SpoolFile
 from app.infrastructure.models import (
     AssetVersion,
     ClientProjectVideo,
@@ -76,8 +81,6 @@ from app.media_sandbox.protocol import (
     PREVIEW_OUTPUT,
     PREVIEW_SIZES,
     PROFILE_SIZES,
-    PROTOCOL_VERSION,
-    JobEnvelope,
     JobResult,
     PreviewStep,
     ProbeStep,
@@ -94,11 +97,8 @@ PREVIEW_PREFIX = "client-previews"
 PREVIEW_MIN_TIMEOUT_SECONDS = 120
 PREVIEW_TIME_FACTOR = 3  # seconds of encoding per second of video, plus an allowance
 PREVIEW_TIME_ALLOWANCE_SECONDS = 60
-MAX_STEP_SECONDS = 7200
 # The version is counted on its own; then the sandbox's output and the worker's private copy of it.
 PREVIEW_ROOM_BYTES = 2 * client_preview.OUTPUT_LIMIT_BYTES
-_RESULT_SLACK_SECONDS = 60
-_HASH_CHUNK = 1024 * 1024
 STRANDED_BATCH = 50
 # What a preview is encoded with (app.media_sandbox.preview); any other stream is a sandbox fault.
 _CODECS: Mapping[str, str] = {"video": "h264", "audio": "aac"}
@@ -222,7 +222,7 @@ def judged_preview(result: JobResult, *, profile: str, version_duration_ms: int)
 def preview_wait_seconds(step: PreviewStep) -> float:
     """How long the worker waits for the job: two probes (the version's and the preview's) and the
     encoding."""
-    return 2 * PROBE_LIMITS.timeout_s + step.timeout_s + _RESULT_SLACK_SECONDS
+    return 2 * PROBE_LIMITS.timeout_s + step.timeout_s + RESULT_SLACK_SECONDS
 
 
 def _profile(value: str | None) -> RenderProfileName:
@@ -232,27 +232,11 @@ def _profile(value: str | None) -> RenderProfileName:
     raise MediaRejected("PREVIEW_SOURCE_INVALID")
 
 
-def _head(handle: BinaryIO) -> bytes:
-    handle.seek(0)
-    head = handle.read(magic.RESOURCE_HEADER_BYTES)
-    handle.seek(0)
-    return head
-
-
-def _digest(handle: BinaryIO) -> str:
-    handle.seek(0)
-    digest = hashlib.sha256()
-    while chunk := handle.read(_HASH_CHUNK):
-        digest.update(chunk)
-    handle.seek(0)
-    return digest.hexdigest()
-
-
 def accepted_file(run: SandboxRun) -> SpoolFile:
     """The preview file of a job that passed: an MP4 with its index before its media and nothing that looks
     like a web page (the worker's own copy, read through its descriptor)."""
     output = run.outputs[PREVIEW_OUTPUT]  # the spool accepts no other output of a preview that passed
-    head = _head(output.handle)
+    head = head_of(output.handle)
     if magic.sniff(head) != "mp4" or magic.has_markup(head):
         raise SandboxResultInvalid("client-preview.mp4 is not an MP4 file")
     if box_failures(boxes_of(output.handle.fileno())):
@@ -412,10 +396,10 @@ class PreviewProcessor:
         workspace = spool.open_workspace()
         try:
             await self._download(target, target.storage_key, workspace.create_input(PREVIEW_INPUT))
-            run = await self._run(workspace, steps)
+            run = await run_steps(self.ctx, workspace, steps, wait_s=preview_wait_seconds(steps[1]))
             judged_preview(run.result, profile=profile, version_duration_ms=duration_ms)
             output = accepted_file(run)
-            digest = await asyncio.to_thread(_digest, output.handle)
+            digest = await asyncio.to_thread(digest_of, output.handle)
             await self._scan(output)
             await self._renew(job, target)
             await self._upload(target.key, output.handle)
@@ -435,24 +419,10 @@ class PreviewProcessor:
             size = -1
         except StorageUnavailable as exc:
             raise StorageUnreachable("STORAGE_UNAVAILABLE") from exc
-        if size != target.size_bytes or await asyncio.to_thread(_digest, handle) != target.sha256:
+        if size != target.size_bytes or await asyncio.to_thread(digest_of, handle) != target.sha256:
             # Storage served other bytes than the ones recorded: corruption, or someone else's hand.
             log.error("preview_source_integrity_failed", version_id=str(target.asset_version_id))
             raise MediaRejected("PREVIEW_SOURCE_INTEGRITY_FAILED")
-
-    async def _run(self, workspace: Workspace, steps: tuple[ProbeStep, PreviewStep]) -> SandboxRun:
-        envelope = JobEnvelope(
-            version=PROTOCOL_VERSION, job_id=workspace.job_id, steps=steps, limits=SandboxLimits()
-        )
-        run = await self.ctx.spool.run(workspace, envelope, wait_s=preview_wait_seconds(steps[1]))
-        result = run.result
-        if result.code == "JOB_INVALID":
-            raise RuntimeError("the sandbox refused a job of the worker")  # a bug on one side: bury
-        if result.code != "OK":
-            raise SandboxUnavailable(result.code)  # SANDBOX_ERROR: an internal error of the sandbox
-        if any(step.code == "INPUT_MISSING" for step in result.steps):
-            raise SandboxUnavailable("INPUT_MISSING")  # the spool, not the version
-        return run
 
     async def _scan(self, output: SpoolFile) -> None:
         verdict = await self.ctx.clamd.scan(output.handle, max_bytes=output.size)

@@ -124,7 +124,12 @@ async def publish_price(
 
 
 async def seed_balance(
-    admin_db: asyncpg.Connection, item_id: uuid.UUID | str, on_hand: Decimal | str, avg_cost: Decimal | str
+    admin_db: asyncpg.Connection,
+    item_id: uuid.UUID | str,
+    on_hand: Decimal | str,
+    avg_cost: Decimal | str,
+    *,
+    at: datetime | None = None,
 ) -> None:
     """Give an item that has no stock yet a balance (tests only): one ``PENERIMAAN`` movement of ``on_hand``
     at ``avg_cost``, recorded by whoever created the item, so the balance and its movements agree and
@@ -139,7 +144,7 @@ async def seed_balance(
     )
     assert row is not None
     assert row["on_hand"] == 0, "seed_balance only starts an empty balance"
-    now = datetime.now(UTC)
+    now = at or datetime.now(UTC)
     await admin_db.execute(
         "INSERT INTO app.kopi_stock_movements (id, business_unit_id, item_id, business_date, kind, quantity, "
         "unit_cost, value, on_hand_after, avg_after, source_type, source_id, recorded_by, created_at) "

@@ -294,6 +294,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   NETWORK_ERROR: 'Tidak dapat terhubung ke server.',
   // Phase 1: agents, runs, approvals and task edits.
   IDEMPOTENCY_KEY_REUSED: 'Permintaan ini sudah pernah dikirim dengan isi berbeda. Muat ulang halaman lalu coba lagi.',
+  AI_NOT_INSTALLED: 'AI belum dipasang di server ini, jadi permintaan ini tidak dikirim. Hubungi yang mengurus server.',
   AGENTS_PAUSED: 'Semua agent sedang dijeda oleh kill switch. Hubungi Owner atau Administrator.',
   AGENT_DISABLED: 'Agent ini sedang dinonaktifkan.',
   TASK_CLOSED: 'Task sudah ditutup, sehingga agent tidak dapat dijalankan.',

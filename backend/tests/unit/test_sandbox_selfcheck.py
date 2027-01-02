@@ -14,6 +14,8 @@ from types import SimpleNamespace
 import pytest
 from app.media_sandbox import selfcheck
 
+from tests.support.drawing import SKIA_FOLDER
+
 ISOLATED_STATUS = """Name:\tpython
 Uid:\t10100\t10100\t10100\t10100
 Gid:\t10100\t10100\t10100\t10100
@@ -141,10 +143,22 @@ def test_run_checks_reports_every_check(tmp_path: Path) -> None:
         interfaces=lambda: True,
         root_read_only=lambda: True,
         secrets_dir=tmp_path / "secrets",
+        drawing=lambda: True,
     )
     assert checks == dict.fromkeys(
-        ("only_loopback", "outbound_blocked", "no_secrets", "read_only_root", "unprivileged"), True
+        ("only_loopback", "outbound_blocked", "no_secrets", "read_only_root", "unprivileged", "drawing"), True
     )
+
+
+def test_the_drawing_library_has_to_load_and_draw(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert SKIA_FOLDER.is_dir()  # the library as the image has it
+    assert selfcheck.draws() is True
+
+    def not_there(name: str) -> object:
+        raise ImportError("libGL.so.1: cannot open shared object file")
+
+    monkeypatch.setattr(selfcheck, "importlib", SimpleNamespace(import_module=not_there))
+    assert selfcheck.draws() is False
 
 
 def test_the_command_passes_only_when_every_check_passes(
@@ -170,6 +184,7 @@ def test_the_command_fails_on_a_host_that_is_not_isolated(capsys: pytest.Capture
         "no_secrets",
         "read_only_root",
         "unprivileged",
+        "drawing",
     }
     assert not all(report["checks"].values())
 

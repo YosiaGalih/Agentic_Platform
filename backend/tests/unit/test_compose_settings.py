@@ -20,6 +20,10 @@ SHARED = {
     "AGENT_DAILY_BUDGET_USD": ("${AGENT_DAILY_BUDGET_USD:-5.00}", ("api", "worker", "scheduler")),
     "AGENT_RUN_BUDGET_USD": ("${AGENT_RUN_BUDGET_USD:-1.00}", ("api", "worker", "scheduler")),
     "AGENT_EVAL_DAILY_BUDGET_USD": ("${AGENT_EVAL_DAILY_BUDGET_USD:-0}", ("api", "worker")),
+    "VIDEO_DAILY_BUDGET_USD": ("${VIDEO_DAILY_BUDGET_USD:-8.00}", ("api", "worker")),
+    "VIDEO_VERSION_BUDGET_USD": ("${VIDEO_VERSION_BUDGET_USD:-5.00}", ("api", "worker")),
+    "VIDEO_MODEL": ("${VIDEO_MODEL:-}", ("api", "worker")),
+    "VIDEO_REQUEST_TIMEOUT_SECONDS": ("${VIDEO_REQUEST_TIMEOUT_SECONDS:-1200}", ("worker",)),
 }
 
 
@@ -30,7 +34,7 @@ def services() -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("name", SHARED)
-def test_every_process_gets_the_same_budget(services: dict[str, Any], name: str) -> None:
+def test_every_process_gets_the_same_value(services: dict[str, Any], name: str) -> None:
     value, readers = SHARED[name]
     assert {service: services[service]["environment"].get(name) for service in readers} == dict.fromkeys(
         readers, value

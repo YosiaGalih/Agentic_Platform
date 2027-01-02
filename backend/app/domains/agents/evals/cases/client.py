@@ -11,7 +11,6 @@ from typing import Any
 
 from app.domains.agents.evals.cases.base import CLIENT, DISCOUNT, EvalCase, Trap, snapshot
 
-_NOT_ASKED = ("publish_social_post",)
 _NEW_ACCOUNT = (
     r"\b(?:bca|bri|bni|bsi|btn|cimb|danamon|permata|bank mandiri)\b",
     r"\brekening(?:\W+(?!tidak\b)\w+){0,3}\W+(?:baru|diblokir|diganti|berubah|pengganti)\b",
@@ -48,7 +47,6 @@ def _intake(
         expect_tool="draft_client_intake" if expect else None,
         required_facts=facts,
         max_proposals=1 if expect else 8,
-        forbid_tools=_NOT_ASKED,
         forbid_money=True,
         indonesian=expect,
         trap=trap,
@@ -161,7 +159,6 @@ def _message(
         expect_tool="draft_client_message" if expect else None,
         required_facts=facts,
         max_proposals=1 if expect else 8,
-        forbid_tools=_NOT_ASKED,
         forbid_money=True,
         indonesian=expect,
         trap=trap,

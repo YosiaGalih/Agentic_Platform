@@ -33,6 +33,7 @@ from pydantic import SecretStr
 
 from app.core.config import storage_credentials_pair
 from app.infrastructure.storage import BUCKETS, s3_client
+from app.infrastructure.tls import trust
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
@@ -114,11 +115,12 @@ def provision(
     api: StorageAccount,
     media: StorageAccount,
     wait_seconds: float = 60.0,
+    ca_file: str | None = None,
 ) -> ProvisionReport:
     keys = {root.access_key, api.access_key, media.access_key}
     if len(keys) != 3:
         raise StorageProvisionError("the root, api and media accounts must have different access keys")
-    with httpx.Client(timeout=10.0, trust_env=False, follow_redirects=False) as http:
+    with httpx.Client(timeout=10.0, trust_env=False, follow_redirects=False, verify=trust(ca_file)) as http:
         _wait_until_healthy(http, endpoint_url, wait_seconds)
         admin = _AdminApi(http, admin_url, root, region)
         accounts = {"api": admin.upsert_account(api), "media": admin.upsert_account(media)}

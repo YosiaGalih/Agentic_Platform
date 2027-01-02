@@ -11,8 +11,8 @@
 
 | Komponen | Peran | Secret |
 |---|---|---|
-| `media-worker` | Mengklaim job `INGEST`/`RENDER`/`PURGE` (lease 600 s, diperbarui tiap 60 s). Ingest: mengunduh upload ke spool, memeriksa ukuran, SHA-256, magic, dan markup, lalu meminta clamd memindai dan sandbox menjalankan probe, decode, dan derivatif. Render: menyalin file asli input ke spool, meminta sandbox merender, clamd memindai hasilnya, dan sandbox menjalankan QA dan derivatif (§10). Menyimpan hasil ke `kbt-media` atau `kbt-quarantine`, lalu menulis status, audit, dan notifikasi. | `media_database_url` (role `kbt_media`, dipasang sebagai `database_url`), `storage_media_credentials`, `audit_hmac_keys` |
-| `media-sandbox` | Menjalankan ffprobe/FFmpeg untuk job di spool. Tanpa jaringan, tanpa secret, uid 10100. | — |
+| `media-worker` | Mengklaim job `INGEST`/`RENDER`/`PURGE`, dan sejak Phase 7 `DRAW_STILLS`/`DRAW_VIDEO`/`FINALIZE_VIDEO` (video otomatis, `VIDEO_OPERATIONS.md`) (lease 600 s, diperbarui tiap 60 s). Ingest: mengunduh upload ke spool, memeriksa ukuran, SHA-256, magic, dan markup, lalu meminta clamd memindai dan sandbox menjalankan probe, decode, dan derivatif. Render: menyalin file asli input ke spool, meminta sandbox merender, clamd memindai hasilnya, dan sandbox menjalankan QA dan derivatif (§10). Menyimpan hasil ke `kbt-media` atau `kbt-quarantine`, lalu menulis status, audit, dan notifikasi. | `media_database_url` (role `kbt_media`, dipasang sebagai `database_url`), `storage_media_credentials`, `audit_hmac_keys` |
+| `media-sandbox` | Menjalankan ffprobe/FFmpeg, dan program gambar Skia, untuk job di spool. Tanpa jaringan, tanpa secret, uid 10100. | — |
 | `clamav` | clamd (INSTREAM). Signature berasal dari image yang dipatok; freshclam tidak berjalan. | — |
 
 Hanya boleh ada **satu media worker per spool**. Saat start, worker menghapus semua direktori job miliknya di
@@ -173,6 +173,7 @@ walaupun clamd atau sandbox mati.
 | Objek incoming, pass final yang menandai intent (`incoming_purged_at`) | 24 jam setelah intent kedaluwarsa, atau setelah complete bila versinya sudah diputuskan | `MEDIA_INCOMING_RETENTION_HOURS` |
 | File karantina | 30 hari. Status dan alasan versi tetap disimpan. | `MEDIA_QUARANTINE_RETENTION_DAYS` |
 | Catatan unduhan delivery | 365 hari | `DELIVERY_DOWNLOAD_RETENTION_DAYS` |
+| File versi video otomatis yang tidak menjadi final, beserta cuplikannya | 30 hari setelah proyeknya final, atau 90 hari setelah perubahan terakhir (`VIDEO_OPERATIONS.md` §7). Bisa digambar ulang tanpa biaya | — (di kode) |
 | Direktori job basi di spool | Lebih tua dari `MEDIA_SANDBOX_TIMEOUT_SECONDS` + 10 menit | — |
 | Objek `kbt-media` milik versi REJECTED/QUARANTINED (sisa percobaan yang hasilnya tidak tercatat), dan salinan karantina milik versi REJECTED | Saat keputusan dibuat, oleh worker, best effort (bukan job `PURGE`) | — |
 
@@ -391,3 +392,40 @@ menit).
 **Privasi.** `app.delivery_downloads` hanya menyimpan jaringan klien (/24 IPv4, /48 IPv6) dan dihapus setelah
 satu tahun (§8). Audit menyimpan IP lengkap untuk setiap event, termasuk redeem. Masa simpan dan pseudonimisasinya
 masih keputusan terbuka (ADR-005).
+
+## 13. Salinan foto dan video untuk kiriman (`COPY_PHOTO`, `COPY_VIDEO`)
+
+Foto di sebuah kiriman tidak pernah keluar sebagai file aslinya. Sandbox menggambarnya ulang menjadi JPEG polos (tanpa lokasi, kamera, dan
+gambar kecil di dalamnya), ClamAV memindai hasilnya, lalu salinan itu disimpan di `kbt-media` di bawah `photo-copies/`. Pekerjaannya dibuat
+saat foto dipilih dan memakai jalur yang sama dengan ingest: percobaan ulang, sewa, dan pembersihannya ada di §3 dan §4.
+
+| Kode | Arti | Tindakan |
+|---|---|---|
+| `PHOTO_SOURCE_MISSING` | file aslinya tidak ada di penyimpanan | cek retensi (§8); unggah ulang fotonya |
+| `PHOTO_SOURCE_INTEGRITY_FAILED` | isi file tidak sama dengan saat diunggah | **perlakukan sebagai insiden**: jangan dipakai, periksa akses penyimpanan |
+| `PHOTO_SOURCE_INVALID` | bukan foto yang bisa dibaca, atau melewati batas ukuran | simpan ulang sebagai JPEG atau PNG biasa, lalu unggah |
+| `PHOTO_OUTPUT_INFECTED`, `PHOTO_OUTPUT_UNSCANNABLE` | hasilnya ditolak pemindai | seperti karantina di §7 |
+| `PHOTO_UNAVAILABLE` | ClamAV, sandbox, atau penyimpanan tidak siap berkali-kali | hidupkan layanannya, lalu pilih ulang fotonya di kiriman |
+| `PHOTO_ERROR` | kegagalan yang tidak dikenal | baca log `kbt.media.copies` dengan `copy_id` itu |
+
+Memilih ulang foto yang sama di kiriman membuat salinan yang gagal dikerjakan lagi. Log yang normal: `photo_copy_done`.
+
+**Video** (sejak Phase 10): gambar dan suaranya disalin apa adanya ke file baru, tanpa lokasi, merek HP, waktu, nama trek, dan jalur data
+tambahan. Worker lalu membaca hasilnya kotak demi kotak dan menolak apa pun yang tidak dikenalnya. Salinannya di bawah `video-copies/` dan
+**sebesar aslinya**, jadi setiap video kiriman memakai tempat dua kali. Kodenya sama dengan foto, dengan awalan `VIDEO_`, ditambah:
+
+| Kode | Arti | Tindakan |
+|---|---|---|
+| `VIDEO_COPY_DIFFERS` | lama, ukuran, atau jenis gambarnya tidak sama dengan aslinya | ekspor ulang videonya dari aplikasi edit sebagai MP4 (H.264), lalu unggah |
+| `VIDEO_PLACE_LEFT` | tertulis sebuah koordinat di dalam data gambarnya, tempat yang tidak bisa dibersihkan | ekspor ulang videonya dari aplikasi edit; jangan unggah aslinya |
+| `VIDEO_HIDES_PICTURES` | videonya dipotong tanpa diekspor ulang, dan lebih dari 3 detik yang dibuang masih ada di dalam filenya | ekspor ulang videonya dari aplikasi edit, lalu unggah; jangan unggah aslinya |
+| `OUTPUT_INVALID` | hasilnya bukan video yang dikenal | ekspor ulang seperti di atas; bila berulang untuk banyak video, periksa image sandbox |
+| `VIDEO_FAILED`, `VIDEO_TIMEOUT` | FFmpeg menolak filenya, atau lebih dari 15 menit | ekspor ulang, dengan ukuran lebih kecil |
+
+Sebabnya tertulis juga di halaman kirimannya, beserta langkahnya. Tombol **Buat lagi salinannya** hanya ada bila mencoba lagi bisa menolong
+(`VIDEO_UNAVAILABLE`, `VIDEO_ERROR`, atau belum pernah dibuat): file yang sama gagal dengan cara yang sama. Selama salinannya belum ada, video
+di kiriman juga tidak bisa ditonton dari halaman publikasinya, karena menonton pun memberikan filenya.
+
+Yang **masih** tertinggal di salinan: potongan sampai 3 detik sebelum bagian yang terlihat (salinan harus mulai dari sebuah gambar
+utuh), dan nama program pembuat video di kepala HEVC (misalnya "x265"; itu bukan orang, tempat, atau HP). Video HDR10+ keluar sebagai HDR10
+biasa. Publikasi **Stock Video** tanpa kiriman tetap memakai file aslinya; halamannya mengatakan itu.

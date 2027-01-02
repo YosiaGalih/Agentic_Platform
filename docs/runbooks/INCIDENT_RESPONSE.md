@@ -23,7 +23,8 @@
 | Integritas audit | `make audit-verify` (exit 0 = ok, 2 = rantai rusak) | `first_bad_seq`, `reason` |
 | Log API (JSON) | `docker compose logs api` | `login_failed`, `login_unknown_identity`, `csrf_rejected`, `rate_limited`, `session_rejected`, `step_up_required`, `audit_write_failed`, `login_rate_limiter_unavailable_fail_closed`, `rate_limiter_unavailable_fail_open`, `unhandled_exception`; semua dengan `request_id` |
 | Log edge (JSON) | `docker compose logs edge` | IP klien, status, `upstream_status`, path tanpa query string, `request_id` yang sama dengan API. Error di callback OIDC, `/kbt-incoming/`, dan `/kbt-media/` tidak dicatat di error log edge, karena request line-nya memuat kode OIDC atau tanda tangan: lihat status di access log, lalu log `api` atau `storage` |
-| Alerting | **[BELUM ADA]** | pola penolakan tak biasa, lonjakan 429/403, `audit_write_failed` |
+| Alarm | Halaman Kesehatan Sistem dan pemberitahuan Owner (`SYSTEM_HEALTH.md`); dari luar: pemantau `/readyz` | penolakan berulang oleh satu orang, audit yang tidak cocok, cadangan yang tua, layanan mati. Lonjakan 429 dan `audit_write_failed` hanya di log |
+| Di server | perintah yang sama dengan `docker compose -p kbt-server logs …`; audit: `docker compose -p kbt-server exec -T api python -m app.cli audit-verify`; orang yang gagal masuk: `scripts/server.sh log login` | Log Keycloak memuat nama yang diketik dan alamatnya |
 
 Callback login yang dipalsukan (state tidak valid) hanya di-log, tidak diaudit, supaya rantai audit tidak bisa
 dibanjiri pihak anonim.
@@ -32,12 +33,12 @@ dibanjiri pihak anonim.
 
 1. Identifikasi secret dan sejak kapan terekspos. Secret yang pernah masuk Git (termasuk branch yang dihapus,
    fork, atau PR) dianggap **publik**; menulis ulang riwayat tidak membatalkan kebocoran.
-2. Rotasi segera sesuai `SECRET_MANAGEMENT.md` §3 (lokal) / §4 (produksi).
+2. Rotasi segera sesuai `SECRET_MANAGEMENT.md` §3 (lokal) / §4 (server).
 3. Dampak per secret:
    - `database_url`/password DB: periksa koneksi tak dikenal (`pg_stat_activity`, log PostgreSQL).
    - `redis_url`: penyerang hanya bisa `oidc:tx:*`/`rl:*` sesuai ACL. Rotasi menghapus transaksi login yang
      sedang berjalan.
-   - `oidc_client_secret`: penyerang bisa menukar authorization code yang dicuri. Rotasi di IdP, lalu cabut sesi
+   - `oidc_client_secret`: penyerang bisa menukar authorization code yang dicuri. Rotasi (di server: `SECRET_MANAGEMENT.md` §4.1), lalu cabut sesi
      yang dibuat sejak waktu bocor.
    - `audit_hmac_keys`: penyerang **yang juga** punya akses tulis superuser ke DB bisa memalsukan rantai.
      Rotasi kunci, catat jangkar kepala rantai, dan bandingkan dengan jangkar-jangkar sebelumnya.
@@ -68,11 +69,12 @@ dibanjiri pihak anonim.
 | Situasi | Tindakan (dari aplikasi, teraudit) | Catatan |
 |---|---|---|
 | Satu sesi dicurigai | user sendiri: *Sesi* → cabut; admin: `POST /api/v1/users/{id}/sessions/revoke` | admin butuh MFA + step-up ≤ 15 menit |
-| Akun disusupi | `POST /api/v1/users/{id}/suspend` (mencabut semua sesi di transaksi yang sama) | di produksi juga nonaktifkan akun di IdP: itu kontrol utama |
+| Akun disusupi | `POST /api/v1/users/{id}/suspend` (mencabut semua sesi di transaksi yang sama) | itu kontrol utama: akun masuk tanpa orang yang aktif di aplikasi tidak membuka apa pun. Di server, `scripts/server.sh reset-akun` juga membuang kata sandi dan HP yang dikuasai penyusup; lakukan sebelum mengaktifkannya lagi |
 | Role disalahgunakan | `DELETE /api/v1/users/{id}/roles/{grant_id}` (mencabut sesi target) | grant/revoke `owner`/`administrator` hanya oleh Owner |
 | Owner terakhir disusupi | **break-glass** SQL superuser (di bawah) | aturan "Owner aktif terakhir tidak bisa di-suspend" berlaku di aplikasi |
 
-Break-glass (lokal; di produksi lewat akses DB darurat yang tercatat):
+Break-glass. Di server, ganti `docker compose exec` dengan `docker compose -p kbt-server exec`, dan tunjuk penggantinya dengan `scripts/server.sh owner`; SQL-nya sama
+dan belum pernah dilatih di sana:
 
 ```bash
 docker compose exec -T postgres sh -ec 'PGPASSWORD="$(cat /run/secrets/postgres_password)" exec psql --host=127.0.0.1 --username=postgres --dbname=kbt -v ON_ERROR_STOP=1' <<'SQL'
@@ -99,7 +101,7 @@ Dilatih 2026-12-11 pada salinan database hasil restore (bukan database live). Ha
 `SUSPENDED` dan 15 sesinya dicabut. `bootstrap-owner` dengan email lama ditolak, dengan email baru berhasil
 (`INVITED`, teraudit), dan percobaan kedua ditolak. `audit-verify` ok. Owner pengganti harus login lewat IdP
 (email terverifikasi + MFA) untuk menjadi `ACTIVE`; dev IdP lokal hanya mengenal 8 user tetap, jadi langkah
-terakhir ini tidak bisa dilatih secara lokal.
+terakhir ini tidak bisa dilatih dengan dev IdP. Di paket server, Owner pertama yang masuk dengan kata sandi dan kode dilatih 2027-01-01.
 
 Setelah akun aman, telusuri jejaknya: `GET /api/v1/audit-logs?actor_user_id=<id>` dan log API berdasarkan
 `request_id`.
@@ -116,7 +118,9 @@ Setelah akun aman, telusuri jejaknya: `GET /api/v1/audit-logs?actor_user_id=<id>
 
 - Login/callback dibatasi 20/menit/IP (fail closed); API 600/menit/IP (fail open + log error). Tanda: `429`,
   `login?error=rate_limited`, event `rate_limited`.
-- **[BELUM ADA]** rate limit di edge dan pemblokiran IP otomatis; di produksi gunakan WAF/CDN di depan edge.
+- Di server, Keycloak mengunci akun setelah lima kata sandi atau kode salah (satu menit, sampai 15 menit). Siapa yang mencoba: `scripts/server.sh log login`
+  (`LOGIN_ERROR`, dengan alamatnya).
+- **[BELUM ADA]** pemblokiran IP otomatis dan penahan serangan besar; bila perlu, pasang WAF/CDN di depan server.
 - IP yang tercatat adalah alamat peer yang dilihat edge. `X-Forwarded-For` dari klien diabaikan (diuji E2E).
 
 ## 8. Komponen pengembangan terdeteksi di lingkungan non-lokal
@@ -126,7 +130,21 @@ menolak start di luar `APP_ENV=local|test`. Bila tetap ditemukan: hentikan layan
 `python -m app.cli check-config` di lingkungan itu, cabut semua sesi, dan anggap semua login dari IdP tersebut
 tidak sah.
 
-## 9. Penutupan
+## 9. Server dibobol
+
+Orang lain pernah menjadi `root` di server, atau servernya berperilaku aneh dan tidak bisa dijelaskan. Server itu tidak bisa dipercaya lagi, jadi tidak dibersihkan:
+
+1. Matikan jaringannya dari panel penyedia (jangan dihapus; isinya bukti). Cabut kunci Anthropic di Claude Console.
+2. Cari tanggal terakhir yang masih bisa dipercaya. Pakai salinan cadangan yang ada **di luar** server.
+3. Siapkan server baru dan pulihkan (`PRODUCTION.md` §10). Cadangan yang lebih lama dari yang terbaru butuh orang teknis.
+4. Sebelum mengarahkan domain: ganti semua rahasia (`SECRET_MANAGEMENT.md` §4.1 dan §4.2), lalu `reset-akun` untuk **setiap** orang. Rahasia administrator database dan login
+   ikut pindah bersama cadangan; dari server yang baru keduanya tidak terjangkau dari luar.
+5. Data pelanggan mungkin terbaca: `PRIVACY_OPERATIONS.md` §6, dalam tiga hari.
+6. Jalankan `audit-verify`, dan bandingkan jumlah catatannya dengan yang terakhir diketahui.
+
+Langkah 1 sampai 3 dan `reset-akun` dilatih satu per satu pada 2027-01-01; seluruh urutan ini belum.
+
+## 10. Penutupan
 
 - Postmortem tanpa menyalahkan individu, dalam 5 hari kerja: kronologi (UTC), dampak (unit, data, user), akar
   masalah, dan tindakan.

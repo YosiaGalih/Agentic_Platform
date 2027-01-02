@@ -41,7 +41,6 @@ class Permission(StrEnum):
     APPROVALS_READ = "approvals.read"
     APPROVALS_DECIDE = "approvals.decide"
     APPROVALS_DECIDE_HIGH = "approvals.decide_high"
-    SOCIAL_POSTS_PUBLISH = "social_posts.publish"
     CLIENT_MESSAGES_SEND = "client_messages.send"
     # Phase 2: asset library and creative studio (docs/phase-2/DESIGN.md section 10).
     ASSETS_READ = "assets.read"
@@ -60,6 +59,16 @@ class Permission(StrEnum):
     STOCK_ROYALTIES_READ = "stock.royalties.read"
     STOCK_ROYALTIES_IMPORT = "stock.royalties.import"
     STOCK_ROYALTIES_APPROVE = "stock.royalties.approve"
+    # Phase 7: videos made by the model (docs/phase-7/DESIGN.md section 9). It spends money.
+    STOCK_VIDEOS_GENERATE = "stock.videos.generate"
+    # Phase 11: lets one video cost more than the setting, up to the limit of a day.
+    STOCK_VIDEOS_RAISE_LIMIT = "stock.videos.raise_limit"
+    # Phase 7: what leaves for Facebook, Instagram or TikTok, by a person's hand (ADR-028).
+    SOCIAL_PUBLICATIONS_APPROVE = "social.publications.approve"
+    MARKETING_READ = "marketing.read"
+    MARKETING_EDIT = "marketing.edit"
+    MARKETING_COSTS_READ = "marketing.costs.read"
+    MARKETING_COSTS_RECORD = "marketing.costs.record"
     # Phase 4: client video services (docs/phase-4/DESIGN.md section 9).
     CLIENTS_SUMMARY_READ = "clients.summary.read"
     CLIENTS_READ = "clients.read"
@@ -102,6 +111,16 @@ class Permission(StrEnum):
     AUTOMATIONS_READ = "automations.read"
     AUTOMATIONS_ACTIVATE = "automations.activate"
     AUTOMATIONS_STOP = "automations.stop"
+    # Phase 9: money of the company over its units (docs/phase-9/DESIGN.md section 8).
+    FINANCE_READ = "finance.read"
+    FINANCE_EXPENSES_RECORD = "finance.expenses.record"
+    FINANCE_EXPENSES_APPROVE = "finance.expenses.approve"
+    FINANCE_PERIODS_CLOSE = "finance.periods.close"
+    KNOWLEDGE_READ = "knowledge.read"
+    KNOWLEDGE_EDIT = "knowledge.edit"
+    KNOWLEDGE_APPROVE = "knowledge.approve"
+    PRIVACY_MANAGE = "privacy.manage"
+    SYSTEM_HEALTH_READ = "system.health.read"
 
 
 @dataclass(frozen=True)
@@ -191,11 +210,6 @@ PERMISSIONS: Mapping[Permission, PermissionDefinition] = MappingProxyType(
                 "Approve or reject high- and critical-risk agent actions (requires recent MFA).",
             ),
             PermissionDefinition(
-                Permission.SOCIAL_POSTS_PUBLISH,
-                PermissionScope.BUSINESS_UNIT,
-                "Publish or schedule social media posts of a business unit.",
-            ),
-            PermissionDefinition(
                 Permission.CLIENT_MESSAGES_SEND,
                 PermissionScope.BUSINESS_UNIT,
                 "Send messages to clients and customers of a business unit.",
@@ -275,6 +289,41 @@ PERMISSIONS: Mapping[Permission, PermissionDefinition] = MappingProxyType(
                 Permission.STOCK_ROYALTIES_APPROVE,
                 PermissionScope.BUSINESS_UNIT,
                 "Approve, reject or void royalty postings (requires recent MFA).",
+            ),
+            PermissionDefinition(
+                Permission.STOCK_VIDEOS_GENERATE,
+                PermissionScope.BUSINESS_UNIT,
+                "Create, revise and finalize AI-generated videos (spends the video budget).",
+            ),
+            PermissionDefinition(
+                Permission.STOCK_VIDEOS_RAISE_LIMIT,
+                PermissionScope.BUSINESS_UNIT,
+                "Let one video cost more than the limit per video (requires recent MFA).",
+            ),
+            PermissionDefinition(
+                Permission.SOCIAL_PUBLICATIONS_APPROVE,
+                PermissionScope.BUSINESS_UNIT,
+                "Approve what is published on a social media account of a business unit.",
+            ),
+            PermissionDefinition(
+                Permission.MARKETING_READ,
+                PermissionScope.BUSINESS_UNIT,
+                "View the content calendar, posts, campaigns and how posts did.",
+            ),
+            PermissionDefinition(
+                Permission.MARKETING_EDIT,
+                PermissionScope.BUSINESS_UNIT,
+                "Plan posts and campaigns, ask to publish, upload what was approved, record how posts did.",
+            ),
+            PermissionDefinition(
+                Permission.MARKETING_COSTS_READ,
+                PermissionScope.BUSINESS_UNIT,
+                "View what campaigns cost.",
+            ),
+            PermissionDefinition(
+                Permission.MARKETING_COSTS_RECORD,
+                PermissionScope.BUSINESS_UNIT,
+                "Record and reverse campaign costs.",
             ),
             *(
                 PermissionDefinition(code, PermissionScope.BUSINESS_UNIT, description)
@@ -411,6 +460,43 @@ PERMISSIONS: Mapping[Permission, PermissionDefinition] = MappingProxyType(
                     (Permission.AUTOMATIONS_STOP, "Stop one automation or all of them at once."),
                 )
             ),
+            *(
+                PermissionDefinition(code, PermissionScope.BUSINESS_UNIT, description)
+                for code, description in (
+                    (Permission.FINANCE_READ, "View costs, bills, results, cash flow and receivables."),
+                    (Permission.FINANCE_EXPENSES_RECORD, "Record costs, pay bills and take costs back."),
+                    (
+                        Permission.FINANCE_EXPENSES_APPROVE,
+                        "Approve or decline a cost above the limit that another person recorded.",
+                    ),
+                )
+            ),
+            PermissionDefinition(
+                Permission.FINANCE_PERIODS_CLOSE,
+                PermissionScope.GLOBAL,
+                "Lock a month of the company for new costs.",
+            ),
+            PermissionDefinition(
+                Permission.PRIVACY_MANAGE,
+                PermissionScope.GLOBAL,
+                "Answer a person's request about their data: a copy, a correction or an erasure.",
+            ),
+            PermissionDefinition(
+                Permission.SYSTEM_HEALTH_READ,
+                PermissionScope.GLOBAL,
+                "See whether every part of the system runs, and when the last backup was made.",
+            ),
+            *(
+                PermissionDefinition(code, PermissionScope.BUSINESS_UNIT, description)
+                for code, description in (
+                    (Permission.KNOWLEDGE_READ, "Read and search the documents that are in force."),
+                    (Permission.KNOWLEDGE_EDIT, "Write documents and send them in for approval."),
+                    (
+                        Permission.KNOWLEDGE_APPROVE,
+                        "Approve a document another person wrote, or take one out of use.",
+                    ),
+                )
+            ),
         )
     }
 )
@@ -460,6 +546,9 @@ _OPERATOR = frozenset(
         Permission.AGENT_RUNS_CREATE,
         Permission.APPROVALS_READ,
         Permission.APPROVALS_DECIDE,
+        # Phase 9: whoever does the work writes down how; an Owner or Administrator approves it.
+        Permission.KNOWLEDGE_READ,
+        Permission.KNOWLEDGE_EDIT,
     }
 )
 # Read-only visibility of agents, runs, approvals and AI spend (no ability to start or decide anything).
@@ -486,12 +575,14 @@ _MEDIA_PRODUCER = frozenset(
 # Phase 2: those who only look (previews and render outputs, never originals).
 _MEDIA_VIEWER = frozenset({Permission.ASSETS_READ, Permission.CREATIVE_READ})
 # Phase 3: preparing submissions and importing royalties; approving either stays with someone else.
+# Phase 7: making videos.
 _STOCK_WORKER = frozenset(
     {
         Permission.STOCK_READ,
         Permission.STOCK_EDIT,
         Permission.STOCK_ROYALTIES_READ,
         Permission.STOCK_ROYALTIES_IMPORT,
+        Permission.STOCK_VIDEOS_GENERATE,
     }
 )
 _STOCK_FINANCE = frozenset({Permission.STOCK_ROYALTIES_READ, Permission.STOCK_ROYALTIES_APPROVE})
@@ -555,6 +646,18 @@ _KOPI_FINANCE = frozenset(
     }
 )
 
+# Phase 8 (docs/phase-8/DESIGN.md section 7): who writes a post never approves it
+# (social.publications.approve); an Administrator sees what campaigns cost and records nothing.
+_MARKETING_ALL = frozenset(p for p in Permission if p.value.startswith("marketing."))
+_MARKETING_VIEWER = frozenset({Permission.MARKETING_READ})
+_MARKETING_FINANCE = frozenset({Permission.MARKETING_COSTS_READ, Permission.MARKETING_COSTS_RECORD})
+
+# Phase 9 (docs/phase-9/DESIGN.md section 8): only the Owner approves a cost above the limit and locks a
+# month; an Administrator sees no money of the company.
+_FINANCE_ALL = frozenset(p for p in Permission if p.value.startswith("finance."))
+_FINANCE_VIEWER = frozenset({Permission.FINANCE_READ})
+_FINANCE_WORKER = frozenset({Permission.FINANCE_READ, Permission.FINANCE_EXPENSES_RECORD})
+
 ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
     {
         r.code: r
@@ -577,10 +680,12 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 privileged=True,
                 permissions=(
                     frozenset(Permission)
-                    - {Permission.ROLES_ASSIGN_PRIVILEGED}
+                    - {Permission.ROLES_ASSIGN_PRIVILEGED, Permission.MARKETING_COSTS_RECORD}
                     - _CLIENTS_ALL
                     - _KOPI_ALL
+                    - _FINANCE_ALL
                     - _AUTONOMY_OWNER_ONLY
+                    - {Permission.PRIVACY_MANAGE, Permission.STOCK_VIDEOS_RAISE_LIMIT}
                 )
                 | _CLIENTS_SUMMARY
                 | _KOPI_CATALOG,
@@ -610,7 +715,13 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 requires_mfa=False,
                 global_only=False,
                 privileged=False,
-                permissions=_OPERATOR | {Permission.SOCIAL_POSTS_PUBLISH} | _MEDIA_VIEWER | _KOPI_CATALOG,
+                # Phase 10: uploads the photos of the shop; only the Owner and an Administrator confirm the
+                # rights.
+                permissions=_OPERATOR
+                | _MEDIA_VIEWER
+                | {Permission.ASSETS_UPLOAD}
+                | _KOPI_CATALOG
+                | _MARKETING_ALL,
             ),
             RoleDefinition(
                 RoleCode.SALES_CS,
@@ -619,7 +730,11 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 requires_mfa=False,
                 global_only=False,
                 privileged=False,
-                permissions=_OPERATOR | {Permission.CLIENT_MESSAGES_SEND} | _CLIENTS_SALES | _KOPI_SALES,
+                permissions=_OPERATOR
+                | {Permission.CLIENT_MESSAGES_SEND}
+                | _CLIENTS_SALES
+                | _KOPI_SALES
+                | _MARKETING_VIEWER,
             ),
             RoleDefinition(
                 RoleCode.FINANCE,
@@ -628,11 +743,15 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 requires_mfa=False,
                 global_only=False,
                 privileged=False,
-                permissions=frozenset({Permission.OFFICE_OVERVIEW_READ, Permission.TASKS_READ})
+                permissions=frozenset(
+                    {Permission.OFFICE_OVERVIEW_READ, Permission.TASKS_READ, Permission.KNOWLEDGE_READ}
+                )
                 | _AGENT_OBSERVER
                 | _STOCK_FINANCE
                 | _CLIENTS_FINANCE
-                | _KOPI_FINANCE,
+                | _KOPI_FINANCE
+                | _MARKETING_FINANCE
+                | _FINANCE_WORKER,
             ),
             RoleDefinition(
                 RoleCode.VIEWER_AUDITOR,
@@ -642,13 +761,20 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                 global_only=False,
                 privileged=False,
                 permissions=frozenset(
-                    {Permission.OFFICE_OVERVIEW_READ, Permission.TASKS_READ, Permission.AUDIT_READ}
+                    {
+                        Permission.OFFICE_OVERVIEW_READ,
+                        Permission.TASKS_READ,
+                        Permission.AUDIT_READ,
+                        Permission.KNOWLEDGE_READ,
+                    }
                 )
                 | _AGENT_OBSERVER
                 | _MEDIA_VIEWER
                 | _STOCK_VIEWER
                 | _CLIENTS_SUMMARY
                 | _KOPI_CATALOG
+                | _MARKETING_VIEWER
+                | _FINANCE_VIEWER
                 | _AUTONOMY_OBSERVER,
             ),
         )

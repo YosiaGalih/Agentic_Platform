@@ -29,6 +29,8 @@ from app.api.v1.kopi_schemas import (
     KopiReceiptOut,
     KopiReceiptPreviewLineOut,
     KopiReceiptPreviewOut,
+    KopiReceiptVoidIn,
+    KopiReceiptVoidOut,
     KopiStockCardOut,
     KopiStockCountIn,
     KopiStockCountLineOut,
@@ -171,6 +173,15 @@ def _receipt(receipt: ReceiptView) -> KopiReceiptOut:
             for line in receipt.lines
         ],
         cash_movement_id=receipt.cash_movement_id,
+        voided=None
+        if receipt.voided is None
+        else KopiReceiptVoidOut(
+            voided_by=receipt.voided.voided_by,
+            voided_at=receipt.voided.voided_at,
+            business_date=receipt.voided.business_date,
+            reason=receipt.voided.reason,
+            own_request=receipt.voided.own_request,
+        ),
     )
 
 
@@ -262,6 +273,22 @@ async def list_receipts(
     return KopiReceiptListOut(
         receipts=[_receipt(receipt) for receipt in page.receipts], truncated=page.truncated
     )
+
+
+@router.post("/receipts/{receipt_id}/void", response_model=KopiReceiptOut)
+async def void_receipt(
+    receipt_id: uuid.UUID,
+    body: KopiReceiptVoidIn,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+) -> KopiReceiptOut:
+    """Call off a receipt that was typed wrong: its goods leave the stock on the current business day, the
+    average is what it would have been, and the drawer gets its money back while its day is open. 409
+    ``RECEIPT_ALREADY_VOIDED``, ``ITEM_IN_PENDING_COUNT``, ``DAY_CLOSED``, ``SELF_APPROVAL``."""
+    receipt = await services.kopi_receipt_voids.void(uow, principal, receipt_id, reason=body.reason)
+    await uow.commit()
+    return _receipt(receipt)
 
 
 @router.post("/waste", status_code=201, response_model=WasteOut)

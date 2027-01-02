@@ -47,18 +47,22 @@ RUN --mount=type=secret,id=extra_ca,required=false \
     uv sync --frozen --no-dev --no-install-project
 
 # ---------------------------------------------------------------- media sandbox dependencies (build only)
-# The sandbox imports pydantic and the standard library only (tests/unit/test_sandbox_imports.py), so its venv
-# holds pydantic and the packages pydantic needs, at the versions and hashes uv.lock pins: no database driver,
-# cloud SDK or HTTP client in the process that reads untrusted media.
+# The sandbox imports pydantic, the standard library and, in the process that draws scenes, skia-python
+# (tests/unit/test_sandbox_imports.py), so its venv holds these and the packages pydantic needs, at the versions and
+# hashes uv.lock pins: no database driver, cloud SDK or HTTP client in the process that reads untrusted media.
+# relink_skia.py then takes the graphics drivers off the list of what skia-python loads (ADR-026): the image needs no
+# Mesa and no apt package.
 FROM deps AS sandbox-deps
+COPY docker/relink_skia.py /src/docker/
 RUN --mount=type=secret,id=extra_ca,required=false \
     if [ -f /run/secrets/extra_ca ]; then export SSL_CERT_FILE=/run/secrets/extra_ca; fi; \
-    uv export --frozen --no-dev --no-emit-project --no-header --no-annotate --output-file /tmp/locked.txt \
-    && awk '/^[^ #]/ { keep = ($1 ~ /^(annotated-types|pydantic|pydantic-core|typing-extensions|typing-inspection)==/) } keep' \
+    uv export --frozen --no-dev --group scene --no-emit-project --no-header --no-annotate --output-file /tmp/locked.txt \
+    && awk '/^[^ #]/ { keep = ($1 ~ /^(annotated-types|pydantic|pydantic-core|skia-python|typing-extensions|typing-inspection)==/) } keep' \
         /tmp/locked.txt > /tmp/sandbox-requirements.txt \
     && rm -rf /opt/venv \
     && uv venv /opt/venv \
-    && uv pip install --python /opt/venv/bin/python --no-deps --require-hashes -r /tmp/sandbox-requirements.txt
+    && uv pip install --python /opt/venv/bin/python --no-deps --require-hashes -r /tmp/sandbox-requirements.txt \
+    && /opt/venv/bin/python docker/relink_skia.py /opt/venv/lib/python3.13/site-packages
 
 # ---------------------------------------------------------------- media sandbox (--target sandbox)
 # Runs as a user of its own: RLIMIT_NPROC counts processes per user, and no other service is uid 10100. The spool
@@ -81,8 +85,9 @@ COPY --from=ffmpeg /ffmpeg /ffprobe /usr/local/bin/
 WORKDIR /app
 COPY app/__init__.py ./app/
 COPY app/media_sandbox ./app/media_sandbox
-# Fails the build if the package needs anything the image does not have.
-RUN python -c "import app.media_sandbox.runner, app.media_sandbox.selfcheck"
+# Fails the build if the package needs anything the image does not have, or if skia-python cannot draw on this
+# processor.
+RUN python -c "import app.media_sandbox.runner, app.media_sandbox.selfcheck as check; assert check.draws()"
 USER 10100:10100
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
   CMD ["python", "-c", "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime(os.environ['SANDBOX_HEARTBEAT_FILE']) < 30 else 1)"]

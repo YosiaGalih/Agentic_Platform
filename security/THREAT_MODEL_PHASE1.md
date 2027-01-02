@@ -96,6 +96,7 @@ atau pemeriksaan yang tercatat di `docs/phase-1/VALIDATION_REPORT.md`.
 
 ## 5. Asumsi
 
+- *(Sejak Phase 8 `publish_social_post` sudah dihapus; penggantinya publikasi yang disetujui dan diunggah orang, ADR-028.)*
 - **[Pasti]** Phase 1 tidak punya integrasi eksternal nyata: `send_client_message` dan `publish_social_post`
   hanya mencatat `simulated: true`. Risiko efek eksternal nyata baru muncul di Phase 2+.
 - **[Pasti]** Lingkungan lokal dan E2E memakai provider `scripted`; provider `anthropic` hanya aktif lewat

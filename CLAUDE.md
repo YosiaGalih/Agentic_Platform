@@ -185,7 +185,8 @@ For each task:
   `payments.py`, `refunds.py` + `refund_status.py`, `cash.py`, `day_close.py`, `payouts.py`, `reports.py` +
   `report_csv.py`, `cards.py`, `records.py`, `text.py`, `placeholders.py` + `drafts.py`. Routes `api/v1/kopi_*.py`;
   migration `0007_kopi_retail`.
-- Stock is a ledger of movements: no balance is edited by hand, and a wrong receipt is corrected by a stock count.
+- Stock is a ledger of movements: no balance is edited by hand, and a wrong receipt is called off (`receipt_voids.py`, ADR-021 addendum), never
+  repaired by a stock count.
   HPP is snapshot on each order line at confirmation; counts, above-policy discounts and refunds are decided by another
   person with step-up (the global Owner is exempt and audited `own_request`). `python -m app.cli kopi-verify-stock`
   re-derives every balance from its movements (ADR-021).
@@ -208,14 +209,14 @@ For each task:
   `security/THREAT_MODEL_PHASE5.md`.
 
 ## Phase 6 additions to the repository map (the rules above are unchanged)
-- Evaluations: `backend/app/domains/agents/evals/` - `cases/` (11 suites, 80 cases, 110 calls), `graders.py` (pure
+- Evaluations: `backend/app/domains/agents/evals/` - `cases/` (14 suites, 101 cases, 131 calls), `graders.py` (pure
   checks; no model grades a model), `fingerprint.py`, `execution.py`, `runner.py` (one case at a time in the agent
   worker, never a tool), `scoring.py`, `service.py`. A pass holds for one exact provider, model, effort, prompt, tool
   schema and case set, and the newest finished evaluation decides. Real models need `AGENT_EVAL_DAILY_BUDGET_USD`
   (default 0, same value in api and worker) and the product owner's separate word on cost (ADR-023).
 - Ratings of drafts: `agents/ratings.py` + `agents/feedback.py`. An action that already says "used" or "not used"
   records it in its own transaction through `record_action`.
-- Owner page: `backend/app/domains/insights/` - `catalog.py` + `rules.py` (15 rules in code), `facts/`, `overview.py`
+- Owner page: `backend/app/domains/insights/` - `catalog.py` + `rules.py` (22 rules in code since Phase 10), `facts/`, `overview.py`
   (figures only from the units' report functions, never a total over the units), `service.py`; the text of the daily Kopi
   summary is written by code in `kopi/daily_text.py`.
 - Automations: `backend/app/domains/automations/` - `registry.py` (the only list; LOW tools, drafts and in-app notices),
@@ -225,7 +226,105 @@ For each task:
 - A run of an automation is narrowed by `agents/narrowing.py` (its tools, at most three proposals) in planner and
   executor; `create_run` in `agents/run_creation.py` is the one way to make a run.
 - Commands: `make scheduler-logs`, `make loadtest` / `make loadtest-down` (own throwaway database, never in CI,
-  ADR-025). `orchestrator.v6` is the current prompt.
+  ADR-025). `orchestrator.v8` is the current prompt (v7 word for word when no document is shown).
 - Operations (evaluations, switching on and off, suspensions, thresholds): `docs/runbooks/AUTOMATION_OPERATIONS.md`.
 - Read first for Phase 6 decisions: `docs/phase-6/DESIGN.md` (section 21 as built), `adr/ADR-023`...`ADR-025`,
   ADR-011 addendum, `security/THREAT_MODEL_PHASE6.md`.
+
+## Phase 7 additions to the repository map (the rules above are unchanged)
+- Automatic video (M1 engine, M2 screens and finals, M3 publication by hand; Facebook/TikTok connections are M4 and not approved): `backend/app/media_sandbox/scene/` is the drawing format and program - `model.py` + `rules.py` (typed scene data
+  and its limits), `path.py` (our own SVG path reader), `glyphs.py`, `motion.py`, `timeline.py`, `measure.py` (checks on
+  pictures), `draw.py` + `gradient.py` + `lettering.py` + `placement.py` + `program.py`. Only those last ones import Skia, and
+  only the sandbox image has it (`tests/unit/test_sandbox_imports.py`).
+- `backend/app/domains/video/`: `projects.py` (service), `versions.py` + `status.py` (moves; the database holds the same
+  table), `plan.py`, `actions.py` + `recolour.py` (revisions), `steps.py` + `calls.py` + `lane.py` (one AI call per step,
+  three at a time in the agent worker), `drawings.py` (shared drawings: four per call, the same step asks again),
+  `budget.py`, `estimate.py`, `content.py`, `director/` (`claude.py`, `scripted.py`, `answers.py`, prompt `director.v2`).
+  Drawing: `media/video_render.py` with `media/sandbox_jobs.py` (jobs `DRAW_STILLS`,
+  `DRAW_VIDEO`). Migration `0009_video_generation`.
+- Finals (migration `0010_video_finals`): `video/finals.py` + `video/music.py` (request, reopen, redraw), `media/video_final.py`
+  (job `FINALIZE_VIDEO`, sandbox step `soundtrack`), `media/made_video.py`, `media/video_retention.py` (30/90 days, part of the
+  purge). A final is a row beside the version, its file an ordinary asset with provenance `GENERATED` and rights `UNCONFIRMED`:
+  watching, downloading and rights are the Asset Library's, never a second route. Only a real final made for Stock becomes a
+  stock item. Screens `frontend/src/components/stock/video/`, API `api/v1/stock_videos.py`.
+- Publication by hand (migration `0011_publications`, ADR-028): `backend/app/domains/publishing/` - `gate.py` (what may be
+  published), `text.py`, `platforms.py` (hosts of post addresses), `status.py` (moves, `payload_hash`), `publications.py`; caption
+  drafts `video/captions.py`; API `api/v1/publications.py`; screens `frontend/src/components/publications/`. For Stock Video, and
+  since Phase 8 for the coffee shop, which publishes only from a post. Nothing asked for can change, another person approves with step-up
+  (`social.publications.approve`), the application uploads nothing and never opens a post address. No agent tool asks for a
+  publication (the simulated `publish_social_post` is gone since Phase 8).
+- The model writes data, never code: a new ability is a new field in `model.py` with its limit in `rules.py`, its drawing, its
+  place in `docs/phase-7/SCENE_FORMAT.md` and in the prompt, and tests at the limit. Never pass a script, a scene field or an
+  answer into a command line, and never draw outside the sandbox.
+- A scene no revision names is copied byte for byte (canonical JSON as text, SHA-256). A finished version never changes. A paid
+  version never fails because of a judgement about its pictures: leftovers become notes.
+- The director is not an agent: no tools, one task per call, one correction, one round of review. Limits US$5 a version and
+  US$8 a WIB day (`VIDEO_*_BUDGET_USD`, same value in api and worker), reserved before every call (ADR-011 addendum).
+- Permission `stock.videos.generate` (Owner, Administrator, Stock Operator); reading uses `stock.read`.
+- The terminal can also make a video (`python -m app.cli video create|show|revise|cancel|retry`, `backend/app/video_cli.py`). A
+  terminal has no second factor, so Owner and Administrator powers do not work there; use a Stock Operator.
+- Tests that use the real sandbox (`test_scene_sandbox`, `test_video_render`, `test_video_flow`, `test_video_final_job`) share one spool with the other
+  media suites: never run two of them at the same time.
+- Operations (commands, failure codes, cost, logs): `docs/runbooks/VIDEO_OPERATIONS.md`.
+- Read first for Phase 7 decisions: `docs/phase-7/DESIGN.md` (section 21 as built), `docs/phase-7/SCENE_FORMAT.md`,
+  `adr/ADR-026`...`ADR-028`, ADR-011 addendum, `security/THREAT_MODEL_PHASE7.md`.
+
+## Phase 8 additions to the repository map (the rules above are unchanged)
+- Marketing of KOPI BUKA TUTUP: `backend/app/domains/marketing/` - `posts.py` + `fields.py` + `calendar.py` + `readings.py` (plans; the
+  state of a post is read from its publication, never copied), `campaigns.py`, `costs.py` (table `expenses`, which Phase 9 uses for every unit),
+  `metrics.py`, `voice.py` (brand voice, append-only versions), `drafts.py` + `drafted.py` + `ai_text.py` (the agent's drafts),
+  `cards.py` (office page). API `api/v1/marketing_*.py`, screens `frontend/src/components/marketing/`. Migrations `0012_marketing_posts`,
+  `0013_marketing_campaigns`, `0014_marketing_ai`.
+- `publishing/` serves both units: `post_requests.py` (a post becomes one publication), `prices.py` (`{{harga:CODE}}`, filled from the
+  price list when approval is asked for), `claims.py` (words to prove; named, never refused), `units.py` (which unit, which permission).
+- Photos go out as a copy drawn again in the sandbox (`COPY_PHOTO`, `media/photo_copy.py`, `media_sandbox/photo.py`): never hand out
+  the original for upload, and never strip metadata in place.
+- What was not recorded is `null` and written "belum dicatat", never zero. Costs are added and taken back, never changed.
+- Agent: `draft_social_post` and `draft_content_ideas` (LOW, `orchestrator.v7`), only for tasks of the coffee shop and a requester with
+  `marketing.edit`. Names only in the snapshot, no figure in a draft, prices as codes. `created_by_run_id` is written by the database
+  role of the agent worker only. The lists shown are short because an Owner's run also carries the Kopi catalog and must fit the run
+  budget (`tests/unit/test_agent_prompts_pricing.py`).
+- No HIGH tool is left in the registry; the approval path stays and is tested with `tests/support/agents.py: high_risk_tool`.
+- Operations: `docs/runbooks/MARKETING_OPERATIONS.md`. Read first for Phase 8 decisions: `docs/phase-8/DESIGN.md`,
+  `docs/phase-8/BUILD_RULINGS.md`, `adr/ADR-029`, `security/THREAT_MODEL_PHASE8.md`.
+
+## Phase 9 additions to the repository map (the rules above are unchanged)
+- Finance over the units: `backend/app/domains/finance/` - `expenses.py` + `ledger.py` + `limits.py` (costs and bills, table `expenses` of Phase 8, limit
+  Rp 2.000.000), `months.py` (lock, no unlock), `proofs.py`, `lines.py` (every figure is the sum of the rows of one query, and the same query
+  lists them), `statement.py`, `cash_flow.py`, `receivables.py`, `reports.py` (CSV), `scope.py` ("Bersama" is a cost without a unit, for roles over
+  the whole company only). API `api/v1/finance_*.py`, screens `frontend/src/components/finance/`. Migrations `0015_finance`, `0016_receipt_voids`.
+- Finance reads the units and copies nothing. Never add the results of the units up; only the cash flow is one sum. What is left out (waiting,
+  declined, royalties, gross-only lines) is always named beside the figure.
+- A cost is never changed: a mirror row takes it back. No agent tool reads or writes finance.
+- Operations: `docs/runbooks/FINANCE_OPERATIONS.md`. Read first for Phase 9 decisions: `docs/phase-9/DESIGN.md`,
+  `docs/phase-9/BUILD_RULINGS.md`, `adr/ADR-030-finance.md`, `security/THREAT_MODEL_PHASE9.md`.
+- Knowledge Base: `backend/app/domains/knowledge/` - `documents.py` (drafts, approval, versions; every step names the `revision` that was read),
+  `versions.py` (what is in force is worked out from approvals and days, never stored), `text.py` (plain text cut into sections), `search.py` (PostgreSQL
+  `indonesian`), `passages.py`, `access.py`. API `api/v1/knowledge.py`, screens `frontend/src/components/knowledge/`. Migration `0017_knowledge`. The model
+  does not search: `agents/knowledge.py` puts passages of at most three documents into the one call, as untrusted text, only of documents in force, of the
+  unit of the task and of all units, for a requester with `knowledge.read`; when the budget of the run is short the last document
+  is left out first, then the section furthest from the task.
+  Documents are drawn as text, never as HTML. Operations: `docs/runbooks/KNOWLEDGE_OPERATIONS.md`; decisions: `adr/ADR-031-knowledge-base.md`.
+- Search: `backend/app/domains/search/` - `sources.py` (per module: its permission, its unit, the columns that hold a name or a number; never a telephone
+  number, note or amount) and `service.py`. A new module is a new `Source` with an allowed and a denied test; there is no index over the units.
+- Outside services: `backend/app/domains/integrations/` - the list is code, the state is read; no key is typed or shown. A real connection needs the
+  product owner's approval and an ADR, and brings the place for its tokens.
+
+## Phase 10 additions to the repository map (the rules above are unchanged)
+- Personal data: `backend/app/domains/privacy/` - `requests.py` (three days, one person, no free text), `copy.py` (CSV), `erasure.py` (one
+  transaction; names are emptied, rows stay), `reapply.py` (`privacy-reapply`, after restoring an older backup). Owner only (`privacy.manage`). Migration
+  `0018_privacy`. A new column with words about a person fails `test_privacy_columns.py` until it has a decision.
+- Health: `backend/app/domains/system/` - `facts.py` + `checks.py` (one pure function behind the page `/system`, the line on Home and the notices), heartbeats
+  and records (`0019_system_health`), nightly checks in the API. Permission `system.health.read` (Owner, Administrator). It names nobody.
+- Videos of posts go out as a copy without metadata (`COPY_VIDEO`, `media_sandbox/`, migration `0020_video_copies`); uploads for Stock Video stay the
+  original, and the page says so.
+- Server package: `docker-compose.production.yml` (stands alone, never an override of the laptop file), one command `scripts/server.sh`
+  (`siapkan`, `jalankan`, `owner`, `akun`, `reset-akun`, `cadangkan`, `pulihkan`, `uji-pulih`, `perbarui`, `mundur`, `jadwal`, `kunci-ai`, `status`, `log`, `hentikan`), `infra/front`
+  (Caddy), `infra/login` (Keycloak; its realm is code in `app/infrastructure/login_admin.py`), secrets in `.secrets/server/`, encrypted backups with restic.
+  Scripts that work on both stacks go through `scripts/lib/stack.sh`. A new service, secret or setting goes into both Compose files and into
+  `tests/unit/test_server_package.py`.
+- No AI key on a server means no AI worker, and every request to the AI is refused with `AI_NOT_INSTALLED` (setting `ai_installed`).
+- Commands: `make server-rehearsal` (the whole runbook in production mode with a browser and with mishaps, about 11 minutes, never on a machine that holds a server),
+  `make edge-check` (both nginx configurations), `scripts/test-login-service.sh up` (Keycloak for the tests).
+- Operations: `docs/runbooks/PRODUCTION.md`, `SYSTEM_HEALTH.md`, `PRIVACY_OPERATIONS.md`. Read first for Phase 10 decisions: `docs/phase-10/DESIGN.md`,
+  `docs/phase-10/BUILD_RULINGS.md`, `adr/ADR-032`...`ADR-034`, `security/THREAT_MODEL_PHASE10.md`.

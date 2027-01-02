@@ -24,19 +24,21 @@ function disabledEntry(label: string): HTMLElement {
   return entry;
 }
 
-describe('Sidebar modules in Phase 6', () => {
-  it('says that marketing is not scheduled, and locks Sales & Finance for a reader without the Kopi day close', () => {
+describe('Sidebar modules in Phase 8', () => {
+  it('locks Sales & Finance and the Knowledge Base for who may read neither', () => {
     render(<NavList me={makeMe()} />);
 
-    expect(disabledEntry('Marketing & Social Media')).toHaveAttribute('title', 'Belum terjadwal di roadmap');
-    expect(disabledEntry('Marketing & Social Media')).toHaveTextContent('Belum terjadwal');
+    expect(disabledEntry('Knowledge Base')).toHaveAttribute('title', 'Anda tidak memiliki akses ke modul ini');
     expect(disabledEntry('Sales & Finance')).toHaveAttribute('title', 'Anda tidak memiliki akses ke modul ini');
   });
 
-  it('links Sales & Finance to the day close and Reports & Analytics to the Kopi reports for Finance', () => {
-    render(<NavList me={makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['kopi.catalog.read', 'kopi.dayclose.manage', 'kopi.reports.read'])] })} />);
+  it('links Sales & Finance to its own pages and Reports & Analytics to the Kopi reports for Finance', () => {
+    render(<NavList me={makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['finance.read', 'kopi.catalog.read', 'kopi.dayclose.manage', 'kopi.reports.read'])] })} />);
 
-    expect(screen.getByRole('link', { name: 'Sales & Finance' })).toHaveAttribute('href', '/kopi/day-close');
+    expect(screen.getByRole('link', { name: 'Sales & Finance' })).toHaveAttribute('href', '/finance');
+    for (const [name, href] of [['Biaya & Tagihan', '/finance/expenses'], ['Piutang', '/finance/receivables'], ['Arus Kas', '/finance/cash-flow']] as const) {
+      expect(screen.getByRole('link', { name })).toHaveAttribute('href', href);
+    }
     expect(screen.getByRole('link', { name: 'Reports & Analytics' })).toHaveAttribute('href', '/kopi/reports');
     expect(screen.getByRole('link', { name: 'Tutup Hari' })).toHaveAttribute('href', '/kopi/day-close');
     expect(screen.getByRole('link', { name: 'Laporan Kopi' })).toHaveAttribute('href', '/kopi/reports');
@@ -98,13 +100,13 @@ describe('Sidebar modules in Phase 6', () => {
     expect(disabledEntry('Creative Studio')).toHaveAttribute('title', 'Anda tidak memiliki akses ke modul ini');
   });
 
-  it('does not invent a phase for the Knowledge Base', () => {
-    render(<NavList me={makeMe()} />);
+  it('links the Knowledge Base for who may read it in any unit', () => {
+    pathname.current = `/knowledge/${ASSET_ID}/edit`;
+    render(<NavList me={makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['knowledge.read'])] })} />);
 
-    const entry = disabledEntry('Knowledge Base');
-    expect(entry).toHaveAttribute('title', 'Belum terjadwal di roadmap');
-    expect(entry).toHaveTextContent('Belum terjadwal');
-    expect(entry).not.toHaveTextContent(/Phase \d/);
+    const link = screen.getByRole('link', { name: 'Knowledge Base' });
+    expect(link).toHaveAttribute('href', '/knowledge');
+    expect(link).toHaveAttribute('aria-current', 'page');
   });
 
   it('links the Asset Library for a reader and marks it current on an asset page', () => {

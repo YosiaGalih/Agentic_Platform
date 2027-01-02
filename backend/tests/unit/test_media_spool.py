@@ -495,6 +495,31 @@ async def test_a_render_with_other_outputs_is_refused(
     assert_refused(raised, "the render step reports unexpected outputs")
 
 
+@pytest.mark.parametrize(
+    ("step", "name"),
+    [
+        ({"op": "scene_stills", "input": "scene.json", "timeout_s": 300}, "stills.jpg"),
+        (
+            {"op": "scene_video", "input": "scene.json", "profile": "vertical_1080p", "timeout_s": 900},
+            "render.mp4",
+        ),
+    ],
+)
+async def test_a_scene_step_reports_its_one_file(
+    client: SpoolClient, workspace: Workspace, sandbox: FakeSandbox, step: dict[str, Any], name: str
+) -> None:
+    document = {"version": 1, "job_id": str(workspace.job_id), "steps": [step], "limits": {}}
+    envelope = JobEnvelope.model_validate_json(json.dumps(document))
+    result = result_for(envelope)
+    result["steps"][0].update(report={}, outputs=[{"name": name, "size": len(RENDERED)}])
+    sandbox.finish(result, {name: RENDERED})
+
+    run = await client.run(workspace, envelope, wait_s=5)
+
+    assert run.outputs[name].handle.read() == RENDERED
+    assert MAX_OUTPUT_BYTES["stills.jpg"] == 1024 * 1024
+
+
 async def test_a_render_above_its_cap_is_refused_before_it_is_copied(
     client: SpoolClient, workspace: Workspace, sandbox: FakeSandbox
 ) -> None:

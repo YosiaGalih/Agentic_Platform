@@ -31,8 +31,8 @@ def _reason(value: str | None) -> str | None:
 class RecommendationOut(BaseModel):
     rule: str
     level: Level
-    business_unit_id: uuid.UUID
-    business_unit_code: str
+    business_unit_id: uuid.UUID | None = Field(description="Null: about the company as a whole.")
+    business_unit_code: str = Field(description="``COMPANY`` for the company as a whole.")
     subject_id: str = Field(description="What it is about; with the rule it names one recommendation.")
     title: str = Field(description="May hold names typed by people: show it as text.")
     detail: str
@@ -43,7 +43,7 @@ class RecommendationOut(BaseModel):
 
 class RecommendationListOut(BaseModel):
     items: list[RecommendationOut] = Field(description="The most urgent first; at most 50 per unit.")
-    truncated_unit_codes: list[str] = Field(description="Units that had more than 50.")
+    truncated_unit_codes: list[str] = Field(description="Units that had more than 50; ``COMPANY`` as above.")
 
 
 class DismissIn(RequestModel):
@@ -59,7 +59,7 @@ class DismissedOut(BaseModel):
 
 class RuleOut(BaseModel):
     rule: str
-    business_unit_code: str
+    business_unit_code: str = Field(description="``COMPANY``: a rule for every unit and the company.")
     level: Level
     enabled: bool
     threshold: int | None = Field(description="Null for a rule that takes none.")
@@ -147,6 +147,7 @@ class StockMonthOut(BaseModel):
 class AiMonthOut(BaseModel):
     runs_usd: Usd
     evals_usd: Usd
+    videos_usd: Usd = Field(description="Automatic videos, beside the other two and in neither.")
     drafts_days: int = Field(description="The drafts are those of this many days until now.")
     drafts_rated: int
     drafts_used: int

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import secrets
+import uuid
 from collections.abc import AsyncIterator
+from datetime import date
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -15,10 +18,12 @@ from alembic.migration import MigrationContext
 from app.core.config import to_asyncpg_url
 from app.infrastructure.models import Base
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 from tests.conftest import (
+    AGENT_WORKER_ROLE,
     MEDIA_ROLE,
     SCHEDULER_ROLE,
     RolePasswords,
@@ -27,6 +32,19 @@ from tests.conftest import (
     _provision,
     run_migrations,
 )
+from tests.support.campaigns import insert_campaign
+from tests.support.creative import insert_asset
+from tests.support.finance import DAY, insert_cost, insert_lock, insert_proof
+from tests.support.knowledge import insert_document
+from tests.support.marketing import (
+    insert_brand_voice,
+    insert_copy,
+    insert_post,
+    insert_post_asset,
+    insert_publication_file,
+    insert_run,
+)
+from tests.support.publishing import insert_publication
 
 
 def _password(url: str) -> str:
@@ -428,3 +446,663 @@ async def _function_source(admin_url: str, name: str) -> str:
     finally:
         await conn.close()
     return " ".join(str(source).split())
+
+
+TABLES_0009_EXTENDS = {"model_usage_ledger", "media_jobs", "notifications"}
+
+
+async def test_0009_adds_video_objects_and_rolls_back(scratch_database: TestDatabase) -> None:
+    """Phase 7 M1 leaves every earlier table as it was, except the usage ledger (a call may belong to a
+    video), the media jobs (two kinds more, and the agent worker adds them) and the notifications (two kinds
+    more); its downgrade leaves the schema exactly as 0008 left it, the agents' daily total included."""
+    url, admin = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0008_controlled_autonomy")
+    before = await _schema_of(admin)
+    before_objects = await _app_objects(admin)
+    before_total = await _function_source(admin, "model_usage_total")
+    untouched = set(before["tables"]) - TABLES_0009_EXTENDS
+    before_untouched = await _schema_of(admin, untouched)
+    before_extended = await _schema_of(admin, TABLES_0009_EXTENDS)
+
+    await asyncio.to_thread(run_migrations, url, "0009_video_generation")
+    assert await _schema_of(admin, untouched) == before_untouched
+    extended = await _schema_of(admin, TABLES_0009_EXTENDS)
+    assert _added(extended, before_extended, "columns") == {("model_usage_ledger", "video_version_id")}
+    assert _removed(extended, before_extended, "columns") == set()
+    kinds = {
+        ("app.media_jobs", "media_jobs_kind_check"),
+        ("app.notifications", "notifications_kind_check"),
+        ("app.model_usage_ledger", "ck_model_usage_one_source"),
+    }
+    assert _removed(extended, before_extended, "constraints") == kinds
+    assert _added(extended, before_extended, "constraints") == kinds | {
+        ("app.model_usage_ledger", "fk_model_usage_video_same_unit")
+    }
+    assert _removed(extended, before_extended, "policies") == set()
+    new_policies = set(extended["policies"]) - set(before_extended["policies"])
+    assert {row[:3] for row in new_policies} == {
+        ("model_usage_ledger", "model_usage_api_books_no_video_insert", "RESTRICTIVE"),
+        ("model_usage_ledger", "model_usage_api_books_no_video_update", "RESTRICTIVE"),
+    }
+    assert _removed(extended, before_extended, "privileges") == set()
+    assert {
+        (row[0], row[1])
+        for row in set(extended["privileges"]) - set(before_extended["privileges"])
+        if row[2] != "video_version_id"
+    } == {(AGENT_WORKER_ROLE, "media_jobs")}
+    assert await _app_objects(admin) - before_objects == {
+        "video_projects",
+        "video_versions",
+        "video_scenes",
+        "video_steps",
+        "video_stills",
+        "video_usage_total",
+        "video_version_usage",
+        "guard_video_project",
+        "guard_video_version",
+        "guard_video_scene",
+        "guard_video_step",
+        "guard_media_job_of_agent",
+    }
+
+    await asyncio.to_thread(run_migrations, url, "0008_controlled_autonomy", downgrade=True)
+    assert await _app_objects(admin) == before_objects
+    assert await _schema_of(admin) == before
+    assert await _function_source(admin, "model_usage_total") == before_total
+
+
+TABLES_0010_EXTENDS = {
+    "video_projects",
+    "video_versions",
+    "video_stills",
+    "asset_versions",
+    "stock_items",
+    "media_jobs",
+}
+
+
+async def test_0010_adds_finals_and_rolls_back(scratch_database: TestDatabase) -> None:
+    """Final videos leave every other table as it was, and give the media worker and the API only what a final
+    needs; the downgrade leaves the schema and the guards exactly as 0009 left them."""
+    url, admin = scratch_database.migrator_url, scratch_database.admin_url
+    guards = ("guard_video_project", "guard_video_version")
+    await asyncio.to_thread(run_migrations, url, "0009_video_generation")
+    before = await _schema_of(admin)
+    before_objects = await _app_objects(admin)
+    before_guards = [await _function_source(admin, name) for name in guards]
+    untouched = set(before["tables"]) - TABLES_0010_EXTENDS
+    before_untouched = await _schema_of(admin, untouched)
+    before_extended = await _schema_of(admin, TABLES_0010_EXTENDS)
+
+    await asyncio.to_thread(run_migrations, url, "0010_video_finals")
+    assert await _schema_of(admin, untouched) == before_untouched
+    extended = await _schema_of(admin, TABLES_0010_EXTENDS)
+    assert _added(extended, before_extended, "columns") == {
+        ("video_versions", "files_removed_at"),
+        ("asset_versions", "video_final_id"),
+        ("video_stills", "image"),  # retention removes the picture and keeps what was found in it
+    }
+    assert _removed(extended, before_extended, "columns") == {("video_stills", "image")}
+    assert _added(extended, before_extended, "policies") == set()
+    assert _removed(extended, before_extended, "policies") == set()
+    assert _removed(extended, before_extended, "privileges") == set()
+    # Whoever reads or writes one of these tables whole does so with the new columns too; the media worker
+    # says when a file was removed.
+    added = set(extended["privileges"]) - set(before_extended["privileges"])
+    assert {row[2] for row in added} == {"files_removed_at", "video_final_id"}
+    assert (MEDIA_ROLE, "video_versions", "files_removed_at", "UPDATE") in added
+    assert await _app_objects(admin) - before_objects == {
+        "video_finals",
+        "guard_video_final",
+        "guard_video_still",
+    }
+
+    await asyncio.to_thread(run_migrations, url, "0009_video_generation", downgrade=True)
+    assert await _app_objects(admin) == before_objects
+    assert await _schema_of(admin) == before
+    assert [await _function_source(admin, name) for name in guards] == before_guards
+
+
+async def test_0011_adds_publications_and_rolls_back(scratch_database: TestDatabase) -> None:
+    """Publications are three new tables and one more kind of notification; everything else stays."""
+    url, admin = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0010_video_finals")
+    before = await _schema_of(admin)
+    before_objects = await _app_objects(admin)
+    untouched = set(before["tables"]) - {"notifications"}
+    before_untouched = await _schema_of(admin, untouched)
+
+    await asyncio.to_thread(run_migrations, url, "0011_publications")
+    assert await _schema_of(admin, untouched) == before_untouched
+    assert await _app_objects(admin) - before_objects == {
+        "publications",
+        "publication_transitions",
+        "video_captions",
+        "guard_publication",
+        "guard_publication_transition",
+        "guard_video_caption",
+    }
+
+    await asyncio.to_thread(run_migrations, url, "0010_video_finals", downgrade=True)
+    assert await _app_objects(admin) == before_objects
+    assert await _schema_of(admin) == before
+
+
+async def test_0011_keeps_the_record_of_what_was_published(scratch_database: TestDatabase) -> None:
+    """The downgrade drops the tables only while nothing was ever approved."""
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0011_publications")
+    admin = await asyncpg.connect(admin_url)
+    try:
+        unit = await admin.fetchval("SELECT id FROM app.business_units WHERE code = 'STOCK_VIDEO'")
+        person = await admin.fetchval(
+            "INSERT INTO app.users (id, email, display_name, status, identity_issuer, identity_subject, "
+            "created_at, updated_at) VALUES (gen_random_uuid(), 'a@example.test', 'A', 'ACTIVE', 'i', 's', "
+            "now(), now()) RETURNING id"
+        )
+        clip = await insert_asset(admin, unit, person, rights="CONFIRMED")
+        await insert_publication(admin, unit, person, clip.version_id, with_file=False, status="APPROVED")
+        with pytest.raises(DBAPIError, match="roll forward, or restore from backup"):
+            await asyncio.to_thread(run_migrations, url, "0010_video_finals", downgrade=True)
+        assert await admin.fetchval("SELECT count(*) FROM app.publications") == 1
+    finally:
+        await admin.close()
+
+
+TABLES_0012_EXTENDS = {"publications", "video_captions", "media_jobs"}
+
+
+async def test_0012_adds_posts_and_rolls_back(scratch_database: TestDatabase) -> None:
+    """A calendar of posts and the files of a publication; the publications of before get their file row."""
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0011_publications")
+    before = await _schema_of(admin_url)
+    before_objects = await _app_objects(admin_url)
+    before_guard = await _function_source(admin_url, "guard_publication")
+    untouched = set(before["tables"]) - TABLES_0012_EXTENDS
+    before_untouched = await _schema_of(admin_url, untouched)
+    admin = await asyncpg.connect(admin_url)
+    try:
+        unit, person = await _unit_and_person(admin)
+        clip = await insert_asset(admin, unit, person, rights="CONFIRMED")
+        publication = await insert_publication(
+            admin, unit, person, clip.version_id, with_file=False, status="PUBLISHED"
+        )
+
+        await asyncio.to_thread(run_migrations, url, "0012_marketing_posts")
+        assert await _schema_of(admin_url, untouched) == before_untouched
+        assert await _app_objects(admin_url) - before_objects == {
+            "social_posts",
+            "social_post_assets",
+            "photo_copies",
+            "publication_files",
+            "guard_social_post",
+            "guard_social_post_asset",
+            "guard_photo_copy",
+            "guard_publication_file",
+            "post_is_frozen",
+        }
+        [row] = await admin.fetch("SELECT * FROM app.publication_files")
+        assert (row["publication_id"], row["position"], row["asset_version_id"]) == (
+            publication,
+            1,
+            clip.version_id,
+        )
+        assert row["photo_copy_id"] is None
+
+        await asyncio.to_thread(run_migrations, url, "0011_publications", downgrade=True)
+        assert await _app_objects(admin_url) == before_objects
+        assert await _schema_of(admin_url) == before
+        assert await _function_source(admin_url, "guard_publication") == before_guard
+
+        await asyncio.to_thread(run_migrations, url, "0012_marketing_posts")
+        await insert_post(admin, unit, person)
+        with pytest.raises(DBAPIError, match="roll forward, or restore from backup"):
+            await asyncio.to_thread(run_migrations, url, "0011_publications", downgrade=True)
+    finally:
+        await admin.close()
+
+
+TABLES_0013_EXTENDS = {"social_posts", "publications"}
+
+
+async def test_0013_adds_campaigns_and_rolls_back(scratch_database: TestDatabase) -> None:
+    """Three new tables, a label on a post and what the scheduler may read; everything else stays."""
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0012_marketing_posts")
+    before = await _schema_of(admin_url)
+    before_objects = await _app_objects(admin_url)
+    before_guard = await _function_source(admin_url, "guard_social_post")
+    untouched = set(before["tables"]) - TABLES_0013_EXTENDS
+    before_untouched = await _schema_of(admin_url, untouched)
+
+    await asyncio.to_thread(run_migrations, url, "0013_marketing_campaigns")
+    assert await _schema_of(admin_url, untouched) == before_untouched
+    assert await _app_objects(admin_url) - before_objects == {
+        "campaigns",
+        "expenses",
+        "post_metrics",
+        "guard_campaign",
+        "guard_expense",
+        "guard_post_metrics",
+    }
+
+    await asyncio.to_thread(run_migrations, url, "0012_marketing_posts", downgrade=True)
+    assert await _app_objects(admin_url) == before_objects
+    assert await _function_source(admin_url, "guard_social_post") == before_guard
+    assert await _schema_of(admin_url) == before
+
+
+async def test_0013_keeps_what_campaigns_cost(scratch_database: TestDatabase) -> None:
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0013_marketing_campaigns")
+    admin = await asyncpg.connect(admin_url)
+    try:
+        _, person = await _unit_and_person(admin)
+        unit = await admin.fetchval("SELECT id FROM app.business_units WHERE code = 'KOPI_RETAIL'")
+        await insert_campaign(admin, unit, person)
+        with pytest.raises(DBAPIError, match="roll forward, or restore from backup"):
+            await asyncio.to_thread(run_migrations, url, "0012_marketing_posts", downgrade=True)
+    finally:
+        await admin.close()
+
+
+TABLES_0014_EXTENDS = {"social_posts", "campaigns"}
+
+
+async def test_0014_adds_a_brand_voice_and_rolls_back(scratch_database: TestDatabase) -> None:
+    """One table, who wrote a post, and the drafts of the agent worker; everything else stays."""
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0013_marketing_campaigns")
+    admin = await asyncpg.connect(admin_url)
+    try:
+        _, person = await _unit_and_person(admin)
+        unit = await admin.fetchval("SELECT id FROM app.business_units WHERE code = 'KOPI_RETAIL'")
+        post = await insert_post(admin, unit, person)  # written before the agent could write any
+    finally:
+        await admin.close()
+    before = await _schema_of(admin_url)
+    before_objects = await _app_objects(admin_url)
+    untouched = set(before["tables"]) - TABLES_0014_EXTENDS
+    before_untouched = await _schema_of(admin_url, untouched)
+    before_extended = await _schema_of(admin_url, TABLES_0014_EXTENDS)
+
+    await asyncio.to_thread(run_migrations, url, "0014_marketing_ai")
+    assert await _schema_of(admin_url, untouched) == before_untouched
+    assert await _app_objects(admin_url) - before_objects == {"brand_voices", "guard_brand_voice"}
+    extended = await _schema_of(admin_url, TABLES_0014_EXTENDS)
+    assert _added(extended, before_extended, "columns") == {("social_posts", "created_by_run_id")}
+    assert _added(extended, before_extended, "policies") == {
+        ("social_posts", "social_posts_api_writes_for_people"),
+        ("social_posts", "social_posts_agent_writes_its_drafts"),
+    }
+    assert await _authors_of_posts(admin_url) == [(post, None)]
+
+    await asyncio.to_thread(run_migrations, url, "0013_marketing_campaigns", downgrade=True)
+    assert await _app_objects(admin_url) == before_objects
+    assert await _schema_of(admin_url) == before
+
+
+@pytest.mark.parametrize("kept", ["a brand voice", "a post an agent wrote"])
+async def test_0014_keeps_what_was_written(scratch_database: TestDatabase, kept: str) -> None:
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0014_marketing_ai")
+    admin = await asyncpg.connect(admin_url)
+    try:
+        _, person = await _unit_and_person(admin)
+        unit = await admin.fetchval("SELECT id FROM app.business_units WHERE code = 'KOPI_RETAIL'")
+        if kept == "a brand voice":
+            await insert_brand_voice(admin, unit, person)
+        else:
+            await _json_codecs(admin)
+            await admin.execute(  # an empty database: ``sync-agents`` writes this row
+                "INSERT INTO app.agent_definitions (key, name, description, version, model_alias, "
+                "prompt_version, allowed_tools, max_turns, max_tool_calls, max_runtime_seconds) VALUES "
+                "('orchestrator', 'O', 'O', 7, 'planner', 'orchestrator.v7', '{}', 1, 10, 300)"
+            )
+            await insert_post(admin, unit, person, created_by_run_id=await insert_run(admin, unit, person))
+        with pytest.raises(DBAPIError, match="roll forward, or restore from backup"):
+            await asyncio.to_thread(run_migrations, url, "0013_marketing_campaigns", downgrade=True)
+    finally:
+        await admin.close()
+
+
+TABLES_0015_EXTENDS = {
+    "expenses",
+    "client_document_files",
+    "insight_dismissals",  # also about the company as a whole
+    # and what the scheduler reads to count the Owner's recommendations
+    "kopi_orders",
+    "kopi_stock_movements",
+    "kopi_cash_movements",
+    "client_refunds",
+    "royalty_lines",
+}
+
+
+async def test_0015_widens_the_costs_and_rolls_back(scratch_database: TestDatabase) -> None:
+    """The costs of Phase 8 stay as they were, paid on their day; everything else of the schema stays too."""
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0014_marketing_ai")
+    before = await _schema_of(admin_url)
+    before_objects = await _app_objects(admin_url)
+    guards = ("guard_expense", "guard_client_document_upload_change")
+    before_guards = [await _function_source(admin_url, name) for name in guards]
+    untouched = set(before["tables"]) - TABLES_0015_EXTENDS
+    before_untouched = await _schema_of(admin_url, untouched)
+    admin = await asyncpg.connect(admin_url)
+    try:
+        _, person = await _unit_and_person(admin)
+        unit = await admin.fetchval("SELECT id FROM app.business_units WHERE code = 'KOPI_RETAIL'")
+        campaign = await insert_campaign(admin, unit, person)
+        cost = uuid.uuid4()
+        await admin.execute(  # as Phase 8 wrote it, above the limit that did not exist yet
+            "INSERT INTO app.expenses (id, business_unit_id, campaign_id, kind, spent_on, amount, "
+            "recorded_by, recorded_at, idempotency_key, request_fingerprint) "
+            "VALUES ($1, $2, $3, 'IKLAN', '2026-12-05', "
+            "3000000, $4, now(), 'biaya-0001', repeat('a', 64))",
+            cost,
+            unit,
+            campaign,
+            person,
+        )
+        kept = await admin.fetchrow("SELECT * FROM app.expenses")
+
+        await asyncio.to_thread(run_migrations, url, "0015_finance")
+        assert await _schema_of(admin_url, untouched) == before_untouched
+        assert await _app_objects(admin_url) - before_objects == {
+            "expense_events",
+            "expense_files",
+            "finance_period_locks",
+            "guard_expense_event",
+            "guard_expense_file",
+            "guard_finance_period_lock",
+            "finance_month_lock_key",
+            "finance_month_is_locked",
+            "finance_month_waits",
+            "sees_every_unit",
+        }
+        row = dict(await admin.fetchrow("SELECT * FROM app.expenses"))
+        assert row == dict(kept) | {
+            "payee": None,
+            "due_on": None,
+            "paid_on": date(2026, 12, 5),
+            "payment_method": None,  # nobody wrote it down
+            "status": "BOOKED",
+            "approval_required": False,
+            "version": 1,
+        }
+
+        await asyncio.to_thread(run_migrations, url, "0014_marketing_ai", downgrade=True)
+        assert await admin.fetchrow("SELECT * FROM app.expenses") == kept
+    finally:
+        await admin.close()
+    assert await _app_objects(admin_url) == before_objects
+    assert [await _function_source(admin_url, name) for name in guards] == before_guards
+    assert await _schema_of(admin_url) == before
+
+
+@pytest.mark.parametrize("kept", ["a cost of the company", "a locked month", "a proof"])
+async def test_0015_keeps_what_was_recorded(scratch_database: TestDatabase, kept: str) -> None:
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0015_finance")
+    admin = await asyncpg.connect(admin_url)
+    try:
+        unit, person = await _unit_and_person(admin)
+        if kept == "a cost of the company":
+            await insert_cost(admin, None, person)
+        elif kept == "a locked month":
+            await insert_lock(admin, person, date(2026, 11, 1))
+        else:
+            await insert_proof(admin, unit, person)
+        with pytest.raises(DBAPIError, match="roll forward, or restore from backup"):
+            await asyncio.to_thread(run_migrations, url, "0014_marketing_ai", downgrade=True)
+    finally:
+        await admin.close()
+
+
+async def test_0016_adds_receipts_called_off_and_rolls_back(scratch_database: TestDatabase) -> None:
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0015_finance")
+    before, before_objects = await _schema_of(admin_url), await _app_objects(admin_url)
+    untouched = set(before["tables"]) - {"kopi_stock_movements"}
+    before_untouched = await _schema_of(admin_url, untouched)
+
+    await asyncio.to_thread(run_migrations, url, "0016_receipt_voids")
+    assert await _schema_of(admin_url, untouched) == before_untouched
+    assert await _app_objects(admin_url) - before_objects == {"kopi_receipt_voids"}
+
+    await asyncio.to_thread(run_migrations, url, "0015_finance", downgrade=True)
+    assert await _app_objects(admin_url) == before_objects
+    assert await _schema_of(admin_url) == before
+
+
+async def test_0016_keeps_what_was_called_off(scratch_database: TestDatabase) -> None:
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0016_receipt_voids")
+    admin = await asyncpg.connect(admin_url)
+    try:
+        unit, person = await _unit_and_person(admin)
+        receipt = uuid.uuid4()
+        await admin.execute(
+            "INSERT INTO app.kopi_purchase_receipts (id, business_unit_id, received_on, business_date, "
+            "payment_source, total, recorded_by, recorded_at, idempotency_key, request_fingerprint) "
+            "VALUES ($1, $2, '2026-12-05', '2026-12-05', 'TRANSFER', 40000, $3, now(), 'terima-0001', "
+            "repeat('a', 64))",
+            receipt,
+            unit,
+            person,
+        )
+        await admin.execute(
+            "INSERT INTO app.kopi_receipt_voids (id, business_unit_id, receipt_id, business_date, reason, "
+            "voided_by, voided_at, step_up_at, own_request) "
+            "VALUES (gen_random_uuid(), $1, $2, '2026-12-05', 'Kelebihan nol', $3, now(), now(), false)",
+            unit,
+            receipt,
+            person,
+        )
+        with pytest.raises(DBAPIError, match="roll forward, or restore from backup"):
+            await asyncio.to_thread(run_migrations, url, "0015_finance", downgrade=True)
+    finally:
+        await admin.close()
+
+
+async def test_0017_adds_the_documents_and_rolls_back(scratch_database: TestDatabase) -> None:
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0016_receipt_voids")
+    before, before_objects = await _schema_of(admin_url), await _app_objects(admin_url)
+
+    await asyncio.to_thread(run_migrations, url, "0017_knowledge")
+    assert await _app_objects(admin_url) - before_objects == {
+        "knowledge_documents",
+        "knowledge_versions",
+        "knowledge_sections",
+        "guard_knowledge_document",
+        "guard_knowledge_version",
+        "guard_knowledge_section",
+    }
+    now = await _schema_of(admin_url, set(before["tables"]))
+    changed = [("app.notifications", "notifications_kind_check")]  # one kind of notice more
+    assert [c[:2] for c in now["constraints"] if c not in before["constraints"]] == changed
+    assert {**now, "constraints": None} == {**before, "constraints": None}
+
+    await asyncio.to_thread(run_migrations, url, "0016_receipt_voids", downgrade=True)
+    assert await _app_objects(admin_url) == before_objects
+    assert await _schema_of(admin_url) == before
+
+
+async def test_0017_keeps_what_was_written(scratch_database: TestDatabase) -> None:
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0017_knowledge")
+    admin = await asyncpg.connect(admin_url)
+    try:
+        unit, person = await _unit_and_person(admin)
+        await insert_document(admin, unit, person)
+        with pytest.raises(DBAPIError, match="roll forward, or restore from backup"):
+            await asyncio.to_thread(run_migrations, url, "0016_receipt_voids", downgrade=True)
+    finally:
+        await admin.close()
+
+
+PRIVACY = {
+    "privacy_requests",
+    "guard_privacy_request_change",
+    "guard_erased_person",
+    "client_run_ids",
+    "only_empties_erased_note",
+    "erase_client_traces",
+    "retire_unused_proofs",
+}
+
+
+async def test_0018_adds_the_requests_of_people_and_rolls_back(scratch_database: TestDatabase) -> None:
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0017_knowledge")
+    before, before_objects = await _schema_of(admin_url), await _app_objects(admin_url)
+
+    await asyncio.to_thread(run_migrations, url, "0018_privacy")
+    assert await _app_objects(admin_url) - before_objects == PRIVACY
+
+    await asyncio.to_thread(run_migrations, url, "0017_knowledge", downgrade=True)
+    assert await _app_objects(admin_url) == before_objects
+    assert await _schema_of(admin_url) == before
+
+
+async def test_0018_keeps_what_was_answered(scratch_database: TestDatabase) -> None:
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0018_privacy")
+    admin = await asyncpg.connect(admin_url)
+    try:
+        unit, person = await _unit_and_person(admin)
+        proof = await insert_proof(admin, unit, person, scan_status="CLEAN", scanned_at=DAY)
+        await admin.execute(
+            "UPDATE app.client_document_files SET scan_status = 'PURGED' WHERE id = $1", proof
+        )
+        with pytest.raises(DBAPIError, match="roll forward, or restore from backup"):
+            await asyncio.to_thread(run_migrations, url, "0017_knowledge", downgrade=True)
+    finally:
+        await admin.close()
+
+
+SYSTEM = {"system_records", "service_heartbeats", "system_queues", "most_refusals"}
+
+
+async def test_0019_adds_the_health_of_the_system_and_rolls_back(scratch_database: TestDatabase) -> None:
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0018_privacy")
+    before, before_objects = await _schema_of(admin_url), await _app_objects(admin_url)
+
+    await asyncio.to_thread(run_migrations, url, "0019_system_health")
+    assert await _app_objects(admin_url) - before_objects == SYSTEM
+
+    await asyncio.to_thread(run_migrations, url, "0018_privacy", downgrade=True)
+    assert await _app_objects(admin_url) == before_objects
+    assert await _schema_of(admin_url) == before
+
+
+async def test_0019_keeps_what_people_were_told(scratch_database: TestDatabase) -> None:
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0019_system_health")
+    admin = await asyncpg.connect(admin_url)
+    try:
+        unit, person = await _unit_and_person(admin)
+        await admin.execute(
+            "INSERT INTO app.notifications (id, business_unit_id, recipient_user_id, kind, title, link_path, "
+            "created_at) VALUES (gen_random_uuid(), $1, $2, 'SYSTEM_HEALTH', 'Gawat', '/system', now())",
+            unit,
+            person,
+        )
+        with pytest.raises(DBAPIError, match="roll forward, or restore from backup"):
+            await asyncio.to_thread(run_migrations, url, "0018_privacy", downgrade=True)
+    finally:
+        await admin.close()
+
+
+async def _photos_only_have_copies(admin_url: str) -> None:
+    """The guards of before 0020 do again what they did."""
+    admin = await asyncpg.connect(admin_url)
+    try:
+        unit, person = await _unit_and_person(admin)
+        picture = (await insert_asset(admin, unit, person, kind="IMAGE", rights="CONFIRMED")).version_id
+        clip = (await insert_asset(admin, unit, person, rights="CONFIRMED")).version_id
+        copy = (
+            "INSERT INTO app.photo_copies (id, business_unit_id, asset_version_id, status, created_at, "
+            "updated_at) VALUES (gen_random_uuid(), $1, $2, 'QUEUED', now(), now())"
+        )
+        await admin.execute(copy, unit, picture)
+        with pytest.raises(asyncpg.PostgresError, match="photo"):
+            await admin.execute(copy, unit, clip)
+        await insert_publication(admin, unit, person, clip)  # its one clean video, without a copy
+        post = await insert_post(admin, unit, person)
+        await insert_post_asset(admin, unit, post, picture)
+        publication = await insert_publication(
+            admin, unit, person, picture, social_post_id=post, platform_key="instagram", people_confirmed=True
+        )
+        with pytest.raises(asyncpg.PostgresError, match="photos with their copies"):
+            await insert_publication_file(admin, unit, publication, picture)
+    finally:
+        await admin.execute("TRUNCATE app.assets, app.publications, app.photo_copies, app.users CASCADE")
+        await admin.close()
+
+
+async def test_0020_lets_videos_have_copies_and_rolls_back(scratch_database: TestDatabase) -> None:
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0019_system_health")
+    before = await _schema_of(admin_url)
+    guards = ("guard_photo_copy", "guard_publication_file")
+    sources = [" ".join((await _function_source(admin_url, name)).split()) for name in guards]
+
+    await asyncio.to_thread(run_migrations, url, "0020_video_copies")
+    await asyncio.to_thread(run_migrations, url, "0019_system_health", downgrade=True)
+    assert await _schema_of(admin_url) == before
+    again = [" ".join((await _function_source(admin_url, name)).split()) for name in guards]
+    assert len(again) == len(sources) == 2
+    await _photos_only_have_copies(admin_url)
+
+    await asyncio.to_thread(run_migrations, url, "0020_video_copies")
+    admin = await asyncpg.connect(admin_url)
+    try:
+        unit, person = await _unit_and_person(admin)
+        clip = await insert_asset(admin, unit, person, rights="CONFIRMED")
+        await insert_copy(admin, unit, clip.version_id)
+        with pytest.raises(DBAPIError, match="roll forward, or restore from backup"):
+            await asyncio.to_thread(run_migrations, url, "0019_system_health", downgrade=True)
+    finally:
+        await admin.close()
+
+
+async def test_0021_adds_limits_of_videos_and_rolls_back(scratch_database: TestDatabase) -> None:
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0020_video_copies")
+    before, before_objects = await _schema_of(admin_url), await _app_objects(admin_url)
+    await asyncio.to_thread(run_migrations, url, "0021_video_limits")
+    assert await _app_objects(admin_url) - before_objects == {
+        "video_version_limits",
+        "guard_video_version_limit",
+    }
+    await asyncio.to_thread(run_migrations, url, "0020_video_copies", downgrade=True)
+    assert await _app_objects(admin_url) == before_objects
+    assert await _schema_of(admin_url) == before
+
+
+async def _authors_of_posts(admin_url: str) -> list[tuple[uuid.UUID, uuid.UUID | None]]:
+    admin = await asyncpg.connect(admin_url)
+    try:
+        rows = await admin.fetch("SELECT id, created_by_run_id FROM app.social_posts")
+        return [(row["id"], row["created_by_run_id"]) for row in rows]
+    finally:
+        await admin.close()
+
+
+async def _json_codecs(conn: asyncpg.Connection) -> None:
+    await conn.set_type_codec("jsonb", encoder=json.dumps, decoder=json.loads, schema="pg_catalog")
+
+
+async def _unit_and_person(admin: asyncpg.Connection) -> tuple[uuid.UUID, uuid.UUID]:
+    unit = await admin.fetchval("SELECT id FROM app.business_units WHERE code = 'STOCK_VIDEO'")
+    person = await admin.fetchval(
+        "INSERT INTO app.users (id, email, display_name, status, identity_issuer, identity_subject, "
+        "created_at, updated_at) VALUES (gen_random_uuid(), 'a@example.test', 'A', 'ACTIVE', 'i', 's', "
+        "now(), now()) RETURNING id"
+    )
+    return unit, person

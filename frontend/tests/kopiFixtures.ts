@@ -493,6 +493,7 @@ export function customerFixture(overrides: Partial<KopiCustomer> = {}): KopiCust
     name: 'Kantor Sebelah',
     phone: '0812 3456 789',
     status: 'ACTIVE',
+    erased: false,
     created_at: STAMP,
     updated_at: STAMP,
     version: 1,

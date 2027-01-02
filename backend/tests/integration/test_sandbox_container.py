@@ -252,26 +252,19 @@ def test_the_sandbox_has_no_network_no_secrets_and_no_privileges() -> None:
             "outbound_blocked": True,
             "read_only_root": True,
             "unprivileged": True,
+            "drawing": True,
         },
     }
     assert completed.returncode == 0
 
 
 def test_the_sandbox_image_holds_no_application_dependencies() -> None:
-    modules = ("pydantic", "sqlalchemy", "asyncpg", "boto3", "anthropic", "httpx", "redis", "app.core")
+    ours = ("pydantic", "skia")
+    others = ("numpy", "sqlalchemy", "asyncpg", "boto3", "anthropic", "httpx", "redis", "app.core")
     code = (
         "import importlib.util, json, sys; "
         "print(json.dumps({m: importlib.util.find_spec(m) is not None for m in sys.argv[1:]}))"
     )
-    completed = sandbox.docker_exec("python", "-c", code, *modules)
+    completed = sandbox.docker_exec("python", "-c", code, *ours, *others)
     assert completed.returncode == 0, completed.stderr
-    assert json.loads(completed.stdout) == {
-        "pydantic": True,
-        "sqlalchemy": False,
-        "asyncpg": False,
-        "boto3": False,
-        "anthropic": False,
-        "httpx": False,
-        "redis": False,
-        "app.core": False,
-    }
+    assert json.loads(completed.stdout) == {**dict.fromkeys(ours, True), **dict.fromkeys(others, False)}

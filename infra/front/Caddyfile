@@ -1,0 +1,64 @@
+# Front door of the server package: HTTPS for the two addresses of the office, certificates fetched and renewed
+# by itself (ADR-034). What a path may do is decided behind it (infra/edge, the API); here only the host names,
+# and the few pages of the login server that a browser needs.
+{
+	admin off
+	persist_config off
+	skip_install_trust
+	servers {
+		# The published port is 443 over TCP only.
+		protocols h1 h2
+	}
+	log {
+		output stderr
+		format filter {
+			wrap json
+			# An address can carry a login code, a signature or what somebody typed.
+			request>uri regexp `\?.*$` "?-"
+			request>headers delete
+			resp_headers delete
+		}
+	}
+}
+
+(kbt_common) {
+	tls {$KBT_TLS}
+	header ?Strict-Transport-Security "max-age=31536000"
+	header -Server
+	header -Via
+}
+
+{$KBT_OFFICE_DOMAIN} {
+	import kbt_common
+	reverse_proxy edge:8080 {
+		header_up Host {host}
+		# Uploads and downloads stream through.
+		flush_interval -1
+	}
+}
+
+{$KBT_LOGIN_DOMAIN} {
+	import kbt_common
+
+	# Only what signing in needs. The administration of the login server, its other realm and everything else
+	# is not reachable from outside: accounts are made in the terminal of the server (scripts/server.sh).
+	# As it was sent: Caddy tidies a path up before it compares it, so "/a/../realms/…" would pass for the tidy one.
+	@odd vars_regexp {http.request.orig_uri.path} (;|\\|%|\.\.|//)
+	@login path /realms/kbt/protocol/openid-connect/auth /realms/kbt/protocol/openid-connect/token /realms/kbt/protocol/openid-connect/certs /realms/kbt/.well-known/openid-configuration /realms/kbt/login-actions/* /resources/*
+
+	handle @odd {
+		respond 404
+	}
+	handle @login {
+		reverse_proxy https://login:8443 {
+			header_up Host {host}
+			transport http {
+				tls_trust_pool file /run/secrets/internal_ca
+				tls_server_name login
+			}
+		}
+	}
+	handle {
+		respond 404
+	}
+}

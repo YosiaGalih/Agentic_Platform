@@ -40,6 +40,7 @@ from tests.support.automations import (
     firings_of,
     insert,
     live_automation,
+    make_monitor,
     make_scheduler,
     notices,
     rated_ideas,
@@ -53,6 +54,7 @@ from tests.support.automations import (
 from tests.support.clients import accepted_project, create_client, ready_unit
 from tests.support.creative import Member, member
 from tests.support.evals import owner_client
+from tests.support.finance import insert_cost
 from tests.support.royalties import accepted
 from tests.support.stock import AGENT_IDEA, create_idea
 from tests.support.stock_submissions import enable
@@ -379,6 +381,23 @@ async def test_the_morning_notice_counts_per_unit(
     assert {row["link_path"] for row in rows} == {"/insights"}
     [firing] = await firings_of(office.admin_db, MORNING)
     assert (firing["status"], firing["recommendation_count"]) == ("SUCCEEDED", 3)
+
+
+async def test_the_morning_notice_counts_what_belongs_to_the_whole_company(office: Office) -> None:
+    today = office.now.astimezone(JAKARTA).date()
+    # For a month still to come: a month that is over, with a cost and no sale, would be one more.
+    later = today + timedelta(days=40)
+    unpaid = {"spent_on": later, "due_on": today, "paid_on": None, "payment_method": None}
+    await insert_cost(office.admin_db, None, office.owner.id, **unpaid)
+    await insert_cost(office.admin_db, office.kopi, office.owner.id, **unpaid)
+    await morning(office)
+    await office.admin_db.execute("UPDATE app.automations SET stage = 'ACTIVE'")
+
+    await make_scheduler(office.harness).tick()
+
+    rows = await notices(office.admin_db, "INSIGHTS_DAILY")
+    assert {row["title"] for row in rows} == {"2 rekomendasi pagi ini"}
+    assert {row["body"] for row in rows} == {"Kopi 1 · Bersama 1"}
 
 
 async def test_a_quiet_morning_is_silent(office: Office) -> None:
@@ -949,7 +968,7 @@ async def test_the_scheduler_shows_that_it_is_alive(
     beat = tmp_path / "beat"
     scheduler = make_scheduler(office.harness, scheduler_heartbeat_file=str(beat))
     stop = asyncio.Event()
-    running = asyncio.create_task(run_forever(scheduler, stop))
+    running = asyncio.create_task(run_forever(scheduler, make_monitor(office.harness), stop))
     for _ in range(200):
         if beat.exists():  # written last
             break

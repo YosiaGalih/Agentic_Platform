@@ -49,6 +49,7 @@ class TaskDraft:
     tool_name: str
     title: str | None  # as the model named it: untrusted text
     draft_id: uuid.UUID | None  # the client or Kopi draft it is, if it is one
+    post_ids: list[uuid.UUID]  # the posts it left on the content calendar, if it did
     finished_at: datetime
     feedback: RatingView | None
     can_rate: bool
@@ -66,6 +67,13 @@ class DraftUsage:
     def used_percent(self) -> int | None:
         """Of the rated drafts; None while none is rated. Unrated drafts say nothing either way."""
         return (200 * self.used + self.rated) // (2 * self.rated) if self.rated else None
+
+
+def drafted_posts(step: ToolExecution) -> list[uuid.UUID]:
+    """The posts of the content calendar a step left there."""
+    output = step.output or {}
+    one, several = output.get("post_id"), output.get("post_ids")
+    return [uuid.UUID(id_) for id_ in ([one] if one else several or [])]
 
 
 def draft_tool(step: ToolExecution) -> ToolDefinition | None:
@@ -203,6 +211,7 @@ class FeedbackService:
                 tool_name=step.tool_name,
                 title=title if isinstance(title := step.input.get("title"), str) else None,
                 draft_id=uuid.UUID(draft) if (draft := (step.output or {}).get("draft_id")) else None,
+                post_ids=drafted_posts(step),
                 finished_at=step.finished_at or step.created_at,
                 feedback=ratings.get(step.id),
                 can_rate=can_rate(principal, step),

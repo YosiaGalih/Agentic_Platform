@@ -27,6 +27,14 @@ describe('visibleText', () => {
     expect(visibleText(null)).toBe('');
   });
 
+  it.each([
+    `${cp(0x1f642)}${cp(0x200d)}\u2194\ufe0f`, // a head that shakes: an arrow that is not an "other symbol"
+    `${cp(0x1f469)}${cp(0x200d)}${cp(0x1f33e)}`,
+    `\u26d3\ufe0f${cp(0x200d)}${cp(0x1f4a5)}`,
+  ])('keeps the joiner inside an emoji: %s', (emoji) => {
+    expect(hasHiddenCharacters(emoji)).toBe(false);
+  });
+
   it('formats payloads as JSON text with hidden characters revealed', () => {
     const payload = { caption: `ok${cp(0x202e)}gnp.exe`, note: 'a\u0007b' };
     const text = formatPayload(payload);
@@ -89,7 +97,7 @@ describe('labels', () => {
 
   it('describe events from known fields only', () => {
     expect(eventDetail('approval.requested', { tool: 'publish_social_post', risk: 'HIGH', secret: 'x' })).toBe(
-      'Publikasikan posting sosial · Risiko tinggi',
+      'Publikasikan posting sosial (sudah dicabut) · Risiko tinggi',
     );
     expect(eventDetail('run.failed', { failure_code: 'BUDGET_EXCEEDED' })).toBe(
       'Budget AI tidak cukup untuk panggilan model berikutnya.',

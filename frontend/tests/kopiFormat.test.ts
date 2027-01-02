@@ -102,7 +102,7 @@ describe('kopi errors', () => {
     const none = () => undefined;
     expect(kopiFieldErrorText('produced_item', none)).toBe('Barang produk jadi masuk lewat Produksi, bukan Pembelian.');
     expect(kopiFieldErrorText('no_opening_cost', none)).toBe(
-      'Barang ini belum pernah diterima. Catat stok awalnya lewat Pembelian (sumber uang Lainnya), lalu hitung lagi.',
+      'Barang ini belum pernah diterima. Catat stok awalnya lewat Pembelian (sumber uang Tanpa bayar), lalu hitung lagi.',
     );
   });
 

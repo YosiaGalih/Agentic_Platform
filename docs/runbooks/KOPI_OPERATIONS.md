@@ -77,7 +77,8 @@ Owner, di Pengaturan Kopi lalu Bahan & Stok dan Produk & Harga; urutan yang sama
     (Rp)" untuk setiap pilihan resep (bawaan 0), "Terbitkan harga". Setiap pilihan yang dipilih kasir butuh baris
     tambahan di versi harga terbaru: setelah resep mendapat pilihan baru, **terbitkan harga lagi**, atau pesanan
     ditolak `OPTION_PRICE_MISSING`. Harga baru berlaku untuk pesanan berikutnya.
-11. **Stok awal** dicatat sebagai penerimaan dengan "Sumber uang" Lainnya pada nilai sebenarnya (bagian 5). Opname di
+11. **Stok awal** dicatat sebagai penerimaan dengan "Sumber uang" Tanpa bayar pada nilai sebenarnya (bagian 5); nilainya masuk
+    stok, bukan arus kas. Opname di
     atas nol untuk barang yang belum pernah diterima atau diproduksi ditolak (`no_opening_cost`), agar stok awal
     tidak masuk dengan biaya Rp 0 dan menyeret rata-rata. Lalu **modal awal** laci (bagian 9).
 
@@ -111,6 +112,9 @@ promo, potongan, kebijakan diskon terbaru); angka di layar selalu dari API.
    yang membayar nanti" (`PAY_LATER_NEEDS_CUSTOMER`). Pesanan marketplace boleh selesai tanpa pembayaran; uangnya
    diperiksa lewat pencairan (bagian 12).
 9. Draf yang lewat jam pergantian hari tidak bisa dikonfirmasi (`ORDER_DAY_PASSED`): batalkan dan ambil ulang.
+10. **Menagih yang bayar nanti:** menu "Pelanggan", centang "Hanya yang belum lunas". Buka namanya untuk melihat pesanan
+    mana yang masih tersisa, lalu buka pesanannya dan catat pembayarannya di sana. Nomor telepon hanya tampil bagi
+    Sales/CS dan Owner. Nama atau nomor yang salah belum bisa diubah: arsipkan, lalu catat yang baru.
 
 ## 4. Promo pesan-antar
 
@@ -134,7 +138,7 @@ Pembelian (`/kopi/receipts`), panel "Penerimaan baru", untuk `kopi.inventory.rec
 butuh `kopi.cash.record`.
 
 1. Pemasok (atau "Tanpa pemasok"), "Tanggal terima" (30 hari ke belakang sampai hari ini), "Sumber uang" (Kas laci,
-   Transfer, Lainnya), "Catatan (opsional)", 1-50 baris: setiap barang sekali, jumlah dalam satuan dasar atau satuan
+   Transfer atau QRIS, Tanpa bayar), "Catatan (opsional)", 1-50 baris: setiap barang sekali, jumlah dalam satuan dasar atau satuan
    beli, dan **total yang dibayar untuk baris itu** dalam rupiah bulat, bukan harga per satuan.
 2. "Periksa penerimaan" menampilkan jumlah dasar dan harga per satuan dasar. "Harga per satuan jauh berbeda dari
    biasanya — periksa jumlah dan total" muncul bila harga per satuan lebih dari 3x atau kurang dari 1/3 rata-rata
@@ -146,15 +150,18 @@ butuh `kopi.cash.record`.
    otomatis menulis Kas keluar sebesar total pada tanggal yang sama: jangan catat Kas keluar manual untuk belanja itu.
 5. Barang jadi (`PJ_`) tidak diterima (`produced_item`); barang itu datang dari produksi.
 
-**Salah ketik.** Phase 5 tidak punya pembatalan atau perubahan penerimaan. Perbaikannya:
+**Salah ketik atau tercatat dua kali.** Penerimaan tidak diubah; ia dibatalkan, lalu ditulis lagi dengan benar.
 
-1. Ajukan opname barang itu dengan hitungan 0 dan minta Finance atau Owner menyetujuinya (bagian 7).
-2. Catat penerimaan baru dengan "Sumber uang" Lainnya untuk jumlah fisik yang ada pada total yang benar. Karena stok
-   <= 0, rata-rata mengambil biaya yang masuk dan kembali benar. Sumber Lainnya tidak menulis kas.
-3. Uangnya: Kas keluar dari penerimaan tidak bisa dibalik (`CASH_NOT_REVERSIBLE`, "Dari penerimaan barang (koreksi
-   lewat setoran Owner)."). Terlalu besar: Finance atau Owner mencatat Setoran Owner sebesar kelebihannya dengan
-   alasan yang menyebut penerimaannya; terlalu kecil: catat Kas keluar untuk kekurangannya.
-4. Kedua langkah tampil sebagai penyesuaian di laporan; HPP pesanan yang sudah dikonfirmasi tidak berubah (snapshot).
+1. Owner menekan "Batalkan…" di baris penerimaannya ("Penerimaan terakhir"), menulis alasan, dan masuk ulang dengan MFA.
+   Barangnya keluar lagi dari stok hari ini, dan rata-ratanya dihitung ulang seolah penerimaan itu tidak pernah ada.
+2. Dibayar dari laci dan harinya belum ditutup: Kas keluarnya ikut dibalik. Harinya sudah ditutup: laci hari itu tetap; bila uangnya
+   memang kembali ke laci, Owner mencatat Setoran Owner.
+3. Catat penerimaan yang benar seperti biasa, dengan sumber uang yang sebenarnya.
+4. Barang yang **sudah diopname sesudah** penerimaan itu harus dihitung lagi: opname tersebut sudah mengeluarkan kelebihannya.
+5. HPP pesanan yang sudah dikonfirmasi dan batch yang sudah jadi tidak berubah (snapshot).
+
+Ditolak bila barangnya masih menunggu opname (`ITEM_IN_PENDING_COUNT`) atau sudah pernah dibatalkan (`RECEIPT_ALREADY_VOIDED`).
+Jangan memakai opname ke 0 dan penerimaan ulang: di Keuangan itu terbaca sebagai kerugian dan belanja dua kali.
 
 ## 6. Produksi dan waste
 
@@ -221,7 +228,7 @@ Kas laci (`/kopi/cash`) menampilkan laci tanggal usaha hari ini, termasuk entri 
 |---|---|---|
 | Modal awal | `kopi.cash.record` | uang kembalian di laci saat buka |
 | Kas keluar | `kopi.cash.record` | uang laci yang dibayarkan, selain belanja barang (itu lewat penerimaan dengan Kas laci) |
-| Setoran Owner | `kopi.dayclose.manage` | uang yang dimasukkan Owner; juga koreksi Kas keluar penerimaan yang terlalu besar |
+| Setoran Owner | `kopi.dayclose.manage` | uang yang dimasukkan Owner |
 | Pengambilan Owner | `kopi.dayclose.manage` | uang yang diambil dari laci (setor ke bank, dibawa Owner) |
 
 **Koreksi:** "Balik", "Alasan pembalikan", "Balik entri". Syaratnya: status Tercatat, sekali saja, sebelum harinya
@@ -261,9 +268,10 @@ Finance atau Owner (`kopi.dayclose.manage`), halaman "Tutup hari" (`/kopi/day-cl
 8. **Menutup hari berjalan lebih awal** diizinkan, tetapi sampai jam pergantian berikutnya tidak ada pesanan,
    pembayaran, refund, kas laci, penerimaan, produksi, waste, atau persetujuan opname yang bisa dicatat; dialog
    memperingatkannya. Tutup setelah penjualan terakhir. Tanggal sesudah hari ini: `DAY_NOT_STARTED`.
-9. **Jam pergantian hari** hanya diubah **tepat setelah tutup hari**. Aplikasi tidak menolak perubahan di tengah
-   hari: perubahan berlaku pada pembacaan berikutnya dan bisa menggeser tanggal usaha berjalan, sehingga entri jatuh
-   pada tanggal yang tidak diharapkan kasir (diaudit `kopi.settings.changed`, lama dan baru).
+9. **Jam pergantian hari** diubah siang atau sore hari. Antara tengah malam dan jam yang lebih akhir dari keduanya
+   (lama atau baru) aplikasi menolaknya dengan `DAY_IS_TURNING`, karena perubahan itu akan memindahkan hari usaha yang
+   sedang berjalan ke tanggal lain yang mungkin sudah ditutup. Entri yang sudah tercatat tidak pernah pindah tanggal.
+   Perubahannya diaudit (`kopi.settings.changed`, lama dan baru).
 
 Laporan harian bertanda "Sementara" sampai tanggalnya ditutup, lalu "Final".
 
@@ -441,7 +449,8 @@ Masalah `OPTION_SELECTION_INVALID`: `NOT_FOR_PRODUCT`, `PILIH_SATU_MISSING`, `PI
 | `409 OPEN_ORDERS` | pesanan Dikonfirmasi belum selesai (`details.orders`) | selesaikan atau batalkan |
 | `409 UNPAID_DIRECT_ORDERS` | pesanan Langsung selesai tapi belum lunas (`details.orders`) | catat pembayaran |
 | `400 NOTE_REQUIRED` | ada selisih tanpa catatan | tulis "Catatan selisih" |
-| `409 CASH_NOT_REVERSIBLE` | sudah dibalik, atau Kas keluar dari penerimaan | koreksi lewat Setoran Owner (bagian 5) |
+| `409 CASH_NOT_REVERSIBLE` | sudah dibalik, atau Kas keluar dari penerimaan | batalkan penerimaannya (bagian 5) |
+| `409 RECEIPT_ALREADY_VOIDED` | penerimaan itu sudah dibatalkan | muat ulang; catat yang benar sebagai penerimaan baru |
 | `409 NOT_A_MARKETPLACE_CHANNEL` | pencairan untuk kanal Langsung | pilih kanal marketplace |
 | `400 PAYOUT_PERIOD_INVALID` | periode > 62 hari, terbalik, atau melewati hari ini | perbaiki tanggal |
 | `409 PAYOUT_PERIOD_OVERLAP` | bertumpuk dengan pencairan kanal itu | pilih periode lain |

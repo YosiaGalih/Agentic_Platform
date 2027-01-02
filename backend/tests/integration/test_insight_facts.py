@@ -31,6 +31,7 @@ from tests.support.clients import (
     unit_session,
 )
 from tests.support.creative import Member, member
+from tests.support.finance import LIMIT, WAITING, insert_cost
 from tests.support.kopi import (
     KOPI,
     ORDERS,
@@ -48,9 +49,11 @@ from tests.support.kopi import (
     seed_balance,
     susu,
 )
+from tests.support.marketing import insert_post, insert_sent_post
 from tests.support.royalties import accepted, csv_file, line, posted
 from tests.support.stock_submissions import approved, body_for, enable, mark, ready_item, request
 
+UNPAID: dict[str, Any] = {"paid_on": None, "payment_method": None}
 PLAIN = ("REGULER", "PANAS", "SAPI")  # the default options: 25000, HPP 8600
 CASH = f"{KOPI}/cash-movements"
 CLOSES = f"{KOPI}/day-closes"
@@ -74,6 +77,7 @@ class Look:
 
     def __init__(self, harness: Harness, owner: Member, units: dict[str, uuid.UUID]) -> None:
         self._harness, self._owner, self._units = harness, owner, units
+        self.clock = harness.clock
         self._scheduler = Database(
             to_asyncpg_url(harness.database.scheduler_url), pool_size=1, max_overflow=0
         )
@@ -179,6 +183,7 @@ async def test_goods_made_here_ask_for_a_batch_and_archived_items_for_nothing(
     assert found.detail == "Stok 2.000 ml, minimum 3.000 ml. Buat batch baru."
 
 
+@pytest.mark.usefixtures("midday")
 async def test_stock_below_zero_is_its_own_rule(
     owner: Member, kopi: uuid.UUID, look: Look, admin_db: asyncpg.Connection
 ) -> None:
@@ -426,6 +431,57 @@ async def test_a_full_refund_or_a_cancelled_order_is_not_a_late_payout(
     await create_order(owner.client, order_body(menu.unit, menu.pesan_antar, botol(menu)))  # never confirmed
 
     assert await look.after(30, "KOPI_PAYOUT_LATE") == []
+
+
+# ---------------------------------------------------------------------- the content calendar
+@pytest.mark.usefixtures("midday")
+async def test_a_post_that_did_not_go_online_is_missed(
+    harness: Harness, owner: Member, kopi: uuid.UUID, admin_db: asyncpg.Connection, look: Look
+) -> None:
+    now = harness.clock.now()
+
+    async def post(**values: Any) -> uuid.UUID:
+        return await insert_post(admin_db, kopi, owner.user.id, **({"planned_at": now} | values))
+
+    await post(discarded_at=now)
+    await post(planned_at=None)
+    await post(planned_at=now + timedelta(days=60))
+    waiting = await insert_sent_post(
+        admin_db, kopi, owner.user.id, "APPROVED", title="Es kopi susu sore", planned_at=now
+    )
+    for status in ("PUBLISHED", "REMOVED"):
+        await insert_sent_post(admin_db, kopi, owner.user.id, status, planned_at=now)
+    assert await look.after(1, "MARKETING_POST_MISSED") == []
+    [found] = await look.after(2, "MARKETING_POST_MISSED")
+    assert (found.title, found.link) == (
+        "Kiriman belum tayang: Es kopi susu sore",
+        f"/marketing/posts/{waiting}",
+    )
+    await post(status="IDEA")
+    [several] = await look.after(2, "MARKETING_POST_MISSED")
+    assert several.title.startswith("2 kiriman")
+
+
+@pytest.mark.usefixtures("midday")
+async def test_an_empty_calendar_is_told_only_to_who_uses_it(
+    harness: Harness, owner: Member, kopi: uuid.UUID, admin_db: asyncpg.Connection, look: Look
+) -> None:
+    now = harness.clock.now()
+    assert await look.after(0, "MARKETING_WEEK_EMPTY") == []  # nobody ever planned anything
+    idea = await insert_post(admin_db, kopi, owner.user.id, status="IDEA", planned_at=None)
+    [found] = await look.after(0, "MARKETING_WEEK_EMPTY")
+    assert found.detail.startswith("Ada kiriman di kalender")
+    await admin_db.execute(
+        "UPDATE app.social_posts SET planned_at = $2 WHERE id = $1", idea, now + timedelta(days=7)
+    )
+    assert len(await look.after(0, "MARKETING_WEEK_EMPTY")) == 1
+    assert await look.after(1, "MARKETING_WEEK_EMPTY") == []  # now it is within seven days
+    assert await look.after(7, "MARKETING_WEEK_EMPTY") == []
+    [after] = await look.after(8, "MARKETING_WEEK_EMPTY")
+    assert (after.link, after.age_days) == (f"/marketing?unit={after.business_unit_id}", 1)
+    await admin_db.execute("UPDATE app.social_posts SET discarded_at = $2 WHERE id = $1", idea, now)
+    [none_left] = await look.after(1, "MARKETING_WEEK_EMPTY")
+    assert none_left.age_days is None
 
 
 # ---------------------------------------------------------------------- client services
@@ -695,3 +751,131 @@ async def test_an_item_without_a_minimum_is_never_low(
     assert await look.all() == []
     await seed_balance(admin_db, item["id"], "5", "10")
     assert await look.all() == []
+
+
+# ---------------------------------------------------------------------- finance
+FINANCE = ("FINANCE_BILL_DUE", "FINANCE_COST_WAITING", "FINANCE_NO_COSTS", "FINANCE_LOSS")
+
+
+def of_finance(found: list[Recommendation]) -> list[tuple[str, uuid.UUID | None]]:
+    return sorted(((item.rule, item.business_unit_id) for item in found if item.rule in FINANCE), key=repr)
+
+
+async def test_a_bill_is_due_until_it_is_paid_or_taken_back(
+    owner: Member, business_units: dict[str, uuid.UUID], admin_db: asyncpg.Connection, look: Look
+) -> None:
+    today = jakarta_today(look.clock)
+    kopi, person = business_units["KOPI_RETAIL"], owner.user.id
+
+    async def bill(unit: uuid.UUID | None, days: int, **values: Any) -> uuid.UUID:
+        unpaid = UNPAID | {"due_on": today + timedelta(days=days)}
+        return await insert_cost(admin_db, unit, person, spent_on=today, **(unpaid | values))
+
+    shared = await bill(None, 3)
+    own = await bill(kopi, 4)
+    waits = await bill(kopi, 1, **WAITING, recorded_at=look.clock.now())
+    back = await bill(kopi, 1)
+    mirror = {"amount": -1_500_000, "due_on": today + timedelta(days=1), "reverses_id": back, "note": "Dobel"}
+    await insert_cost(admin_db, kopi, person, spent_on=today, **(UNPAID | mirror))
+    await insert_cost(admin_db, kopi, person, spent_on=today, paid_on=today)
+
+    async def due(days: int) -> set[str]:
+        return {found.subject_id for found in await look.after(days, "FINANCE_BILL_DUE")}
+
+    assert await due(0) == {str(shared)}
+    assert await due(1) == {str(shared), str(own)}
+    assert await due(40) == {str(shared), str(own)}
+    assert await look.after(0, "FINANCE_COST_WAITING") == []
+    [waiting] = await look.after(1, "FINANCE_COST_WAITING")
+    assert (waiting.subject_id, waiting.business_unit_id) == (str(waits), kopi)
+
+
+async def test_a_unit_at_work_is_reminded_of_a_month_without_costs(
+    owner: Member, business_units: dict[str, uuid.UUID], admin_db: asyncpg.Connection, look: Look
+) -> None:
+    """A unit that did nothing yet is left alone; one that recorded a cost once is at work."""
+    kopi, person = business_units["KOPI_RETAIL"], owner.user.id
+    first = jakarta_today(look.clock).replace(day=1)
+    last = first - timedelta(days=1)
+    before = last.replace(day=1) - timedelta(days=1)
+    assert of_finance(await look.all()) == []
+    await insert_cost(admin_db, kopi, person, spent_on=before, paid_on=before)
+    [without] = [item for item in await look.all() if item.rule in FINANCE]
+    assert (without.rule, without.business_unit_id) == ("FINANCE_NO_COSTS", kopi)
+    assert without.subject_id == f"{kopi}:{last:%Y-%m}"
+    waits = await insert_cost(
+        admin_db, kopi, person, spent_on=last, paid_on=last, recorded_at=look.clock.now(), **WAITING
+    )
+    assert of_finance(await look.all()) == []  # somebody did record it
+    await admin_db.execute("UPDATE app.expenses SET status = 'BOOKED', version = 2 WHERE id = $1", waits)
+    [loss] = [item for item in await look.all() if item.rule in FINANCE]
+    assert (loss.rule, loss.amount, loss.business_unit_id) == ("FINANCE_LOSS", Decimal(LIMIT + 1), kopi)
+
+
+@pytest.mark.usefixtures("midday")
+async def test_a_shop_that_sold_and_wrote_down_no_cost_is_reminded(
+    owner: Member, menu: SaleMenu, look: Look
+) -> None:
+    await sold(owner.client, menu, menu.langsung, 1, "25000", "biaya")
+    today = jakarta_today(look.clock)
+    next_month = (today.replace(day=1) + timedelta(days=32)).replace(day=1)
+    assert of_finance(await look.all()) == []  # the month is not over
+    found = of_finance(await look.all(days=(next_month - today).days))
+    assert found == [("FINANCE_NO_COSTS", owner.unit)]
+
+
+async def test_what_is_about_the_company_can_be_put_away(
+    harness: Harness,
+    owner: Member,
+    business_units: dict[str, uuid.UUID],
+    admin_db: asyncpg.Connection,
+    look: Look,
+) -> None:
+    today = jakarta_today(look.clock)
+    shared = await insert_cost(admin_db, None, owner.user.id, spent_on=today, **UNPAID, due_on=today)
+    [item] = (await owner.client.get("/api/v1/insights/recommendations")).json()["items"]
+    assert (item["rule"], item["business_unit_id"], item["business_unit_code"]) == (
+        "FINANCE_BILL_DUE",
+        None,
+        "COMPANY",
+    )
+    hidden = await owner.client.post(
+        "/api/v1/insights/recommendations/dismiss",
+        json={"rule": "FINANCE_BILL_DUE", "subject_id": str(shared), "kind": "SNOOZE"},
+    )
+    assert hidden.status_code == 200, hidden.text
+    assert await look.after(6, "FINANCE_BILL_DUE") == []
+    assert len(await look.after(8, "FINANCE_BILL_DUE")) == 1
+
+
+# ---------------------------------------------------------------------- personal data
+async def test_a_request_about_personal_data_is_shown_until_it_is_answered(
+    owner: Member, business_units: dict[str, uuid.UUID], look: Look
+) -> None:
+    customer = await owner.client.post(
+        f"{KOPI}/customers", json={"business_unit_id": str(owner.unit), "name": "Rina", "phone": None}
+    )
+    asked = await owner.client.post(
+        "/api/v1/privacy/requests",
+        json={
+            "person_kind": "KOPI_CUSTOMER",
+            "person_id": customer.json()["id"],
+            "kind": "PERBAIKAN",
+            "received_at": look.clock.now().isoformat(),
+            "received_via": "WHATSAPP",
+            "identity_checked": True,
+        },
+    )
+    assert asked.status_code == 201, asked.text
+    request = asked.json()
+    assert await look.after(0, "PRIVACY_REQUEST_DUE") == []  # three days are left
+    [found] = await look.after(2, "PRIVACY_REQUEST_DUE")
+    assert (found.subject_id, found.business_unit_id) == (request["id"], business_units["KOPI_RETAIL"])
+    assert found.link == f"/privacy/{request['id']}"
+    assert "Rina" not in found.title + found.detail
+
+    done = await owner.client.post(
+        f"/api/v1/privacy/requests/{request['id']}/close", json={"expected_version": request["version"]}
+    )
+    assert done.status_code == 200, done.text
+    assert await look.after(9, "PRIVACY_REQUEST_DUE") == []

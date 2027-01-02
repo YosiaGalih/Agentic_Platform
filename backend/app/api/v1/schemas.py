@@ -162,6 +162,7 @@ class MeResponse(BaseModel):
     roles: list[RoleGrantOut]
     global_permissions: list[str]
     business_units: list[MeBusinessUnit]
+    ai_installed: bool = Field(description="False: every request to the AI is refused (AI_NOT_INSTALLED).")
 
 
 class BusinessUnitOut(BaseModel):
@@ -219,6 +220,12 @@ class KopiCardsOut(BaseModel):
     pending_refunds: int | None = Field(description="Refunds to decide (kopi.refunds.approve).")
 
 
+class MarketingCardsOut(BaseModel):
+    missed: int = Field(description="Posts that should be online by now and are not.")
+    waiting: int = Field(description="Posts waiting for approval.")
+    online_this_week: int = Field(description="Posts that went online since Monday, WIB, and still are.")
+
+
 class UnitOverviewOut(BaseModel):
     id: uuid.UUID
     code: str
@@ -230,6 +237,9 @@ class UnitOverviewOut(BaseModel):
     )
     kopi_cards: KopiCardsOut | None = Field(
         default=None, description="KOPI BUKA TUTUP units only, when the reader holds a permission for a card."
+    )
+    marketing_cards: MarketingCardsOut | None = Field(
+        default=None, description="KOPI BUKA TUTUP units only, for who reads marketing (marketing.read)."
     )
 
 
@@ -520,6 +530,8 @@ class AgentUsageOut(BaseModel):
     spent_today_usd: Usd
     remaining_today_usd: Usd
     by_business_unit: list[UnitSpendOut]
+    videos_daily_budget_usd: Usd = Field(description="Automatic videos are in none of the figures above.")
+    videos_spent_today_usd: Usd
 
 
 class AgentRunCreate(RequestModel):
@@ -660,12 +672,23 @@ class ApprovalApprove(RequestModel):
     reason: Annotated[str, Field(max_length=2000), _single_line(500)] | None = None
 
 
+class RunDocumentOut(BaseModel):
+    document_id: uuid.UUID
+    version_id: uuid.UUID
+    version: int
+    title: str
+    heading: str = Field(description="Of the part that was shown; empty before the first heading.")
+
+
 class AgentRunDetailOut(BaseModel):
     run: AgentRunOut
     steps: list[StepOut]
     approvals: list[ApprovalOut]
     events: list[RunEventOut]
     usage: list[ModelUsageOut]
+    documents: list[RunDocumentOut] = Field(
+        description="Parts of the Knowledge Base the model was shown, as they were then."
+    )
 
 
 class NotificationOut(BaseModel):

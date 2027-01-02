@@ -108,6 +108,7 @@ export function overviewFixture(overrides: Partial<InsightOverview> = {}): Insig
     ai: {
       runs_usd: '1.23450000',
       evals_usd: '0.50000000',
+      videos_usd: '7.25000000',
       drafts_days: 30,
       drafts_rated: 10,
       drafts_used: 6,

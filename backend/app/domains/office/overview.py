@@ -1,7 +1,7 @@
 """Office overview: task counts per business unit, computed by the database (never estimated), the AI agent
 roster whose states are derived from real runs and the worker heartbeat (never simulated), the Client
 Services cards (counts only, each for holders of the permission that acts on it; clients/reports.py) and the
-Kopi cards (kopi/cards.py)."""
+Kopi and Marketing cards (kopi/cards.py, marketing/cards.py)."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
 from app.domains.kopi.cards import KopiCards, kopi_cards
 from app.domains.kopi.units import KOPI_UNIT_CODE
+from app.domains.marketing.cards import MarketingCards, marketing_cards
 from app.domains.tasks.service import CLOSED_STATUSES, TASK_STATUSES
 from app.infrastructure.models import Task
 
@@ -34,6 +35,7 @@ class UnitOverview:
     open_task_count: int
     client_cards: ClientCards | None = None
     kopi_cards: KopiCards | None = None
+    marketing_cards: MarketingCards | None = None
 
 
 @dataclass(frozen=True)
@@ -77,7 +79,7 @@ class OfficeOverviewService:
             per_unit[unit_id][status] = int(count)
             totals[status] += int(count)
         units = await units_by_id(uow, unit_ids)
-        today = jakarta_today(self._clock)
+        today, now = jakarta_today(self._clock), self._clock.now()
         overviews = [
             UnitOverview(
                 unit=unit,
@@ -93,10 +95,14 @@ class OfficeOverviewService:
                     if unit.code == KOPI_UNIT_CODE
                     else None
                 ),
+                marketing_cards=(
+                    await marketing_cards(uow.session, principal, unit.id, now)
+                    if unit.code == KOPI_UNIT_CODE
+                    else None
+                ),
             )
             for unit in sorted(units.values(), key=lambda u: u.code)
         ]
-        now = self._clock.now()
         return OfficeOverview(
             generated_at=now,
             units=overviews,

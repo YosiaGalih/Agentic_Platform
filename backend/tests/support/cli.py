@@ -20,7 +20,7 @@ class CliResult:
     output: str
 
 
-async def run_cli(*args: str, env: dict[str, str]) -> CliResult:
+async def run_cli(*args: str, env: dict[str, str], stdin: str | None = None) -> CliResult:
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
@@ -28,10 +28,11 @@ async def run_cli(*args: str, env: dict[str, str]) -> CliResult:
         *args,
         cwd=BACKEND_DIR,
         env={"PATH": os.environ.get("PATH", ""), **env},
+        stdin=asyncio.subprocess.DEVNULL if stdin is None else asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
-    out, err = await process.communicate()
+    out, err = await process.communicate(None if stdin is None else stdin.encode())
     output = out.decode() + err.decode()
     lines = [line for line in out.decode().splitlines() if line.startswith("{")]
     report = json.loads(lines[-1]) if lines else {}

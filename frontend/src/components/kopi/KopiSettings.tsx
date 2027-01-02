@@ -84,7 +84,7 @@ function CutoffPanel({ unitId }: { unitId: string }) {
           <button type="submit" className={buttonClass.primary} disabled={command.busy}>
             Simpan jam
           </button>
-          <p className="w-full text-xs text-slate-400">{`Tanggal usaha hari ini: ${settings.data.business_date}. Penjualan lewat tengah malam sebelum jam ini masuk hari usaha sebelumnya.`}</p>
+          <p className="w-full text-xs text-slate-400">{`Tanggal usaha hari ini: ${settings.data.business_date}. Penjualan lewat tengah malam sebelum jam ini masuk hari usaha sebelumnya. Ubah jam ini siang atau sore hari.`}</p>
         </form>
       ) : (
         <LoadingState />

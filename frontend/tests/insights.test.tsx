@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AppShell } from '@/components/AppShell';
 import { InsightsView } from '@/components/insights/InsightsView';
+import { RecommendationRow } from '@/components/insights/RecommendationList';
 import { OfficeDashboard } from '@/components/office/OfficeDashboard';
 import { setCsrfToken } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
@@ -95,6 +96,7 @@ describe('the month over the units', () => {
     expect(ai).toHaveTextContent('Dasar: biaya model AI');
     expect(ai).toHaveTextContent('Menjalankan agentUS$1.2345');
     expect(ai).toHaveTextContent('EvaluasiUS$0.50');
+    expect(ai).toHaveTextContent('Video otomatisUS$7.25');
     expect(ai).toHaveTextContent('60 %');
     expect(ai).toHaveTextContent('6 dari 10 draf yang dinilai, 30 hari terakhir');
     expect(ai).toHaveTextContent('Data s.d. 25 Des 2026');
@@ -196,7 +198,7 @@ describe('the month over the units', () => {
       kopi: { ...kopi!, summary: zero, open_days: 0, previous: { ...kopi!.previous!, net: '0' }, change_percent: null },
       clients: { ...clients!, current: { month: '2026-12', ...none }, previous: { month: '2026-11', ...none }, receivables: '0' },
       stock: { ...stock!, current: [], previous: [], last_posted_at: null },
-      ai: { runs_usd: '0.00000000', evals_usd: '0.00000000', drafts_days: 30, drafts_rated: 0, drafts_used: 0, drafts_used_percent: null },
+      ai: { runs_usd: '0.00000000', evals_usd: '0.00000000', videos_usd: '0.00000000', drafts_days: 30, drafts_rated: 0, drafts_used: 0, drafts_used_percent: null },
     });
     expect(await screen.findByTestId('column-kopi')).toHaveTextContent('Belum ada data penjualan');
     expect(screen.getByTestId('column-kopi')).not.toHaveTextContent('Rp 0');
@@ -379,6 +381,8 @@ describe('the rules behind it', () => {
       'KOPI_DAY_NOT_CLOSED',
       'KOPI_CASH_SHORT',
       'KOPI_PAYOUT_LATE',
+      'MARKETING_POST_MISSED',
+      'MARKETING_WEEK_EMPTY',
       'CLIENT_INVOICE_OVERDUE',
       'CLIENT_QUOTE_EXPIRING',
       'CLIENT_MILESTONE_OVERDUE',
@@ -388,7 +392,20 @@ describe('the rules behind it', () => {
       'STOCK_REVIEW_STALE',
       'STOCK_REJECTED_OPEN',
       'STOCK_BEST_SELLER',
+      'FINANCE_BILL_DUE',
+      'FINANCE_COST_WAITING',
+      'FINANCE_NO_COSTS',
+      'FINANCE_LOSS',
+      'PRIVACY_REQUEST_DUE',
     ]);
+  });
+
+  it('says "Bersama" about what belongs to the whole company', () => {
+    const bill = recommendationFixture({ rule: 'FINANCE_BILL_DUE', business_unit_id: null, business_unit_code: 'COMPANY', link: '/finance/expenses/99999999-9999-4999-8999-999999999991' });
+    expect(schemaErrors('RecommendationOut', bill)).toEqual([]);
+    render(<RecommendationRow item={bill} />);
+    expect(screen.getByTestId('recommendation')).toHaveTextContent('Bersama');
+    expect(screen.getByRole('link')).toHaveAttribute('href', bill.link);
   });
 
   it('loads them only when asked, with their bounds and defaults', async () => {

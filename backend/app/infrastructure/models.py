@@ -19,6 +19,7 @@ from sqlalchemy import (
     Boolean,
     Date,
     DateTime,
+    FetchedValue,
     ForeignKey,
     Identity,
     Integer,
@@ -29,7 +30,7 @@ from sqlalchemy import (
     String,
     Text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, CIDR, INET, JSONB, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, CIDR, INET, JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 SCHEMA = "app"
@@ -331,9 +332,10 @@ class ModelUsage(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     business_unit_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
-    # Exactly one of the two: a run's call, or an evaluation's.
+    # Exactly one of the three: a run's call, an evaluation's, or a video version's.
     run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     eval_run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    video_version_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     agent_key: Mapped[str] = mapped_column(String(100))
     requested_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
     model_alias: Mapped[str] = mapped_column(String(60))
@@ -476,6 +478,7 @@ class AssetVersion(Base):
     provenance: Mapped[str] = mapped_column(String(20))
     upload_intent_id: Mapped[uuid.UUID | None] = _uuid()
     render_job_id: Mapped[uuid.UUID | None] = _uuid()
+    video_final_id: Mapped[uuid.UUID | None] = _uuid()
     sha256: Mapped[str] = mapped_column(CHAR(64))
     size_bytes: Mapped[int] = mapped_column(BigInteger)
     mime_type: Mapped[str] = mapped_column(String(100))
@@ -915,6 +918,8 @@ class Client(Base):
     created_at: Mapped[datetime] = _ts()
     updated_at: Mapped[datetime] = _ts()
     version: Mapped[int] = mapped_column(Integer)
+    erased_by: Mapped[uuid.UUID | None] = _uuid()
+    erased_at: Mapped[datetime | None] = _ts()
 
 
 class ClientDocumentProfile(Base):
@@ -998,6 +1003,7 @@ class ClientDocumentFile(Base):
     request_fingerprint: Mapped[str | None] = mapped_column(CHAR(64))
     created_at: Mapped[datetime] = _ts()
     updated_at: Mapped[datetime] = _ts()
+    removed_at: Mapped[datetime | None] = _ts()  # a proof nobody used, its file deleted (migration 0018)
 
 
 class ClientDocumentContent(Base):
@@ -1661,6 +1667,22 @@ class KopiPurchaseReceipt(Base):
     request_fingerprint: Mapped[str] = mapped_column(CHAR(64))
 
 
+class KopiReceiptVoid(Base):
+    """A goods receipt that was called off, once and for good (Phase 9)."""
+
+    __tablename__ = "kopi_receipt_voids"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid()
+    receipt_id: Mapped[uuid.UUID] = _uuid()
+    business_date: Mapped[date] = mapped_column(Date)
+    reason: Mapped[str] = mapped_column(String(200))
+    voided_by: Mapped[uuid.UUID] = _uuid()
+    voided_at: Mapped[datetime] = _ts()
+    step_up_at: Mapped[datetime] = _ts()
+    own_request: Mapped[bool] = mapped_column(Boolean)
+
+
 class KopiPurchaseReceiptLine(Base):
     __tablename__ = "kopi_purchase_receipt_lines"
 
@@ -1785,6 +1807,8 @@ class KopiCustomer(Base):
     archived_at: Mapped[datetime | None] = _ts()
     updated_at: Mapped[datetime] = _ts()
     version: Mapped[int] = mapped_column(Integer)
+    erased_by: Mapped[uuid.UUID | None] = _uuid()
+    erased_at: Mapped[datetime | None] = _ts()
 
 
 class KopiOrder(Base):
@@ -2045,6 +2069,7 @@ __all__ = [
     "AssetVersion",
     "AuditLog",
     "Base",
+    "BrandVoice",
     "BusinessUnit",
     "Client",
     "ClientAgentDraft",
@@ -2247,7 +2272,7 @@ class InsightDismissal(Base):
     __tablename__ = "insight_dismissals"
 
     id: Mapped[uuid.UUID] = _uuid(primary_key=True)
-    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    business_unit_id: Mapped[uuid.UUID | None] = _uuid("app.business_units.id")  # null: the whole company
     rule: Mapped[str] = mapped_column(String(40))
     subject_id: Mapped[str] = mapped_column(String(100))
     kind: Mapped[str] = mapped_column(String(10))
@@ -2305,6 +2330,30 @@ class SchedulerHeartbeat(Base):
     last_seen_at: Mapped[datetime] = _ts()
 
 
+class ServiceHeartbeat(Base):
+    """A service only one process can speak for, and what it says (migration 0019)."""
+
+    __tablename__ = "service_heartbeats"
+
+    service: Mapped[str] = mapped_column(String(30), primary_key=True)
+    instance: Mapped[str] = mapped_column(String(100))
+    version: Mapped[str] = mapped_column(String(40))
+    last_seen_at: Mapped[datetime] = _ts()
+    facts: Mapped[dict[str, Any]] = mapped_column(JSONB)
+
+
+class SystemRecord(Base):
+    """A backup, a rehearsed restore or a check of the night, and how it came out (migration 0019)."""
+
+    __tablename__ = "system_records"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(30))
+    ok: Mapped[bool] = mapped_column(Boolean)
+    finished_at: Mapped[datetime] = _ts()
+    facts: Mapped[dict[str, Any]] = mapped_column(JSONB)
+
+
 class SystemNotice(Base):
     """A notice that is sent once a day, whoever sends it."""
 
@@ -2313,3 +2362,520 @@ class SystemNotice(Base):
     kind: Mapped[str] = mapped_column(String(60), primary_key=True)
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     created_at: Mapped[datetime] = _ts()
+
+
+# --- Phase 7: video generation (migrations 0009_video_generation and 0010_video_finals,
+# docs/phase-7/DESIGN.md section 8)
+
+
+class VideoProject(Base):
+    """A script and what the video is for."""
+
+    __tablename__ = "video_projects"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    title: Mapped[str | None] = mapped_column(String(120))  # the first plan names it
+    script: Mapped[str] = mapped_column(Text)
+    purpose: Mapped[str] = mapped_column(String(10))
+    format: Mapped[str] = mapped_column(String(10))
+    requested_seconds: Mapped[int | None] = mapped_column(SmallInteger)
+    status: Mapped[str] = mapped_column(String(10))
+    created_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class VideoVersion(Base):
+    """What came of the script, or of one revision. ``symbols`` is canonical JSON (kept as text, copied as it
+    is)."""
+
+    __tablename__ = "video_versions"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    project_id: Mapped[uuid.UUID] = _uuid()
+    number: Mapped[int] = mapped_column(SmallInteger)
+    base_version_id: Mapped[uuid.UUID | None] = _uuid()
+    instruction: Mapped[str | None] = mapped_column(Text)
+    instruction_position: Mapped[int | None] = mapped_column(SmallInteger)
+    status: Mapped[str] = mapped_column(String(10))
+    resume_status: Mapped[str | None] = mapped_column(String(10))
+    failure_code: Mapped[str | None] = mapped_column(String(60))
+    round: Mapped[int] = mapped_column(SmallInteger)
+    provider: Mapped[str | None] = mapped_column(String(20))
+    model_id: Mapped[str | None] = mapped_column(String(100))
+    effort: Mapped[str | None] = mapped_column(String(10))
+    prompt_version: Mapped[str | None] = mapped_column(String(40))
+    plan: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    symbols: Mapped[str | None] = mapped_column(Text)
+    review_positions: Mapped[list[int]] = mapped_column(ARRAY(SmallInteger))
+    review_notes: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
+    renderer: Mapped[str | None] = mapped_column(String(20))
+    storage_key: Mapped[str | None] = mapped_column(String(300))
+    sha256: Mapped[str | None] = mapped_column(CHAR(64))
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    duration_seconds: Mapped[Decimal | None] = mapped_column(Numeric(6, 3))
+    files_removed_at: Mapped[datetime | None] = _ts()  # by the retention sweep; it can be drawn again
+    qa_report: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    tool_versions: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    requested_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    idempotency_key: Mapped[str] = mapped_column(String(100))
+    request_fingerprint: Mapped[str] = mapped_column(CHAR(64))
+    cancelled_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    finished_at: Mapped[datetime | None] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class VideoVersionLimit(Base):
+    """What one version may cost when that is not the setting. The newest row holds; none is ever changed."""
+
+    __tablename__ = "video_version_limits"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    version_id: Mapped[uuid.UUID] = _uuid()
+    limit_usd: Mapped[Decimal] = mapped_column(Numeric(6, 2))
+    set_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
+
+
+class VideoFinal(Base):
+    """A person said that a version is final, and what came of it: a file in the library, or why there is
+    none."""
+
+    __tablename__ = "video_finals"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    project_id: Mapped[uuid.UUID] = _uuid()
+    version_id: Mapped[uuid.UUID] = _uuid()
+    music_version_id: Mapped[uuid.UUID | None] = _uuid()
+    status: Mapped[str] = mapped_column(String(10))
+    failure_code: Mapped[str | None] = mapped_column(String(60))
+    watched: Mapped[bool] = mapped_column(Boolean)
+    nobody_elses: Mapped[bool] = mapped_column(Boolean)
+    knows_ai: Mapped[bool] = mapped_column(Boolean)
+    no_writing: Mapped[bool | None] = mapped_column(Boolean)
+    requested_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    finished_at: Mapped[datetime | None] = _ts()
+
+
+class VideoScene(Base):
+    """One scene of a version. ``data`` is canonical JSON with its SHA-256; NULL until it is written."""
+
+    __tablename__ = "video_scenes"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    version_id: Mapped[uuid.UUID] = _uuid()
+    position: Mapped[int] = mapped_column(SmallInteger)
+    description: Mapped[str] = mapped_column(String(1000))
+    seconds: Mapped[Decimal] = mapped_column(Numeric(4, 1))
+    action: Mapped[str] = mapped_column(String(10))
+    source_position: Mapped[int | None] = mapped_column(SmallInteger)
+    data: Mapped[str | None] = mapped_column(Text)
+    data_sha256: Mapped[str | None] = mapped_column(CHAR(64))
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+
+
+class VideoStep(Base):
+    """One call of the model, waiting, running or done."""
+
+    __tablename__ = "video_steps"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    version_id: Mapped[uuid.UUID] = _uuid()
+    kind: Mapped[str] = mapped_column(String(10))
+    position: Mapped[int | None] = mapped_column(SmallInteger)
+    round: Mapped[int] = mapped_column(SmallInteger)
+    status: Mapped[str] = mapped_column(String(10))
+    attempts: Mapped[int] = mapped_column(SmallInteger)
+    feedback: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
+    refused_answer: Mapped[str | None] = mapped_column(Text)
+    run_after: Mapped[datetime] = _ts()
+    locked_by: Mapped[str | None] = mapped_column(String(100))
+    locked_until: Mapped[datetime | None] = _ts()
+    lease_token: Mapped[uuid.UUID | None] = _uuid()
+    error_code: Mapped[str | None] = mapped_column(String(60))
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    finished_at: Mapped[datetime | None] = _ts()
+
+
+class VideoCaption(Base):
+    """A draft of a caption that the agent worker asks of the model; a person writes what is published."""
+
+    __tablename__ = "video_captions"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    version_id: Mapped[uuid.UUID] = _uuid()
+    platform_key: Mapped[str] = mapped_column(String(20))
+    requested_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    status: Mapped[str] = mapped_column(String(10))
+    caption: Mapped[str | None] = mapped_column(String(2200))
+    hashtags: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
+    error_code: Mapped[str | None] = mapped_column(String(60))
+    attempts: Mapped[int] = mapped_column(SmallInteger)
+    run_after: Mapped[datetime] = _ts()
+    locked_by: Mapped[str | None] = mapped_column(String(100))
+    locked_until: Mapped[datetime | None] = _ts()
+    lease_token: Mapped[uuid.UUID | None] = _uuid()
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    finished_at: Mapped[datetime | None] = _ts()
+
+
+class Publication(Base):
+    """One file with one text on one account. What was asked never changes; ``payload_hash`` covers it."""
+
+    __tablename__ = "publications"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    asset_id: Mapped[uuid.UUID] = _uuid()
+    asset_version_id: Mapped[uuid.UUID] = _uuid()
+    file_sha256: Mapped[str] = mapped_column(CHAR(64))
+    platform_key: Mapped[str] = mapped_column(String(20))
+    account_name: Mapped[str] = mapped_column(String(100))
+    caption: Mapped[str] = mapped_column(String(2200))
+    hashtags: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    visibility: Mapped[str] = mapped_column(String(10))
+    ai_label: Mapped[bool] = mapped_column(Boolean)
+    payload_hash: Mapped[str] = mapped_column(CHAR(64))
+    status: Mapped[str] = mapped_column(String(10))
+    requested_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    approved_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    approved_at: Mapped[datetime | None] = _ts()
+    step_up_at: Mapped[datetime | None] = _ts()
+    published_at: Mapped[datetime | None] = _ts()
+    post_url: Mapped[str | None] = mapped_column(String(500))
+    idempotency_key: Mapped[str] = mapped_column(String(100))
+    request_fingerprint: Mapped[str] = mapped_column(CHAR(64))
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+    social_post_id: Mapped[uuid.UUID | None] = _uuid()
+    prices: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    people_confirmed: Mapped[bool] = mapped_column(Boolean)
+
+
+class PublicationFile(Base):
+    """One file of a publication, in order: a video as it is, or a photo through its copy."""
+
+    __tablename__ = "publication_files"
+
+    publication_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    position: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    asset_id: Mapped[uuid.UUID] = _uuid()
+    asset_version_id: Mapped[uuid.UUID] = _uuid()
+    file_sha256: Mapped[str] = mapped_column(CHAR(64))
+    photo_copy_id: Mapped[uuid.UUID | None] = _uuid()
+    copy_sha256: Mapped[str | None] = mapped_column(CHAR(64))
+
+
+class PhotoCopy(Base):
+    """What goes out for a photo (upright, at most 2160 px) or, since Phase 10, for a video (its film as it
+    is), without the place and the camera in it."""
+
+    __tablename__ = "photo_copies"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    asset_version_id: Mapped[uuid.UUID] = _uuid()
+    kind: Mapped[str] = mapped_column(String(5))  # PHOTO or VIDEO
+    status: Mapped[str] = mapped_column(String(10))
+    storage_key: Mapped[str | None] = mapped_column(String(200))
+    sha256: Mapped[str | None] = mapped_column(CHAR(64))
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    width: Mapped[int | None] = mapped_column(Integer)
+    height: Mapped[int | None] = mapped_column(Integer)
+    error_code: Mapped[str | None] = mapped_column(String(60))
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+
+
+class SocialPost(Base):
+    """A post of the content calendar. How far it is, is said by its newest publication, never here."""
+
+    __tablename__ = "social_posts"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    status: Mapped[str] = mapped_column(String(5))
+    title: Mapped[str] = mapped_column(String(120))
+    note: Mapped[str | None] = mapped_column(String(500))
+    platform_key: Mapped[str | None] = mapped_column(String(20))
+    account_name: Mapped[str | None] = mapped_column(String(100))
+    planned_at: Mapped[datetime | None] = _ts()
+    product_id: Mapped[uuid.UUID | None] = _uuid()
+    campaign_id: Mapped[uuid.UUID | None] = _uuid()  # a label: may change at any time
+    caption: Mapped[str] = mapped_column(String(2200))
+    hashtags: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    visibility: Mapped[str] = mapped_column(String(10))
+    copied_from_id: Mapped[uuid.UUID | None] = _uuid()
+    created_by_run_id: Mapped[uuid.UUID | None] = _uuid()  # the agent run that wrote it, for good
+    created_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    updated_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    discarded_at: Mapped[datetime | None] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class SocialPostAsset(Base):
+    __tablename__ = "social_post_assets"
+
+    post_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    position: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    asset_id: Mapped[uuid.UUID] = _uuid()
+    asset_version_id: Mapped[uuid.UUID] = _uuid()
+
+
+class Campaign(Base):
+    __tablename__ = "campaigns"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    name: Mapped[str] = mapped_column(String(120))
+    goal: Mapped[str] = mapped_column(String(300))
+    starts_on: Mapped[date] = mapped_column(Date)
+    ends_on: Mapped[date] = mapped_column(Date)
+    promo_id: Mapped[uuid.UUID | None] = _uuid()
+    planned_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    currency_code: Mapped[str] = mapped_column(CHAR(3))
+    archived_at: Mapped[datetime | None] = _ts()
+    created_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    updated_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class BrandVoice(Base):
+    """How the coffee shop writes. The highest version counts; an old one never changes."""
+
+    __tablename__ = "brand_voices"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    version_number: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(String(1500))
+    created_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
+
+
+class Expense(Base):
+    """What was spent, by a unit or by the whole company (no unit). A wrong one is taken back by a second row
+    with the amount below zero."""
+
+    __tablename__ = "expenses"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID | None] = _uuid("app.business_units.id")
+    campaign_id: Mapped[uuid.UUID | None] = _uuid()
+    kind: Mapped[str] = mapped_column(String(12))
+    payee: Mapped[str | None] = mapped_column(String(120))
+    spent_on: Mapped[date] = mapped_column(Date)
+    due_on: Mapped[date | None] = mapped_column(Date)
+    paid_on: Mapped[date | None] = mapped_column(Date)
+    payment_method: Mapped[str | None] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(10))
+    approval_required: Mapped[bool] = mapped_column(Boolean)
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    currency_code: Mapped[str] = mapped_column(CHAR(3))
+    note: Mapped[str | None] = mapped_column(String(300))
+    reverses_id: Mapped[uuid.UUID | None] = _uuid()
+    recorded_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    recorded_at: Mapped[datetime] = _ts()
+    idempotency_key: Mapped[str] = mapped_column(String(100))
+    request_fingerprint: Mapped[str] = mapped_column(CHAR(64))
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class ExpenseEvent(Base):
+    """Who approved, declined, withdrew or paid a cost."""
+
+    __tablename__ = "expense_events"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID | None] = _uuid("app.business_units.id")
+    expense_id: Mapped[uuid.UUID] = _uuid("app.expenses.id")
+    kind: Mapped[str] = mapped_column(String(10))
+    note: Mapped[str | None] = mapped_column(String(300))
+    own_request: Mapped[bool | None] = mapped_column(Boolean)
+    step_up_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    actor_id: Mapped[uuid.UUID] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
+
+
+class ExpenseFile(Base):
+    """A proof of a cost: a file that went through the scan of Phase 4."""
+
+    __tablename__ = "expense_files"
+
+    file_id: Mapped[uuid.UUID] = _uuid("app.client_document_files.id", primary_key=True)
+    business_unit_id: Mapped[uuid.UUID | None] = _uuid("app.business_units.id")
+    expense_id: Mapped[uuid.UUID] = _uuid("app.expenses.id")
+    added_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    added_at: Mapped[datetime] = _ts()
+
+
+class FinancePeriodLock(Base):
+    """A month of the company that takes no cost and no payment any more."""
+
+    __tablename__ = "finance_period_locks"
+
+    month: Mapped[date] = mapped_column(Date, primary_key=True)
+    locked_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    locked_at: Mapped[datetime] = _ts()
+    step_up_at: Mapped[datetime] = _ts()
+
+
+class KnowledgeDocument(Base):
+    """A document of the Knowledge Base, of a unit or of all of them (no unit). What it says is in its
+    versions."""
+
+    __tablename__ = "knowledge_documents"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID | None] = _uuid("app.business_units.id")
+    kind: Mapped[str] = mapped_column(String(12))
+    created_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
+    retired_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    retired_reason: Mapped[str | None] = mapped_column(String(300))
+
+
+class KnowledgeVersion(Base):
+    """What a document says. An approved version never changes; the highest approved one whose day has come is
+    in force."""
+
+    __tablename__ = "knowledge_versions"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    document_id: Mapped[uuid.UUID] = _uuid("app.knowledge_documents.id")
+    business_unit_id: Mapped[uuid.UUID | None] = _uuid("app.business_units.id")
+    version_number: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(10))
+    title: Mapped[str] = mapped_column(String(120))
+    body: Mapped[str] = mapped_column(String(20_000))
+    source: Mapped[str | None] = mapped_column(String(200))
+    effective_from: Mapped[date] = mapped_column(Date)
+    written_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    written_at: Mapped[datetime] = _ts()
+    writers: Mapped[list[uuid.UUID]] = mapped_column(  # everybody who wrote in it; kept by the database
+        ARRAY(UUID(as_uuid=True)), FetchedValue(), server_onupdate=FetchedValue()
+    )
+    submitted_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    returned_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    returned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    returned_reason: Mapped[str | None] = mapped_column(String(300))
+    decided_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    step_up_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    own_request: Mapped[bool | None] = mapped_column(Boolean)
+    revision: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = _ts()
+
+
+class KnowledgeSection(Base):
+    """A part of an approved version, as it is searched and shown to the AI."""
+
+    __tablename__ = "knowledge_sections"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    version_id: Mapped[uuid.UUID] = _uuid("app.knowledge_versions.id")
+    document_id: Mapped[uuid.UUID] = _uuid("app.knowledge_documents.id")
+    business_unit_id: Mapped[uuid.UUID | None] = _uuid("app.business_units.id")
+    position: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String(120))
+    heading: Mapped[str] = mapped_column(String(120))
+    text: Mapped[str] = mapped_column(String(1_200))
+    search: Mapped[str] = mapped_column(TSVECTOR, FetchedValue(), deferred=True)  # made by the database
+
+
+class PostMetric(Base):
+    """What somebody read on the platform on a day. The newest counts."""
+
+    __tablename__ = "post_metrics"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    post_id: Mapped[uuid.UUID] = _uuid()
+    read_on: Mapped[date] = mapped_column(Date)
+    views: Mapped[int | None] = mapped_column(BigInteger)
+    likes: Mapped[int | None] = mapped_column(BigInteger)
+    comments: Mapped[int | None] = mapped_column(BigInteger)
+    shares: Mapped[int | None] = mapped_column(BigInteger)
+    clicks: Mapped[int | None] = mapped_column(BigInteger)
+    recorded_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    recorded_at: Mapped[datetime] = _ts()
+
+
+class PublicationTransition(Base):
+    __tablename__ = "publication_transitions"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    publication_id: Mapped[uuid.UUID] = _uuid()
+    from_status: Mapped[str | None] = mapped_column(String(10))
+    to_status: Mapped[str] = mapped_column(String(10))
+    actor_id: Mapped[uuid.UUID] = _uuid("app.users.id")
+    note: Mapped[str | None] = mapped_column(String(500))
+    post_url: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = _ts()
+
+
+class VideoStills(Base):
+    """The sheet of pictures the review looks at (JPEG, at most 1 MiB; retention removes it) and what the
+    program found in them, which stays."""
+
+    __tablename__ = "video_stills"
+
+    version_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    round: Mapped[int] = mapped_column(SmallInteger)
+    image: Mapped[bytes | None] = mapped_column(LargeBinary)
+    findings: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = _ts()
+
+
+class PrivacyRequest(Base):
+    """What a person asked about their data. It holds no free text, so nothing erased is written down
+    again."""
+
+    __tablename__ = "privacy_requests"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    kind: Mapped[str] = mapped_column(String(10))
+    kopi_customer_id: Mapped[uuid.UUID | None] = _uuid()
+    client_id: Mapped[uuid.UUID | None] = _uuid()
+    received_at: Mapped[datetime] = _ts()
+    received_via: Mapped[str] = mapped_column(String(10))
+    due_at: Mapped[datetime] = _ts()
+    identity_checked_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    identity_checked_at: Mapped[datetime | None] = _ts()
+    copied_at: Mapped[datetime | None] = _ts()
+    step_up_at: Mapped[datetime | None] = _ts()
+    status: Mapped[str] = mapped_column(String(7))
+    refusal: Mapped[str | None] = mapped_column(String(20))
+    closed_by: Mapped[uuid.UUID | None] = _uuid("app.users.id")
+    closed_at: Mapped[datetime | None] = _ts()
+    created_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+    version: Mapped[int] = mapped_column(Integer)

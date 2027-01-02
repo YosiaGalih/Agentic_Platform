@@ -137,6 +137,7 @@ describe('the drafts of a task', () => {
     tool_name: 'create_stock_idea_draft',
     title: 'Payung di hujan',
     draft_id: null,
+    post_ids: [],
     finished_at: '2026-12-25T03:00:00Z',
     feedback: null,
     can_rate: true,

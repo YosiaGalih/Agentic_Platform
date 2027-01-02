@@ -196,8 +196,8 @@ export function RightsPanel({ asset, onSaved }: { asset: Asset; onSaved: (asset:
       ) : (
         <>
           <p className="mt-3 text-sm text-slate-400">
-            Aset hanya dapat dipakai dalam delivery setelah hak pakainya dikonfirmasi oleh pemegang izin approval
-            kreatif.
+            Aset baru boleh dikirim ke klien, dijual, atau dipublikasikan setelah hak pakainya dikonfirmasi oleh pemegang
+            izin approval kreatif.
           </p>
           {reminder ? (
             <p className="mt-2 rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">

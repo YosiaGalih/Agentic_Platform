@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -38,7 +39,11 @@ def create_app(settings: Settings | None = None, *, services: Services | None = 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         get_logger("kbt.app").info("startup", env=settings.app_env.value, docs=docs)
+        nightly = asyncio.create_task(services.nightly_checks.run_forever())
         yield
+        nightly.cancel()
+        with suppress(asyncio.CancelledError):
+            await nightly
         await services.aclose()
 
     app = FastAPI(
@@ -67,7 +72,10 @@ def create_app(settings: Settings | None = None, *, services: Services | None = 
     app.add_middleware(
         BodySizeLimitMiddleware,
         max_bytes=settings.max_request_body_bytes,
-        overrides={("POST", "/api/v1/client-document-files"): PROOF_MAX_BYTES},
+        overrides={
+            ("POST", "/api/v1/client-document-files"): PROOF_MAX_BYTES,
+            ("POST", "/api/v1/finance/expense-proofs"): PROOF_MAX_BYTES,
+        },
     )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
     app.add_middleware(

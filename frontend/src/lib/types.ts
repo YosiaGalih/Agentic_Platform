@@ -68,6 +68,8 @@ export interface Me {
     idle_expires_at: string;
   };
   csrf_token: string;
+  /** False: every request to the AI is refused. */
+  ai_installed: boolean;
   roles: RoleGrant[];
   global_permissions: string[];
   business_units: MeBusinessUnit[];
@@ -90,6 +92,8 @@ export interface OfficeOverviewUnit {
   client_cards?: ClientCards | null;
   /** Only for a KOPI_RETAIL unit where the reader may see at least one card. */
   kopi_cards?: KopiCards | null;
+  /** Only for a KOPI_RETAIL unit whose calendar the reader sees. */
+  marketing_cards?: MarketingCards | null;
 }
 
 export interface OfficeOverview {
@@ -317,12 +321,22 @@ export interface Approval {
   can_decide: boolean;
 }
 
+/** A part of a Knowledge Base document the model was shown, named as it was then. */
+export interface RunDocument {
+  document_id: string;
+  version_id: string;
+  version: number;
+  title: string;
+  heading: string;
+}
+
 export interface AgentRunDetail {
   run: AgentRun;
   steps: RunStep[];
   approvals: Approval[];
   events: RunEvent[];
   usage: ModelUsage[];
+  documents: RunDocument[];
 }
 
 export interface ToolInfo {
@@ -373,6 +387,9 @@ export interface AgentUsage {
   spent_today_usd: string;
   remaining_today_usd: string;
   by_business_unit: UnitSpend[];
+  /** Automatic videos have a budget of their own and are in none of the figures above. */
+  videos_daily_budget_usd: string;
+  videos_spent_today_usd: string;
 }
 
 export interface RosterEntry {
@@ -868,6 +885,451 @@ export type StockPlatformKey = (typeof STOCK_PLATFORM_KEYS)[number];
 export const IDEA_STATUSES = ['PROPOSED', 'ACCEPTED', 'IN_PRODUCTION', 'DONE', 'DISCARDED'] as const;
 export type IdeaStatus = (typeof IDEA_STATUSES)[number];
 
+/** Automatic video (docs/phase-7/DESIGN.md section 11). Amounts are USD decimals as text. */
+export const VIDEO_PURPOSES = ['SOCIAL', 'STOCK'] as const;
+export type VideoPurpose = (typeof VIDEO_PURPOSES)[number];
+export type VideoFormat = 'vertical' | 'landscape' | 'square';
+
+export interface StockVideoScene {
+  position: number;
+  state: 'WAITING' | 'WRITING' | 'WRITTEN' | string;
+  description: string;
+  seconds: number;
+  /** Against the version it revises: TETAP (copied), UBAH, TAMBAH. */
+  action: string;
+  source_position: number | null;
+}
+
+export interface StockVideoNote {
+  scene: number;
+  note: string;
+  /** Null: the AI's look at the pictures said it, not a check in code. */
+  code: string | null;
+}
+
+export interface StockVideoVersion {
+  id: string;
+  number: number;
+  base_number: number | null;
+  instruction: string | null;
+  instruction_scene: number | null;
+  status: string;
+  failure_code: string | null;
+  failure_message: string | null;
+  can_cancel: boolean;
+  can_retry: boolean;
+  can_revise: boolean;
+  can_finalize: boolean;
+  /** Its file was removed to save room; drawing it again costs no AI. */
+  can_redraw: boolean;
+  file_removed: boolean;
+  /** The drawing program that made it; another one may draw a little differently. */
+  renderer: string | null;
+  /** Made by the simulator: free, and not from the script. */
+  simulated: boolean;
+  scenes: StockVideoScene[];
+  notes: StockVideoNote[];
+  review: 'PENDING' | 'DONE' | 'SKIPPED' | 'NOT_NEEDED' | string;
+  /** What of the script did not fit. */
+  omitted: string | null;
+  cost_usd: string;
+  /** What it may cost altogether. */
+  limit_usd: string;
+  /** It stopped for its limit, and up to here the Owner may raise that. */
+  may_reach_usd: string | null;
+  duration_seconds: number | null;
+  size_bytes: number | null;
+  requested_by: UserRef;
+  created_at: string;
+  finished_at: string | null;
+}
+
+/** A version that became final: its file is an asset of the library (watch, download, rights). */
+export interface StockVideoFinal {
+  id: string;
+  version_id: string;
+  version_number: number;
+  /** Never a stock item and never published. */
+  simulated: boolean;
+  status: 'WORKING' | 'DONE' | 'FAILED' | string;
+  failure_code: string | null;
+  failure_message: string | null;
+  asset_id: string | null;
+  asset_version_id: string | null;
+  asset_row_version: number | null;
+  rights_status: RightsStatus | null;
+  archived: boolean;
+  stock_item_id: string | null;
+  music_asset_id: string | null;
+  music_title: string | null;
+  requested_by: UserRef;
+  created_at: string;
+  finished_at: string | null;
+}
+
+export interface StockVideo {
+  id: string;
+  business_unit_id: string;
+  /** From the AI's plan; null until there is one. */
+  title: string | null;
+  script: string;
+  purpose: VideoPurpose | string;
+  format: VideoFormat | string;
+  seconds: number | null;
+  status: 'WORKING' | 'REVIEW' | 'FINALIZING' | 'FINAL' | string;
+  ai_paused: boolean;
+  can_reopen: boolean;
+  created_by: UserRef;
+  created_at: string;
+  updated_at: string;
+  /** Newest first. */
+  finals: StockVideoFinal[];
+  /** Newest first. */
+  versions: StockVideoVersion[];
+}
+
+export interface StockVideoItem {
+  id: string;
+  business_unit_id: string;
+  title: string | null;
+  purpose: VideoPurpose | string;
+  format: VideoFormat | string;
+  status: string;
+  created_by: UserRef;
+  created_at: string;
+  updated_at: string;
+  latest: { id: string; number: number; status: string; failure_code: string | null };
+}
+
+export interface StockVideoEstimate {
+  low_usd: string;
+  high_usd: string;
+  basis: 'TABLE' | 'AVERAGE' | 'SIMULATED' | string;
+  version_limit_usd: string;
+  daily_limit_usd: string;
+  spent_today_usd: string;
+}
+
+/**
+ * Publishing by hand on a social media account (docs/phase-7/DESIGN.md section 5.8, docs/phase-8/DESIGN.md section 5;
+ * api/openapi.v1.json Publication*).
+ */
+export const SOCIAL_PLATFORMS = ['instagram', 'tiktok', 'facebook'] as const;
+export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number];
+export const PUBLICATION_STATUSES = ['WAITING', 'APPROVED', 'PUBLISHED', 'DECLINED', 'WITHDRAWN', 'REMOVED'] as const;
+export type PublicationStatus = (typeof PUBLICATION_STATUSES)[number];
+export const VISIBILITIES = ['PUBLIC', 'PRIVATE'] as const;
+export type Visibility = (typeof VISIBILITIES)[number];
+
+/** One file of a publication, in the order they are shown. */
+export interface OutFile {
+  position: number;
+  asset_id: string;
+  asset_version_id: string;
+  title: string;
+  kind: 'VIDEO' | 'PHOTO' | string;
+  /** Of a photo: the copy that goes out, not what was uploaded. */
+  width: number | null;
+  height: number | null;
+  blocks: string[];
+}
+
+export interface Publication {
+  id: string;
+  business_unit_id: string;
+  /** The post of the calendar it was made from. */
+  social_post_id: string | null;
+  /** Of the post, or of the video when there is none. */
+  title: string;
+  asset_id: string;
+  asset_version_id: string;
+  asset_title: string;
+  /** One video, or 1 to 10 photos. */
+  files: OutFile[];
+  platform: SocialPlatform | string;
+  account_name: string;
+  caption: string;
+  hashtags: string[];
+  /** Caption and hashtags as they are pasted. */
+  post_text: string;
+  visibility: Visibility | string;
+  /** The platform's label for AI content has to be switched on. */
+  ai_label: boolean;
+  /** Prices in the text that came from the price list when it was asked for. */
+  prices: { code: string; amount: string }[];
+  /** Somebody promised that no customer is in it without their consent. */
+  people_confirmed: boolean;
+  status: PublicationStatus | string;
+  payload_hash: string;
+  requested_by: UserRef;
+  approved_by: UserRef | null;
+  approved_at: string | null;
+  published_at: string | null;
+  post_url: string | null;
+  /** Why it may not be published now. */
+  blocks: string[];
+  /** It is online although it may not be. */
+  needs_takedown: boolean;
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+export interface PublicationTransition {
+  from_status: string | null;
+  to_status: string;
+  by: UserRef;
+  note: string | null;
+  /** The address as it was recorded in this step. */
+  post_url: string | null;
+  at: string;
+}
+
+/** Words to read twice before it goes online; nothing is refused for them. */
+export interface Claim {
+  kind: 'HEALTH' | 'SUPERLATIVE' | 'CERTIFIED' | 'OFFER' | string;
+  words: string[];
+}
+
+export interface PublicationDetail extends Publication {
+  /** This file already went to this account. */
+  published_before: boolean;
+  claims: Claim[];
+  transitions: PublicationTransition[];
+}
+
+/** What a person has to know before they write the text. */
+export interface PublicationCheck {
+  asset_version_id: string | null;
+  ai_label: boolean;
+  blocks: string[];
+  /** The version of an automatic video whose script a text can be drafted from. */
+  caption_version_id: string | null;
+  published: { platform: string; account_name: string; published_at: string; post_url: string }[];
+}
+
+/** The content calendar (docs/phase-8/DESIGN.md sections 4 and 9; api/openapi.v1.json Post*). */
+export type PostState = 'IDEA' | 'DRAFT' | 'WAITING' | 'APPROVED' | 'PUBLISHED' | 'REMOVED' | 'DISCARDED';
+export const POST_LISTS = ['OPEN', 'IDEAS', 'UNDATED', 'MISSED', 'WAITING', 'APPROVED', 'ONLINE', 'ONLINE_THIS_WEEK', 'DISCARDED'] as const;
+export type PostListName = (typeof POST_LISTS)[number];
+
+export interface PostRow {
+  id: string;
+  business_unit_id: string;
+  /** Read from its publication; a declined one is a draft again. */
+  state: PostState | string;
+  /** It should be online by now and is not. */
+  missed: boolean;
+  title: string;
+  /** The note of an idea, which is what it is chosen by; null for others. */
+  idea: string | null;
+  platform: SocialPlatform | string | null;
+  account_name: string | null;
+  planned_at: string | null;
+  file_count: number;
+  kind: 'VIDEO' | 'PHOTO' | string | null;
+  publication_id: string | null;
+  post_url: string | null;
+  /** It was sent, and may not go online as it is. */
+  blocked: boolean;
+  /** It is online and may not be. */
+  needs_takedown: boolean;
+  updated_at: string;
+  version: number;
+}
+
+export interface PostCalendar {
+  items: PostRow[];
+  truncated: boolean;
+  /** Of all time, not only of the days asked for. */
+  missed: number;
+  undated: number;
+}
+
+export interface PostFile extends OutFile {
+  /** The copy that goes out. Choosing the file again asks for a new one. */
+  copy_status: 'QUEUED' | 'READY' | 'FAILED' | string | null;
+  /** Why it failed. */
+  copy_error: string | null;
+  /** The library has a newer file. */
+  outdated: boolean;
+}
+
+export interface PostPublication {
+  id: string;
+  status: PublicationStatus | string;
+  requested_by: UserRef;
+  requested_at: string;
+  published_at: string | null;
+  post_url: string | null;
+  blocked: boolean;
+  needs_takedown: boolean;
+  /** What was written with its last move. */
+  note: string | null;
+}
+
+export interface Post {
+  id: string;
+  business_unit_id: string;
+  state: PostState | string;
+  missed: boolean;
+  title: string;
+  note: string | null;
+  platform: SocialPlatform | string | null;
+  account_name: string | null;
+  planned_at: string | null;
+  product: { id: string; code: string; name: string } | null;
+  /** As it was written, with its price tags. */
+  caption: string;
+  hashtags: string[];
+  visibility: Visibility | string;
+  /** As it would go online now, with the prices of today. */
+  text: string | null;
+  /** Why it cannot go online as it is. */
+  text_problem: string | null;
+  /** Rupiah in the price list now; null when there is none. */
+  prices: { code: string; amount: string | null }[];
+  files: PostFile[];
+  copied_from_id: string | null;
+  campaign: { id: string; name: string } | null;
+  /** How it did, as people read it on the platform; the newest first. */
+  metrics: Reading[];
+  /** Every time it was sent, the newest first. */
+  publications: PostPublication[];
+  /** An agent drafted it, for the person who asked for the run. */
+  written_by_ai: boolean;
+  agent_run_id: string | null;
+  claims: Claim[];
+  created_by: UserRef;
+  updated_by: UserRef;
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+/** How the coffee shop speaks (docs/phase-8/DESIGN.md section 6); an old version never changes. */
+export interface BrandVoiceVersion {
+  id: string;
+  version: number;
+  text: string;
+  written_by: UserRef;
+  written_at: string;
+}
+
+export interface BrandVoice {
+  current: BrandVoiceVersion | null;
+  /** The newest first. */
+  history: BrandVoiceVersion[];
+  truncated: boolean;
+}
+
+/** As the platform showed them; null is unknown, not zero. */
+export interface PostNumbers {
+  views: number | null;
+  likes: number | null;
+  comments: number | null;
+  shares: number | null;
+  clicks: number | null;
+}
+
+export interface Reading extends PostNumbers {
+  /** The day in WIB. */
+  read_on: string;
+  recorded_by: UserRef;
+  recorded_at: string;
+}
+
+export interface MarketingCards {
+  missed: number;
+  waiting: number;
+  online_this_week: number;
+}
+
+export interface CampaignRow {
+  id: string;
+  business_unit_id: string;
+  name: string;
+  goal: string;
+  starts_on: string;
+  ends_on: string;
+  /** By today's date in WIB. */
+  phase: 'UPCOMING' | 'RUNNING' | 'ENDED' | string;
+  archived: boolean;
+  /** Null for who does not read marketing. */
+  post_count: number | null;
+  /** Rupiah; null when none was planned, or it may not be known. */
+  planned_cost: string | null;
+  /** Rupiah; null for who may not know what campaigns cost. */
+  spent: string | null;
+  /** Rupiah that wait for the Owner and are not in `spent`; null like it. */
+  waiting: string | null;
+  version: number;
+}
+
+export interface CampaignPromo {
+  id: string;
+  channel_name: string;
+  promo_percent: number;
+  starts_on: string;
+  ends_on: string;
+  ended: boolean;
+}
+
+export interface Campaign extends CampaignRow {
+  promo: CampaignPromo | null;
+  /** Null for who does not read marketing, as the numbers. */
+  posts: (PostRow & { numbers: PostNumbers | null })[] | null;
+  posts_truncated: boolean;
+  /** `posts_counted`: of how many posts each sum is. */
+  numbers: (PostNumbers & { posts_online: number; posts_with_numbers: number; posts_counted: Record<keyof PostNumbers, number> }) | null;
+  /** All sales of these days; null before the first one and for who reads no sales report. */
+  sales: { from: string; to: string; order_count: number; net: string } | null;
+  created_by: UserRef;
+  updated_by: UserRef;
+  created_at: string;
+  updated_at: string;
+}
+
+export const CAMPAIGN_COST_KINDS = ['IKLAN', 'JASA', 'BAHAN', 'LAIN_LAIN'] as const;
+export type CampaignCostKind = (typeof CAMPAIGN_COST_KINDS)[number];
+
+export interface CampaignCost {
+  id: string;
+  campaign_id: string;
+  kind: CampaignCostKind | string;
+  spent_on: string;
+  /** Rupiah. */
+  amount: string;
+  /** Only what is BOOKED counts; WAITING needs the Owner. */
+  status: ExpenseStatus | string;
+  approval_required: boolean;
+  note: string | null;
+  recorded_by: UserRef;
+  recorded_at: string;
+  /** It was taken back and does not count. */
+  reversal: { by: UserRef; at: string; reason: string } | null;
+}
+
+export interface CampaignCosts {
+  items: CampaignCost[];
+  truncated: boolean;
+  spent: string;
+  waiting: string;
+  planned_cost: string | null;
+}
+
+export interface VideoCaption {
+  id: string;
+  version_id: string;
+  platform: SocialPlatform | string;
+  status: 'PENDING' | 'RUNNING' | 'DONE' | 'FAILED' | string;
+  caption: string | null;
+  hashtags: string[];
+  error_code: string | null;
+  error: string | null;
+  created_at: string;
+}
+
 export const IDEA_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH'] as const;
 export type IdeaPriority = (typeof IDEA_PRIORITIES)[number];
 
@@ -1314,6 +1776,8 @@ export interface Client {
   business_unit_id: string;
   display_name: string;
   status: ClientStatus;
+  /** The personal data was erased for good; nothing can change any more. */
+  erased: boolean;
   /** Null unless the reader holds clients.read in the client's unit (names-only readers). */
   details: ClientDetails | null;
   created_by: UserRef;
@@ -1731,7 +2195,7 @@ export interface ClientInvoice {
 export type PaymentMethod = 'BANK_TRANSFER' | 'CASH' | 'LAINNYA';
 export type ClientPaymentStatus = 'PENDING_VERIFICATION' | 'VERIFIED' | 'REJECTED' | 'REVERSED';
 export type DocumentPurpose = 'PAYMENT_PROOF' | 'WITHHOLDING_PROOF' | 'ACCEPTANCE_PROOF';
-export type DocumentScanStatus = 'SCANNING' | 'CLEAN' | 'INFECTED' | 'REJECTED';
+export type DocumentScanStatus = 'SCANNING' | 'CLEAN' | 'INFECTED' | 'REJECTED' | 'PURGED';
 export type DocumentMime = 'image/jpeg' | 'image/png' | 'application/pdf';
 
 export interface ProofRef {
@@ -2205,6 +2669,8 @@ export interface KopiReceipt {
     total_cost: string;
     unit_cost: string;
   }[];
+  /** It was called off; null: it counts. */
+  voided: { voided_by: string; voided_at: string; business_date: string; reason: string; own_request: boolean } | null;
 }
 
 export interface KopiProductionBatch {
@@ -2447,9 +2913,36 @@ export interface KopiCustomer {
   name: string;
   phone: string | null;
   status: KopiRecordStatus;
+  /** The personal data was erased for good; nothing can change any more. */
+  erased: boolean;
   created_at: string;
   updated_at: string;
   version: number;
+}
+
+/** A customer in the list: with what they still owe for finished counter orders. */
+export interface KopiCustomerRow extends KopiCustomer {
+  owed: string;
+  unpaid_orders: number;
+}
+
+export interface KopiCustomerOrder {
+  id: string;
+  number: string | null;
+  business_date: string;
+  status: KopiOrderStatus;
+  channel_name: string;
+  total: string | null;
+  /** Still to be paid; null for a marketplace's order. */
+  remaining: string | null;
+  payment_status: KopiPaymentStatus;
+  created_at: string;
+}
+
+/** A customer with their latest 50 orders. */
+export interface KopiCustomerDetail extends KopiCustomerRow {
+  orders: KopiCustomerOrder[];
+  more_orders: boolean;
 }
 
 export interface KopiRefund {
@@ -2745,6 +3238,8 @@ export interface TaskDraft {
   tool_name: string;
   title: string | null;
   draft_id: string | null;
+  /** The posts or ideas it wrote on the content calendar. */
+  post_ids: string[];
   finished_at: string;
   feedback: DraftRating | null;
   can_rate: boolean;
@@ -2919,7 +3414,8 @@ export type RecommendationLevel = 'PENTING' | 'PERIKSA' | 'IDE';
 export interface Recommendation {
   rule: string;
   level: RecommendationLevel;
-  business_unit_id: string;
+  /** Null when it is about the whole company; the code is then `COMPANY`. */
+  business_unit_id: string | null;
   business_unit_code: string;
   subject_id: string;
   /** Title and detail may hold names typed by people. */
@@ -2998,6 +3494,7 @@ export interface InsightStockMonth {
 export interface InsightAiMonth {
   runs_usd: string;
   evals_usd: string;
+  videos_usd: string;
   drafts_days: number;
   drafts_rated: number;
   drafts_used: number;
@@ -3011,4 +3508,380 @@ export interface InsightOverview {
   clients: InsightClientMonth | null;
   stock: InsightStockMonth | null;
   ai: InsightAiMonth;
+}
+
+// Phase 9: finance over the units (docs/phase-9/DESIGN.md). Every figure is the API's; rupiah are whole and may be below zero.
+export const EXPENSE_KINDS = ['GAJI', 'SEWA', 'UTILITAS', 'LANGGANAN', 'IKLAN', 'PERALATAN', 'TRANSPORT', 'JASA', 'PAJAK_IZIN', 'LAIN_LAIN'] as const;
+/** What can be recorded in Finance; a campaign may also hold `BAHAN`. */
+export type ExpenseKind = (typeof EXPENSE_KINDS)[number];
+export const EXPENSE_METHODS = ['TRANSFER', 'TUNAI', 'QRIS', 'KARTU', 'LAINNYA'] as const;
+export type ExpenseMethod = (typeof EXPENSE_METHODS)[number];
+export type ExpenseStatus = 'WAITING' | 'BOOKED' | 'DECLINED' | 'WITHDRAWN';
+
+export interface ExpenseEvent {
+  kind: 'APPROVED' | 'DECLINED' | 'WITHDRAWN' | 'PAID' | string;
+  by: UserRef;
+  at: string;
+  note: string | null;
+  /** The Owner decided a cost of their own. */
+  own_request: boolean | null;
+}
+
+export interface ExpenseProof {
+  id: string;
+  mime_type: string;
+  size_bytes: number;
+  scan_status: DocumentScanStatus;
+  added_by: UserRef;
+  added_at: string;
+}
+
+export interface Expense {
+  id: string;
+  /** Null for a cost of the whole company ("Bersama"). */
+  business_unit_id: string | null;
+  kind: ExpenseKind | string;
+  amount: string;
+  currency_code: 'IDR';
+  /** The day it belongs to: the month of the result. */
+  spent_on: string;
+  /** A bill, while `paid_on` is null. */
+  due_on: string | null;
+  /** The month of the cash flow. */
+  paid_on: string | null;
+  payment_method: ExpenseMethod | string | null;
+  payee: string | null;
+  note: string | null;
+  /** Only what is BOOKED counts. */
+  status: ExpenseStatus | string;
+  approval_required: boolean;
+  campaign: { id: string; name: string } | null;
+  recorded_by: UserRef;
+  recorded_at: string;
+  /** It was taken back; `spent_on` is the day it is taken out of the result. */
+  reversal: { by: UserRef; at: string; reason: string; spent_on: string; paid_on: string | null } | null;
+  events: ExpenseEvent[];
+  proofs: ExpenseProof[];
+}
+
+export interface ExpenseList {
+  items: Expense[];
+  truncated: boolean;
+  /** Sums of the whole selection: what counts, and what waits for a decision. */
+  booked: string;
+  waiting: string;
+}
+
+export interface FinanceMonth {
+  /** `YYYY-MM`. */
+  month: string;
+  over: boolean;
+  /** Null for who sees only some of the units. */
+  waits: boolean | null;
+  locked_by: UserRef | null;
+  locked_at: string | null;
+}
+
+export interface FinanceLine {
+  key: string;
+  title: string;
+  /** What is counted and by which day. */
+  basis: string;
+  amount: string;
+  /** The whole month before. */
+  previous: string;
+  /** Whether this reader may see the rows behind it. */
+  sources: boolean;
+}
+
+export interface FinanceKindAmount {
+  kind: string;
+  amount: string;
+}
+
+export interface FinanceCurrency {
+  currency: string;
+  /** Null: no line says what is left after tax. That is not zero. */
+  amount: string | null;
+  previous: string | null;
+}
+
+/** Royalty lines with a gross amount only: in no figure. */
+export interface FinanceGrossOnly {
+  currency: string;
+  lines: number;
+  gross: string;
+}
+
+export interface FinanceWaiting {
+  amount: string;
+  count: number;
+}
+
+export interface UnitStatement {
+  business_unit_id: string;
+  code: string;
+  name: string;
+  lines: FinanceLine[];
+  result: string;
+  previous_result: string;
+  costs_recorded: boolean;
+  previous_costs_recorded: boolean;
+  waiting: FinanceWaiting;
+  costs: FinanceKindAmount[];
+  other_currencies: FinanceCurrency[];
+  royalties_without_net: FinanceGrossOnly[];
+}
+
+export interface FinanceStatement {
+  month: string;
+  running: boolean;
+  locked: boolean;
+  units: UnitStatement[];
+  company: { amount: string; previous: string; waiting: FinanceWaiting; costs: FinanceKindAmount[]; sources: boolean } | null;
+  every_unit: boolean;
+}
+
+export interface MoneyFlow {
+  money_in: string;
+  money_out: string;
+  net: string;
+  previous_in: string;
+  previous_out: string;
+  previous_net: string;
+}
+
+/** Costs that were paid in the month and are in no sum. */
+export interface PaidNotCounted {
+  waiting: FinanceWaiting;
+  declined: FinanceWaiting;
+}
+
+export interface FinanceCashFlow {
+  month: string;
+  running: boolean;
+  units: (MoneyFlow & PaidNotCounted & { business_unit_id: string; code: string; name: string; lines: FinanceLine[] })[];
+  company: (PaidNotCounted & { amount: string; previous: string; sources: boolean }) | null;
+  total: MoneyFlow;
+  royalties_left_out: FinanceCurrency[];
+  royalties_without_net: FinanceGrossOnly[];
+  every_unit: boolean;
+}
+
+export interface FinanceSource {
+  day: string;
+  type: string;
+  id: string;
+  label: string;
+  detail: string | null;
+  amount: string;
+}
+
+export interface FinanceSources {
+  line: string;
+  title: string;
+  basis: string;
+  amount: string;
+  items: FinanceSource[];
+  truncated: boolean;
+}
+
+export interface FinanceReceivables {
+  as_of: string;
+  amount: string;
+  clients: {
+    business_unit_id: string;
+    totals: Record<string, string>;
+    /** Null for who may not read the names in the unit's own pages. */
+    rows: { invoice_id: string; client_name: string; number: string; due_on: string; days_overdue: number; age: string; outstanding: string }[] | null;
+  } | null;
+  kopi: {
+    business_unit_id: string;
+    amount: string;
+    orders: number;
+    rows: { order_id: string; number: string | null; business_date: string; customer_name: string | null; total: string; outstanding: string }[] | null;
+    truncated: boolean;
+  } | null;
+}
+
+// ------------------------------------------------------------ Knowledge Base (docs/phase-9/DESIGN.md section 6)
+export const KNOWLEDGE_KINDS = ['SOP', 'MEREK', 'PRODUK', 'EKSPOR_VIDEO', 'MARKETPLACE', 'LAYANAN'] as const;
+export type KnowledgeKind = (typeof KNOWLEDGE_KINDS)[number];
+/** What a version is worth today; the API derives it from its approval and its first day. */
+export type KnowledgeStanding = 'DRAFT' | 'WAITING' | 'UPCOMING' | 'IN_FORCE' | 'REPLACED' | 'RETIRED' | 'DISCARDED';
+
+export interface KnowledgeSigned {
+  by: UserRef;
+  at: string;
+}
+
+export interface KnowledgeVersion {
+  id: string;
+  number: number;
+  standing: KnowledgeStanding;
+  title: string;
+  source: string | null;
+  effective_from: string;
+  /** Counted over all versions of the document: no two of its texts have the same. */
+  revision: number;
+  /** The last time somebody wrote in it. */
+  written: KnowledgeSigned;
+  /** Everybody who did: none of them approves it. */
+  writers: UserRef[];
+  submitted: KnowledgeSigned | null;
+  returned: (KnowledgeSigned & { reason: string }) | null;
+  decided: (KnowledgeSigned & { own_request: boolean }) | null;
+}
+
+export interface KnowledgeText extends KnowledgeVersion {
+  body: string;
+}
+
+export interface KnowledgeDocument {
+  id: string;
+  /** Null: for every unit. */
+  business_unit_id: string | null;
+  kind: KnowledgeKind;
+  created: KnowledgeSigned;
+  retired: (KnowledgeSigned & { reason: string }) | null;
+  /** In force, else the next to come, else the last of a document out of use. */
+  current: KnowledgeText | null;
+  /** The draft; null for who only reads. */
+  open: KnowledgeText | null;
+  versions: KnowledgeVersion[];
+}
+
+export interface KnowledgeRow {
+  id: string;
+  business_unit_id: string | null;
+  kind: KnowledgeKind;
+  title: string;
+  standing: KnowledgeStanding;
+  effective_from: string;
+  open: KnowledgeStanding | null;
+}
+
+export interface KnowledgeFound {
+  document_id: string;
+  business_unit_id: string | null;
+  kind: KnowledgeKind;
+  title: string;
+  heading: string;
+  excerpt: string;
+}
+
+// ---------------------------------------------------------------------- search over the modules (Phase 9, section 7)
+export type FoundKind = 'TASK' | 'ASSET' | 'KOPI_ORDER' | 'KOPI_CUSTOMER' | 'CLIENT' | 'CLIENT_PROJECT' | 'CLIENT_INVOICE' | 'CREATIVE_PROJECT' | 'STOCK_ITEM' | 'DOCUMENT';
+
+export interface FoundRow {
+  id: string;
+  /** The record whose page shows it: an invoice is read on its project. */
+  opens: string;
+  /** Null for a document of every unit. */
+  business_unit_id: string | null;
+  title: string;
+  number: string | null;
+  /** The client, the tags or the asset, when they have the words and title and number do not. */
+  also: string | null;
+  day: string | null;
+  archived: boolean;
+}
+
+export interface SearchAnswer {
+  searched: FoundKind[];
+  groups: { kind: FoundKind; items: FoundRow[]; more: boolean }[];
+}
+
+// ---------------------------------------------------------------------- services of others (Phase 9, section 7)
+export type IntegrationKey = 'CLAUDE' | 'LOGIN' | 'FACEBOOK' | 'INSTAGRAM' | 'TIKTOK' | 'ADOBE_STOCK' | 'SHUTTERSTOCK' | 'SALES_CHANNELS' | 'PAYMENTS' | 'MESSAGES';
+
+export interface Integration {
+  key: IntegrationKey;
+  state: 'CONNECTED' | 'UNPROVEN' | 'SIMULATED' | 'MANUAL' | 'UNKNOWN';
+  model_id: string | null;
+  last_answer_at: string | null;
+}
+
+// ---------------------------------------------------------------------- phase 10: personal data
+export type PersonKind = 'KOPI_CUSTOMER' | 'CLIENT';
+
+/** A customer of the coffee shop or a client, as the page "Data Pribadi" shows them. */
+export interface PrivacyPerson {
+  kind: PersonKind;
+  id: string;
+  business_unit_id: string;
+  name: string;
+  contact_name: string | null;
+  phone: string | null;
+  email: string | null;
+  archived: boolean;
+  erased: boolean;
+}
+
+export interface IdleCustomer {
+  person: PrivacyPerson;
+  /** Null: they never ordered. */
+  last_order_on: string | null;
+}
+
+export const PRIVACY_KINDS = ['SALINAN', 'PERBAIKAN', 'HAPUS'] as const;
+export type PrivacyKind = (typeof PRIVACY_KINDS)[number];
+/** `RETENSI`: nobody asked; the Owner erases a customer without an order for two years. */
+export type PrivacyVia = 'WHATSAPP' | 'TELEPON' | 'EMAIL' | 'DATANG' | 'LAINNYA' | 'RETENSI';
+export const PRIVACY_REFUSALS = ['NOT_IDENTIFIED', 'WITHDRAWN', 'STILL_OPEN', 'KEPT_BY_LAW'] as const;
+export type PrivacyRefusal = (typeof PRIVACY_REFUSALS)[number];
+
+export interface PrivacyRequest {
+  id: string;
+  kind: PrivacyKind;
+  person: PrivacyPerson;
+  received_at: string;
+  received_via: PrivacyVia;
+  due_at: string;
+  overdue: boolean;
+  status: 'OPEN' | 'DONE' | 'REFUSED';
+  refusal: PrivacyRefusal | null;
+  identity_checked_by: UserRef | null;
+  identity_checked_at: string | null;
+  copied_at: string | null;
+  closed_by: UserRef | null;
+  closed_at: string | null;
+  created_by: UserRef;
+  created_at: string;
+  version: number;
+}
+
+export interface PrivacyCount {
+  code: string;
+  count: number;
+}
+
+export interface PrivacyRequestDetail extends PrivacyRequest {
+  /** What has to be finished before an erasure. */
+  open_work: PrivacyCount[];
+  /** What an erasure leaves behind. */
+  remains: PrivacyCount[];
+  places: { kind: 'TASK'; id: string; title: string }[];
+}
+
+export type SystemLevel = 'BAIK' | 'PERHATIAN' | 'GAWAT' | 'TIDAK_DIPASANG';
+export type SystemGroup = 'LAYANAN' | 'PEKERJAAN' | 'DATA' | 'KEAMANAN';
+
+/** One thing the system checks about itself; the words are the API's. */
+export interface SystemCheck {
+  key: string;
+  group: SystemGroup;
+  title: string;
+  level: SystemLevel;
+  summary: string;
+  action: string | null;
+  /** Only in trouble because of another one (the age of the virus list while the scanner is down). */
+  follows: boolean;
+}
+
+export interface SystemHealth {
+  checked_at: string;
+  /** The worst of the checks. */
+  level: SystemLevel;
+  checks: SystemCheck[];
 }

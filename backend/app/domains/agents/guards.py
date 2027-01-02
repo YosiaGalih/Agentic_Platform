@@ -27,26 +27,34 @@ from app.infrastructure.models import (
 )
 
 
-async def requester_actor(session: AsyncSession, run: AgentRun) -> Actor | None:
-    """The requester's permissions now (not at request time). MFA-only roles count only if the session that
-    requested the run was MFA-authenticated. None when the user no longer exists or is not ACTIVE."""
+async def current_actor(session: AsyncSession, user_id: uuid.UUID, *, mfa: bool) -> Actor | None:
+    """Someone's permissions now. MFA-only roles count only with ``mfa``. None when the user no longer exists
+    or is not ACTIVE."""
     # Only the status: the worker's database role cannot read e-mail addresses or identity subjects.
-    status = (
-        await session.execute(select(User.status).where(User.id == run.requested_by))
-    ).scalar_one_or_none()
+    status = (await session.execute(select(User.status).where(User.id == user_id))).scalar_one_or_none()
     if status != "ACTIVE":
         return None
-    grants = effective_grants(
-        await load_grants(session, run.requested_by), mfa_authenticated=run.requester_mfa
-    )
-    return Actor(run.requested_by, grants, await active_business_unit_ids(session))
+    grants = effective_grants(await load_grants(session, user_id), mfa_authenticated=mfa)
+    return Actor(user_id, grants, await active_business_unit_ids(session))
+
+
+async def requester_actor(session: AsyncSession, run: AgentRun) -> Actor | None:
+    """The requester's permissions now (not at request time), with the MFA of the session that requested the
+    run."""
+    return await current_actor(session, run.requested_by, mfa=run.requester_mfa)
+
+
+async def all_paused(session: AsyncSession) -> bool:
+    """The kill switch of everything that asks a model."""
+    return (
+        await session.execute(select(AgentControl.all_runs_paused).where(AgentControl.id == 1))
+    ).scalar_one()
 
 
 async def switched_off(session: AsyncSession, agent_key: str) -> FailureCode | None:
     """Why this agent may not call the model now: the kill switch, its own switch, or a registry that is not
     the one this code was synchronised with."""
-    controls = (await session.execute(select(AgentControl).where(AgentControl.id == 1))).scalar_one()
-    if controls.all_runs_paused:
+    if await all_paused(session):
         return FailureCode.AGENTS_PAUSED
     spec = AGENTS.get(agent_key)
     definition = (  # these two columns: the scheduler may read no more

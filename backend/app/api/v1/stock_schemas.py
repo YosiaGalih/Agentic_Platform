@@ -166,7 +166,7 @@ class StockItemOut(BaseModel):
     asset_version_id: uuid.UUID
     asset_title: str
     asset_version_number: int
-    origin: str = Field(description="UPLOAD or RENDER.")
+    origin: str = Field(description="UPLOAD, RENDER or GENERATED (a final video of Video Otomatis).")
     project_id: uuid.UUID | None
     idea_id: uuid.UUID | None
     task_id: uuid.UUID | None

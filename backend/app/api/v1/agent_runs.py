@@ -17,6 +17,7 @@ from app.api.v1.schemas import (
     AgentRunOut,
     AgentRunPageOut,
     ModelUsageOut,
+    RunDocumentOut,
     RunEventOut,
     RunStatusName,
     StepOut,
@@ -120,6 +121,7 @@ async def get_run(
         approvals=[approval_out(a) for a in detail.approvals],
         events=[RunEventOut(**vars(e)) for e in detail.events],
         usage=[ModelUsageOut(**vars(u)) for u in detail.usage],
+        documents=[RunDocumentOut(**vars(d)) for d in detail.documents],
     )
 
 

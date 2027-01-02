@@ -27,11 +27,11 @@ import { Timeline } from './Timeline';
 
 const VERSION_QUERY = { limit: 50 };
 
-/** An upload plays from the Asset Library (when the user may read assets there); a render from its project. */
+/** A render plays from its project; everything else from the Asset Library, for those who may read assets there. */
 function Preview({ item }: { item: StockItemDetail }) {
   const me = useMe();
   const unit = item.business_unit_id;
-  const canReadAsset = item.origin === 'UPLOAD' && hasInBu(me, PERMISSIONS.assetsRead, unit);
+  const canReadAsset = item.origin !== 'RENDER' && hasInBu(me, PERMISSIONS.assetsRead, unit);
   const asset = useApiResource<Asset>(canReadAsset ? `/api/v1/assets/${item.asset_id}` : null);
   if (item.origin === 'RENDER') {
     return item.project_id ? (

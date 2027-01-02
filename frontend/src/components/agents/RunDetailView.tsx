@@ -12,6 +12,7 @@ import {
   formatUsd,
   isActiveRun,
   policyLabel,
+  policyReasonLabel,
   riskLabel,
   riskTone,
   runModeLabel,
@@ -27,9 +28,10 @@ import { fieldErrorText } from '@/lib/fieldErrors';
 import { formatDateTime } from '@/lib/format';
 import { usePolledResource } from '@/lib/hooks';
 import { isUuid, visibleText } from '@/lib/safeText';
-import type { AgentRun, AgentRunDetail, RunEvent, RunStep } from '@/lib/types';
+import type { AgentRun, AgentRunDetail, RunDocument, RunEvent, RunStep } from '@/lib/types';
 
 import { ApprovalCard } from '../approvals/ApprovalCard';
+import { DraftedPosts } from './DraftedPosts';
 import { DraftFeedback } from './DraftFeedback';
 import {
   buttonClass,
@@ -127,6 +129,12 @@ function RunFacts({ run }: { run: AgentRun }) {
   );
 }
 
+/** Only these two tools write on the content calendar; what a tool returned is data, so the ids are checked as such. */
+function postsOf(step: RunStep): unknown[] {
+  if (step.tool_name === 'draft_social_post') return [step.output?.post_id];
+  return step.tool_name === 'draft_content_ideas' && Array.isArray(step.output?.post_ids) ? step.output.post_ids : [];
+}
+
 // step_index comes from the API numbered from 1 (database CHECK 1..50): shown as is.
 function StepRow({ runId, step }: { runId: string; step: RunStep }) {
   return (
@@ -139,7 +147,7 @@ function StepRow({ runId, step }: { runId: string; step: RunStep }) {
           </p>
           <p className="text-xs text-slate-400">
             Policy: {policyLabel(step.policy_decision)}
-            {step.policy_reason ? ` (${visibleText(step.policy_reason)})` : ''}
+            {step.policy_reason ? ` (${visibleText(policyReasonLabel(step.policy_reason))})` : ''}
             {step.error_code ? ` · error ${visibleText(step.error_code)}` : ''}
           </p>
         </div>
@@ -165,6 +173,7 @@ function StepRow({ runId, step }: { runId: string; step: RunStep }) {
           </div>
         </details>
       ) : null}
+      <DraftedPosts postIds={postsOf(step)} />
       <DraftFeedback runId={runId} stepId={step.id} feedback={step.feedback} canRate={step.can_rate} />
     </li>
   );
@@ -186,6 +195,15 @@ function EventRow({ event }: { event: RunEvent }) {
       <Chip tone={trustTone(event.trust_level)}>{trustLabel(event.trust_level)}</Chip>
     </li>
   );
+}
+
+/** Each document once, with the parts the model was shown. A text without headings has no part worth naming. */
+function documentsRead(shown: RunDocument[]): { read: RunDocument; parts: string }[] {
+  return [...new Map(shown.map((read) => [read.version_id, read])).values()].map((read) => {
+    const headings = [...new Set(shown.filter((part) => part.version_id === read.version_id).map((part) => part.heading))];
+    const named = headings.map((heading) => (heading ? `bagian “${visibleText(heading)}”` : 'pembukanya'));
+    return { read, parts: headings.some((heading) => heading !== '') ? ` · ${named.join(', ')}` : '' };
+  });
 }
 
 export function RunDetailView({ runId }: { runId: string }) {
@@ -216,7 +234,7 @@ export function RunDetailView({ runId }: { runId: string }) {
     );
   }
 
-  const { steps, approvals, events, usage } = detail.data;
+  const { steps, approvals, events, usage, documents } = detail.data;
   return (
     <div className="space-y-6">
       <PageHeader
@@ -276,6 +294,28 @@ export function RunDetailView({ runId }: { runId: string }) {
           </ol>
         )}
       </Panel>
+
+      {documents.length > 0 ? (
+        <Panel title="Dokumen yang dibaca AI" titleId="run-documents-heading">
+          <p className="mb-2 text-sm text-slate-400">
+            Aplikasi memilih potongan ini dari Knowledge Base karena cocok dengan task. Isinya hanya bahan bacaan: dokumen tidak
+            bisa memberi AI izin apa pun.
+          </p>
+          <ul className="divide-y divide-white/5 text-sm" data-testid="run-documents">
+            {documentsRead(documents).map(({ read, parts }) => (
+              <li key={read.version_id} className="py-2">
+                <Link
+                  href={`/knowledge/${read.document_id}?version=${read.version_id}`}
+                  className="text-violet-300 underline-offset-2 hover:underline"
+                >
+                  {visibleText(read.title)}
+                </Link>{' '}
+                <span className="text-slate-400">{`versi ${read.version}${parts}`}</span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      ) : null}
 
       {approvals.length > 0 ? (
         <Panel title="Approval" titleId="run-approvals-heading">

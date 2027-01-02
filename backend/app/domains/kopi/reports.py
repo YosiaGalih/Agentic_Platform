@@ -432,7 +432,8 @@ def _span(unit: uuid.UUID, start: date, end: date) -> dict[str, Any]:
     return {"unit": unit, "start": start, "end": end}
 
 
-async def _summary(session: AsyncSession, unit: uuid.UUID, start: date, end: date) -> Summary:
+async def period_summary(session: AsyncSession, unit: uuid.UUID, start: date, end: date) -> Summary:
+    """The sales figures of these days; the caller has checked who asks."""
     row = (await session.execute(_SUMMARY, _span(unit, start, end))).one()
     return Summary(order_count=int(row.order_count), figures=_figures(row))
 
@@ -621,7 +622,7 @@ class ReportService:
             business_unit_id=unit,
             business_date=day,
             status=FINAL if close is not None else PROVISIONAL,
-            summary=await _summary(session, unit, day, day),
+            summary=await period_summary(session, unit, day, day),
             by_product=await _by_product(session, unit, day, day),
             by_channel=await _by_channel(session, unit, day),
             payments_by_method=await _methods(session, unit, day, close),
@@ -685,7 +686,7 @@ class ReportService:
             business_unit_id=unit,
             start=start,
             end=end,
-            summary=await _summary(session, unit, start, end),
+            summary=await period_summary(session, unit, start, end),
             by_day=await _by_day(session, unit, start, end),
             by_product=await _by_product(session, unit, start, end),
             payouts=tuple(

@@ -193,6 +193,17 @@ describe('client detail', () => {
     expect(screen.queryByRole('button', { name: 'Ubah data klien' })).not.toBeInTheDocument();
   });
 
+  it('offers no change of a client who was erased', async () => {
+    renderWith(sales, <ClientDetail clientId={CLIENT_ID} />, {
+      [`GET ${CLIENT}`]: () => jsonResponse(clientFixture({ display_name: 'Klien dihapus A1B2', status: 'ARCHIVED', erased: true })),
+      'GET /api/v1/client-quotes': () => page([]),
+      'GET /api/v1/client-invoices': () => page([]),
+      'GET /api/v1/client-projects': () => page([]),
+    });
+    expect(await screen.findByRole('heading', { name: 'Klien dihapus A1B2' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ubah data klien' })).not.toBeInTheDocument();
+  });
+
   it('shows Sales the contacts, the client quotes and the way to a new quote', async () => {
     const quote = quoteFixture({ number: 'PNW/2026/0001', status: 'SENT', display_status: 'SENT' });
     const api = renderWith(sales, <ClientDetail clientId={CLIENT_ID} />, {

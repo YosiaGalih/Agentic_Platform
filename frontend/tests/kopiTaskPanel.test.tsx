@@ -255,7 +255,7 @@ describe('Kopi drafts on a task', () => {
       [`GET ${DRAFTS}`]: () => jsonResponse({ items: [previewDraft()] }),
       'GET /api/v1/agent-draft-ratings': () =>
         jsonResponse({
-          items: [{ run_id: RUN_ID, step_id: '88888888-8888-4888-8888-888888888888', tool_name: 'request_hpp_preview', title: null, draft_id: PREVIEW_ID, finished_at: '2026-12-10T03:00:00Z', feedback, can_rate: true }],
+          items: [{ run_id: RUN_ID, step_id: '88888888-8888-4888-8888-888888888888', tool_name: 'request_hpp_preview', title: null, draft_id: PREVIEW_ID, post_ids: [], finished_at: '2026-12-10T03:00:00Z', feedback, can_rate: true }],
         }),
     });
     const panel = await screen.findByRole('region', { name: 'Draf agent Kopi' });

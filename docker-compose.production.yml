@@ -1,0 +1,738 @@
+# KOPI BUKA TUTUP - AI Creative Office: the SERVER PACKAGE (docs/runbooks/PRODUCTION.md, ADR-034).
+#
+#   scripts/server.sh siapkan <domain kantor> <domain masuk> <email>     once: settings, secrets, certificates
+#   scripts/server.sh jalankan                                           build, check and start everything
+#
+# This file stands alone: it never builds on docker-compose.yml, so no development service can slip in. Nothing here
+# signs anybody in without a password and a code, and every process refuses to start with the settings of a laptop
+# (APP_ENV=production, backend/app/core/config.py).
+#
+#   browser -> front (Caddy: HTTPS, two host names) -> edge (nginx: routes, limits) -> api | web | storage
+#                                                   -> login (Keycloak; only the pages of signing in)
+#   api -> postgres, redis; and the login server by its public name, through front, like a browser
+#   worker (AI agents and videos) is started only when a key was given: scripts/server.sh kunci-ai
+#
+# Only front publishes ports. Networks are internal except those of front, of the virus list and of the worker.
+# PostgreSQL, Redis, storage and the login server speak TLS with certificates of this server's own authority
+# (scripts/server-secrets.sh); nothing inside accepts a plain connection to them.
+#
+# The images named kbt-*:server are built on the server by scripts/server.sh jalankan, never fetched.
+#
+# Secrets are files of ./.secrets/server mounted at /run/secrets/<name>; the settings of scripts/server.sh siapkan
+# are in ./.secrets/server/settings.env. The addresses 10.213.48.x are fixed because infra/edge/nginx.server.conf
+# and the login server trust one of them each.
+
+name: kbt-server
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 256
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+x-app-image: &app-image
+  image: kbt-api:server
+  pull_policy: never
+  init: true
+
+# What every process of the application has in common.
+x-app-environment: &app-environment
+  APP_ENV: production
+  LOG_LEVEL: INFO
+  LOG_JSON: "true"
+  KBT_SECRETS_DIR: /run/secrets
+  PGSSLROOTCERT: /run/secrets/internal_ca
+
+x-login-environment: &login-environment
+  APP_BASE_URL: https://${KBT_OFFICE_DOMAIN:?run scripts/server.sh siapkan}
+  OIDC_ISSUER: https://${KBT_LOGIN_DOMAIN:?run scripts/server.sh siapkan}/realms/kbt
+  OIDC_CLIENT_ID: kbt-office
+
+x-api-environment: &api-environment
+  <<: [*app-environment, *login-environment]
+  ALLOWED_HOSTS: ${KBT_OFFICE_DOMAIN},127.0.0.1
+  DB_RUNTIME_ROLE: kbt_app
+
+services:
+  front:
+    <<: *hardening
+    image: kbt-front:server
+    pull_policy: never
+    environment:
+      KBT_OFFICE_DOMAIN: ${KBT_OFFICE_DOMAIN}
+      KBT_LOGIN_DOMAIN: ${KBT_LOGIN_DOMAIN}
+      # The address the certificate authority writes to when something is wrong with a certificate.
+      KBT_TLS: ${KBT_TLS:?run scripts/server.sh siapkan}
+    secrets: [internal_ca]
+    volumes:
+      # The certificates of the two addresses: kept, or every restart would ask for new ones.
+      - frontdata:/data
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+      - /config:size=1m,uid=10080,gid=10080,mode=0700
+    ports:
+      - "80:80"
+      - "443:443"
+    networks:
+      public: {}
+      front_edge:
+        ipv4_address: 10.213.48.2
+      front_login:
+        ipv4_address: 10.213.48.34
+        # The API asks the login server by its public name, and this is where that name leads inside.
+      api_login:
+        aliases: ["${KBT_LOGIN_DOMAIN}"]
+    depends_on:
+      edge:
+        condition: service_healthy
+      login:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "443"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
+
+  edge:
+    <<: *hardening
+    image: nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    user: "101:101"
+    entrypoint: ["nginx", "-e", "stderr", "-g", "daemon off;"]
+    command: []
+    secrets: [internal_ca]
+    volumes:
+      - ./infra/edge/nginx.server.conf:/etc/nginx/nginx.conf:ro
+      - ./infra/edge/kbt-http.conf:/etc/nginx/kbt-http.conf:ro
+      - ./infra/edge/kbt-routes.conf:/etc/nginx/kbt-routes.conf:ro
+      - ./infra/edge/kbt-storage-proxy.conf:/etc/nginx/kbt-storage-proxy.conf:ro
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    networks:
+      front_edge: {}
+      edge_web: {}
+      edge_api:
+        ipv4_address: 10.213.48.18
+      storage: {}
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+      storage:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/_edge/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  web:
+    <<: *hardening
+    image: kbt-web:server
+    pull_policy: never
+    init: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /app/.next/cache:size=64m,uid=1000,gid=1000,mode=0700
+    networks: [edge_web]
+    restart: unless-stopped
+
+  api:
+    <<: [*hardening, *app-image]
+    environment:
+      <<: *api-environment
+      FORWARDED_ALLOW_IPS: 10.213.48.18
+      # Set by scripts/server.sh: true when the worker with the key runs (profile "ai").
+      AI_INSTALLED: ${KBT_AI:-false}
+      # Signs storage URLs for the office's address and never connects (docker-compose.yml says more).
+      STORAGE_ENDPOINT_URL: https://storage:7070
+      # The same values in every process that reads one (backend/tests/unit/test_server_package.py).
+      AGENT_DAILY_BUDGET_USD: ${AGENT_DAILY_BUDGET_USD:-5.00}
+      AGENT_RUN_BUDGET_USD: ${AGENT_RUN_BUDGET_USD:-1.00}
+      AGENT_EVAL_DAILY_BUDGET_USD: ${AGENT_EVAL_DAILY_BUDGET_USD:-0}
+      VIDEO_DAILY_BUDGET_USD: ${VIDEO_DAILY_BUDGET_USD:-8.00}
+      VIDEO_VERSION_BUDGET_USD: ${VIDEO_VERSION_BUDGET_USD:-5.00}
+      VIDEO_MODEL: ${VIDEO_MODEL:-}
+    secrets:
+      - internal_ca
+      - database_url
+      - redis_url
+      - oidc_client_secret
+      - audit_hmac_keys
+      - source: storage_api_credentials
+        target: storage_credentials
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    networks: [edge_api, api_login, data]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      login-init:
+        condition: service_completed_successfully
+      storage-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    <<: [*hardening, *app-image]
+    # Only with an Anthropic key (scripts/server.sh kunci-ai). Without it the office works and the page "Kesehatan
+    # Sistem" says that AI is not installed.
+    profiles: [ai]
+    command: ["python", "-m", "app.worker"]
+    environment:
+      <<: *app-environment
+      AGENT_PROVIDER: anthropic
+      WORKER_HEARTBEAT_FILE: /tmp/worker-heartbeat
+      AGENT_DAILY_BUDGET_USD: ${AGENT_DAILY_BUDGET_USD:-5.00}
+      AGENT_RUN_BUDGET_USD: ${AGENT_RUN_BUDGET_USD:-1.00}
+      AGENT_EVAL_DAILY_BUDGET_USD: ${AGENT_EVAL_DAILY_BUDGET_USD:-0}
+      VIDEO_DAILY_BUDGET_USD: ${VIDEO_DAILY_BUDGET_USD:-8.00}
+      VIDEO_VERSION_BUDGET_USD: ${VIDEO_VERSION_BUDGET_USD:-5.00}
+      VIDEO_MODEL: ${VIDEO_MODEL:-}
+      VIDEO_REQUEST_TIMEOUT_SECONDS: ${VIDEO_REQUEST_TIMEOUT_SECONDS:-1200}
+    secrets:
+      - internal_ca
+      - source: agent_worker_database_url
+        target: database_url
+      - audit_hmac_keys
+      - anthropic_api_key
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    # Docker cannot limit a network to one host name; the provider calls https://api.anthropic.com and nothing else
+    # (threat model T-AG-08).
+    networks: [data, worker_egress]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/worker-heartbeat') < 60 else 1)"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    stop_grace_period: 30s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  scheduler:
+    <<: [*hardening, *app-image]
+    command: ["python", "-m", "app.scheduler"]
+    environment:
+      <<: *app-environment
+      SCHEDULER_HEARTBEAT_FILE: /tmp/scheduler-heartbeat
+      AGENT_DAILY_BUDGET_USD: ${AGENT_DAILY_BUDGET_USD:-5.00}
+      AGENT_RUN_BUDGET_USD: ${AGENT_RUN_BUDGET_USD:-1.00}
+    secrets:
+      - internal_ca
+      - source: scheduler_database_url
+        target: database_url
+      - audit_hmac_keys
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    networks: [data]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/scheduler-heartbeat') < 120 else 1)"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    stop_grace_period: 30s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  media-worker:
+    <<: [*hardening, *app-image]
+    command: ["python", "-m", "app.media_worker"]
+    group_add: ["10100"]
+    environment:
+      <<: *app-environment
+      STORAGE_ENDPOINT_URL: https://storage:7070
+      AWS_CA_BUNDLE: /run/secrets/internal_ca
+      CLAMD_HOST: clamav
+      CLAMD_PORT: "3310"
+      MEDIA_SPOOL_DIR: /spool
+      MEDIA_WORKER_HEARTBEAT_FILE: /tmp/media-worker-heartbeat
+    secrets:
+      - internal_ca
+      - source: media_database_url
+        target: database_url
+      - source: storage_media_credentials
+        target: storage_credentials
+      - audit_hmac_keys
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    volumes:
+      - mediaspool:/spool
+    networks: [data, storage, scan]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/media-worker-heartbeat') < 60 else 1)"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    stop_grace_period: 60s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      storage-init:
+        condition: service_completed_successfully
+      clamav:
+        condition: service_started
+      media-sandbox:
+        condition: service_started
+    restart: unless-stopped
+
+  media-sandbox:
+    <<: *hardening
+    image: kbt-media-sandbox:server
+    pull_policy: never
+    init: true
+    # ffprobe, FFmpeg and the drawing of videos on untrusted media: no network, no secret, a user of its own.
+    user: "10100:10100"
+    network_mode: none
+    pids_limit: 64
+    mem_limit: 4g
+    memswap_limit: 4g
+    cpus: 2
+    environment:
+      MEDIA_SPOOL_DIR: /spool
+      SANDBOX_HEARTBEAT_FILE: /spool/sandbox-heartbeat
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    volumes:
+      - mediaspool:/spool
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime('/spool/sandbox-heartbeat') < 30 else 1)"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  clamav:
+    <<: *hardening
+    image: &clamav-image clamav/clamav-debian:1.5.5@sha256:e5e9d956ed5e67841bb82c082f65ffd0057b15d70cbcf3a4524ce2f2ce8fd72e
+    user: "1000:1000"
+    entrypoint: ["clamd", "--foreground", "--config-file=/etc/kbt/clamd.conf"]
+    command: []
+    volumes:
+      - ./infra/clamav/clamd.conf:/etc/kbt/clamd.conf:ro
+      - viruslist:/var/lib/clamav:ro
+      - clamavtmp:/tmp
+    networks: [scan]
+    mem_limit: 3g
+    healthcheck:
+      test: ["CMD-SHELL", "echo PING | nc -w 3 127.0.0.1 3310 | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 180s
+    depends_on:
+      virus-list:
+        condition: service_started
+    restart: unless-stopped
+
+  virus-list:
+    <<: *hardening
+    # Fetches the daily virus list into the volume clamd reads, which starts with the list of the image. It is the
+    # only part that can write there, and it reaches the internet but nothing of the office.
+    image: *clamav-image
+    user: "1000:1000"
+    entrypoint: ["freshclam", "--daemon", "--config-file=/etc/kbt/freshclam.conf"]
+    command: []
+    volumes:
+      - ./infra/clamav/freshclam.conf:/etc/kbt/freshclam.conf:ro
+      - viruslist:/var/lib/clamav
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    networks: [virus_list_egress]
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+
+  postgres:
+    <<: *hardening
+    image: &postgres-image postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    user: "70:70"
+    pids_limit: 512
+    entrypoint: ["/bin/sh", "/opt/kbt/start-tls.sh"]
+    command: []
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: kbt
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_INITDB_ARGS: "--auth-local=scram-sha-256 --auth-host=scram-sha-256"
+    secrets:
+      - source: postgres_tls_cert
+        target: tls_cert
+      - source: postgres_tls_key
+        target: tls_key
+      - postgres_password
+      - db_migrator_password
+      - db_app_password
+      - db_media_password
+      - db_agent_worker_password
+      - db_scheduler_password
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./infra/postgres/start-tls.sh:/opt/kbt/start-tls.sh:ro
+      - ./infra/postgres/pg_hba.server.conf:/opt/kbt/pg_hba.conf:ro
+      - ./infra/postgres/initdb:/docker-entrypoint-initdb.d:ro
+      - ./infra/postgres/roles.sh:/opt/kbt/roles.sh:ro
+    tmpfs:
+      - /var/run/postgresql:size=8m,mode=1777
+      - /tmp:size=64m,mode=1777
+    networks: [data, login_data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=postgres", "--dbname=kbt"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+    stop_grace_period: 60s
+    restart: unless-stopped
+
+  db-roles:
+    <<: *hardening
+    image: *postgres-image
+    user: "70:70"
+    # Roles and passwords on every start, as in the local stack; then the database of the login server.
+    entrypoint: ["/bin/sh", "-ec", "sh /opt/kbt/roles.sh && sh /opt/kbt/login-database.sh"]
+    command: []
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGDATABASE: kbt
+      PGCONNECT_TIMEOUT: "10"
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /run/secrets/internal_ca
+      KBT_SUPERUSER_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - internal_ca
+      - postgres_password
+      - db_migrator_password
+      - db_app_password
+      - db_media_password
+      - db_agent_worker_password
+      - db_scheduler_password
+      - db_login_password
+    volumes:
+      - ./infra/postgres/roles.sh:/opt/kbt/roles.sh:ro
+      - ./infra/postgres/login-database.sh:/opt/kbt/login-database.sh:ro
+    tmpfs:
+      - /tmp:size=1m,mode=1777
+    networks: [data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  migrate:
+    <<: [*hardening, *app-image]
+    # The settings are checked before anything is changed; no demo users here.
+    command:
+      - /bin/sh
+      - -ec
+      - >-
+        python -m app.cli check-config &&
+        alembic upgrade head &&
+        python -m app.cli sync-rbac &&
+        python -m app.cli sync-agents &&
+        python -m app.cli audit-verify
+    environment:
+      <<: *api-environment
+      DB_MEDIA_ROLE: kbt_media
+      DB_AGENT_WORKER_ROLE: kbt_agent_worker
+      DB_SCHEDULER_ROLE: kbt_scheduler
+    secrets: [internal_ca, migration_database_url, database_url, redis_url, oidc_client_secret, audit_hmac_keys]
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    networks: [data]
+    depends_on:
+      db-roles:
+        condition: service_completed_successfully
+    restart: "no"
+
+  redis:
+    <<: *hardening
+    image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    user: "999:1000"
+    entrypoint: ["/bin/sh", "/opt/kbt/redis-start.sh"]
+    command: []
+    secrets:
+      - internal_ca
+      - source: redis_tls_cert
+        target: tls_cert
+      - source: redis_tls_key
+        target: tls_key
+      - redis_password
+    volumes:
+      - ./infra/redis/start.sh:/opt/kbt/redis-start.sh:ro
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+      - /data:size=1m,mode=1777
+    networks: [data]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          REDISCLI_AUTH="$$(cat /run/secrets/redis_password)" redis-cli --tls --cacert /run/secrets/internal_ca
+          -h redis --no-auth-warning --user kbt_api ping | grep -q PONG
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  storage:
+    <<: *hardening
+    image: kbt-storage:server
+    pull_policy: never
+    init: true
+    environment:
+      VGW_CERT: /run/secrets/tls_cert
+      VGW_KEY: /run/secrets/tls_key
+      VGW_ADMIN_CERT: /run/secrets/tls_cert
+      VGW_ADMIN_CERT_KEY: /run/secrets/tls_key
+    secrets:
+      - source: storage_tls_cert
+        target: tls_cert
+      - source: storage_tls_key
+        target: tls_key
+      - storage_root_credentials
+    volumes:
+      - storagedata:/var/lib/versitygw
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    networks: [storage]
+    healthcheck:
+      # Inside the container itself, so there is nobody to mistake it for.
+      test: ["CMD", "wget", "-q", "--no-check-certificate", "-O", "/dev/null", "https://127.0.0.1:7070/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+  storage-init:
+    <<: [*hardening, *app-image]
+    command: ["python", "-m", "app.cli", "storage-init"]
+    environment:
+      APP_ENV: production
+      KBT_SECRETS_DIR: /run/secrets
+      STORAGE_ENDPOINT_URL: https://storage:7070
+      STORAGE_ADMIN_URL: https://storage:7071
+      AWS_CA_BUNDLE: /run/secrets/internal_ca
+    secrets: [internal_ca, storage_root_credentials, storage_api_credentials, storage_media_credentials]
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    networks: [storage]
+    depends_on:
+      storage:
+        condition: service_healthy
+    restart: "no"
+
+  login:
+    <<: *hardening
+    image: kbt-login:server
+    pull_policy: never
+    pids_limit: 512
+    mem_limit: 1536m
+    environment:
+      KC_HOSTNAME: https://${KBT_LOGIN_DOMAIN}
+      KC_HTTP_ENABLED: "false"
+      KC_HTTPS_CERTIFICATE_FILE: /run/secrets/tls_cert
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /run/secrets/tls_key
+      # Who asks is believed from the front only.
+      KC_PROXY_HEADERS: xforwarded
+      KC_PROXY_TRUSTED_ADDRESSES: 10.213.48.34
+      # Health stays inside the container.
+      KC_HTTP_MANAGEMENT_SCHEME: http
+      KC_HTTP_MANAGEMENT_HOST: 127.0.0.1
+      KC_CACHE: local
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak?sslmode=verify-full&sslrootcert=/run/secrets/internal_ca
+      KC_DB_USERNAME: kbt_login
+      KC_DB_POOL_MAX_SIZE: "20"
+      KC_BOOTSTRAP_ADMIN_CLIENT_ID: kbt-login-admin
+      KC_LOG_LEVEL: INFO
+    secrets:
+      - internal_ca
+      - source: login_tls_cert
+        target: tls_cert
+      - source: login_tls_key
+        target: tls_key
+      - db_login_password
+      - login_admin_secret
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+      - /opt/keycloak/data:size=64m,uid=1000,gid=0,mode=0770
+    networks: [front_login, login_data]
+    depends_on:
+      db-roles:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 && read -r answer <&3 &&
+          [[ "$$answer" == *" 200 "* ]]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    restart: unless-stopped
+
+  login-init:
+    <<: [*hardening, *app-image]
+    # Writes the whole setup of the login server at every start, so that what stands in the code is what holds.
+    # scripts/server.sh runs the same container for accounts. It reaches neither the database nor the internet.
+    command: ["python", "-m", "app.cli", "login-init"]
+    environment:
+      <<: *login-environment
+      APP_ENV: production
+      KBT_SECRETS_DIR: /run/secrets
+      LOGIN_ADMIN_URL: https://login:8443
+      LOGIN_ADMIN_CA_FILE: /run/secrets/internal_ca
+    secrets: [internal_ca, oidc_client_secret, login_admin_secret]
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    networks: [front_login]
+    depends_on:
+      login:
+        condition: service_healthy
+    restart: "no"
+
+networks:
+  # To the internet: the front (visitors and its certificates), the virus list, and the AI worker when there is one.
+  public: {}
+  virus_list_egress: {}
+  worker_egress: {}
+  front_edge:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.213.48.0/28
+          ip_range: 10.213.48.8/29
+  edge_api:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.213.48.16/28
+          ip_range: 10.213.48.24/29
+  front_login:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.213.48.32/28
+          ip_range: 10.213.48.40/29
+  api_login:
+    internal: true
+  edge_web:
+    internal: true
+  data:
+    internal: true
+  login_data:
+    internal: true
+  storage:
+    internal: true
+  scan:
+    internal: true
+
+volumes:
+  frontdata: {}
+  pgdata: {}
+  storagedata: {}
+  viruslist: {}
+  clamavtmp: {}
+  mediaspool: {}
+
+secrets:
+  internal_ca:
+    file: ./.secrets/server/internal_ca
+  postgres_tls_cert:
+    file: ./.secrets/server/postgres_tls_cert
+  postgres_tls_key:
+    file: ./.secrets/server/postgres_tls_key
+  redis_tls_cert:
+    file: ./.secrets/server/redis_tls_cert
+  redis_tls_key:
+    file: ./.secrets/server/redis_tls_key
+  storage_tls_cert:
+    file: ./.secrets/server/storage_tls_cert
+  storage_tls_key:
+    file: ./.secrets/server/storage_tls_key
+  login_tls_cert:
+    file: ./.secrets/server/login_tls_cert
+  login_tls_key:
+    file: ./.secrets/server/login_tls_key
+  postgres_password:
+    file: ./.secrets/server/postgres_password
+  db_migrator_password:
+    file: ./.secrets/server/db_migrator_password
+  db_app_password:
+    file: ./.secrets/server/db_app_password
+  db_media_password:
+    file: ./.secrets/server/db_media_password
+  db_agent_worker_password:
+    file: ./.secrets/server/db_agent_worker_password
+  db_scheduler_password:
+    file: ./.secrets/server/db_scheduler_password
+  db_login_password:
+    file: ./.secrets/server/db_login_password
+  redis_password:
+    file: ./.secrets/server/redis_password
+  oidc_client_secret:
+    file: ./.secrets/server/oidc_client_secret
+  login_admin_secret:
+    file: ./.secrets/server/login_admin_secret
+  audit_hmac_keys:
+    file: ./.secrets/server/audit_hmac_keys
+  database_url:
+    file: ./.secrets/server/database_url
+  migration_database_url:
+    file: ./.secrets/server/migration_database_url
+  agent_worker_database_url:
+    file: ./.secrets/server/agent_worker_database_url
+  scheduler_database_url:
+    file: ./.secrets/server/scheduler_database_url
+  media_database_url:
+    file: ./.secrets/server/media_database_url
+  redis_url:
+    file: ./.secrets/server/redis_url
+  storage_root_credentials:
+    file: ./.secrets/server/storage_root_credentials
+  storage_api_credentials:
+    file: ./.secrets/server/storage_api_credentials
+  storage_media_credentials:
+    file: ./.secrets/server/storage_media_credentials
+  anthropic_api_key:
+    file: ./.secrets/server/anthropic_api_key

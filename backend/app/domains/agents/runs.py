@@ -31,6 +31,7 @@ from app.core.ratelimit import RateLimiter, RateLimiterUnavailable
 from app.domains.agents.approvals import ApprovalService, ApprovalView, user_names
 from app.domains.agents.canonical import canonical_json, sha256_hex
 from app.domains.agents.feedback import RatingView, can_rate, ratings_of
+from app.domains.agents.knowledge import DocumentRead, documents_read, fitting, knowledge_snapshot
 from app.domains.agents.lifecycle import ActorRef, finish_run, is_active, lock_run, task_title
 from app.domains.agents.registry import AGENTS
 from app.domains.agents.run_creation import Requester, create_run
@@ -44,6 +45,7 @@ from app.domains.identity.authz import Authorizer
 from app.domains.identity.policy import Permission
 from app.domains.identity.principal import Principal
 from app.domains.kopi import drafts as kopi_drafts
+from app.domains.marketing import drafts as marketing_drafts
 from app.domains.stock import drafts as stock_drafts
 from app.infrastructure.models import (
     AgentEvent,
@@ -163,6 +165,7 @@ class RunDetail:
     approvals: list[ApprovalView]
     events: list[EventView]
     usage: list[UsageView]
+    documents: list[DocumentRead]
 
 
 @dataclass(frozen=True)
@@ -292,6 +295,21 @@ async def kopi_snapshot(
     )
 
 
+async def marketing_snapshot(
+    session: AsyncSession, principal: Principal, task: Task, today: date
+) -> dict[str, Any]:
+    """What a post of KOPI BUKA TUTUP may be about, for who writes its posts (``marketing.edit``), frozen at
+    request time (docs/phase-8/DESIGN.md section 6). Never a price, cost, result, order or customer."""
+    unit = task.business_unit_id
+    return await marketing_drafts.marketing_context(
+        session,
+        business_unit_id=unit,
+        can_draft=principal.can_in_business_unit(Permission.MARKETING_EDIT, unit),
+        today=today,
+        asked=f"{task.title}\n{task.description or ''}",
+    )
+
+
 class RunService:
     def __init__(
         self,
@@ -386,12 +404,24 @@ class RunService:
         unit = (
             await session.execute(select(BusinessUnit).where(BusinessUnit.id == task.business_unit_id))
         ).scalar_one()
+        today = now.astimezone(JAKARTA).date()
         snapshot = (
             snapshot_of(task, unit)
             | await creative_snapshot(session, principal, task)
-            | await stock_snapshot(session, principal, task, now.astimezone(JAKARTA).date())
+            | await stock_snapshot(session, principal, task, today)
             | await client_snapshot(session, principal, task)
             | await kopi_snapshot(session, principal, task, now)
+            | await marketing_snapshot(session, principal, task, today)
+            | await knowledge_snapshot(session, principal, task, today)
+        )
+        snapshot = fitting(
+            snapshot,
+            spec,
+            requester=principal.actor(),
+            business_unit_id=task.business_unit_id,
+            run_budget=self._settings.agent_run_budget_usd,
+            max_output_tokens=self._settings.agent_max_output_tokens,
+            attempts=2 if self._settings.agent_refusal_fallback else 1,
         )
         run = await create_run(
             uow,
@@ -558,6 +588,7 @@ class RunService:
                 )
                 for u in usage_rows
             ],
+            documents=documents_read(run.input_snapshot),
         )
 
     # ------------------------------------------------------------------ cancel

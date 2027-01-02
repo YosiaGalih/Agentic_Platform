@@ -65,3 +65,20 @@ server, dan perilaku Claude Opus 5.5 berbeda dari model lama: thinking tidak bis
   ±US$0,99.
 - **Owner diberi tahu sekali sehari** saat biaya AI hari itu melewati 80 % budget workspace (desain induk §6.7, belum pernah
   dibangun sebelumnya).
+
+## Addendum — budget video otomatis (2026-12-29)
+- Status: Accepted (Phase 7). Terkait: ADR-026, ADR-027; `docs/phase-7/DESIGN.md` §6; runbook VIDEO_OPERATIONS §5.
+
+- **Satu baris ledger milik satu run, satu evaluasi, atau satu versi video, tepat satu** (CHECK di `model_usage_ledger`).
+  Video punya dua batas sendiri: `VIDEO_VERSION_BUDGET_USD` (bawaan 5) dan `VIDEO_DAILY_BUDGET_USD` (bawaan 8, hari WIB,
+  semua video). Batas agent dan evaluasi tidak menghitung video, dan sebaliknya. Biaya AI terburuk per hari = jumlah ketiga
+  batas harian itu.
+- **Reservasi sebelum setiap panggilan, di bawah advisory lock yang sama** seperti keputusan 4, dengan harga model yang
+  dipakai dan **tanpa model cadangan**: penolakan model menggagalkan langkah itu dengan pesan jelas, tidak berpindah model.
+  Model yang tidak dikenal dihitung dengan harga tertinggi di tabel.
+- **Menunggu, bukan gagal, bila hanya terhalang cadangan panggilan lain.** Tiga adegan bisa ditulis bersamaan, dan cadangan satu
+  adegan ±US$0,75. Panggilan yang muat sendirian tetapi tidak muat di samping yang sedang berjalan menunggu sampai yang lain
+  dibukukan. Versi berhenti hanya bila panggilan itu sendirian pun tidak muat.
+- **Galat di tengah aliran jawaban dihitung sebagai tertagih**; yang tidak pernah terkirim melepas cadangannya. Worker yang mati
+  di tengah panggilan meninggalkan cadangan penuh sebagai biayanya.
+- Pemeriksaan gambar tidak dijalankan bila biayanya tidak muat; videonya tetap digambar dan mengatakan bahwa ia belum diperiksa.

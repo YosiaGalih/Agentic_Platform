@@ -33,6 +33,24 @@ function isHidden(code: number): boolean {
   return HIDDEN_RANGES.some(([low, high]) => code >= low && code <= high);
 }
 
+const JOINER = 0x200d;
+/**
+ * What an emoji is made of: pictures, their skin tones, and "draw the character before me as a picture". Unicode files
+ * some pictures under letters, punctuation or mathematics; backend/app/domains/publishing/text.py has the same list.
+ */
+const PICTURE = /[\p{So}\u203c\u2049\u2139\u2194\u25fb-\u25fe\u2934\u2935\u3030\u303d]/u;
+const PICTURE_PART = /[\p{So}\u203c\u2049\u2139\u2194\u25fb-\u25fe\u2934\u2935\u3030\u303d\u{1f3fb}-\u{1f3ff}\ufe0f]/u;
+
+/** A joiner between two pictures: it makes them one (a family, a job), so there is nothing hidden about it. */
+function joinsEmoji(characters: readonly string[], index: number): boolean {
+  return PICTURE_PART.test(characters[index - 1] ?? '') && PICTURE.test(characters[index + 1] ?? '');
+}
+
+function revealed(characters: readonly string[], index: number): number | null {
+  const code = characters[index]?.codePointAt(0) ?? 0;
+  return isHidden(code) && !(code === JOINER && joinsEmoji(characters, index)) ? code : null;
+}
+
 function marker(code: number): string {
   return `\u27e6U+${code.toString(16).toUpperCase().padStart(4, '0')}\u27e7`;
 }
@@ -42,25 +60,19 @@ export function visibleText(value: string | null | undefined): string {
   if (!value) {
     return '';
   }
-  let result = '';
-  for (const character of value) {
-    const code = character.codePointAt(0) ?? 0;
-    result += isHidden(code) ? marker(code) : character;
-  }
-  return result;
+  const characters = Array.from(value);
+  return characters
+    .map((character, index) => {
+      const code = revealed(characters, index);
+      return code === null ? character : marker(code);
+    })
+    .join('');
 }
 
 /** Whether the text contains characters that `visibleText` reveals. */
 export function hasHiddenCharacters(value: string | null | undefined): boolean {
-  if (!value) {
-    return false;
-  }
-  for (const character of value) {
-    if (isHidden(character.codePointAt(0) ?? 0)) {
-      return true;
-    }
-  }
-  return false;
+  const characters = Array.from(value ?? '');
+  return characters.some((_, index) => revealed(characters, index) !== null);
 }
 
 /** Pretty-printed JSON with hidden characters revealed, for a <pre> block (never for markup). */

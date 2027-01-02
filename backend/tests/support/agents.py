@@ -7,19 +7,28 @@ import inspect
 import itertools
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from decimal import Decimal
-from typing import Any
+from typing import Annotated, Any
 
 import asyncpg
 import httpx
+import pytest
 from app.core.config import WorkerSettings
+from app.domains.agents import registry, tools
 from app.domains.agents.pricing import TokenUsage
 from app.domains.agents.providers.base import PlanRequest, PlanResponse, ToolProposal
 from app.domains.agents.providers.scripted import ScriptedProvider
+from app.domains.agents.registry import ORCHESTRATOR
 from app.domains.agents.runtime import WorkerContext
+from app.domains.agents.tools import RiskLevel, ToolArgs, ToolContext, ToolDefinition
 from app.domains.audit.service import AuditWriter
+from app.domains.identity.policy import Permission
+from app.domains.video.director.base import Director
+from app.domains.video.director.scripted import ScriptedDirector
 from app.infrastructure.db import Database
 from app.worker import Worker
+from pydantic import Field
 
 from tests.conftest import Harness, SeededUser, SeedUser, login
 
@@ -73,15 +82,42 @@ MESSAGE = (
     "send_client_message",
     {"recipient_name": "Pak Budi", "channel": "EMAIL", "subject": "Update proyek", "body": "Draft siap."},
 )
-POST = (
-    "publish_social_post",
-    {
-        "channel": "INSTAGRAM",
-        "caption": "Promo Natal!",
-        "hashtags": ["#KopiBukaTutup"],
-        "scheduled_for": None,
-    },
-)
+# No tool of the application is HIGH risk since ``publish_social_post`` went (docs/phase-8/BUILD_RULINGS.md);
+# the way such a step is approved stays, and ``high_risk_tool`` keeps it tested.
+HIGH_RISK = "tes_risiko_tinggi"
+RISKY = (HIGH_RISK, {"what": "Umumkan peluncuran"})
+
+
+class HighRiskArgs(ToolArgs):
+    what: Annotated[str, Field(max_length=200)]
+
+
+async def _pretend(ctx: ToolContext, args: HighRiskArgs) -> dict[str, Any]:
+    return {"simulated": True, "external_reference": f"SIM-TEST-{ctx.step_id}"}
+
+
+def high_risk_tool(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Gives the orchestrator a HIGH risk tool for one test, in memory only."""
+    tool = ToolDefinition(
+        name=HIGH_RISK,
+        version=1,
+        description="Pretends to do something that cannot be undone.",
+        risk=RiskLevel.HIGH,
+        permission=Permission.TASKS_CREATE,
+        args_model=HighRiskArgs,
+        input_schema={
+            "type": "object",
+            "properties": {"what": {"type": "string"}},
+            "required": ["what"],
+            "additionalProperties": False,
+        },
+        handler=_pretend,
+        summarize=lambda args: args.what,
+    )
+    monkeypatch.setitem(tools._BY_NAME, HIGH_RISK, tool)
+    spec = replace(ORCHESTRATOR, allowed_tools=(*ORCHESTRATOR.allowed_tools, HIGH_RISK))
+    monkeypatch.setitem(registry._SPECS, ORCHESTRATOR.key, spec)
+
 
 AGENT_SETTINGS = (
     "agent_model_planner",
@@ -95,11 +131,21 @@ AGENT_SETTINGS = (
     "agent_budget_utc_offset_minutes",
     "agent_approval_ttl_seconds",
     "agent_job_max_attempts",
+    "video_version_budget_usd",
+    "video_daily_budget_usd",
+    "video_model",
+    "video_effort",
+    "video_request_timeout_seconds",
 )
 
 
 def make_worker(
-    harness: Harness, provider: Any | None = None, *, worker_id: str = "test-worker-1", **overrides: Any
+    harness: Harness,
+    provider: Any | None = None,
+    *,
+    worker_id: str = "test-worker-1",
+    director: Director | None = None,
+    **overrides: Any,
 ) -> Worker:
     """A worker connected as the agent worker's own database role (its grants are tested by every agent
     test), sharing the harness clock and audit keys."""
@@ -124,6 +170,7 @@ def make_worker(
         clock=harness.clock,
         settings=settings,
         provider=provider or ScriptedProvider(),
+        director=director or ScriptedDirector(),
         worker_id=worker_id,
     )
     return Worker(ctx)

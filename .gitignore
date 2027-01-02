@@ -32,6 +32,8 @@ next-env.d.ts
 backups/
 *.dump
 validation-artifacts/
+.uji-video/
+.latihan-server/
 
 # --- OS / editors
 .DS_Store

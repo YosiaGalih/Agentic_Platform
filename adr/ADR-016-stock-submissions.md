@@ -91,3 +91,11 @@ Tiga masalah perlu diputuskan:
   disalin dari halaman resmi.
 - (−) Perubahan rule set setelah persetujuan tidak membatalkan persetujuan itu; pengajuan menyimpan label versi
   saat permintaan, dan unduhan memeriksa ulang hak pakai dan status marketplace.
+
+## Addendum (Phase 7, 2026-12-31): klip buatan aplikasi
+
+- Final dari Video Otomatis (ADR-026, ADR-027) boleh menjadi item stock bila dibuat mesin asli dan kegunaannya Stock. Asalnya
+  `GENERATED`; sumber `AI_GENERATED` dan tanda `derived_ai` dihitung dari asal itu. Final simulasi dan final untuk media sosial
+  ditolak, juga bila dipotong dulu menjadi render.
+- Mengunggah ke Facebook dan TikTok memakai pola yang sama dengan pengajuan marketplace, tetapi alur, tabel, dan izinnya
+  terpisah (ADR-028). Persetujuan yang satu tidak pernah berlaku untuk yang lain.

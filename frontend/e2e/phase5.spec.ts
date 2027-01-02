@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { expect, test, type Page } from '@playwright/test';
 
 import { signIn } from './support';
@@ -345,6 +347,46 @@ test('Finance approves the count with a fresh MFA and the stock card shows the a
   await expect(page.locator('[data-testid="kopi-movement"][data-kind="PENYESUAIAN"]')).toContainText('\u2212100 ml');
 });
 
+test('the Owner calls off a receipt that was typed wrong, and the stock is as if it never came', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  const till = await browser.newContext();
+  const cashier = await till.newPage();
+  await signIn(cashier, 'kasir@kbt.test', 'Kasir Demo');
+  const today = (await api<{ business_date: string }>(cashier, 'GET', `${KOPI}/settings?business_unit_id=${unitId}`)).body.business_date;
+  // Ten cartons of milk for Rp 1.800.000: a nought too many.
+  const wrong = {
+    business_unit_id: unitId,
+    supplier_id: null,
+    received_on: today,
+    payment_source: 'TRANSFER',
+    note: null,
+    lines: [{ item_id: idOf('SUSU_SAPI'), entered_in: 'PURCHASE', quantity: '10', total_cost: '1800000' }],
+  };
+  const receipt = await api<Created>(cashier, 'POST', `${KOPI}/receipts`, wrong, randomUUID());
+  expect(receipt.status, JSON.stringify(receipt.body)).toBe(201);
+  await cashier.goto('/kopi/receipts');
+  await expect(cashier.getByTestId('kopi-receipt-row').filter({ hasText: 'Rp 1.800.000' })).toBeVisible();
+  await expect(cashier.getByRole('button', { name: /^Batalkan penerimaan/ })).toHaveCount(0);
+  await till.close();
+
+  await page.setViewportSize({ width: 375, height: 740 });
+  await signIn(page, 'owner@kbt.test', 'Owner Demo');
+  await page.goto('/kopi/receipts');
+  const row = page.getByTestId('kopi-receipt-row').filter({ hasText: 'Rp 1.800.000' });
+  await row.getByRole('button', { name: /^Batalkan penerimaan/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Batalkan penerimaan Rp 1.800.000?' });
+  await dialog.getByLabel('Alasan').fill('Kelebihan satu nol');
+  await dialog.getByRole('button', { name: 'Batalkan penerimaan' }).click();
+  await expect(row).toContainText('Kelebihan satu nol');
+  await expect(row.getByRole('button')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+  await page.goto(`/kopi/items/${idOf('SUSU_SAPI')}`);
+  await expect(page.getByTestId('kopi-item-balance')).toContainText('9.300 ml');
+  await expect(page.getByTestId('kopi-item-balance')).toContainText('Rp 18');
+  await expect(page.locator('[data-testid="kopi-movement"][data-kind="PENERIMAAN_BATAL"]')).toContainText('Penerimaan dibatalkan');
+});
+
 // ---------------------------------------------------------------------------------------------- milestone 2
 function productButton(page: Page, name: string) {
   return page.getByTestId('kopi-product-grid').getByRole('button', { name: new RegExp(`^${name} ${SFX}`) });
@@ -690,4 +732,37 @@ test('Finance records the Pesan antar payout against what its orders should pay'
   // The daily report now says a payout covers the date.
   await page.goto('/kopi/reports');
   await expect(page.getByTestId('kopi-report-method-MARKETPLACE')).toContainText('Sudah ada pencairan yang mencakup tanggal ini');
+});
+
+test('Sales/CS records a customer and finds them; Finance reads the name but no phone number', async ({ page }) => {
+  const name = `Kantor Sebelah ${SFX}`;
+  await signIn(page, 'kasir@kbt.test', 'Kasir Demo');
+  await mainNav(page).getByRole('link', { name: 'Pelanggan' }).click();
+  await expect(page.getByRole('heading', { name: 'Pelanggan', level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: 'Pelanggan baru' }).click();
+  const form = page.getByTestId('kopi-customer-form');
+  await form.getByLabel('Nama pelanggan').fill(name);
+  await form.getByLabel('Telepon (opsional)').fill('12');
+  await form.getByRole('button', { name: 'Simpan pelanggan' }).click();
+  await expect(form.getByText('Nomor telepon 6–30 karakter: angka, spasi, + ( ) -.')).toBeVisible();
+  await form.getByLabel('Telepon (opsional)').fill('0812-0000-1111');
+  await form.getByRole('button', { name: 'Simpan pelanggan' }).click();
+  await expect(page.getByText(`${name} tersimpan.`)).toBeVisible();
+
+  await page.getByLabel('Cari nama').fill(SFX);
+  await page.getByRole('button', { name: 'Cari', exact: true }).click();
+  const row = page.getByTestId('kopi-customer-row');
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('0812-0000-1111');
+  await row.getByRole('link', { name }).click();
+  await expect(page.getByTestId('kopi-customer-owed')).toHaveText('Tidak ada');
+  await expect(page.getByText('Belum ada pesanan atas nama ini.')).toBeVisible();
+  const address = page.url();
+
+  await page.context().clearCookies();
+  await signIn(page, 'finance@kbt.test', 'Finance Demo');
+  await page.goto(address);
+  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
+  await expect(page.getByText('Telepon')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Arsipkan' })).toHaveCount(0);
 });

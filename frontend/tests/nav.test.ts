@@ -29,8 +29,8 @@ describe('NAV_MODULES', () => {
     ]);
   });
 
-  it('marks the modules of Phases 0 to 5 as live and the rest as not scheduled', () => {
-    expect(CURRENT_PHASE).toBe(6);
+  it('marks every module as live', () => {
+    expect(CURRENT_PHASE).toBe(10);
     const phases = Object.fromEntries(NAV_MODULES.map((module) => [module.key, module.phase]));
     expect(phases).toEqual({
       office: 0,
@@ -39,31 +39,16 @@ describe('NAV_MODULES', () => {
       stock: 3,
       client: 4,
       kopi: 5,
-      // docs/phase-6/DESIGN.md section 12: its own stage later, without a date.
-      marketing: null,
+      marketing: 8,
       orders: 5,
-      finance: 5,
+      finance: 9,
       reports: 5,
       assets: 2,
-      // Not scheduled by the roadmap (END_TO_END_DESIGN §13); a non-goal of Phases 1 and 2.
-      knowledge: null,
+      knowledge: 9,
       approvals: 1,
       settings: 0,
     });
-    expect(NAV_MODULES.filter(isLive).map((module) => module.key)).toEqual([
-      'office',
-      'agents',
-      'creative',
-      'stock',
-      'client',
-      'kopi',
-      'orders',
-      'finance',
-      'reports',
-      'assets',
-      'approvals',
-      'settings',
-    ]);
+    expect(NAV_MODULES.every(isLive)).toBe(true);
     expect(NAV_MODULES.find((module) => module.key === 'kopi')?.href).toBe('/kopi');
     expect(NAV_MODULES.find((module) => module.key === 'stock')?.href).toBe('/stock');
     expect(NAV_MODULES.find((module) => module.key === 'client')?.href).toBe('/clients');
@@ -71,10 +56,7 @@ describe('NAV_MODULES', () => {
     expect(NAV_MODULES.find((module) => module.key === 'approvals')?.href).toBe('/approvals');
     expect(NAV_MODULES.find((module) => module.key === 'assets')?.href).toBe('/assets');
     expect(NAV_MODULES.find((module) => module.key === 'creative')?.href).toBe('/studio');
-    for (const entry of NAV_MODULES.filter((candidate) => !isLive(candidate))) {
-      expect(entry.href).toBeUndefined();
-      expect(entry.children).toBeUndefined();
-    }
+    expect(NAV_MODULES.find((module) => module.key === 'knowledge')?.href).toBe('/knowledge');
   });
 });
 
@@ -188,12 +170,12 @@ describe('navigationFor', () => {
       return entry?.locked ? 'locked' : { href: entry?.href, children: (entry?.children ?? []).map((child) => child.href) };
     };
     const operator = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['stock.read', 'stock.edit'])] });
-    expect(stock(operator)).toEqual({ href: '/stock', children: ['/stock/ideas', '/stock/items'] });
+    expect(stock(operator)).toEqual({ href: '/stock', children: ['/stock/videos', '/stock/ideas', '/stock/items'] });
     // Finance reads royalties only: the module opens with the royalty and report links, not the catalogue.
     const finance = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['stock.royalties.read', 'stock.royalties.approve'])] });
     expect(stock(finance)).toEqual({ href: '/stock', children: ['/stock/royalties', '/stock/reports'] });
     const both = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['stock.read', 'stock.royalties.read'])] });
-    expect(stock(both)).toEqual({ href: '/stock', children: ['/stock/ideas', '/stock/items', '/stock/royalties', '/stock/reports'] });
+    expect(stock(both)).toEqual({ href: '/stock', children: ['/stock/videos', '/stock/ideas', '/stock/items', '/stock/royalties', '/stock/reports'] });
     // A Creative Operator holds no stock permission.
     const creative = makeMe({ global_permissions: [], business_units: [unit(BU.stock, ['creative.read', 'assets.read'])] });
     expect(stock(creative)).toBe('locked');
@@ -202,6 +184,27 @@ describe('navigationFor', () => {
     expect(stock(elsewhere)).toBe('locked');
     expect(stock(makeMe({ global_permissions: ['stock.read'], business_units: [] }))).toBe('locked');
     expect(stock(null)).toBe('locked');
+  });
+
+  it('opens Marketing for who reads the calendar of a unit that publishes, and nobody else', () => {
+    const marketing = (me: Me | null) => {
+      const entry = navigationFor(me).find((module) => module.key === 'marketing');
+      return entry?.locked ? 'locked' : { href: entry?.href, children: (entry?.children ?? []).map((child) => child.href) };
+    };
+    const shown = { href: '/marketing', children: ['/publications'] };
+    const kopi = { href: '/marketing', children: ['/marketing/campaigns', '/publications', '/marketing/brand-voice'] };
+    const of = (...units: Me['business_units']) => makeMe({ global_permissions: [], business_units: units });
+    expect(marketing(of(unit(BU.stock, ['stock.read'])))).toEqual(shown);
+    expect(marketing(of(unit(BU.kopi, ['marketing.read'])))).toEqual(kopi);
+    // Each unit has its own permission for it, and client work has no calendar.
+    expect(marketing(of(unit(BU.stock, ['marketing.read']), unit(BU.kopi, ['stock.read'])))).toBe('locked');
+    expect(marketing(of(unit(BU.client, ['marketing.read', 'stock.read'])))).toBe('locked');
+    expect(marketing(makeMe({ global_permissions: ['marketing.read', 'stock.read'], business_units: [] }))).toBe('locked');
+    expect(marketing(null)).toBe('locked');
+    // Finance records what campaigns cost and has no calendar.
+    const finance = navigationFor(of(unit(BU.kopi, ['marketing.costs.read']))).find((module) => module.key === 'marketing');
+    expect(finance?.locked).toBe(true);
+    expect(finance?.children?.map((child) => child.href)).toEqual(['/marketing/campaigns']);
   });
 
   it('opens the Kopi menus each role needs in a KOPI_RETAIL unit, and none elsewhere', () => {
@@ -216,6 +219,7 @@ describe('navigationFor', () => {
     // Reading orders lists the orders and refunds; only kopi.orders.manage opens the cashier screen.
     expect(kopi(kasir)).toEqual([
       '/kopi/orders',
+      '/kopi/customers',
       '/kopi/refunds',
       '/kopi/products',
       '/kopi/items',
@@ -322,6 +326,7 @@ describe('navigationFor', () => {
       children: [
         '/kopi/kasir',
         '/kopi/orders',
+        '/kopi/customers',
         '/kopi/refunds',
         '/kopi/products',
         '/kopi/items',
@@ -341,7 +346,7 @@ describe('navigationFor', () => {
     // Finance reads orders and asks for refunds, but takes no order.
     expect(kopi(finance)).toEqual({
       href: '/kopi',
-      children: ['/kopi/orders', '/kopi/refunds', '/kopi/products', '/kopi/items', '/kopi/stock-counts', '/kopi/reports'],
+      children: ['/kopi/orders', '/kopi/customers', '/kopi/refunds', '/kopi/products', '/kopi/items', '/kopi/stock-counts', '/kopi/reports'],
     });
     // The Administrator (and Marketing, Viewer) only read the catalogue.
     const administrator = makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['kopi.catalog.read'])] });
@@ -364,6 +369,7 @@ describe('navigationFor', () => {
       children: [
         '/kopi/kasir',
         '/kopi/orders',
+        '/kopi/customers',
         '/kopi/refunds',
         '/kopi/products',
         '/kopi/items',
@@ -393,18 +399,19 @@ describe('navigationFor', () => {
     expect(orders(null)).toBe('locked');
   });
 
-  it('makes Sales & Finance a shortcut to the day close and Reports to the Kopi reports', () => {
+  it('opens Sales & Finance for who reads finance in any unit, and makes Reports a shortcut to the Kopi reports', () => {
     const shortcut = (key: string, me: Me | null) => {
       const entry = navigationFor(me).find((module) => module.key === key);
       return entry?.locked ? 'locked' : entry?.href;
     };
-    expect(NAV_MODULES.find((module) => module.key === 'finance')?.href).toBe('/kopi/day-close');
+    expect(NAV_MODULES.find((module) => module.key === 'finance')?.href).toBe('/finance');
     expect(NAV_MODULES.find((module) => module.key === 'reports')?.href).toBe('/kopi/reports');
     const finance = makeMe({
       global_permissions: [],
-      business_units: [unit(BU.kopi, ['kopi.catalog.read', 'kopi.cash.record', 'kopi.dayclose.manage', 'kopi.payouts.record', 'kopi.reports.read'])],
+      business_units: [unit(BU.kopi, ['finance.read', 'kopi.catalog.read', 'kopi.cash.record', 'kopi.dayclose.manage', 'kopi.payouts.record', 'kopi.reports.read'])],
     });
-    expect(shortcut('finance', finance)).toBe('/kopi/day-close');
+    expect(shortcut('finance', finance)).toBe('/finance');
+    expect(shortcut('finance', makeMe({ global_permissions: [], business_units: [unit(BU.client, ['finance.read'])] }))).toBe('/finance');
     expect(shortcut('reports', finance)).toBe('/kopi/reports');
     const entry = navigationFor(finance).find((module) => module.key === 'kopi');
     expect((entry?.children ?? []).map((child) => child.href)).toEqual([
@@ -415,7 +422,7 @@ describe('navigationFor', () => {
       '/kopi/payouts',
       '/kopi/reports',
     ]);
-    // The cashier records the drawer but neither closes the day nor reads the reports.
+    // The cashier records the drawer but reads neither finance nor the reports.
     const kasir = makeMe({ global_permissions: [], business_units: [unit(BU.kopi, ['kopi.catalog.read', 'kopi.cash.record'])] });
     expect(shortcut('finance', kasir)).toBe('locked');
     expect(shortcut('reports', kasir)).toBe('locked');

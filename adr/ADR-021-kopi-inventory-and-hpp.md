@@ -198,3 +198,19 @@ lama yang berubah diam-diam sehingga laporan bulan lalu ikut berubah.
   `truncated` (minor M1 #11: layar tanpa filter periode).
 - `kopi-verify-stock` tidak ada di DESIGN sebagai nama perintah ("perintah verifikasi", 5.2); bentuk dan kode keluar
   ditetapkan di ruling Task 5.
+
+## Addendum (Phase 9): penerimaan yang salah ketik dibatalkan
+
+- **Status:** Accepted, 2026-12-31. Menggantikan keputusan 8 di atas untuk bagian "tanpa void penerimaan" (ruling M1 #3).
+- **Mengapa berubah:** opname ke 0 lalu penerimaan ulang membuat stoknya benar, tetapi laporan Keuangan (ADR-030) membaca pergerakan yang sama:
+  selisih opname menjadi kerugian yang tidak pernah terjadi, dan penerimaan kedua menjadi uang keluar kedua.
+- **Keputusan:** `POST /kopi/receipts/{id}/void`, oleh pemegang `kopi.inventory.record` dan `kopi.inventory.approve` (untuk `KAS_LACI` juga
+  `kopi.cash.record`), bukan pencatatnya (Owner global dikecualikan, `own_request`), dengan alasan dan step-up, sekali per penerimaan. Tabel
+  `kopi_receipt_voids` hanya menerima baris baru (migrasi `0016_receipt_voids`).
+- **Stok tetap buku pergerakan.** Pembatalan menulis `PENERIMAAN_BATAL` pada hari usaha berjalan dengan jumlah dan nilai penerimaannya. Saldo dan
+  rata-rata barang dihitung ulang dari pergerakan sesudah penerimaan itu, seolah ia tidak pernah ada (`inventory.average_of`). Pergerakan lama
+  tidak diubah; `kopi-verify-stock` tetap berlaku.
+- **Yang tidak ikut berubah:** HPP pesanan yang sudah dikonfirmasi dan batch yang sudah jadi (snapshot), dan laci pada hari yang sudah ditutup.
+- **Batas:** barang yang menunggu opname menahan pembatalan (`ITEM_IN_PENDING_COUNT`). Barang yang sudah diopname sesudah penerimaan perlu
+  dihitung lagi, karena opname itu sudah mengeluarkan kelebihannya.
+- `LAINNYA` sekarang berarti "tanpa bayar" (stok awal, pemberian) dan tidak dihitung sebagai uang keluar.

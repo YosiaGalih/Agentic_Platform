@@ -240,8 +240,17 @@ def keys_under(storage: TestStorage, bucket: str, prefix: str) -> list[str]:
     return sorted(item["Key"] for item in listed.get("Contents", []))
 
 
+def _workspaces() -> set[str]:
+    folder = SPOOL_DIR / "jobs"
+    return {entry.name for entry in folder.iterdir()} if folder.is_dir() else set()
+
+
+# What a run that was stopped half-way left behind: no business of the tests of this one.
+_LEFT_BEHIND = _workspaces()
+
+
 def spool_jobs() -> set[str]:
-    return {entry.name for entry in (SPOOL_DIR / "jobs").iterdir()}
+    return _workspaces() - _LEFT_BEHIND
 
 
 async def claim(ctx: MediaContext, **kwargs: Any) -> ClaimedMediaJob:

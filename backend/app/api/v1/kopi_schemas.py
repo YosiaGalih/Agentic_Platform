@@ -190,19 +190,33 @@ class CustomerCreate(RequestModel):
     )
 
 
+class CustomerUpdate(RequestModel):
+    """Only the fields that are sent change; ``phone: null`` removes the number."""
+
+    expected_version: _Version
+    name: _Line | None = None
+    phone: _Line | None = None
+
+
 class CustomerOut(BaseModel):
     id: uuid.UUID
     business_unit_id: uuid.UUID
     name: str
     phone: str | None = Field(description="Shown only with kopi.customers.read; null otherwise.")
     status: StatusName
+    erased: bool = Field(description="The personal data was erased for good; nothing can change any more.")
     created_at: datetime
     updated_at: datetime
     version: int
 
 
+class CustomerRowOut(CustomerOut):
+    owed: str = Field(description="Handed over on a counter channel and not paid yet.")
+    unpaid_orders: int
+
+
 class CustomerListOut(BaseModel):
-    items: list[CustomerOut]
+    items: list[CustomerRowOut]
 
 
 # ---------------------------------------------------------------------- channels
@@ -549,6 +563,18 @@ class KopiReceiptLineOut(BaseModel):
     unit_cost: str
 
 
+class KopiReceiptVoidIn(RequestModel):
+    reason: _Reason = Field(description="Why, in one line of at most 200 characters.")
+
+
+class KopiReceiptVoidOut(BaseModel):
+    voided_by: uuid.UUID
+    voided_at: datetime
+    business_date: date = Field(description="The business day its goods left the stock again.")
+    reason: str
+    own_request: bool
+
+
 class KopiReceiptOut(BaseModel):
     id: uuid.UUID
     business_unit_id: uuid.UUID
@@ -562,6 +588,7 @@ class KopiReceiptOut(BaseModel):
     recorded_at: datetime
     lines: list[KopiReceiptLineOut]
     cash_movement_id: uuid.UUID | None = Field(description="The drawer's KAS_KELUAR for a KAS_LACI receipt.")
+    voided: KopiReceiptVoidOut | None = Field(description="It was called off; null: it counts.")
 
 
 class KopiReceiptListOut(BaseModel):
@@ -907,6 +934,23 @@ class OrderSummaryOut(BaseModel):
 
 class OrderListOut(BaseModel):
     items: list[OrderSummaryOut]
+
+
+class CustomerOrderOut(BaseModel):
+    id: uuid.UUID
+    number: str | None
+    business_date: date
+    status: OrderStatusName
+    channel_name: str
+    total: str | None = Field(description="Confirmed orders only.")
+    remaining: str | None = Field(description="Still to be paid; null for a marketplace's order.")
+    payment_status: PaymentStatusName
+    created_at: datetime
+
+
+class CustomerDetailOut(CustomerRowOut):
+    orders: list[CustomerOrderOut] = Field(description="The latest 50, newest first.")
+    more_orders: bool
 
 
 # ---------------------------------------------------------------------- payments and refunds (Task 10)

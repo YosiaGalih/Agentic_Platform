@@ -1,4 +1,5 @@
-"""The recommendation rules and their bounds (docs/phase-6/DESIGN.md section 5.3).
+"""The recommendation rules and their bounds (docs/phase-6/DESIGN.md section 5.3, docs/phase-9/DESIGN.md
+section 5).
 
 Code is the source of truth: the Owner may switch a rule off or move its one threshold inside the bounds here;
 nothing else about a rule can be changed at run time.
@@ -16,6 +17,8 @@ from app.domains.clients.units import CLIENT_UNIT_CODE
 from app.domains.kopi.units import KOPI_UNIT_CODE
 from app.domains.stock.units import STOCK_UNIT_CODE
 
+COMPANY = "COMPANY"  # the rules of finance and personal data: for every unit, and for what belongs to none
+
 
 class Level(StrEnum):
     """In order of urgency."""
@@ -28,7 +31,7 @@ class Level(StrEnum):
 @dataclass(frozen=True, slots=True)
 class RuleSpec:
     key: str
-    unit_code: str
+    unit_code: str  # or ``COMPANY``
     level: Level
     default: int | None
     minimum: int | None
@@ -49,6 +52,8 @@ _SPECS = (
     RuleSpec("KOPI_DAY_NOT_CLOSED", _KOPI, Level.PENTING, 1, 1, 7),
     RuleSpec("KOPI_CASH_SHORT", _KOPI, Level.PERIKSA, 3, 1, 7),
     RuleSpec("KOPI_PAYOUT_LATE", _KOPI, Level.PERIKSA, 14, 1, 60),
+    RuleSpec("MARKETING_POST_MISSED", _KOPI, Level.PERIKSA, 2, 1, 14),
+    RuleSpec("MARKETING_WEEK_EMPTY", _KOPI, Level.IDE, 7, 1, 30),
     RuleSpec("CLIENT_INVOICE_OVERDUE", _CLIENT, Level.PENTING, 1, 1, 60),
     RuleSpec("CLIENT_QUOTE_EXPIRING", _CLIENT, Level.PERIKSA, 3, 0, 14),
     RuleSpec("CLIENT_MILESTONE_OVERDUE", _CLIENT, Level.PENTING, 1, 1, 30),
@@ -58,6 +63,11 @@ _SPECS = (
     RuleSpec("STOCK_REVIEW_STALE", _STOCK, Level.PERIKSA, 30, 7, 120),
     RuleSpec("STOCK_REJECTED_OPEN", _STOCK, Level.PERIKSA, 14, 1, 90),
     RuleSpec("STOCK_BEST_SELLER", _STOCK, Level.IDE, 3, 1, 50),
+    RuleSpec("FINANCE_BILL_DUE", COMPANY, Level.PENTING, 3, 0, 30),
+    RuleSpec("FINANCE_COST_WAITING", COMPANY, Level.PENTING, 1, 0, 14),
+    RuleSpec("FINANCE_NO_COSTS", COMPANY, Level.PERIKSA, None, None, None),
+    RuleSpec("FINANCE_LOSS", COMPANY, Level.PERIKSA, None, None, None),
+    RuleSpec("PRIVACY_REQUEST_DUE", COMPANY, Level.PENTING, 1, 0, 3),
 )
 RULES: Mapping[str, RuleSpec] = MappingProxyType({spec.key: spec for spec in _SPECS})
 

@@ -22,6 +22,7 @@ from tests.support.agents import (
     signed_in,
     start_run,
 )
+from tests.support.video import insert_video_spend
 
 
 def _error(response: httpx.Response) -> tuple[int, str]:
@@ -50,7 +51,6 @@ async def test_every_role_can_read_the_registry_and_controls(
         "create_subtask_draft": "LOW",
         "draft_content_brief": "LOW",
         "send_client_message": "MEDIUM",
-        "publish_social_post": "HIGH",
         "draft_creative_brief": "LOW",
         "draft_storyboard": "LOW",
         "create_stock_idea_draft": "LOW",
@@ -59,6 +59,8 @@ async def test_every_role_can_read_the_registry_and_controls(
         "draft_client_message": "LOW",
         "request_hpp_preview": "LOW",
         "draft_kopi_daily_summary": "LOW",
+        "draft_social_post": "LOW",
+        "draft_content_ideas": "LOW",
     }
     permissions = {t["name"]: t["permission"] for t in orchestrator["tools"]}
     assert permissions["draft_storyboard"] == "creative.edit + assets.read"
@@ -67,6 +69,7 @@ async def test_every_role_can_read_the_registry_and_controls(
         "kopi.reports.read",
     )
     assert permissions["draft_creative_brief"] == "creative.edit"
+    assert permissions["draft_social_post"] == permissions["draft_content_ideas"] == "marketing.edit"
     assert permissions["create_stock_idea_draft"] == "stock.edit"
     assert permissions["draft_stock_metadata"] == "stock.edit + stock.read"
     assert permissions["draft_client_intake"] == permissions["draft_client_message"] == "clients.edit"
@@ -252,6 +255,7 @@ async def test_usage_is_reported_to_global_readers_only(
         user_id=kopi_user.id,
         amount=Decimal("0.25"),
     )
+    await insert_video_spend(admin_db, business_units["STOCK_VIDEO"], kopi_user.id, Decimal("1.70"))
 
     for name, role in (("finance", ("finance", None)), ("owner", ("owner", None))):
         _, client = await signed_in(harness, seed_user, name, role)
@@ -261,6 +265,8 @@ async def test_usage_is_reported_to_global_readers_only(
         by_unit = {u["code"]: (u["spent_usd"], u["model_calls"]) for u in usage["by_business_unit"]}
         assert by_unit["KOPI_RETAIL"] == ("0.25000000", 1)
         assert by_unit["STOCK_VIDEO"] == ("0.00000000", 0)
+        videos = (usage["videos_daily_budget_usd"], usage["videos_spent_today_usd"])
+        assert videos == ("8.00000000", "1.70000000")
 
     for name, role in (
         ("unitfinance", ("finance", "KOPI_RETAIL")),

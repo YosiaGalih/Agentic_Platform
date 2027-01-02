@@ -52,6 +52,7 @@ export const ITEM_STATUS_LABELS: Record<StockItemStatus, string> = {
 export const ORIGIN_LABELS: Record<string, string> = {
   UPLOAD: 'Upload',
   RENDER: 'Render Creative Studio',
+  GENERATED: 'Video Otomatis',
 };
 
 /** Why the rights gate refuses the clip (read live from the Asset Library). */
@@ -227,6 +228,8 @@ const STOCK_ERRORS: Record<string, string> = {
   ASSET_NOT_READY: 'File belum siap: masih diproses, atau ditolak/dikarantina.',
   VERSION_NOT_CURRENT: 'Hanya versi terbaru dari upload yang dapat dijadikan item stock.',
   ASSET_ARCHIVED: 'Aset sudah diarsipkan.',
+  NOT_FOR_STOCK: 'Video ini dibuat untuk media sosial. Buat video baru dengan kegunaan "Stock".',
+  SIMULATED_ONLY: 'Ini video simulasi, jadi tidak bisa dijual atau dipublikasikan.',
   RENDER_NOT_APPROVED: 'Hanya versi render yang disetujui yang dapat dijadikan item stock.',
   IDEA_NOT_OPEN: 'Ide ini sudah selesai atau dibuang; pilih ide yang diterima atau sedang diproduksi.',
   IDEA_NOT_EDITABLE: 'Ide ini tidak dapat diubah lagi.',

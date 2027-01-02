@@ -11,12 +11,19 @@ import { Forbidden, PageHeader, Panel } from '../ui';
 import { useKopiUnit } from './KopiUnit';
 
 const ENTRIES: readonly { href: string; title: string; text: string; anyOf: readonly string[] }[] = [
+  { href: '/kopi/kasir', title: 'Kasir', text: 'Terima pesanan dan pembayaran.', anyOf: [PERMISSIONS.kopiOrdersManage] },
+  { href: '/kopi/orders', title: 'Pesanan', text: 'Pesanan per hari usaha dan status bayarnya.', anyOf: [PERMISSIONS.kopiOrdersRead] },
+  { href: '/kopi/customers', title: 'Pelanggan', text: 'Siapa yang membeli dan siapa yang belum membayar.', anyOf: [PERMISSIONS.kopiOrdersRead] },
   { href: '/kopi/products', title: 'Produk & Harga', text: 'Menu, resep dan harga per kanal.', anyOf: [PERMISSIONS.kopiCatalogRead] },
   { href: '/kopi/items', title: 'Bahan & Stok', text: 'Saldo, stok minimum dan kartu stok.', anyOf: [PERMISSIONS.kopiCatalogRead] },
   { href: '/kopi/receipts', title: 'Pembelian', text: 'Catat bahan yang dibeli dan biayanya.', anyOf: [PERMISSIONS.kopiInventoryRecord] },
   { href: '/kopi/production', title: 'Produksi', text: 'Catat batch sirup dan produk botol.', anyOf: [PERMISSIONS.kopiInventoryRecord] },
   { href: '/kopi/stock-counts', title: 'Stock Opname', text: 'Ajukan hitungan fisik; Finance menyetujui.', anyOf: [PERMISSIONS.kopiInventoryRecord, PERMISSIONS.kopiInventoryApprove] },
   { href: '/kopi/waste', title: 'Waste', text: 'Catat bahan yang terbuang beserta alasannya.', anyOf: [PERMISSIONS.kopiInventoryRecord] },
+  { href: '/kopi/cash', title: 'Kas Laci', text: 'Modal awal dan uang yang keluar dari laci.', anyOf: [PERMISSIONS.kopiCashRecord] },
+  { href: '/kopi/day-close', title: 'Tutup Hari', text: 'Hitung laci dan kunci hari usaha.', anyOf: [PERMISSIONS.kopiDaycloseManage] },
+  { href: '/kopi/payouts', title: 'Pencairan Marketplace', text: 'Cocokkan uang yang cair dengan pesanannya.', anyOf: [PERMISSIONS.kopiPayoutsRecord] },
+  { href: '/kopi/reports', title: 'Laporan Kopi', text: 'Penjualan, HPP dan laba kotor per hari.', anyOf: [PERMISSIONS.kopiReportsRead] },
   { href: '/kopi/settings', title: 'Pengaturan Kopi', text: 'Jam ganti hari, kanal, promo, diskon, pemasok.', anyOf: [PERMISSIONS.kopiCatalogManage] },
 ];
 
@@ -33,7 +40,7 @@ export function KopiHome() {
   const low = rows.filter((row) => row.below_min && !row.negative).length;
   return (
     <div className="space-y-6">
-      <PageHeader title="KOPI BUKA TUTUP" description="Katalog, resep, stok dan produksi kedai. Kasir dan keuangan menyusul." />
+      <PageHeader title="KOPI BUKA TUTUP" description="Kasir, pesanan, stok, produksi, kas dan laporan kedai." />
       {stock.data ? (
         <Panel>
           <p className="text-sm text-slate-200" data-testid="kopi-stock-alerts">

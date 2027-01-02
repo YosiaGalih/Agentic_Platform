@@ -144,7 +144,9 @@ async def test_open_days_and_low_stock_leave_room_for_the_rest(
     rules = [item["rule"] for item in body["items"]]
     assert len(rules) == 50
     assert (rules.count("KOPI_DAY_NOT_CLOSED"), rules.count("KOPI_CASH_SHORT")) == (1, 1)
-    assert rules.count("KOPI_STOCK_LOW") == 48
+    # That shop took money from its drawer last month, sold nothing and wrote down no cost.
+    assert (rules.count("FINANCE_LOSS"), rules.count("FINANCE_NO_COSTS")) == (1, 1)
+    assert rules.count("KOPI_STOCK_LOW") == 46
     [days] = [item for item in body["items"] if item["rule"] == "KOPI_DAY_NOT_CLOSED"]
     assert days["title"] == "55 hari usaha belum ditutup"
 

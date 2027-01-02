@@ -44,6 +44,15 @@ class NotificationKind(StrEnum):
     AUTOMATION_SUSPENDED = "AUTOMATION_SUSPENDED"
     INSIGHTS_DAILY = "INSIGHTS_DAILY"
     BUDGET_WARNING = "BUDGET_WARNING"
+    # The workers tell whoever asked for a video how it ended (docs/phase-7/DESIGN.md s5).
+    VIDEO_READY = "VIDEO_READY"
+    VIDEO_FAILED = "VIDEO_FAILED"
+    # Who may approve is asked, who asked is answered (docs/phase-7/DESIGN.md s5.8).
+    PUBLICATION_UPDATE = "PUBLICATION_UPDATE"
+    # The same for a document of the Knowledge Base (docs/phase-9/DESIGN.md s6).
+    KNOWLEDGE_UPDATE = "KNOWLEDGE_UPDATE"
+    # The scheduler warns the Owner about the system itself (docs/phase-10/DESIGN.md s5).
+    SYSTEM_HEALTH = "SYSTEM_HEALTH"
 
 
 def run_link(run_id: uuid.UUID) -> str:

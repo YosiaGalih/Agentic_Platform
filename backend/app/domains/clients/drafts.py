@@ -132,9 +132,11 @@ async def client_context(
         return empty
     name = (
         await session.execute(
-            select(Client.display_name).where(
-                Client.id == link.client_id, Client.business_unit_id == business_unit_id
-            )
+            # Held until the run is there: an erasure of this client counts it then, or was first and this
+            # reads what is left (docs/phase-10/DESIGN.md section 4).
+            select(Client.display_name)
+            .where(Client.id == link.client_id, Client.business_unit_id == business_unit_id)
+            .with_for_update(read=True, key_share=True)
         )
     ).scalar_one_or_none()
     if name is None:  # pragma: no cover - the link's foreign key keeps its client in the task's unit

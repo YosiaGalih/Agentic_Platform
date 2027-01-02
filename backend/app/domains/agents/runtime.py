@@ -8,6 +8,7 @@ from app.core.clock import Clock
 from app.core.config import WorkerSettings
 from app.domains.agents.providers.base import ModelProvider
 from app.domains.audit.service import AuditWriter
+from app.domains.video.director.base import Director
 from app.infrastructure.db import Database
 
 
@@ -18,6 +19,7 @@ class WorkerContext:
     clock: Clock
     settings: WorkerSettings
     provider: ModelProvider
+    director: Director
     worker_id: str
 
 

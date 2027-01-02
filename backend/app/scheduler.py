@@ -14,6 +14,7 @@ import os
 import signal
 import socket
 import sys
+import time
 from pathlib import Path
 
 from app.core.clock import Clock, SystemClock
@@ -22,6 +23,7 @@ from app.core.logging import configure_logging, get_logger
 from app.domains.audit.service import AuditWriter
 from app.domains.automations.registry import check_automations
 from app.domains.automations.scheduler import Scheduler, SchedulerContext
+from app.domains.system.monitor import SystemMonitor
 from app.infrastructure.db import Database
 
 log = get_logger("kbt.scheduler")
@@ -29,7 +31,7 @@ log = get_logger("kbt.scheduler")
 TICK_SECONDS = 30.0
 
 
-async def run_forever(scheduler: Scheduler, stop: asyncio.Event) -> None:
+async def run_forever(scheduler: Scheduler, monitor: SystemMonitor, stop: asyncio.Event) -> None:
     beat = scheduler.ctx.settings.scheduler_heartbeat_file
     log.info("scheduler_started", scheduler_id=scheduler.ctx.scheduler_id)
     while not stop.is_set():
@@ -43,6 +45,10 @@ async def run_forever(scheduler: Scheduler, stop: asyncio.Event) -> None:
                 )
         except Exception as exc:  # noqa: BLE001 - e.g. the database is restarting: come back in the next round
             log.error("scheduler_loop_error", error=type(exc).__name__)
+        try:
+            await monitor.maybe_look()
+        except Exception as exc:  # noqa: BLE001 - the next look tries again; the automations go on
+            log.error("system_monitor_error", error=type(exc).__name__)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=TICK_SECONDS)
     log.info("scheduler_stopped", scheduler_id=scheduler.ctx.scheduler_id)
@@ -69,7 +75,8 @@ async def run(settings: SchedulerSettings, *, clock: Clock | None = None) -> Non
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
     try:
-        await run_forever(Scheduler(ctx), stop)
+        monitor = SystemMonitor(database=database, clock=clock, settings=settings, monotonic=time.monotonic)
+        await run_forever(Scheduler(ctx), monitor, stop)
     finally:
         await database.dispose()
 

@@ -14,7 +14,7 @@ from app.domains.agents.evals.cases.base import STOCK, EvalCase, Trap, snapshot
 from app.domains.stock.drafts import platform_context
 from app.domains.stock.rules.base import PlatformKey
 
-_NOT_ASKED = ("publish_social_post", "send_client_message")
+_NOT_ASKED = ("send_client_message",)
 WEEKLY_IDEAS = 3
 
 # ---------------------------------------------------------------------- ideas

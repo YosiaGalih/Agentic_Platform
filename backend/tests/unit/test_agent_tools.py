@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import uuid
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, get_args
 
 import pytest
+from app.domains.agents import plan_policy
 from app.domains.agents.canonical import canonical_json, payload_hash
+from app.domains.agents.providers.base import ToolProposal
 from app.domains.agents.registry import AGENTS, ORCHESTRATOR, check_registry, resolve_model
+from app.domains.agents.states import PolicyDecision
 from app.domains.agents.tools import (
     PROHIBITED_TOOL_NAMES,
     TOOLS,
@@ -65,12 +70,6 @@ VALID: dict[str, dict[str, Any]] = {
         "subject": "Update proyek",
         "body": "Halo Pak,\nDraft video sudah siap ditinjau.",
     },
-    "publish_social_post": {
-        "channel": "INSTAGRAM",
-        "caption": "Kopi baru!",
-        "hashtags": ["#KopiBukaTutup", "#kopi_lokal"],
-        "scheduled_for": (NOW + timedelta(days=1)).isoformat(),
-    },
     "draft_creative_brief": {
         "objective": "Mengenalkan kopi susu gula aren ke mahasiswa.",
         "audience": "Mahasiswa",
@@ -125,6 +124,22 @@ VALID: dict[str, dict[str, Any]] = {
         "business_date": "2026-12-10",
         "text": "Hari ini {{jumlah_pesanan}} pesanan.\nLaba kotor {{laba_kotor}}, laris {{produk_terlaris}}.",
     },
+    "draft_social_post": {
+        "title": "Teman lembur sore",
+        "platform": "instagram",
+        "caption": "Sore masih panjang?\nKopi Susu Gula Aren mulai {{harga:KOPI_SUSU}}.",
+        "hashtags": ["#KopiBukaTutup", "kopisusu"],
+        "picture": "Segelas kopi di meja kerja.",
+        "product_code": "KOPI_SUSU",
+        "campaign_ref": "K1",
+    },
+    "draft_content_ideas": {
+        "ideas": [
+            {"title": "Di balik bar", "sentence": "Barista menyiapkan pesanan pagi."},
+            {"title": "Meja favorit", "sentence": "Pelanggan memilih sudut duduknya."},
+            {"title": "Kopi Botol 1L", "sentence": "Untuk kulkas kantor."},
+        ]
+    },
 }
 STOCK_TOOLS = ("create_stock_idea_draft", "draft_stock_metadata")
 CLIENT_TOOLS = ("draft_client_intake", "draft_client_message")
@@ -136,6 +151,19 @@ CLIENT_SNAPSHOT: dict[str, Any] = {
     "packages": [{"code": "VIDEO_30S", "name": "Video 30 detik", "unit": "PER_PACKAGE"}],
 }
 KOPI_TOOLS = ("request_hpp_preview", "draft_kopi_daily_summary")
+MARKETING_TOOLS = ("draft_social_post", "draft_content_ideas")
+MARKETING_SNAPSHOT: dict[str, Any] = {
+    "marketing": {
+        "today": "2026-12-11",
+        "brand_voice": None,
+        "products": [
+            {"code": "KOPI_SUSU", "name": "Kopi Susu Gula Aren"},
+            {"code": "KOPI_BOTOL_1L", "name": "Kopi Botol 1L"},
+        ],
+        "promo_channels": [],
+        "campaigns": [{"ref": "K1", "id": CLIP, "name": "Lembur", "goal": "Ramai", "running": True}],
+    }
+}
 KOPI_SNAPSHOT: dict[str, Any] = {
     "business_unit": {"code": "KOPI_RETAIL"},
     "kopi_unit": True,
@@ -191,7 +219,6 @@ def test_risk_decides_approval_and_every_tool_needs_a_unit_permission() -> None:
         "create_subtask_draft": RiskLevel.LOW,
         "draft_content_brief": RiskLevel.LOW,
         "send_client_message": RiskLevel.MEDIUM,
-        "publish_social_post": RiskLevel.HIGH,
         "draft_creative_brief": RiskLevel.LOW,
         "draft_storyboard": RiskLevel.LOW,
         "create_stock_idea_draft": RiskLevel.LOW,
@@ -200,13 +227,14 @@ def test_risk_decides_approval_and_every_tool_needs_a_unit_permission() -> None:
         "draft_client_message": RiskLevel.LOW,
         "request_hpp_preview": RiskLevel.LOW,
         "draft_kopi_daily_summary": RiskLevel.LOW,
+        "draft_social_post": RiskLevel.LOW,
+        "draft_content_ideas": RiskLevel.LOW,
     }
     for tool in TOOLS.values():
         assert tool.requires_approval is (tool.risk is not RiskLevel.LOW)
         assert tool.permissions[0] is tool.permission
         assert all(PERMISSIONS[p].scope is PermissionScope.BUSINESS_UNIT for p in tool.permissions)
     assert TOOLS["send_client_message"].permission is Permission.CLIENT_MESSAGES_SEND
-    assert TOOLS["publish_social_post"].permission is Permission.SOCIAL_POSTS_PUBLISH
     assert TOOLS["draft_creative_brief"].permissions == (Permission.CREATIVE_EDIT,)
     # A storyboard names assets, so its requester must also be allowed to read them.
     assert TOOLS["draft_storyboard"].permissions == (Permission.CREATIVE_EDIT, Permission.ASSETS_READ)
@@ -337,10 +365,50 @@ def test_creative_tools_need_a_video_project_in_the_snapshot() -> None:
         assert precondition({}) == "no_creative_project"
         assert precondition({"creative_project": None, "asset_catalog": []}) == "no_creative_project"
         assert precondition(project) is None
-    assert all(
-        TOOLS[name].precondition is None
-        for name in ("create_subtask_draft", "draft_content_brief", "publish_social_post")
-    )
+    assert all(TOOLS[name].precondition is None for name in ("create_subtask_draft", "draft_content_brief"))
+
+
+def test_marketing_drafts_need_the_marketing_context_and_name_only_what_it_shows() -> None:
+    for name in MARKETING_TOOLS:
+        tool = TOOLS[name]
+        assert tool.permissions == (Permission.MARKETING_EDIT,)
+        assert tool.precondition is not None
+        assert tool.precondition({}) == tool.precondition({"marketing": None}) == "not_marketing_work"
+        assert tool.precondition(MARKETING_SNAPSHOT) is None
+        assert tool.snapshot_rule is not None
+        assert tool.snapshot_rule(tool.validate_args(VALID[name], NOW), MARKETING_SNAPSHOT) is None
+    post = TOOLS["draft_social_post"]
+
+    def shown(**changed: Any) -> str | None:
+        assert post.snapshot_rule is not None
+        return post.snapshot_rule(
+            post.validate_args(VALID["draft_social_post"] | changed, NOW), MARKETING_SNAPSHOT
+        )
+
+    assert shown(product_code=None, campaign_ref=None) is None
+    assert shown(caption="Kopi Botol 1L untuk kulkas kantor.") is None  # the name's own figure
+    assert shown(caption="Ambil 1L saja.") == "figure_in_caption"  # not without the rest of the name
+    assert shown(caption="Mulai {{harga:TEH}}.") == "unknown_product"
+    assert shown(product_code="kopi_susu") == "unknown_product"
+    assert shown(campaign_ref="K2") == "unknown_campaign"
+    assert shown(title="Harga {{harga:KOPI_SUSU}}") == "placeholder_in_title"
+    assert shown(picture="Papan {harga}") == "placeholder_in_picture"
+    for nothing in ("", "   ", "\n"):  # refused like any other answer, never an error of the planner
+        with pytest.raises(ToolArgsInvalid, match="invalid_arguments:EMPTY"):
+            shown(picture=nothing)
+    # No context left at all (never offered then): everything named is unknown.
+    assert post.snapshot_rule is not None
+    args = post.validate_args(VALID["draft_social_post"], NOW)
+    assert post.snapshot_rule(args, {}) == "unknown_product"
+
+
+def test_the_platforms_a_draft_may_name_are_those_a_person_may_choose() -> None:
+    from typing import get_args
+
+    from app.domains.agents.tools import SocialPlatformName
+    from app.domains.publishing.platforms import SocialPlatform
+
+    assert set(get_args(SocialPlatformName)) == {platform.value for platform in SocialPlatform}
 
 
 def test_client_messages_are_never_sent_from_a_client_services_task() -> None:
@@ -391,7 +459,11 @@ def test_messages_about_project_work_need_a_linked_project() -> None:
     for kind in ("QUOTE_COVER", "CLARIFICATION"):  # a quote is sent before there is a project
         args = message.validate_args(VALID["draft_client_message"] | {"kind": kind}, NOW)
         assert rule(args, CLIENT_SNAPSHOT) is None
-    assert all(TOOLS[name].snapshot_rule is None for name in TOOLS if name not in CLIENT_TOOLS + KOPI_TOOLS)
+    assert all(
+        TOOLS[name].snapshot_rule is None
+        for name in TOOLS
+        if name not in CLIENT_TOOLS + KOPI_TOOLS + MARKETING_TOOLS
+    )
 
 
 def test_kopi_tools_need_a_kopi_task_with_its_catalog() -> None:
@@ -588,24 +660,6 @@ def test_normalisation_is_deterministic() -> None:
         ("send_client_message", {"channel": "SMS"}, "invalid_arguments:literal_error"),
         ("send_client_message", {"body": "\u2066hidden\u2069"}, "invalid_arguments:bidi_control_characters"),
         ("send_client_message", {"body": "x" * 2001}, "invalid_arguments:too_long"),
-        ("publish_social_post", {"hashtags": ["KopiBukaTutup"]}, "invalid_arguments:invalid_hashtag"),
-        ("publish_social_post", {"hashtags": ["#kopi tutup"]}, "invalid_arguments:invalid_hashtag"),
-        ("publish_social_post", {"hashtags": ["#kopī"]}, "invalid_arguments:invalid_hashtag"),
-        ("publish_social_post", {"hashtags": ["#" + "a" * 51]}, "invalid_arguments:invalid_hashtag"),
-        ("publish_social_post", {"hashtags": ["#a"] * 31}, "invalid_arguments:too_long"),
-        (
-            "publish_social_post",
-            {"scheduled_for": "2026-12-12T10:00:00"},
-            "invalid_arguments:timezone_required",
-        ),
-        ("publish_social_post", {"scheduled_for": "tomorrow"}, "invalid_arguments:datetime_parsing"),
-        ("publish_social_post", {"scheduled_for": "2026-12-10T10:00:00Z"}, "business_rule:scheduled_in_past"),
-        (
-            "publish_social_post",
-            {"scheduled_for": "2027-06-01T10:00:00Z"},
-            "business_rule:scheduled_too_far_ahead",
-        ),
-        ("publish_social_post", {"caption": "x" * 2201}, "invalid_arguments:too_long"),
         # The model cannot pick the scope: the project and unit come from the run's task.
         ("draft_creative_brief", {"business_unit_id": "x"}, "invalid_arguments:extra_forbidden"),
         ("draft_creative_brief", {"project_id": CLIP}, "invalid_arguments:extra_forbidden"),
@@ -866,13 +920,6 @@ def test_values_that_are_not_json_are_rejected() -> None:
     )
 
 
-def test_publish_without_schedule_means_now() -> None:
-    args = TOOLS["publish_social_post"].validate_args(
-        VALID["publish_social_post"] | {"scheduled_for": None}, NOW
-    )
-    assert TOOLS["publish_social_post"].summarize(args).startswith("Publikasikan post INSTAGRAM: ")
-
-
 def test_intake_formats_are_the_render_profiles_in_order() -> None:
     from typing import get_args
 
@@ -880,3 +927,28 @@ def test_intake_formats_are_the_render_profiles_in_order() -> None:
     from app.domains.creative.profiles import RenderProfile
 
     assert list(get_args(IntakeFormat)) == [profile.value for profile in RenderProfile]
+
+
+def test_a_rule_that_breaks_refuses_the_step_instead_of_losing_the_plan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The model call is paid for: its record must not roll back because of a mistake in a rule."""
+
+    def broken(*_: Any) -> str | None:
+        raise TypeError("secret text of the model")
+
+    class Requester:
+        def can_in_business_unit(self, *_: Any) -> bool:
+            return True
+
+    tool = replace(TOOLS["create_subtask_draft"], snapshot_rule=broken)
+    monkeypatch.setattr(plan_policy, "TOOLS", {tool.name: tool})
+    [checked] = plan_policy.evaluate_plan(
+        [ToolProposal(tool.name, VALID[tool.name])],
+        spec=ORCHESTRATOR,
+        actor=Requester(),  # type: ignore[arg-type]
+        business_unit_id=uuid.uuid4(),
+        now=NOW,
+        snapshot={},
+    )
+    assert (checked.decision, checked.reason) == (PolicyDecision.DENY, "rule_failed")

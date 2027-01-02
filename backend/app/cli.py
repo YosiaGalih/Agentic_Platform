@@ -12,6 +12,7 @@ import os
 import sys
 import uuid
 from collections.abc import Sequence
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
+from app import login_cli, video_cli
 from app.api.v1.schemas import UserInvite
 from app.core.clock import SystemClock
 from app.core.config import (
@@ -29,6 +31,7 @@ from app.core.config import (
     load_storage_init_settings,
     to_asyncpg_url,
 )
+from app.core.logging import configure_logging
 from app.domains.agents import registry
 from app.domains.audit.service import ActorType, AuditEvent, AuditWriter, Outcome
 from app.domains.audit.unit_of_work import UnitOfWork
@@ -38,6 +41,7 @@ from app.domains.identity.admin import USER_ADMIN_LOCK_KEY
 from app.domains.identity.policy import RoleCode, ScopeType
 from app.domains.kopi import inventory as kopi_inventory
 from app.domains.kopi.units import KOPI_UNIT_CODE
+from app.domains.privacy import reapply as privacy_reapply
 from app.infrastructure import storage_admin
 from app.infrastructure.db import Database, RlsContext
 from app.infrastructure.models import BusinessUnit, User, UserRole
@@ -57,7 +61,12 @@ DEV_USERS: tuple[tuple[str, str, RoleCode, str | None], ...] = (
 
 
 def _print(payload: dict[str, object]) -> None:
-    print(json.dumps(payload, default=str, sort_keys=True))
+    print(json.dumps(payload, default=_plain, sort_keys=True))
+
+
+def _plain(value: object) -> str:
+    """An amount without an exponent: nothing is ``0``, not ``0E-8``."""
+    return f"{value.normalize():f}" if isinstance(value, Decimal) else str(value)
 
 
 def _migration_dsn() -> str:
@@ -294,6 +303,38 @@ async def cmd_kopi_verify_stock() -> int:
     return 0 if result.ok else 1
 
 
+async def cmd_privacy_reapply(path: Path) -> int:
+    """Erase again whom a restored backup brought back (runbook BACKUP_RESTORE): exit 1 names, by id, those
+    it could not erase."""
+    settings = load_settings().ensure_valid()
+    try:
+        with path.open(encoding="utf-8") as listed:
+            lines = privacy_reapply.read_lines(listed)
+    except (OSError, ValueError) as error:
+        reason = "the list cannot be read" if isinstance(error, OSError) else str(error)
+        _print({"command": "privacy-reapply", "ok": False, "reason": reason})
+        return 1
+    database = _database(settings)
+    clock = SystemClock()
+    try:
+        result = await privacy_reapply.reapply(
+            database, AuditWriter(database, settings.audit_keyring, clock), clock, lines
+        )
+    finally:
+        await database.dispose()
+    _print(
+        {
+            "command": "privacy-reapply",
+            "ok": not result.failed,
+            "erased": result.erased,
+            "already_erased": result.already,
+            "not_in_this_database": result.unknown,
+            "failed_ids": list(result.failed),
+        }
+    )
+    return 1 if result.failed else 0
+
+
 def build_openapi_document() -> dict[str, Any]:
     """The OpenAPI document of ``/api/v1``, built with inert settings (no connections are opened)."""
     from app.main import create_app  # local import: building the app is only needed here
@@ -354,6 +395,7 @@ def cmd_storage_init() -> int:
             root=storage_admin.StorageAccount.parse(settings.storage_root_credentials, name="root"),
             api=storage_admin.StorageAccount.parse(settings.storage_api_credentials, name="api"),
             media=storage_admin.StorageAccount.parse(settings.storage_media_credentials, name="media"),
+            ca_file=settings.aws_ca_bundle,
         )
     except ConfigurationError as exc:
         _print({"command": "storage-init", "ok": False, "problems": exc.problems})
@@ -382,7 +424,7 @@ def cmd_storage_init() -> int:
     return 0
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("sync-rbac", help="mirror the role/permission catalog into the database (migrator role)")
@@ -393,10 +435,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     sub.add_parser("seed-dev", help="invite the local development users (APP_ENV local/test only)")
     sub.add_parser("audit-verify", help="verify the audit hash chain")
     sub.add_parser("kopi-verify-stock", help="check every Kopi stock balance against its movements")
+    again = sub.add_parser("privacy-reapply", help="erase again whom a restored backup brought back")
+    again.add_argument("--list", dest="listed", type=Path, required=True, help="kbt-<time>.erased.jsonl")
     export = sub.add_parser("export-openapi", help="write the OpenAPI document")
     export.add_argument("--output", type=Path, default=Path("../api/openapi.v1.json"))
     sub.add_parser("check-config", help="validate configuration (never prints secret values)")
     sub.add_parser("storage-init", help="create or update storage accounts, buckets and policies (root key)")
+    login_cli.add_arguments(sub)
+    video = sub.add_parser("video", help="automatic video: create, revise, show, cancel, retry")
+    video_cli.add_arguments(video)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
     args = parser.parse_args(argv)
 
     if args.command == "sync-rbac":
@@ -411,12 +463,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         return asyncio.run(cmd_audit_verify())
     if args.command == "kopi-verify-stock":
         return asyncio.run(cmd_kopi_verify_stock())
+    if args.command == "privacy-reapply":
+        return asyncio.run(cmd_privacy_reapply(args.listed))
     if args.command == "export-openapi":
         return cmd_export_openapi(args.output)
     if args.command == "check-config":
         return cmd_check_config()
     if args.command == "storage-init":
         return cmd_storage_init()
+    if args.command in login_cli.COMMANDS:
+        code, report = login_cli.run(args)
+        _print(report)
+        return code
+    if args.command == "video":
+        settings = load_settings().ensure_valid()
+        configure_logging("WARNING", json=True)
+        code, report = asyncio.run(video_cli.run(args, settings))
+        _print(report)
+        return code
     parser.error("unknown command")
     return 2
 

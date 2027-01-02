@@ -4,7 +4,7 @@ import { resolve as resolvePath } from 'node:path';
 /**
  * Checks a value against a schema of the committed OpenAPI document (api/openapi.v1.json), so a test can
  * prove that what the UI sends is what the API declares. It covers the JSON Schema the API's request models
- * use: $ref, anyOf, enum, type, required, properties, additionalProperties, propertyNames, min/max, lengths,
+ * use: $ref, anyOf, enum, const, type, required, properties, additionalProperties, propertyNames, min/max, lengths,
  * pattern and the uuid format. Anything else in a schema fails loudly instead of being skipped.
  */
 
@@ -26,6 +26,7 @@ const UNDERSTOOD = new Set([
   '$ref',
   'anyOf',
   'enum',
+  'const',
   'type',
   'required',
   'properties',
@@ -109,6 +110,9 @@ function check(raw: Schema, value: unknown, path: string, errors: string[]): voi
   if (Array.isArray(schema.enum) && !schema.enum.includes(value)) {
     errors.push(`${path}: ${JSON.stringify(value)} is not one of ${JSON.stringify(schema.enum)}`);
   }
+  if ('const' in schema && schema.const !== value) {
+    errors.push(`${path}: ${JSON.stringify(value)} is not ${JSON.stringify(schema.const)}`);
+  }
   if (typeof value === 'number') {
     if (typeof schema.minimum === 'number' && value < schema.minimum) {
       errors.push(`${path}: ${value} < minimum ${schema.minimum}`);
@@ -189,4 +193,9 @@ export function schemaErrors(name: string, value: unknown): string[] {
   const errors: string[] = [];
   check(schema, value, name, errors);
   return errors;
+}
+
+/** The values of an enum of the document, so a list of words can be held against it. */
+export function schemaEnum(name: string): unknown[] {
+  return (document.components.schemas[name]?.enum as unknown[] | undefined) ?? [];
 }

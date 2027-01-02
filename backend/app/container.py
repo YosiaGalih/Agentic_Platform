@@ -31,7 +31,7 @@ from app.domains.clients.payments import PaymentService
 from app.domains.clients.previews import PreviewService
 from app.domains.clients.profile import ProfileService
 from app.domains.clients.project_service import ClientProjectService
-from app.domains.clients.proofs import ProofService
+from app.domains.clients.proofs import ProofIntake, ProofService
 from app.domains.clients.quotes import QuoteService
 from app.domains.clients.rate_card import RateCardService
 from app.domains.clients.receipts import ReceiptService
@@ -47,6 +47,10 @@ from app.domains.creative.storyboards import StoryboardService
 from app.domains.creative.versions import VersionService
 from app.domains.delivery.redeem import RedeemService
 from app.domains.delivery.service import DeliveryService
+from app.domains.finance.expenses import ExpenseService
+from app.domains.finance.months import MonthService
+from app.domains.finance.proofs import ExpenseProofService
+from app.domains.finance.reports import FinanceReportService
 from app.domains.identity.admin import UserAdminService
 from app.domains.identity.authz import Authorizer
 from app.domains.identity.login import LoginService
@@ -54,6 +58,9 @@ from app.domains.identity.oidc import OidcClient
 from app.domains.identity.sessions import SessionPolicy, SessionService
 from app.domains.insights.overview import OverviewService
 from app.domains.insights.service import InsightService
+from app.domains.integrations.service import IntegrationService
+from app.domains.knowledge.documents import KnowledgeService
+from app.domains.knowledge.search import KnowledgeSearch
 from app.domains.kopi.adjustments import StockCountService
 from app.domains.kopi.cash import CashService
 from app.domains.kopi.catalog import CatalogService
@@ -69,13 +76,23 @@ from app.domains.kopi.payments import PaymentService as KopiPaymentService
 from app.domains.kopi.payouts import PayoutService
 from app.domains.kopi.prices import PriceService
 from app.domains.kopi.production import ProductionService
+from app.domains.kopi.receipt_voids import ReceiptVoidService
 from app.domains.kopi.receipts import ReceiptService as KopiReceiptService
 from app.domains.kopi.recipes import RecipeService
 from app.domains.kopi.refunds import RefundService as KopiRefundService
 from app.domains.kopi.reports import ReportService as KopiReportService
 from app.domains.kopi.settings import KopiSettingsService
 from app.domains.kopi.waste import WasteService
+from app.domains.marketing.campaigns import CampaignService
+from app.domains.marketing.costs import CostService
+from app.domains.marketing.metrics import MetricsService
+from app.domains.marketing.posts import PostService
+from app.domains.marketing.voice import BrandVoiceService
 from app.domains.office.overview import OfficeOverviewService
+from app.domains.privacy.requests import PrivacyService
+from app.domains.publishing.post_requests import PostRequestService
+from app.domains.publishing.publications import PublicationService
+from app.domains.search.service import SearchService
 from app.domains.stock.ideas import IdeaService
 from app.domains.stock.items import StockItemService
 from app.domains.stock.metadata import MetadataService
@@ -84,7 +101,12 @@ from app.domains.stock.platforms import PlatformService
 from app.domains.stock.reports import ReportService
 from app.domains.stock.royalties.service import RoyaltyService
 from app.domains.stock.submissions import SubmissionService
+from app.domains.system.nightly import NightlyChecks
+from app.domains.system.service import SystemHealthService
 from app.domains.tasks.service import TaskService
+from app.domains.video.captions import CaptionService
+from app.domains.video.finals import FinalService
+from app.domains.video.projects import VideoService
 from app.infrastructure.db import Database
 from app.infrastructure.storage import ObjectStorage
 
@@ -128,11 +150,32 @@ class Services:
     deliveries: DeliveryService
     delivery_redeem: RedeemService
     stock_ideas: IdeaService
+    video_finals: FinalService
+    video_captions: CaptionService
+    videos: VideoService
     stock_items: StockItemService
     stock_metadata: MetadataService
     stock_platforms: PlatformService
     stock_submissions: SubmissionService
     stock_packages: PackageService
+    publications: PublicationService
+    post_requests: PostRequestService
+    posts: PostService
+    post_metrics: MetricsService
+    campaigns: CampaignService
+    brand_voice: BrandVoiceService
+    campaign_costs: CostService
+    finance_expenses: ExpenseService
+    finance_proofs: ExpenseProofService
+    finance_months: MonthService
+    knowledge: KnowledgeService
+    knowledge_search: KnowledgeSearch
+    privacy: PrivacyService
+    system_health: SystemHealthService
+    nightly_checks: NightlyChecks
+    search: SearchService
+    integrations: IntegrationService
+    finance_reports: FinanceReportService
     stock_royalties: RoyaltyService
     stock_reports: ReportService
     clients: ClientService
@@ -160,6 +203,7 @@ class Services:
     kopi_recipes: RecipeService
     kopi_stock: StockService
     kopi_receipts: KopiReceiptService
+    kopi_receipt_voids: ReceiptVoidService
     kopi_waste: WasteService
     kopi_production: ProductionService
     kopi_stock_counts: StockCountService
@@ -217,6 +261,9 @@ class Services:
         )
         media_urls = MediaUrlService(
             authorizer=authorizer, storage=storage, clock=clock, settings=settings, limiter=limiter
+        )
+        proof_intake = ProofIntake(
+            clock=clock, limiter=limiter, uploads_per_hour=settings.client_proof_uploads_per_user_per_hour
         )
         asset_library = AssetLibrary(authorizer=authorizer, clock=clock, media_urls=media_urls)
         stock_items = StockItemService(authorizer=authorizer, clock=clock)
@@ -307,6 +354,18 @@ class Services:
                 settings=settings,
             ),
             stock_ideas=IdeaService(authorizer=authorizer, clock=clock),
+            video_finals=FinalService(authorizer=authorizer, clock=clock),
+            video_captions=CaptionService(
+                authorizer=authorizer, clock=clock, settings=settings, limiter=limiter
+            ),
+            videos=VideoService(
+                authorizer=authorizer,
+                clock=clock,
+                settings=settings,
+                limiter=limiter,
+                media_urls=media_urls,
+                has_fresh_mfa=sessions.has_fresh_mfa,
+            ),
             stock_items=stock_items,
             stock_metadata=MetadataService(authorizer=authorizer, clock=clock, items=stock_items),
             stock_platforms=PlatformService(authorizer=authorizer, clock=clock),
@@ -314,6 +373,39 @@ class Services:
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
             stock_packages=PackageService(authorizer=authorizer, clock=clock, media_urls=media_urls),
+            publications=PublicationService(
+                authorizer=authorizer,
+                clock=clock,
+                media_urls=media_urls,
+                has_fresh_mfa=sessions.has_fresh_mfa,
+            ),
+            post_requests=PostRequestService(authorizer=authorizer, clock=clock),
+            posts=PostService(authorizer=authorizer, clock=clock),
+            post_metrics=MetricsService(authorizer=authorizer, clock=clock),
+            campaigns=CampaignService(authorizer=authorizer, clock=clock),
+            brand_voice=BrandVoiceService(authorizer=authorizer, clock=clock),
+            campaign_costs=CostService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            finance_expenses=ExpenseService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            finance_proofs=ExpenseProofService(
+                authorizer=authorizer, clock=clock, media_urls=media_urls, intake=proof_intake
+            ),
+            finance_months=MonthService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            finance_reports=FinanceReportService(authorizer=authorizer, clock=clock),
+            knowledge=KnowledgeService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
+            knowledge_search=KnowledgeSearch(authorizer=authorizer, clock=clock),
+            integrations=IntegrationService(clock=clock, settings=settings),
+            privacy=PrivacyService(authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa),
+            system_health=SystemHealthService(clock=clock, settings=settings),
+            nightly_checks=NightlyChecks(database=database, clock=clock, keyring=settings.audit_keyring),
+            search=SearchService(documents=KnowledgeSearch(authorizer=authorizer, clock=clock)),
             stock_royalties=RoyaltyService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
@@ -340,13 +432,7 @@ class Services:
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
             client_previews=PreviewService(authorizer=authorizer, clock=clock, media_urls=media_urls),
-            client_files=ProofService(
-                authorizer=authorizer,
-                clock=clock,
-                media_urls=media_urls,
-                limiter=limiter,
-                uploads_per_hour=settings.client_proof_uploads_per_user_per_hour,
-            ),
+            client_files=ProofService(authorizer=authorizer, media_urls=media_urls, intake=proof_intake),
             client_invoices=InvoiceService(
                 authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
             ),
@@ -374,6 +460,9 @@ class Services:
             kopi_recipes=RecipeService(authorizer=authorizer, clock=clock),
             kopi_stock=StockService(authorizer=authorizer, clock=clock),
             kopi_receipts=KopiReceiptService(authorizer=authorizer, clock=clock),
+            kopi_receipt_voids=ReceiptVoidService(
+                authorizer=authorizer, clock=clock, has_fresh_mfa=sessions.has_fresh_mfa
+            ),
             kopi_waste=WasteService(authorizer=authorizer, clock=clock),
             kopi_production=ProductionService(authorizer=authorizer, clock=clock),
             kopi_stock_counts=StockCountService(

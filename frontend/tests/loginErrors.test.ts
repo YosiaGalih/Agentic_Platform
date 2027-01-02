@@ -16,7 +16,9 @@ describe('loginErrorMessage', () => {
   });
 
   it('maps known codes to fixed messages', () => {
-    expect(loginErrorMessage('mfa_required')).toContain('wajib menggunakan MFA');
+    expect(loginErrorMessage('mfa_required')).toContain('belum menunjukkan kode');
+    // The login server sets up the code without asking for it: the first login ends here (ADR-034).
+    expect(loginErrorMessage('mfa_required')).toContain('Kalau Anda baru saja memasang kodenya, masuk sekali lagi');
     expect(loginErrorMessage('access_denied')).toContain('tidak terdaftar');
   });
 

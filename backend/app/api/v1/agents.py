@@ -124,4 +124,6 @@ async def agent_usage(principal: UsageReaderDep, services: ServicesDep, uow: Uow
         spent_today_usd=report.spent_today_usd,
         remaining_today_usd=report.remaining_today_usd,
         by_business_unit=[UnitSpendOut(**vars(u)) for u in report.by_business_unit],
+        videos_daily_budget_usd=report.videos_daily_budget_usd,
+        videos_spent_today_usd=report.videos_spent_today_usd,
     )

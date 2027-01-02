@@ -7,13 +7,26 @@ from __future__ import annotations
 import uuid
 
 import asyncpg
+import httpx
 import pytest
 
 from tests.conftest import Harness, SeedUser
 from tests.support.assets import error_of, field_errors, last_denial
 from tests.support.clients import audit_text, client_events
 from tests.support.creative import Member, member
-from tests.support.kopi import KOPI, kopi_unit
+from tests.support.kopi import (
+    KOPI,
+    SaleMenu,
+    botol,
+    confirmed,
+    create_customer,
+    create_order,
+    fulfil,
+    kopi_unit,
+    order_body,
+    pay,
+    sale_menu,
+)
 
 CUSTOMERS = f"{KOPI}/customers"
 BIDI = "\u202e"  # RIGHT-TO-LEFT OVERRIDE, built from an escape (make unicode-scan)
@@ -194,3 +207,161 @@ async def test_customers_belong_to_the_kopi_unit_only(
     assert error_of(archive) == (404, "NOT_FOUND")
     unknown = await kasir.client.post(f"{CUSTOMERS}/{uuid.uuid4()}/archive")
     assert error_of(unknown) == (404, "NOT_FOUND")
+
+
+# ---------------------------------------------------------------------- what a customer bought and still owes
+@pytest.fixture
+async def menu(owner: Member, unit: uuid.UUID, admin_db: asyncpg.Connection) -> SaleMenu:
+    return await sale_menu(owner, unit, admin_db)
+
+
+async def _row(who: Member, unit: uuid.UUID, customer_id: object) -> dict[str, object]:
+    listed = await who.client.get(CUSTOMERS, params={"business_unit_id": str(unit)})
+    assert listed.status_code == 200, listed.text
+    return next(dict(row) for row in listed.json()["items"] if row["id"] == customer_id)
+
+
+async def test_a_customer_owes_what_was_handed_over_and_not_paid(
+    kasir: Member, finance: Member, menu: SaleMenu, unit: uuid.UUID
+) -> None:
+    office = await create_customer(kasir.client, unit, "Kantor Pak Dedi")
+    await create_customer(kasir.client, unit, "Bu Rina")
+    first = await confirmed(
+        kasir.client,
+        await create_order(
+            kasir.client, order_body(unit, menu.langsung, botol(menu), customer_id=office["id"])
+        ),
+        "85000",
+        "pelanggan-utang-01",
+    )
+    # Confirmed and not handed over yet: an order in the making is no debt.
+    assert (await _row(kasir, unit, office["id"]))["owed"] == "0.00"
+    await pay(kasir.client, first, "TUNAI", "25000", "pelanggan-utang-01")
+    await fulfil(kasir.client, first, pay_later=True, customer_id=office["id"])
+    row = await _row(kasir, unit, office["id"])
+    assert (row["owed"], row["unpaid_orders"]) == ("60000.00", 1)
+
+    detail = await finance.client.get(f"{CUSTOMERS}/{office['id']}")
+    assert detail.status_code == 200, detail.text
+    body = detail.json()
+    assert (body["name"], body["phone"], body["owed"], body["unpaid_orders"]) == (
+        "Kantor Pak Dedi",
+        None,
+        "60000.00",
+        1,
+    )
+    assert [
+        (row["number"], row["total"], row["remaining"], row["payment_status"]) for row in body["orders"]
+    ] == [(first["number"], "85000.00", "60000.00", "BELUM_BAYAR")]
+    assert body["more_orders"] is False
+
+    owing = await kasir.client.get(CUSTOMERS, params={"business_unit_id": str(unit), "owing": "true"})
+    assert [row["name"] for row in owing.json()["items"]] == ["Kantor Pak Dedi"]
+
+    await pay(kasir.client, first, "TUNAI", "60000", "pelanggan-utang-02")
+    row = await _row(kasir, unit, office["id"])
+    assert (row["owed"], row["unpaid_orders"]) == ("0.00", 0)
+    owing = await kasir.client.get(CUSTOMERS, params={"business_unit_id": str(unit), "owing": "true"})
+    assert owing.json()["items"] == []
+
+
+async def test_an_order_of_a_marketplace_is_no_debt_of_its_customer(
+    kasir: Member, menu: SaleMenu, unit: uuid.UUID
+) -> None:
+    buyer = await create_customer(kasir.client, unit, "Pembeli aplikasi")
+    order = await create_order(
+        kasir.client, order_body(unit, menu.pesan_antar, botol(menu), customer_id=buyer["id"])
+    )
+    sold = await confirmed(kasir.client, order, "85000", "pelanggan-marketplace-01")
+    await fulfil(kasir.client, sold)
+    row = await _row(kasir, unit, buyer["id"])
+    assert (row["owed"], row["unpaid_orders"]) == ("0.00", 0)
+    detail = await kasir.client.get(f"{CUSTOMERS}/{buyer['id']}")
+    assert [(row["number"], row["remaining"]) for row in detail.json()["orders"]] == [(sold["number"], None)]
+
+
+async def test_a_customer_is_read_only_with_the_right_to_read_orders_of_the_unit(
+    kasir: Member, marketing: Member, outsider: Member, unit: uuid.UUID, admin_db: asyncpg.Connection
+) -> None:
+    customer = await _create(kasir, unit, "Pak Budi", "0812345678")
+    own = await kasir.client.get(f"{CUSTOMERS}/{customer['id']}")
+    assert (own.status_code, own.json()["phone"], own.json()["orders"]) == (200, "0812345678", [])
+    refused = await marketing.client.get(f"{CUSTOMERS}/{customer['id']}")
+    assert error_of(refused) == (403, "PERMISSION_DENIED")
+    assert await last_denial(admin_db, marketing.user.id) == (
+        "permission_denied",
+        "kopi.customer.read",
+        "kopi.orders.read",
+    )
+    assert "Budi" not in refused.text
+    assert error_of(await outsider.client.get(f"{CUSTOMERS}/{customer['id']}")) == (404, "NOT_FOUND")
+    assert error_of(await kasir.client.get(f"{CUSTOMERS}/{uuid.uuid4()}")) == (404, "NOT_FOUND")
+
+
+# ---------------------------------------------------------------------- corrections (docs/phase-10/DESIGN.md)
+async def _change(who: Member, customer: dict[str, object], **changes: object) -> httpx.Response:
+    body = {"expected_version": customer["version"], **changes}
+    return await who.client.patch(f"{CUSTOMERS}/{customer['id']}", json=body)
+
+
+async def test_the_cashier_corrects_a_name_and_a_number(
+    kasir: Member, unit: uuid.UUID, admin_db: asyncpg.Connection
+) -> None:
+    customer = await _create(kasir, unit, "Bu Rian", "0812-0000-1111")
+    named = await _change(kasir, customer, name=" Bu Rina ")
+    assert named.status_code == 200, named.text
+    assert (named.json()["name"], named.json()["phone"], named.json()["version"]) == (
+        "Bu Rina",
+        "0812-0000-1111",
+        2,
+    )
+    removed = await _change(kasir, named.json(), phone=None)
+    assert (removed.json()["name"], removed.json()["phone"], removed.json()["version"]) == (
+        "Bu Rina",
+        None,
+        3,
+    )
+    same = await _change(kasir, removed.json(), name="Bu Rina")
+    assert same.json()["version"] == 3
+    events = await client_events(admin_db, "kopi_customer", str(customer["id"]), "kopi.customer.updated")
+    assert [event[2] for event in events] == [
+        {"changed": ["name"], "version": 2},
+        {"changed": ["phone"], "version": 3},
+    ]
+    audit = await audit_text(admin_db)
+    assert "Rina" not in audit
+    assert "0000-1111" not in audit
+    assert "00001111" not in audit
+
+
+async def test_somebody_who_was_archived_can_still_be_corrected(kasir: Member, unit: uuid.UUID) -> None:
+    """Whoever asks that a wrong name or number is put right has that right, also after the last order."""
+    customer = await _create(kasir, unit, "Bu Rina", "0812-0000-1111")
+    archived = (await kasir.client.post(f"{CUSTOMERS}/{customer['id']}/archive")).json()
+    corrected = await _change(kasir, archived, name="Bu Rani", phone="0812-0000-2222")
+    assert corrected.status_code == 200, corrected.text
+    after = corrected.json()
+    assert (after["name"], after["status"], after["erased"]) == ("Bu Rani", "ARCHIVED", False)
+
+
+async def test_a_correction_that_cannot_be_is_refused(kasir: Member, owner: Member, unit: uuid.UUID) -> None:
+    customer = await _create(kasir, unit, "Bu Rina", "0812-0000-1111")
+    assert field_errors(await _change(kasir, customer)) == [("body", "no_changes")]
+    assert field_errors(await _change(kasir, customer, name=None)) == [("name", "null_not_allowed")]
+    assert field_errors(await _change(kasir, customer, phone="bukan nomor")) == [("phone", "invalid_phone")]
+    assert (await _change(kasir, customer, status="ACTIVE")).status_code == 400
+    assert (await _change(kasir, customer, name="Bu Rini")).status_code == 200
+    assert error_of(await _change(owner, customer, name="Bu Rani")) == (409, "VERSION_CONFLICT")
+
+
+async def test_who_may_not_record_a_customer_may_not_correct_one(
+    kasir: Member, finance: Member, outsider: Member, unit: uuid.UUID, admin_db: asyncpg.Connection
+) -> None:
+    customer = await _create(kasir, unit, "Bu Rina", "0812-0000-1111")
+    assert error_of(await _change(finance, customer, name="Bu Rini")) == (403, "PERMISSION_DENIED")
+    assert await last_denial(admin_db, finance.user.id) == (
+        "permission_denied",
+        "kopi.customer.update",
+        "kopi.orders.manage",
+    )
+    assert error_of(await _change(outsider, customer, name="Bu Rini")) == (404, "NOT_FOUND")

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Starts VersityGW for the local stack (docs/phase-2/DESIGN.md section 4):
+# Starts VersityGW (docs/phase-2/DESIGN.md section 4). The server package adds TLS through VGW_CERT and VGW_KEY:
 #   * the root key comes from the secret file storage_root_credentials ("<access_key>:<secret>") and is
 #     handed to the gateway through its environment only (never compose environment or argv, which
 #     `docker inspect` and `ps` show). Only this process and the storage-init one-shot hold it;

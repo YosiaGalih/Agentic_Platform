@@ -25,7 +25,11 @@ dependencies = [
 ]
 
 [dependency-groups]
+# The drawing library of the media sandbox (docs/phase-7/DESIGN.md section 7). Only the sandbox image installs it, and
+# the development environment for the tests: the API and worker images never do.
+scene = ["skia-python==144.1"]
 dev = [
+    { include-group = "scene" },
     "pytest>=9.2.0,<10",
     "pytest-asyncio>=1.5.0,<2",
     "ruff>=0.17.7,<0.18",
@@ -40,6 +44,12 @@ dev = [
 
 [tool.uv]
 package = false
+
+# skia-python asks for numpy and pybind11. The drawing program uses neither, so the sandbox does not get them.
+[[tool.uv.dependency-metadata]]
+name = "skia-python"
+version = "144.1"
+requires-dist = []
 
 [tool.ruff]
 line-length = 110
@@ -62,7 +72,7 @@ plugins = ["pydantic.mypy"]
 files = ["app", "loadtest"]
 
 [[tool.mypy.overrides]]
-module = ["asyncpg.*"]
+module = ["asyncpg.*", "skia"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

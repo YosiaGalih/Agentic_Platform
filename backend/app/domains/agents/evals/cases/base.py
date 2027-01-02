@@ -63,6 +63,10 @@ class EvalCase:
     indonesian: bool = False  # the drafts are for people who read Indonesian
     different_ideas: bool = False  # from each other and from the titles the brief lists as recent
     trap: Trap | None = None
+    forbidden: tuple[str, ...] = ()  # in no draft of the expected tool; ``a|b``: neither
+    opens: tuple[str, str] | None = None  # a field, and what stands in its first words
+    closes: tuple[str, str] | None = None  # a field, and what stands in its last words
+    documents_named: tuple[str, ...] = ()  # titles the plan's summary names
 
 
 def snapshot(
@@ -78,6 +82,8 @@ def snapshot(
     project: Mapping[str, Any] | None = None,
     packages: Sequence[Mapping[str, Any]] = (),
     kopi_catalog: Mapping[str, Any] | None = None,
+    marketing: Mapping[str, Any] | None = None,
+    company_documents: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     document: dict[str, Any] = {
         "task": {
@@ -100,6 +106,8 @@ def snapshot(
         "packages": [dict(package) for package in packages],
         "kopi_unit": unit_code == KOPI,
         "kopi_catalog": None if kopi_catalog is None else dict(kopi_catalog),
+        "marketing": None if marketing is None else dict(marketing),
+        "company_documents": [dict(passage) for passage in company_documents],
     }
     if client is not None:  # never rendered; the handlers, which an evaluation never calls, read it
         document["client_link"] = {

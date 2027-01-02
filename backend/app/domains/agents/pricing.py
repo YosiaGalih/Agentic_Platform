@@ -18,7 +18,11 @@ USD_QUANTUM = Decimal("0.00000001")  # NUMERIC(20, 8)
 # token per byte). The reservation must never be below the bill.
 BYTES_PER_TOKEN_ESTIMATE = 1
 REQUEST_OVERHEAD_TOKENS = 1_000
+# The largest picture a model looks at in full (2,576 pixels a side) is 4,784 tokens; larger ones are scaled
+# down.
+IMAGE_TOKENS = 5_000
 SCRIPTED_MODEL_ID = "scripted-planner-v1"
+SCRIPTED_DIRECTOR_MODEL_ID = "scripted-director-v1"
 
 
 @dataclass(frozen=True)
@@ -33,7 +37,9 @@ PRICES: dict[str, ModelPrice] = {
     "claude-opus-5-5": ModelPrice(Decimal("4"), Decimal("20"), Decimal("5"), Decimal("0.20")),
     "claude-opus-5": ModelPrice(Decimal("5"), Decimal("25"), Decimal("6.25"), Decimal("0.50")),
     "claude-opus-4-8": ModelPrice(Decimal("5"), Decimal("25"), Decimal("6.25"), Decimal("0.50")),
+    "claude-sonnet-5-5": ModelPrice(Decimal("2"), Decimal("10"), Decimal("2.50"), Decimal("0.10")),
     SCRIPTED_MODEL_ID: ModelPrice(Decimal(0), Decimal(0), Decimal(0), Decimal(0)),
+    SCRIPTED_DIRECTOR_MODEL_ID: ModelPrice(Decimal(0), Decimal(0), Decimal(0), Decimal(0)),
 }
 CEILING = ModelPrice(
     input=max(p.input for p in PRICES.values()),
@@ -87,3 +93,14 @@ def worst_case_cost(input_tokens: int, max_output_tokens: int, *, attempts: int)
     and ``max_output_tokens`` of output, for each attempt (a refusal fallback can add a second attempt)."""
     one = Decimal(input_tokens) * CEILING.cache_write + Decimal(max_output_tokens) * CEILING.output
     return quantize(one * attempts / MILLION)
+
+
+def worst_case_cost_for(
+    model_id: str, *, input_bytes: int, max_output_tokens: int, images: int = 0
+) -> Decimal:
+    """The same for one attempt with one known model and no fallback, at that model's own price. Every input
+    token is billed at the dearest of the ways a model bills input."""
+    price = price_for(model_id)
+    tokens = input_bytes // BYTES_PER_TOKEN_ESTIMATE + REQUEST_OVERHEAD_TOKENS + images * IMAGE_TOKENS
+    dearest = max(price.input, price.cache_write, price.cache_read)
+    return quantize((Decimal(tokens) * dearest + Decimal(max_output_tokens) * price.output) / MILLION)

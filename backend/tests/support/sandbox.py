@@ -5,12 +5,16 @@ group-writable and sticky, ``in/`` is read-only for the sandbox."""
 
 from __future__ import annotations
 
+import io
 import json
+import math
 import os
 import shutil
+import struct
 import subprocess
 import time
 import uuid
+import wave
 from pathlib import Path
 from typing import Any
 
@@ -76,3 +80,16 @@ def docker_exec(*command: str, timeout_s: float = 60.0) -> subprocess.CompletedP
     return subprocess.run(  # noqa: S603 - fixed commands against the test container
         [docker, "exec", CONTAINER, *command], capture_output=True, text=True, timeout=timeout_s, check=False
     )
+
+
+def tone(seconds: float) -> bytes:
+    """A quiet stereo tone as a WAV file: far below the loudness a video should have."""
+    frames = int(seconds * 48_000)
+    level = [round(900 * math.sin(2 * math.pi * 330 * n / 48_000)) for n in range(frames)]
+    file = io.BytesIO()
+    with wave.open(file, "wb") as sound:
+        sound.setnchannels(2)
+        sound.setsampwidth(2)
+        sound.setframerate(48_000)
+        sound.writeframes(b"".join(struct.pack("<hh", value, value) for value in level))
+    return file.getvalue()

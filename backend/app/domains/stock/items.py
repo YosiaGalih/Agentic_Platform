@@ -2,11 +2,13 @@
 
 * An item pins one asset version, made from
   - an upload: a ``VIDEO`` asset whose current version is ``CLEAN`` and which is not archived; or
-  - a render: an output version of a creative project whose last review decision is ``APPROVE``.
+  - a render: an output version of a creative project whose last review decision is ``APPROVE``; or
+  - a final video of Video Otomatis that was made for marketplaces and not by the simulator.
   Each version makes at most one item (409 ``ITEM_EXISTS``); a newer version of the same asset makes a
   new item.
   The refusals, in the order they are checked: ``ITEM_EXISTS``, ``NOT_A_VIDEO``, ``ASSET_NOT_READY``,
-  ``VERSION_NOT_CURRENT``, ``ASSET_ARCHIVED``, ``RENDER_NOT_APPROVED`` (all 409). The asset row is locked
+  ``VERSION_NOT_CURRENT``, ``ASSET_ARCHIVED``, ``NOT_FOR_STOCK``, ``SIMULATED_ONLY``,
+  ``RENDER_NOT_APPROVED`` (all 409). The asset row is locked
   first, so two requests for the same file make one item.
 * Linking an idea: only an ``ACCEPTED`` or ``IN_PRODUCTION`` idea of the same unit (409 ``IDEA_NOT_OPEN``);
   the first item of an ``ACCEPTED`` idea moves it to ``IN_PRODUCTION``. A task must be readable in the same
@@ -49,10 +51,19 @@ from app.domains.stock.checklist import clip_facts
 from app.domains.stock.ideas import RESOURCE_TYPE as IDEA_RESOURCE_TYPE
 from app.domains.stock.ideas import IdeaStatus
 from app.domains.stock.reports import ItemRoyalty, RoyaltyStep, item_royalties, item_royalty_steps
-from app.domains.stock.rights import APPROVE, Origin, RightsBlock, derived_ai, last_decision, rights_blocks
+from app.domains.stock.rights import (
+    APPROVE,
+    Origin,
+    RightsBlock,
+    derived_ai,
+    last_decision,
+    render_inputs,
+    rights_blocks,
+)
 from app.domains.stock.submission_status import OPEN_STATUSES, SubmissionStatus
 from app.domains.stock.text import TextRejected, clean_line, clean_note, clean_release_names
 from app.domains.stock.units import changeable_stock_row, require_stock_unit, require_task, visible_stock_row
+from app.domains.video.finals import finals_not_for_sale
 from app.infrastructure.models import (
     Asset,
     AssetVersion,
@@ -716,15 +727,22 @@ class StockItemService:
     ) -> tuple[Origin, uuid.UUID | None]:
         """Where the clip comes from, once it may become an item; otherwise the 409 that says why not."""
         origin = Origin(version.provenance)
-        if origin is Origin.UPLOAD and asset.kind != VIDEO_KIND:
+        if origin is not Origin.RENDER and asset.kind != VIDEO_KIND:
             raise Conflict("Only videos become stock items.", code="NOT_A_VIDEO")
         if version.scan_status != CLEAN or version.storage_key is None:
             raise Conflict("The file is not ready: it has not passed the scan.", code="ASSET_NOT_READY")
-        if origin is Origin.UPLOAD and asset.current_version_id != version.id:
+        if origin is not Origin.RENDER and asset.current_version_id != version.id:
             raise Conflict("Only the asset's current version becomes an item.", code="VERSION_NOT_CURRENT")
         if asset.archived_at is not None:
             raise Conflict("The asset is archived.", code="ASSET_ARCHIVED")
-        if origin is Origin.UPLOAD:
+        # The clip itself, or what an approved render was cut from: the way it came here changes nothing.
+        shown = [version.id] if origin is not Origin.RENDER else await render_inputs(session, version.id)
+        refused = (await finals_not_for_sale(session, shown)).values()
+        if any(not made.for_stock for made in refused):
+            raise Conflict("This video was not made for marketplaces.", code="NOT_FOR_STOCK")
+        if refused:
+            raise Conflict("A simulated video is only for trying things out.", code="SIMULATED_ONLY")
+        if origin is not Origin.RENDER:
             return origin, None
         if await last_decision(session, version.id) != APPROVE:
             raise Conflict("Only an approved render becomes an item.", code="RENDER_NOT_APPROVED")

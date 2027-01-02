@@ -21,7 +21,15 @@ OPERATOR = {
     P.AGENT_RUNS_CREATE,
     P.APPROVALS_READ,
     P.APPROVALS_DECIDE,
+    P.KNOWLEDGE_READ,
+    P.KNOWLEDGE_EDIT,
 }
+MARKETING_ALL = {P.MARKETING_READ, P.MARKETING_EDIT, P.MARKETING_COSTS_READ, P.MARKETING_COSTS_RECORD}
+# Phase 9 (docs/phase-9/DESIGN.md section 8).
+FINANCE_ALL = {P.FINANCE_READ, P.FINANCE_EXPENSES_RECORD, P.FINANCE_EXPENSES_APPROVE, P.FINANCE_PERIODS_CLOSE}
+KNOWLEDGE_ALL = {P.KNOWLEDGE_READ, P.KNOWLEDGE_EDIT, P.KNOWLEDGE_APPROVE}
+# Phase 10 (docs/phase-10/DESIGN.md section 9): one for the Owner alone, one for who keeps the system running.
+READINESS_MATRIX_ALL = {P.PRIVACY_MANAGE, P.SYSTEM_HEALTH_READ}
 OBSERVER = {P.AGENTS_READ, P.AGENT_RUNS_READ, P.APPROVALS_READ, P.AGENT_USAGE_READ}
 # Phase 2 (docs/phase-2/DESIGN.md section 10).
 MEDIA_PRODUCER = {
@@ -42,8 +50,17 @@ STOCK_ALL = {
     P.STOCK_ROYALTIES_READ,
     P.STOCK_ROYALTIES_IMPORT,
     P.STOCK_ROYALTIES_APPROVE,
+    P.STOCK_VIDEOS_GENERATE,
+    P.STOCK_VIDEOS_RAISE_LIMIT,
+    P.SOCIAL_PUBLICATIONS_APPROVE,
 }
-STOCK_WORKER = {P.STOCK_READ, P.STOCK_EDIT, P.STOCK_ROYALTIES_READ, P.STOCK_ROYALTIES_IMPORT}
+STOCK_WORKER = {
+    P.STOCK_READ,
+    P.STOCK_EDIT,
+    P.STOCK_ROYALTIES_READ,
+    P.STOCK_ROYALTIES_IMPORT,
+    P.STOCK_VIDEOS_GENERATE,
+}
 STOCK_FINANCE = {P.STOCK_ROYALTIES_READ, P.STOCK_ROYALTIES_APPROVE}
 STOCK_VIEWER = {P.STOCK_READ, P.STOCK_ROYALTIES_READ}
 # Phase 4 (docs/phase-4/DESIGN.md section 9).
@@ -140,25 +157,39 @@ EXPECTED = {
     # Finance and the Owner (docs/phase-4/DESIGN.md section 9).
     # Phase 5: the same pattern for kopi.* (docs/phase-5/DESIGN.md section 9).
     RoleCode.ADMINISTRATOR: (
-        set(Permission) - {P.ROLES_ASSIGN_PRIVILEGED} - CLIENTS_ALL - KOPI_ALL - AUTONOMY_OWNER_ONLY
+        set(Permission)
+        - {P.ROLES_ASSIGN_PRIVILEGED, P.MARKETING_COSTS_RECORD}
+        - CLIENTS_ALL
+        - KOPI_ALL
+        - FINANCE_ALL  # Phase 9: an Administrator sees no money of the company
+        - {P.PRIVACY_MANAGE}  # Phase 10: nor a customer's contacts
+        - {P.STOCK_VIDEOS_RAISE_LIMIT}  # Phase 11: more money for one video is the Owner's word
+        - AUTONOMY_OWNER_ONLY
     )
     | {P.CLIENTS_SUMMARY_READ, P.KOPI_CATALOG_READ},
     RoleCode.CREATIVE_OPERATOR: OPERATOR
     | MEDIA_PRODUCER
     | {P.CLIENTS_SUMMARY_READ, P.CLIENTS_PREVIEWS_DOWNLOAD},
     RoleCode.STOCK_OPERATOR: OPERATOR | MEDIA_PRODUCER | STOCK_WORKER,
-    RoleCode.MARKETING_OPERATOR: OPERATOR | {P.SOCIAL_POSTS_PUBLISH} | MEDIA_VIEWER | {P.KOPI_CATALOG_READ},
-    RoleCode.SALES_CS: OPERATOR | {P.CLIENT_MESSAGES_SEND} | CLIENTS_SALES | KOPI_SALES,
-    RoleCode.FINANCE: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ}
+    # Phase 10: takes the photos of the shop, so uploads them; the rights stay with Owner and Administrator.
+    RoleCode.MARKETING_OPERATOR: OPERATOR
+    | MEDIA_VIEWER
+    | {P.ASSETS_UPLOAD}
+    | {P.KOPI_CATALOG_READ}
+    | MARKETING_ALL,
+    RoleCode.SALES_CS: OPERATOR | {P.CLIENT_MESSAGES_SEND} | CLIENTS_SALES | KOPI_SALES | {P.MARKETING_READ},
+    RoleCode.FINANCE: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.KNOWLEDGE_READ}
     | OBSERVER
     | STOCK_FINANCE
     | CLIENTS_FINANCE
-    | KOPI_FINANCE,
-    RoleCode.VIEWER_AUDITOR: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.AUDIT_READ}
+    | KOPI_FINANCE
+    | {P.MARKETING_COSTS_READ, P.MARKETING_COSTS_RECORD}
+    | {P.FINANCE_READ, P.FINANCE_EXPENSES_RECORD},
+    RoleCode.VIEWER_AUDITOR: {P.OFFICE_OVERVIEW_READ, P.TASKS_READ, P.AUDIT_READ, P.KNOWLEDGE_READ}
     | OBSERVER
     | MEDIA_VIEWER
     | STOCK_VIEWER
-    | {P.CLIENTS_SUMMARY_READ, P.KOPI_CATALOG_READ}
+    | {P.CLIENTS_SUMMARY_READ, P.KOPI_CATALOG_READ, P.MARKETING_READ, P.FINANCE_READ}
     | AUTONOMY_OBSERVER,
 }
 UNIT_A, UNIT_B, UNIT_C = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
@@ -233,10 +264,16 @@ def test_only_owner_and_administrator_decide_high_risk_or_manage_agents() -> Non
 
 
 def test_external_side_effect_permissions_are_role_specific() -> None:
-    publishers = {code for code, role in ROLES.items() if P.SOCIAL_POSTS_PUBLISH in role.permissions}
     senders = {code for code, role in ROLES.items() if P.CLIENT_MESSAGES_SEND in role.permissions}
-    assert publishers == {RoleCode.OWNER, RoleCode.ADMINISTRATOR, RoleCode.MARKETING_OPERATOR}
     assert senders == {RoleCode.OWNER, RoleCode.ADMINISTRATOR, RoleCode.SALES_CS}
+    assert "social_posts.publish" not in {permission.value for permission in P}  # people publish (ADR-028)
+
+
+def test_who_plans_a_campaign_knows_what_campaigns_cost() -> None:
+    """The planned cost is a field of the campaign: nobody may change it without seeing it."""
+    for definition in ROLES.values():
+        if P.MARKETING_EDIT in definition.permissions:
+            assert P.MARKETING_COSTS_READ in definition.permissions
 
 
 def test_observers_cannot_start_runs_or_decide() -> None:
@@ -281,6 +318,10 @@ STOCK_MATRIX = {
     },
     P.STOCK_ROYALTIES_IMPORT: {RoleCode.OWNER, RoleCode.ADMINISTRATOR, RoleCode.STOCK_OPERATOR},
     P.STOCK_ROYALTIES_APPROVE: {RoleCode.OWNER, RoleCode.ADMINISTRATOR, RoleCode.FINANCE},
+    # Phase 7: making a video spends money on the model (docs/phase-7/DESIGN.md section 9).
+    P.STOCK_VIDEOS_GENERATE: {RoleCode.OWNER, RoleCode.ADMINISTRATOR, RoleCode.STOCK_OPERATOR},
+    P.STOCK_VIDEOS_RAISE_LIMIT: {RoleCode.OWNER},  # Phase 11
+    P.SOCIAL_PUBLICATIONS_APPROVE: {RoleCode.OWNER, RoleCode.ADMINISTRATOR},
 }
 
 
@@ -457,3 +498,133 @@ def test_an_administrator_of_one_unit_neither_reads_nor_stops_automations() -> N
     scoped = _principal(_grant(RoleCode.ADMINISTRATOR, UNIT_A))
     assert not scoped.has_global(P.AUTOMATIONS_READ)
     assert not scoped.has_global(P.AUTOMATIONS_STOP)
+
+
+# Phase 10: every cell (docs/phase-10/DESIGN.md section 9), allowed and denied.
+READINESS_MATRIX = {P.PRIVACY_MANAGE: {_O}, P.SYSTEM_HEALTH_READ: {_O, _A}}
+
+
+def test_readiness_matrix_covers_every_permission_of_the_phase() -> None:
+    assert set(READINESS_MATRIX) == READINESS_MATRIX_ALL
+    assert {p for p in Permission if p.value.startswith(("privacy.", "system."))} == READINESS_MATRIX_ALL
+
+
+@pytest.mark.parametrize("permission", sorted(READINESS_MATRIX))
+@pytest.mark.parametrize("role", sorted(RoleCode))
+def test_readiness_permission_cell(permission: Permission, role: RoleCode) -> None:
+    allowed = role in READINESS_MATRIX[permission]
+    assert (permission in ROLES[role].permissions) is allowed, (role, permission)
+
+
+def test_readiness_permissions_are_global() -> None:
+    from app.domains.identity.policy import PermissionScope, permission_scope
+
+    for permission in READINESS_MATRIX_ALL:
+        assert permission_scope(permission) is PermissionScope.GLOBAL, permission
+
+
+def test_who_uploads_a_photo_for_marketing_neither_archives_nor_confirms_it() -> None:
+    marketing = ROLES[RoleCode.MARKETING_OPERATOR].permissions
+    assert P.ASSETS_UPLOAD in marketing
+    assert not marketing & {P.ASSETS_ARCHIVE, P.ASSETS_DOWNLOAD_ORIGINAL, P.CREATIVE_EDIT, P.CREATIVE_APPROVE}
+
+
+# Phase 8: every cell of the marketing matrix (docs/phase-8/DESIGN.md section 7), allowed and denied.
+MARKETING_MATRIX = {
+    P.MARKETING_READ: {_O, _A, _M, _S, _V},
+    P.MARKETING_EDIT: {_O, _A, _M},
+    P.MARKETING_COSTS_READ: {_O, _A, _M, _F},
+    P.MARKETING_COSTS_RECORD: {_O, _M, _F},
+}
+
+
+def test_marketing_matrix_covers_every_marketing_permission() -> None:
+    assert set(MARKETING_MATRIX) == MARKETING_ALL
+    assert {p for p in Permission if p.value.startswith("marketing.")} == MARKETING_ALL
+
+
+@pytest.mark.parametrize("permission", sorted(MARKETING_MATRIX))
+@pytest.mark.parametrize("role", sorted(RoleCode))
+def test_marketing_permission_cell(permission: Permission, role: RoleCode) -> None:
+    allowed = role in MARKETING_MATRIX[permission]
+    assert (permission in ROLES[role].permissions) is allowed, (role, permission)
+
+
+def test_marketing_permissions_are_business_unit_scoped() -> None:
+    from app.domains.identity.policy import PermissionScope, permission_scope
+
+    for permission in MARKETING_ALL:
+        assert permission_scope(permission) is PermissionScope.BUSINESS_UNIT, permission
+
+
+def test_who_writes_a_post_does_not_approve_it() -> None:
+    for code, role in ROLES.items():
+        if not role.privileged:
+            assert not {P.MARKETING_EDIT, P.SOCIAL_PUBLICATIONS_APPROVE} <= role.permissions, code
+
+
+# Phase 9: every cell of the finance matrix (docs/phase-9/DESIGN.md section 8), allowed and denied.
+FINANCE_MATRIX = {
+    P.FINANCE_READ: {_O, _F, _V},
+    P.FINANCE_EXPENSES_RECORD: {_O, _F},
+    P.FINANCE_EXPENSES_APPROVE: {_O},
+    P.FINANCE_PERIODS_CLOSE: {_O},
+}
+
+
+def test_finance_matrix_covers_every_finance_permission() -> None:
+    assert set(FINANCE_MATRIX) == FINANCE_ALL
+    assert {p for p in Permission if p.value.startswith("finance.")} == FINANCE_ALL
+
+
+@pytest.mark.parametrize("permission", sorted(FINANCE_MATRIX))
+@pytest.mark.parametrize("role", sorted(RoleCode))
+def test_finance_permission_cell(permission: Permission, role: RoleCode) -> None:
+    allowed = role in FINANCE_MATRIX[permission]
+    assert (permission in ROLES[role].permissions) is allowed, (role, permission)
+
+
+def test_who_records_or_approves_a_cost_also_sees_it() -> None:
+    for code, role in ROLES.items():
+        if P.FINANCE_EXPENSES_RECORD in role.permissions:
+            assert P.FINANCE_READ in role.permissions, code
+        if P.FINANCE_EXPENSES_APPROVE in role.permissions:
+            assert P.FINANCE_READ in role.permissions, code
+
+
+def test_finance_of_one_unit_does_not_reach_another_and_months_are_locked_for_the_company() -> None:
+    """Costs belong to a unit; a lock is one for the company, so only a global role holds it."""
+    from app.domains.identity.policy import PermissionScope, permission_scope
+
+    for permission in FINANCE_ALL - {P.FINANCE_PERIODS_CLOSE}:
+        assert permission_scope(permission) is PermissionScope.BUSINESS_UNIT, permission
+    assert permission_scope(P.FINANCE_PERIODS_CLOSE) is PermissionScope.GLOBAL
+    scoped = _principal(_grant(RoleCode.FINANCE, UNIT_A))
+    assert scoped.business_units_with(P.FINANCE_READ) == {UNIT_A}
+
+
+# Phase 9, milestone 2: who reads, writes and approves the documents of the Knowledge Base.
+KNOWLEDGE_MATRIX = {
+    P.KNOWLEDGE_READ: set(RoleCode),
+    P.KNOWLEDGE_EDIT: {_O, _A, _C, _M, _S, RoleCode.STOCK_OPERATOR},
+    P.KNOWLEDGE_APPROVE: {_O, _A},
+}
+
+
+def test_knowledge_matrix_covers_every_knowledge_permission() -> None:
+    assert set(KNOWLEDGE_MATRIX) == KNOWLEDGE_ALL
+    assert {p for p in Permission if p.value.startswith("knowledge.")} == KNOWLEDGE_ALL
+
+
+@pytest.mark.parametrize("permission", sorted(KNOWLEDGE_MATRIX))
+@pytest.mark.parametrize("role", sorted(RoleCode))
+def test_knowledge_permission_cell(permission: Permission, role: RoleCode) -> None:
+    allowed = role in KNOWLEDGE_MATRIX[permission]
+    assert (permission in ROLES[role].permissions) is allowed, (role, permission)
+
+
+def test_knowledge_permissions_are_business_unit_scoped() -> None:
+    from app.domains.identity.policy import PermissionScope, permission_scope
+
+    for permission in KNOWLEDGE_ALL:
+        assert permission_scope(permission) is PermissionScope.BUSINESS_UNIT, permission

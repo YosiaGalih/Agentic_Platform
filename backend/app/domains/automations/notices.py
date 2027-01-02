@@ -25,6 +25,7 @@ from app.domains.clients.units import CLIENT_UNIT_CODE
 from app.domains.identity.policy import RoleCode
 from app.domains.identity.principal import Actor
 from app.domains.identity.sessions import active_business_unit_ids, load_grants_of_active_users
+from app.domains.insights.catalog import COMPANY
 from app.domains.insights.rules import short_date
 from app.domains.kopi.units import KOPI_UNIT_CODE
 from app.domains.stock.units import STOCK_UNIT_CODE
@@ -32,7 +33,12 @@ from app.domains.stock.units import STOCK_UNIT_CODE
 AUTOMATIONS_LINK = "/agents/automations"
 _DAYS = CONSENT_LASTS.days
 _UNIT_NAMES: Mapping[str, str] = MappingProxyType(
-    {STOCK_UNIT_CODE: "Stock video", CLIENT_UNIT_CODE: "Layanan klien", KOPI_UNIT_CODE: "Kopi"}
+    {
+        STOCK_UNIT_CODE: "Stock video",
+        CLIENT_UNIT_CODE: "Layanan klien",
+        KOPI_UNIT_CODE: "Kopi",
+        COMPANY: "Bersama",
+    }
 )
 _WHY_SUSPENDED: Mapping[Reason, str] = MappingProxyType(
     {

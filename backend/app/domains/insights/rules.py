@@ -1,4 +1,5 @@
-"""The fifteen recommendation rules (docs/phase-6/DESIGN.md section 5.3): one pure function each.
+"""The recommendation rules (docs/phase-6/DESIGN.md section 5.3, docs/phase-8/DESIGN.md section 8,
+docs/phase-9/DESIGN.md section 5): one pure function each.
 
 A rule reads facts a query prepared and its one threshold, and writes fixed Indonesian sentences filled with
 names, dates and amounts. No model is involved and nothing is changed: a recommendation only links to the page
@@ -10,12 +11,15 @@ from __future__ import annotations
 
 import uuid
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from types import MappingProxyType
 
 from app.domains.clients.pricing import format_rupiah
+from app.domains.finance.ledger import KIND_NAMES, ExpenseKind
+from app.domains.finance.months import month_text
 from app.domains.insights.catalog import RULES, Level
 from app.domains.kopi.costing import whole_rupiah
 
@@ -35,7 +39,7 @@ _ZERO = Decimal(0)
 class Recommendation:
     rule: str
     level: Level
-    business_unit_id: uuid.UUID
+    business_unit_id: uuid.UUID | None  # None: of the whole company
     subject_id: str  # what a snooze or a dismissal holds on to
     title: str
     detail: str
@@ -101,6 +105,25 @@ class UnpaidPayoutFact:
     business_date: date
     orders: int
     amount: Decimal
+    today: date
+
+
+@dataclass(frozen=True, slots=True)
+class MissedPostFact:
+    business_unit_id: uuid.UUID
+    post_id: uuid.UUID
+    title: str
+    planned_on: date
+    today: date
+
+
+@dataclass(frozen=True, slots=True)
+class CalendarFact:
+    """The content calendar of a unit that has at least one post, put away or not."""
+
+    business_unit_id: uuid.UUID
+    last_planned: date | None  # before today
+    next_planned: date | None  # today or later
     today: date
 
 
@@ -218,6 +241,50 @@ class BestSellerFact:
     units: int
 
 
+@dataclass(frozen=True, slots=True)
+class PrivacyRequestFact:
+    """What somebody asked about their own data and nobody answered yet. Not whose it is."""
+
+    business_unit_id: uuid.UUID
+    request_id: uuid.UUID
+    kind: str
+    due_on: date
+    today: date
+
+
+# The facts of finance name the kind and amount of a cost, never whom it pays: the scheduler reads them too.
+@dataclass(frozen=True, slots=True)
+class BillFact:
+    """A cost that counts and is not paid."""
+
+    business_unit_id: uuid.UUID | None
+    expense_id: uuid.UUID
+    kind: str
+    amount: Decimal
+    due_on: date
+    today: date
+
+
+@dataclass(frozen=True, slots=True)
+class WaitingCostFact:
+    business_unit_id: uuid.UUID | None
+    expense_id: uuid.UUID
+    kind: str
+    amount: Decimal
+    recorded_on: date
+    today: date
+
+
+@dataclass(frozen=True, slots=True)
+class FinanceMonthFact:
+    """The last whole month of a unit where something was earned or spent."""
+
+    business_unit_id: uuid.UUID
+    month: date
+    result: Decimal  # whole rupiah
+    costs: bool  # one was recorded, also if it still waits
+
+
 # ---------------------------------------------------------------------- wording
 def short_date(value: date) -> str:
     """``23 Des 2026``."""
@@ -243,7 +310,7 @@ def _rupiah(value: Decimal) -> str:
 
 def _found(
     rule: str,
-    business_unit_id: uuid.UUID,
+    business_unit_id: uuid.UUID | None,
     subject: object,
     title: str,
     detail: str,
@@ -452,6 +519,62 @@ def kopi_payout_late(facts: Sequence[UnpaidPayoutFact], days: int) -> list[Recom
     return found
 
 
+# ---------------------------------------------------------------------- content calendar
+def marketing_post_missed(facts: Sequence[MissedPostFact], days: int) -> list[Recommendation]:
+    """One recommendation per unit: who stopped posting has one problem, not one a day."""
+    by_unit: dict[uuid.UUID, list[MissedPostFact]] = defaultdict(list)
+    for fact in facts:
+        if (fact.today - fact.planned_on).days >= days:
+            by_unit[fact.business_unit_id].append(fact)
+    found = []
+    for unit, missed in by_unit.items():
+        oldest = min(missed, key=lambda fact: fact.planned_on)
+        planned = f"irencanakan {short_date(oldest.planned_on)}. "
+        act = "Unggah, pindahkan tanggalnya, atau singkirkan."
+        single = len(missed) == 1
+        found.append(
+            _found(
+                "MARKETING_POST_MISSED",
+                unit,
+                "missed-posts",
+                f"Kiriman belum tayang: {oldest.title}"
+                if single
+                else f"{len(missed)} kiriman lewat tanggalnya dan belum tayang",
+                (f"D{planned}" if single else f"Paling lama d{planned}") + act,
+                f"/marketing/posts/{oldest.post_id}" if single else f"/marketing?view=MISSED&unit={unit}",
+                age_days=(oldest.today - oldest.planned_on).days,
+                newest=max(fact.planned_on for fact in missed) + timedelta(days=days),
+            )
+        )
+    return found
+
+
+def marketing_week_empty(facts: Sequence[CalendarFact], days: int) -> list[Recommendation]:
+    """Nothing is planned for today and the days after it, ``days`` in all."""
+    found = []
+    for fact in facts:
+        if fact.next_planned is not None and (fact.next_planned - fact.today).days < days:
+            continue
+        said = []
+        if fact.last_planned is not None:
+            said.append(f"Kiriman terakhir direncanakan {short_date(fact.last_planned)}.")
+        if fact.next_planned is not None:
+            said.append(f"Berikutnya baru {short_date(fact.next_planned)}.")
+        found.append(
+            _found(
+                "MARKETING_WEEK_EMPTY",
+                fact.business_unit_id,
+                "calendar",
+                f"Belum ada kiriman untuk {days} hari ke depan",
+                " ".join(said) or "Ada kiriman di kalender, tetapi belum satu pun diberi tanggal.",
+                f"/marketing?unit={fact.business_unit_id}",
+                age_days=None if fact.last_planned is None else (fact.today - fact.last_planned).days,
+                newest=None if fact.last_planned is None else fact.last_planned + timedelta(days=1),
+            )
+        )
+    return found
+
+
 # ---------------------------------------------------------------------- client services
 def client_invoice_overdue(facts: Sequence[InvoiceFact], days: int) -> list[Recommendation]:
     return [
@@ -637,4 +760,112 @@ def stock_best_seller(facts: Sequence[BestSellerFact], units: int) -> list[Recom
             f"/stock/items/{fact.item_id}",
         )
         for fact in sold[:BEST_SELLERS]
+    ]
+
+
+# ---------------------------------------------------------------------- finance
+def _due(days_left: int) -> str:
+    if days_left < 0:
+        return f"lewat {-days_left} hari"
+    if days_left == 0:
+        return "jatuh tempo hari ini"
+    return "jatuh tempo besok" if days_left == 1 else f"jatuh tempo {days_left} hari lagi"
+
+
+def _cost(kind: str, amount: Decimal) -> str:
+    return f"{KIND_NAMES[ExpenseKind(kind)]} {_rupiah(amount)}"
+
+
+def _month(month: date) -> str:
+    return f"{_MONTHS[month.month - 1]} {month.year}"
+
+
+def finance_bill_due(facts: Sequence[BillFact], days: int) -> list[Recommendation]:
+    """A bill that is at most ``days`` away from its day, or past it."""
+    return [
+        _found(
+            "FINANCE_BILL_DUE",
+            fact.business_unit_id,
+            fact.expense_id,
+            f"{_cost(fact.kind, fact.amount)} {_due((fact.due_on - fact.today).days)}",
+            f"Jatuh tempo {short_date(fact.due_on)}. Bayar, lalu catat pembayarannya.",
+            f"/finance/expenses/{fact.expense_id}",
+            amount=fact.amount,
+            age_days=max((fact.today - fact.due_on).days, 0),
+        )
+        for fact in facts
+        if (fact.due_on - fact.today).days <= days
+    ]
+
+
+def finance_cost_waiting(facts: Sequence[WaitingCostFact], days: int) -> list[Recommendation]:
+    """Only the Owner decides, and only the Owner reads this list."""
+    return [
+        _found(
+            "FINANCE_COST_WAITING",
+            fact.business_unit_id,
+            fact.expense_id,
+            f"{_cost(fact.kind, fact.amount)} menunggu keputusan Anda",
+            f"Dicatat {short_date(fact.recorded_on)}. Selama menunggu, biaya ini belum dihitung di hasil.",
+            f"/finance/expenses/{fact.expense_id}",
+            amount=fact.amount,
+            age_days=(fact.today - fact.recorded_on).days,
+        )
+        for fact in facts
+        if (fact.today - fact.recorded_on).days >= days
+    ]
+
+
+def finance_no_costs(facts: Sequence[FinanceMonthFact]) -> list[Recommendation]:
+    return [
+        _found(
+            "FINANCE_NO_COSTS",
+            fact.business_unit_id,
+            f"{fact.business_unit_id}:{month_text(fact.month)}",
+            f"Biaya {_month(fact.month)} belum dicatat",
+            "Tanpa gaji, sewa, listrik, dan biaya lain, hasil bulan itu terlihat lebih baik dari yang "
+            "sebenarnya.",
+            f"/finance/expenses?month={month_text(fact.month)}&unit={fact.business_unit_id}",
+        )
+        for fact in facts
+        if not fact.costs
+    ]
+
+
+def finance_loss(facts: Sequence[FinanceMonthFact]) -> list[Recommendation]:
+    return [
+        _found(
+            "FINANCE_LOSS",
+            fact.business_unit_id,
+            f"{fact.business_unit_id}:{month_text(fact.month)}",
+            f"Hasil {_month(fact.month)} minus {_rupiah(-fact.result)}",
+            "Yang keluar lebih besar daripada yang masuk. Baris penyebabnya ada di ringkasan keuangan.",
+            f"/finance?month={month_text(fact.month)}",
+            amount=-fact.result,
+        )
+        for fact in facts
+        if fact.result < 0
+    ]
+
+
+# ------------------------------------------------------------------ personal data
+_ASKED: Mapping[str, str] = MappingProxyType(
+    {"SALINAN": "salinan data", "PERBAIKAN": "perbaikan data", "HAPUS": "penghapusan data"}
+)
+
+
+def privacy_request_due(facts: Sequence[PrivacyRequestFact], days: int) -> list[Recommendation]:
+    """A request at most ``days`` away from its deadline, or past it. It names nobody."""
+    return [
+        _found(
+            "PRIVACY_REQUEST_DUE",
+            fact.business_unit_id,
+            fact.request_id,
+            f"Permintaan {_ASKED[fact.kind]} {_due((fact.due_on - fact.today).days)}",
+            f"Batas menjawab {short_date(fact.due_on)}: 3 x 24 jam sejak permintaan diterima.",
+            f"/privacy/{fact.request_id}",
+            age_days=max((fact.today - fact.due_on).days, 0),
+        )
+        for fact in facts
+        if (fact.due_on - fact.today).days <= days
     ]

@@ -214,6 +214,41 @@ def test_a_job_can_lower_the_limits_but_never_raise_them(field: str) -> None:
         parse(envelope(limits={field: ceiling + 1}))
 
 
+def scene_stills(**overrides: Any) -> dict[str, Any]:
+    return {"op": "scene_stills", "input": "scene.json", "timeout_s": 300, **overrides}
+
+
+def scene_video(**overrides: Any) -> dict[str, Any]:
+    step = {"op": "scene_video", "input": "scene.json", "profile": "vertical_1080p", "timeout_s": 900}
+    return {**step, **overrides}
+
+
+@pytest.mark.parametrize("step", [scene_stills(), scene_video()])
+def test_a_scene_document_is_drawn_in_a_job_of_its_own(step: dict[str, Any]) -> None:
+    assert parse(envelope(step)).steps[0].op == step["op"]
+    for steps in ([probe(), step], [step, probe()], [step, step]):
+        with pytest.raises(ValidationError, match="a job of its own"):
+            parse(envelope(*steps))
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        scene_stills(input="../scene.json"),
+        scene_stills(timeout_s=29),
+        scene_stills(timeout_s=1801),
+        scene_stills(profile="vertical_1080p"),
+        scene_video(profile="vertical_4k"),
+        scene_video(timeout_s=59),
+        scene_video(timeout_s=7201),
+        scene_video(script="print(1)"),
+    ],
+)
+def test_a_scene_step_takes_a_file_a_known_size_and_a_time_limit_only(step: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        parse(envelope(step))
+
+
 def test_results_round_trip_and_refuse_unsafe_values() -> None:
     result = JobResult(
         version=1,

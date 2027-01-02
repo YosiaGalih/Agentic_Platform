@@ -166,6 +166,7 @@ function AiFigures({ data }: { data: InsightAiMonth }) {
       <Facts>
         <Fact term="Menjalankan agent">{formatUsd(data.runs_usd)}</Fact>
         <Fact term="Evaluasi">{formatUsd(data.evals_usd)}</Fact>
+        <Fact term="Video otomatis">{formatUsd(data.videos_usd)}</Fact>
       </Facts>
       {data.drafts_used_percent === null ? (
         <NoData>{`Belum ada draf yang dinilai dalam ${data.drafts_days} hari terakhir.`}</NoData>

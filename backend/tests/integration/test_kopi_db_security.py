@@ -59,6 +59,7 @@ KOPI_TABLES = (
     "kopi_stock_movements",
     "kopi_purchase_receipts",
     "kopi_purchase_receipt_lines",
+    "kopi_receipt_voids",
     "kopi_waste_entries",
     "kopi_production_batches",
     "kopi_stock_counts",
@@ -196,6 +197,21 @@ def _movement(
         "source_id": source,
         "recorded_by": user,
         "created_at": "now",
+        **fields,
+    }
+
+
+def _receipt_void(unit: uuid.UUID, user: uuid.UUID, receipt: uuid.UUID, **fields: Any) -> dict[str, Any]:
+    return {
+        "id": uuid.uuid4(),
+        "business_unit_id": unit,
+        "receipt_id": receipt,
+        "business_date": DAY,
+        "reason": "Kelebihan nol",
+        "voided_by": user,
+        "voided_at": "now",
+        "step_up_at": "now",
+        "own_request": False,
         **fields,
     }
 
@@ -508,6 +524,9 @@ async def _seed_unit(admin: asyncpg.Connection, unit: uuid.UUID, user: uuid.UUID
     movement = _movement(unit, user, kopi["id"], ids["receipt"])
     await _insert(admin, "kopi_stock_movements", movement)
     ids["movement"] = movement["id"]
+    void = _receipt_void(unit, user, ids["receipt"])
+    await _insert(admin, "kopi_receipt_voids", void)
+    ids["void"] = void["id"]
     ids["waste"], ids["batch"], ids["count"], ids["count_line"] = (uuid.uuid4() for _ in range(4))
     await _insert(
         admin,
@@ -907,6 +926,54 @@ async def test_a_movement_is_signed_by_its_kind(
         )
 
 
+async def test_a_receipt_is_called_off_once_in_its_own_unit_and_with_a_reason(
+    admin_db: asyncpg.Connection, seeded: dict[str, Any]
+) -> None:
+    mine, other, user = seeded["mine"], seeded["other"], seeded["user"]
+    with pytest.raises(Duplicate):
+        await _insert(admin_db, "kopi_receipt_voids", _receipt_void(mine["unit"], user, mine["receipt"]))
+    second = await admin_db.fetchval(
+        "INSERT INTO app.kopi_purchase_receipts (id, business_unit_id, received_on, business_date, "
+        "payment_source, total, recorded_by, recorded_at, idempotency_key, request_fingerprint) "
+        "VALUES (gen_random_uuid(), $1, $2, $2, 'TRANSFER', 250, $3, now(), 'terima-0002', $4) RETURNING id",
+        mine["unit"],
+        DAY,
+        user,
+        HASH,
+    )
+    with pytest.raises(ForeignKeyFailed):
+        await _insert(admin_db, "kopi_receipt_voids", _receipt_void(other["unit"], user, second))
+    with pytest.raises(CheckFailed):
+        await _insert(
+            admin_db, "kopi_receipt_voids", _receipt_void(mine["unit"], user, uuid.uuid4(), reason=" ")
+        )
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"source_type": "RECEIPT"},  # only a void takes received goods out again
+        {"quantity": Decimal("1000"), "value": Decimal("250")},  # and it takes them out
+        {"kind": "WASTE"},
+    ],
+)
+async def test_goods_of_a_receipt_called_off_leave_for_that_reason_only(
+    admin_db: asyncpg.Connection, seeded: dict[str, Any], wrong: dict[str, Any]
+) -> None:
+    mine = seeded["mine"]
+    out = {
+        "kind": "PENERIMAAN_BATAL",
+        "source_type": "RECEIPT_VOID",
+        "quantity": Decimal("-1000"),
+        "value": Decimal("-250"),
+        "on_hand_after": Decimal("0"),
+    }
+    row = _movement(mine["unit"], seeded["user"], mine["item"], mine["void"], **out)
+    await _insert(admin_db, "kopi_stock_movements", row)
+    with pytest.raises(CheckFailed):
+        await _insert(admin_db, "kopi_stock_movements", {**row, "id": uuid.uuid4(), **wrong})
+
+
 @pytest.mark.parametrize(
     ("table", "values"),
     [
@@ -994,6 +1061,7 @@ async def test_a_promo_lasts_at_most_92_days(admin_db: asyncpg.Connection, seede
         ("kopi_stock_movements", "quantity", "movement"),
         ("kopi_purchase_receipts", "total", "receipt"),
         ("kopi_purchase_receipt_lines", "total_cost", "receipt_line"),
+        ("kopi_receipt_voids", "business_date", "void"),
         ("kopi_waste_entries", "quantity", "waste"),
         ("kopi_production_batches", "actual_yield", "batch"),
         ("kopi_product_prices", "base_price", "price"),
@@ -1901,6 +1969,7 @@ DAY_GUARDED = {
     "kopi_cash_movements": "business_date",
     "kopi_stock_movements": "business_date",
     "kopi_purchase_receipts": "business_date",
+    "kopi_receipt_voids": "business_date",
     "kopi_waste_entries": "business_date",
     "kopi_production_batches": "business_date",
     "kopi_refunds": "completed_business_date",

@@ -69,6 +69,7 @@ async def task_drafts(
                 tool_name=draft.tool_name,
                 title=draft.title,
                 draft_id=draft.draft_id,
+                post_ids=draft.post_ids,
                 finished_at=draft.finished_at,
                 feedback=rating_out(draft.feedback) if draft.feedback else None,
                 can_rate=draft.can_rate,

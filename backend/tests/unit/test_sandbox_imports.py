@@ -1,13 +1,17 @@
-"""The sandbox image holds the ``app.media_sandbox`` package, pydantic and the standard library, nothing
-else (backend/Dockerfile, target ``sandbox``). If the package imported any other module, the sandbox would not
-start; this test fails first."""
+"""The sandbox image holds the ``app.media_sandbox`` package, pydantic, the drawing library Skia and the
+standard library, nothing else (backend/Dockerfile, target ``sandbox``). If the package imported any other
+module, the sandbox would not start; this test fails first. Skia is native code that reads what a model wrote:
+only the programs that draw load it, never the runner or a worker."""
 
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
+
+from tests.support.drawing import SKIA_FOLDER
 
 BACKEND = Path(__file__).resolve().parents[2]
 # pydantic and the packages it needs, as the sandbox image installs them from uv.lock.
@@ -15,12 +19,19 @@ ALLOWED_THIRD_PARTY = frozenset(
     {"pydantic", "pydantic_core", "typing_extensions", "annotated_types", "typing_inspection"}
 )
 
+# The modules that only run in a drawing process of the sandbox.
+DRAWING = frozenset(
+    f"app.media_sandbox.scene.{name}" for name in ("draw", "gradient", "lettering", "measure", "program")
+)
+
 IMPORT_EVERY_MODULE = """
 import importlib, json, pkgutil, sys
+skip = set(sys.argv[1:])
 before = set(sys.modules)
 import app.media_sandbox
-for module in pkgutil.iter_modules(app.media_sandbox.__path__, "app.media_sandbox."):
-    importlib.import_module(module.name)
+for module in pkgutil.walk_packages(app.media_sandbox.__path__, "app.media_sandbox."):
+    if module.name not in skip:
+        importlib.import_module(module.name)
 print(json.dumps(sorted(set(sys.modules) - before)))
 """
 
@@ -37,19 +48,37 @@ def _allowed(name: str) -> bool:
     )
 
 
-def test_the_sandbox_imports_only_the_standard_library_pydantic_and_itself() -> None:
+def _imported(*skip: str) -> list[str]:
     # A fresh interpreter, so that modules the test session already imported do not hide an import.
     completed = subprocess.run(  # noqa: S603 - the test's own interpreter and a constant script
-        [sys.executable, "-c", IMPORT_EVERY_MODULE],
+        [sys.executable, "-c", IMPORT_EVERY_MODULE, *skip],
         cwd=BACKEND,
+        env={"PYTHONPATH": f"{SKIA_FOLDER}{os.pathsep}{BACKEND}"},
         capture_output=True,
         text=True,
         check=True,
         timeout=60,
     )
-    imported = json.loads(completed.stdout)
-    assert {"app.media_sandbox.runner", "app.media_sandbox.selfcheck"} <= set(imported)
+    found: list[str] = json.loads(completed.stdout)
+    return found
+
+
+def test_the_sandbox_imports_only_the_standard_library_pydantic_and_itself() -> None:
+    imported = _imported(*DRAWING)
+    assert {
+        "app.media_sandbox.runner",
+        "app.media_sandbox.selfcheck",
+        "app.media_sandbox.scene.model",
+        "app.media_sandbox.scene.rules",
+    } <= set(imported)
     assert [name for name in imported if not _allowed(name)] == []
+
+
+def test_the_drawing_programs_import_skia_besides_and_not_numpy() -> None:
+    imported = _imported()
+    assert set(imported) >= DRAWING
+    assert "skia" in imported
+    assert [name for name in imported if not _allowed(name) and name.split(".")[0] != "skia"] == []
 
 
 def test_the_application_package_itself_imports_nothing() -> None:

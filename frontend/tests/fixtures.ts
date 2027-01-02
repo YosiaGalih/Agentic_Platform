@@ -36,6 +36,7 @@ export function makeMe(overrides: Partial<Me> = {}): Me {
       idle_expires_at: '2026-01-01T00:30:00Z',
     },
     csrf_token: 'csrf-test-token',
+    ai_installed: true,
     roles: [],
     global_permissions: ['users.read', 'users.manage', 'roles.assign', 'roles.assign_privileged', 'audit.read'],
     business_units: [unit(BU.stock), unit(BU.client), unit(BU.kopi)],
@@ -121,6 +122,7 @@ export const MEDIA_PRODUCER_PERMISSIONS = [
 export const MEDIA_VIEWER_PERMISSIONS = ['assets.read', 'creative.read'];
 
 export const ASSET_ID = '66666666-6666-4666-8666-666666666666';
+export const ASSET_VERSION_ID = '77777777-7777-4777-8777-777777777777';
 
 /** A signed same-origin storage URL as the API returns it. */
 export function signed(path: string): SignedUrl {
@@ -133,7 +135,7 @@ export function signed(path: string): SignedUrl {
 
 export function assetVersion(overrides: Partial<AssetVersion> = {}): AssetVersion {
   return {
-    id: '77777777-7777-4777-8777-777777777777',
+    id: ASSET_VERSION_ID,
     version_number: 1,
     scan_status: 'CLEAN',
     reason_code: null,

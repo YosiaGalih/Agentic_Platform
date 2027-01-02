@@ -5,6 +5,9 @@
   and writes the movements and the new balances in the caller's transaction. Nothing else writes a balance.
 * Stock in carries its own unit cost and moves the moving average; stock out is valued at the average of the
   moment. Stock may go below zero: the list and the card flag it.
+* A goods receipt that is called off (:func:`void_receipt`) leaves at the cost it came in for, and the average
+  is worked out again from the movements without it. What was used meanwhile keeps the value it was written
+  with.
 * Quantities are seen with ``kopi.catalog.read``; averages, unit costs and values only with
   ``kopi.costs.read`` in the item's unit. Every value is computed here or in SQL, never stored outside a
   movement.
@@ -14,13 +17,13 @@ from __future__ import annotations
 
 import builtins
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Hashable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, and_, func, not_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import Clock
@@ -33,7 +36,7 @@ from app.domains.kopi.business_day import current_business_date
 from app.domains.kopi.catalog import RecordStatus
 from app.domains.kopi.records import check_period
 from app.domains.kopi.units import visible
-from app.infrastructure.models import KopiItem, KopiStockBalance, KopiStockMovement
+from app.infrastructure.models import KopiItem, KopiReceiptVoid, KopiStockBalance, KopiStockMovement
 
 DEFAULT_CARD_DAYS = 30
 MAX_CARD_PAGE = 1000
@@ -48,6 +51,7 @@ class MovementKind(StrEnum):
     WASTE = "WASTE"
     PENYESUAIAN = "PENYESUAIAN"
     PEMBALIKAN = "PEMBALIKAN"
+    PENERIMAAN_BATAL = "PENERIMAAN_BATAL"  # only by :func:`void_receipt`
 
 
 class SourceType(StrEnum):
@@ -57,6 +61,7 @@ class SourceType(StrEnum):
     PRODUCTION = "PRODUCTION"
     WASTE = "WASTE"
     STOCK_COUNT = "STOCK_COUNT"
+    RECEIPT_VOID = "RECEIPT_VOID"
 
 
 STOCK_IN = frozenset({MovementKind.PENERIMAAN, MovementKind.PRODUKSI_HASIL, MovementKind.PEMBALIKAN})
@@ -66,6 +71,7 @@ STOCK_OUT = frozenset(
         MovementKind.PENJUALAN_STOK,
         MovementKind.PRODUKSI_PAKAI,
         MovementKind.WASTE,
+        MovementKind.PENERIMAAN_BATAL,
     }
 )
 # The source each kind of movement comes from (the database checks the same pairs).
@@ -78,6 +84,7 @@ SOURCE_OF = {
     MovementKind.PRODUKSI_HASIL: SourceType.PRODUCTION,
     MovementKind.WASTE: SourceType.WASTE,
     MovementKind.PENYESUAIAN: SourceType.STOCK_COUNT,
+    MovementKind.PENERIMAAN_BATAL: SourceType.RECEIPT_VOID,
 }
 
 
@@ -200,6 +207,121 @@ async def post(
             )
         )
     return posted
+
+
+# ---------------------------------------------------------------------- a goods receipt called off
+@dataclass(frozen=True)
+class Past:
+    """What the average needs of an earlier movement."""
+
+    kind: str
+    quantity: Decimal
+    unit_cost: Decimal
+    source: Hashable  # an order and its cancellation have the same
+
+
+def average_of(start: costing.Balance, moves: Iterable[Past]) -> costing.Balance:
+    """The balance after ``moves``, in their order. What a count found is worth the average of the moment, and
+    what came back from an order what it left for: both were written with an average that is worked out
+    here."""
+    balance, left_for = start, dict[Hashable, Decimal]()
+    for move in moves:
+        if move.quantity < 0:
+            left_for[move.source] = balance.avg_cost
+            balance, _ = costing.issue(balance, -move.quantity)
+            continue
+        cost = move.unit_cost
+        if move.kind == MovementKind.PENYESUAIAN:
+            cost = balance.avg_cost
+        elif move.kind == MovementKind.PEMBALIKAN:
+            cost = left_for.get(move.source, cost)
+        balance = costing.receive(balance, move.quantity, cost)
+    return balance
+
+
+async def _balance_without(
+    session: AsyncSession, item_id: uuid.UUID, called_off: Select[uuid.UUID]
+) -> costing.Balance:
+    """The item's balance as if the receipts in ``called_off`` had never been written: from the movement
+    before the first of them on."""
+    of_them = and_(
+        KopiStockMovement.source_type == SourceType.RECEIPT.value, KopiStockMovement.source_id.in_(called_off)
+    )
+    first = await session.scalar(
+        select(func.min(KopiStockMovement.seq)).where(KopiStockMovement.item_id == item_id, of_them)
+    )
+    before = (
+        await session.execute(
+            select(KopiStockMovement.on_hand_after, KopiStockMovement.avg_after)
+            .where(KopiStockMovement.item_id == item_id, KopiStockMovement.seq < first)
+            .order_by(KopiStockMovement.seq.desc())
+            .limit(1)
+        )
+    ).one_or_none()
+    rows = await session.execute(
+        select(
+            KopiStockMovement.kind,
+            KopiStockMovement.quantity,
+            KopiStockMovement.unit_cost,
+            KopiStockMovement.source_id,
+        )
+        .where(
+            KopiStockMovement.item_id == item_id,
+            KopiStockMovement.seq > first,
+            not_(of_them),
+            KopiStockMovement.kind != MovementKind.PENERIMAAN_BATAL.value,
+        )
+        .order_by(KopiStockMovement.seq)
+    )
+    return average_of(
+        costing.Balance(costing.ZERO, costing.ZERO) if before is None else costing.Balance(*before),
+        (Past(row.kind, row.quantity, row.unit_cost, row.source_id) for row in rows),
+    )
+
+
+async def void_receipt(session: AsyncSession, void: KopiReceiptVoid) -> int:
+    """Take the goods of the receipt out again, on the day of ``void`` (already written). The number of
+    lines."""
+    received = list(
+        (
+            await session.execute(
+                select(KopiStockMovement)
+                .where(
+                    KopiStockMovement.source_type == SourceType.RECEIPT.value,
+                    KopiStockMovement.source_id == void.receipt_id,
+                )
+                .order_by(KopiStockMovement.item_id)
+            )
+        ).scalars()
+    )
+    rows = await _rows(session, (line.item_id for line in received), lock=True)
+    called_off = select(KopiReceiptVoid.receipt_id).where(
+        KopiReceiptVoid.business_unit_id == void.business_unit_id
+    )
+    for line in received:  # an item is on a receipt once
+        row = rows[line.item_id]
+        after = await _balance_without(session, line.item_id, called_off)
+        row.on_hand, row.avg_cost, row.updated_at = after.on_hand, after.avg_cost, void.voided_at
+        session.add(
+            KopiStockMovement(
+                id=uuid.uuid4(),
+                business_unit_id=void.business_unit_id,
+                item_id=line.item_id,
+                business_date=void.business_date,
+                kind=MovementKind.PENERIMAAN_BATAL.value,
+                quantity=-line.quantity,
+                unit_cost=line.unit_cost,
+                value=-line.value,
+                on_hand_after=after.on_hand,
+                avg_after=after.avg_cost,
+                source_type=SourceType.RECEIPT_VOID.value,
+                source_id=void.id,
+                recorded_by=void.voided_by,
+                created_at=void.voided_at,
+            )
+        )
+        await session.flush()
+    return len(received)
 
 
 # ---------------------------------------------------------------------- reading stock
@@ -416,14 +538,17 @@ __all__ = [
     "CardMovement",
     "MovementInput",
     "MovementKind",
+    "Past",
     "Posted",
     "SourceType",
     "StockCard",
     "StockRow",
     "StockService",
     "Verification",
+    "average_of",
     "balances",
     "check_move",
     "post",
     "verify",
+    "void_receipt",
 ]

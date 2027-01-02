@@ -1335,17 +1335,19 @@ class QuoteService:
             return
         proof = (
             await session.execute(
-                select(ClientDocumentFile).where(
+                select(ClientDocumentFile)
+                .where(
                     ClientDocumentFile.id == proof_file_id,
                     ClientDocumentFile.business_unit_id == quote.business_unit_id,
                     ClientDocumentFile.purpose == "ACCEPTANCE_PROOF",
                 )
+                .with_for_update(read=True, key_share=True)  # or the purge removes it meanwhile
             )
         ).scalar_one_or_none()
         if proof is None:
             raise NotFound()
-        if proof.scan_status == "INFECTED":
-            raise Conflict("The proof failed the malware scan.", code="PROOF_NOT_CLEAN")
+        if proof.scan_status in ("INFECTED", "PURGED"):
+            raise Conflict("The proof failed the malware scan, or was removed.", code="PROOF_NOT_CLEAN")
 
     async def _priced(
         self,

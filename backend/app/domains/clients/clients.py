@@ -74,6 +74,7 @@ class ClientView:
     business_unit_id: uuid.UUID
     display_name: str
     status: str
+    erased: bool
     details: ClientDetails | None  # None unless the reader holds clients.read in the client's unit
     created_by_id: uuid.UUID
     created_by_name: str
@@ -99,6 +100,7 @@ async def client_views(
             business_unit_id=client.business_unit_id,
             display_name=client.display_name,
             status=client.status,
+            erased=client.erased_at is not None,
             details=(
                 ClientDetails(**{name: getattr(client, name) for name in DETAIL_FIELDS})
                 if principal.can_in_business_unit(Permission.CLIENTS_READ, client.business_unit_id)
@@ -231,6 +233,8 @@ class ClientService:
         client = await self._changeable(uow.session, principal, client_id, action="client.update")
         if client.version != expected_version:
             raise _version_conflict()
+        if client.erased_at is not None:
+            raise Conflict("What was erased does not change.", code="PERSON_ERASED")
         current = {name: getattr(client, name) for name in EDITABLE_FIELDS}
         cleaned: ClientFields = clean_client_fields(**{**current, **changes})
         changed = sorted(name for name in changes if getattr(cleaned, name) != current[name])

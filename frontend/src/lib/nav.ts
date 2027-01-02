@@ -1,16 +1,16 @@
-import { clientUnitsWith, hasAnyBu, hasGlobal, kopiUnitsWith, PERMISSIONS, stockUnitsWith } from './permissions';
+import { clientUnitsWith, hasAnyBu, hasGlobal, kopiUnitsWith, PERMISSIONS, publishingUnitsWith, stockUnitsWith } from './permissions';
 import type { Me } from './types';
 
 /**
  * Sidebar model: the 14 modules of the blueprint (END_TO_END_DESIGN §3.1) in
  * order. Modules of the current phase or earlier are live; the rest are listed
- * as disabled with the phase in which they are planned (or as not scheduled).
+ * as disabled with the phase in which they are planned.
  * A live module that has no page yet is listed as being built. Showing or
  * hiding a link is presentation only: the API authorizes every request again.
  */
 
-/** The phase this build delivers (docs/phase-6/DESIGN.md). */
-export const CURRENT_PHASE = 6;
+/** The phase this build delivers (docs/phase-9/DESIGN.md). */
+export const CURRENT_PHASE = 10;
 
 export interface NavRequirement {
   /** Permission that must be granted through a GLOBAL grant. */
@@ -23,6 +23,8 @@ export interface NavRequirement {
   clientUnitAnyOf?: readonly string[];
   /** At least one of these permissions, granted in a KOPI_RETAIL unit (the only units with Kopi data). */
   kopiUnitAnyOf?: readonly string[];
+  /** May read the calendar and the publications of at least one unit that publishes. */
+  publishingUnit?: true;
 }
 
 export interface NavLink {
@@ -37,11 +39,8 @@ export interface NavModule {
   label: string;
   /** Present only for live modules that have a page of their own. */
   href?: string;
-  /**
-   * Phase in which the module becomes available (live when <= CURRENT_PHASE); null when the roadmap
-   * (END_TO_END_DESIGN §13) does not schedule it yet.
-   */
-  phase: number | null;
+  /** Phase in which the module becomes available (live when <= CURRENT_PHASE). */
+  phase: number;
   /** Permission needed to open the module's own page. */
   requires?: NavRequirement;
   /** Set by `navigationFor`: the module is live but the user lacks `requires` (no link is rendered). */
@@ -87,6 +86,12 @@ export const NAV_MODULES: readonly NavModule[] = [
     // DESIGN section 12: the menu is for holders of stock.read or stock.royalties.read.
     requires: { stockUnitAnyOf: [PERMISSIONS.stockRead, PERMISSIONS.stockRoyaltiesRead] },
     children: [
+      {
+        key: 'stock-videos',
+        label: 'Video Otomatis',
+        href: '/stock/videos',
+        requires: { stockUnitAnyOf: [PERMISSIONS.stockRead] },
+      },
       { key: 'stock-ideas', label: 'Ide', href: '/stock/ideas', requires: { stockUnitAnyOf: [PERMISSIONS.stockRead] } },
       {
         key: 'stock-items',
@@ -178,6 +183,12 @@ export const NAV_MODULES: readonly NavModule[] = [
         requires: { kopiUnitAnyOf: [PERMISSIONS.kopiOrdersRead] },
       },
       {
+        key: 'kopi-customers',
+        label: 'Pelanggan',
+        href: '/kopi/customers',
+        requires: { kopiUnitAnyOf: [PERMISSIONS.kopiOrdersRead] },
+      },
+      {
         key: 'kopi-refunds',
         label: 'Refund Kopi',
         href: '/kopi/refunds',
@@ -251,10 +262,21 @@ export const NAV_MODULES: readonly NavModule[] = [
       },
     ],
   },
-  // Its own stage later, without a date (docs/phase-6/DESIGN.md section 12).
-  { key: 'marketing', label: 'Marketing & Social Media', phase: null },
-  // docs/phase-5/IMPLEMENTATION_PLAN.md decision 15: orders, finance and reports are shortcuts to the Kopi pages
-  // (the orders list, the day close, the reports).
+  {
+    // docs/phase-8/DESIGN.md section 9: the calendar and the publications of every unit that publishes.
+    key: 'marketing',
+    label: 'Marketing & Social Media',
+    href: '/marketing',
+    phase: 8,
+    requires: { publishingUnit: true },
+    children: [
+      // Finance records what campaigns cost and has no calendar.
+      { key: 'campaigns', label: 'Kampanye', href: '/marketing/campaigns', requires: { kopiUnitAnyOf: [PERMISSIONS.marketingRead, PERMISSIONS.marketingCostsRead] } },
+      { key: 'publications', label: 'Publikasi', href: '/publications', requires: { publishingUnit: true } },
+      { key: 'brand-voice', label: 'Gaya bahasa', href: '/marketing/brand-voice', requires: { kopiUnitAnyOf: [PERMISSIONS.marketingRead] } },
+    ],
+  },
+  // docs/phase-5/IMPLEMENTATION_PLAN.md decision 15: orders and reports are shortcuts to the Kopi pages.
   {
     key: 'orders',
     label: 'Orders & Customers',
@@ -265,9 +287,15 @@ export const NAV_MODULES: readonly NavModule[] = [
   {
     key: 'finance',
     label: 'Sales & Finance',
-    href: '/kopi/day-close',
-    phase: 5,
-    requires: { kopiUnitAnyOf: [PERMISSIONS.kopiDaycloseManage] },
+    href: '/finance',
+    phase: 9,
+    // docs/phase-9/DESIGN.md section 8. Closing the day of the shop stays in its own menu.
+    requires: { anyBusinessUnit: PERMISSIONS.financeRead },
+    children: [
+      { key: 'finance-expenses', label: 'Biaya & Tagihan', href: '/finance/expenses', requires: { anyBusinessUnit: PERMISSIONS.financeRead } },
+      { key: 'finance-receivables', label: 'Piutang', href: '/finance/receivables', requires: { anyBusinessUnit: PERMISSIONS.financeRead } },
+      { key: 'finance-cash-flow', label: 'Arus Kas', href: '/finance/cash-flow', requires: { anyBusinessUnit: PERMISSIONS.financeRead } },
+    ],
   },
   {
     key: 'reports',
@@ -283,9 +311,13 @@ export const NAV_MODULES: readonly NavModule[] = [
     phase: 2,
     requires: { anyBusinessUnit: PERMISSIONS.assetsRead },
   },
-  // Knowledge base / RAG is a non-goal of Phases 1 and 2 (docs/phase-2/DESIGN.md §2), and the roadmap
-  // (END_TO_END_DESIGN §13) gives it no phase, so none is invented here.
-  { key: 'knowledge', label: 'Knowledge Base', phase: null },
+  {
+    key: 'knowledge',
+    label: 'Knowledge Base',
+    href: '/knowledge',
+    phase: 9,
+    requires: { anyBusinessUnit: PERMISSIONS.knowledgeRead },
+  },
   {
     key: 'approvals',
     label: 'Approvals',
@@ -305,7 +337,15 @@ export const NAV_MODULES: readonly NavModule[] = [
         href: '/settings/users',
         requires: { global: PERMISSIONS.usersRead },
       },
+      {
+        key: 'integrations',
+        label: 'Integrasi',
+        href: '/settings/integrations',
+        requires: { global: PERMISSIONS.agentUsageRead },
+      },
       { key: 'audit', label: 'Audit Log', href: '/audit', requires: { global: PERMISSIONS.auditRead } },
+      { key: 'privacy', label: 'Data Pribadi', href: '/privacy', requires: { global: PERMISSIONS.privacyManage } },
+      { key: 'system', label: 'Kesehatan Sistem', href: '/system', requires: { global: PERMISSIONS.systemHealthRead } },
       {
         key: 'stock-platforms',
         label: 'Marketplace Stock',
@@ -350,11 +390,11 @@ export function meetsRequirement(me: Me | null | undefined, requirement: NavRequ
   ) {
     return false;
   }
-  return true;
+  return !requirement.publishingUnit || publishingUnitsWith(me, 'read').length > 0;
 }
 
 export function isLive(module: NavModule): boolean {
-  return module.phase !== null && module.phase <= CURRENT_PHASE;
+  return module.phase <= CURRENT_PHASE;
 }
 
 /**
@@ -374,4 +414,14 @@ export function navigationFor(me: Me | null | undefined, modules: readonly NavMo
     }
     return entry;
   });
+}
+
+/** Every address of the menu this person can open, for links elsewhere that must not end at a closed door. */
+export function openPaths(me: Me | null | undefined): ReadonlySet<string> {
+  return new Set(
+    navigationFor(me)
+      .filter(isLive)
+      .flatMap((module) => [module.href, ...(module.children ?? []).map((child) => child.href)])
+      .filter((href) => href !== undefined),
+  );
 }

@@ -43,7 +43,6 @@ retried. A rendered version is never SCANNING: it is written once, CLEAN, in the
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import math
 import uuid
 from collections.abc import Mapping, Sequence
@@ -51,7 +50,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import ROUND_DOWN, Decimal
 from enum import StrEnum
-from typing import Any, BinaryIO
+from typing import Any
 
 from pydantic import ValidationError
 from sqlalchemy import exists, func, select, update
@@ -78,13 +77,35 @@ from app.domains.media.errors import (
     LeaseLost,
     MediaRejected,
     SandboxResultInvalid,
-    SandboxUnavailable,
-    StorageUnreachable,
 )
-from app.domains.media.ingest import scanner_version
 from app.domains.media.jobs import ClaimedMediaJob, MediaJobKind, MediaJobStatus, finish, renew_lease
 from app.domains.media.limits import MediaLimits
-from app.domains.media.scanner import ClamdVersion, ScanKind
+from app.domains.media.made_video import (
+    OUTPUT_NAME,
+    MadeVideo,
+    Source,
+    StoredVideo,
+    check_derivative,
+    discard,
+    fetch,
+    judged_output,
+    made_version,
+    probe_of,
+    scan_made,
+    store,
+    with_derivatives,
+)
+from app.domains.media.sandbox_jobs import (
+    MAX_STEP_SECONDS,
+    RESULT_SLACK_SECONDS,
+    QaFailed,
+    check_steps,
+    copy_and_hash,
+    head_of,
+    qa_wait_seconds,
+    run_steps,
+)
+from app.domains.media.scanner import ClamdVersion
 from app.domains.media.spool import OUTPUT_ALLOWANCE_BYTES, SandboxRun, SpoolFile, Workspace
 from app.infrastructure.models import (
     Asset,
@@ -96,54 +117,28 @@ from app.infrastructure.models import (
     Storyboard,
     VersionInput,
 )
-from app.infrastructure.storage import BUCKETS, ObjectNotFound, ObjectTooLarge, StorageUnavailable
-from app.media_sandbox import derivatives
-from app.media_sandbox.decode import DecodeReport, check_decode
-from app.media_sandbox.limits import DERIVATIVE_LIMITS, PROBE_LIMITS
-from app.media_sandbox.probe import ProbeReport, check_probe, warnings
+from app.media_sandbox.probe import ProbeReport
 from app.media_sandbox.protocol import (
-    PROFILE_SIZES,
-    PROTOCOL_VERSION,
     RENDER_OUTPUT,
-    DecodeStep,
-    DerivativesStep,
-    JobEnvelope,
-    JobResult,
-    ProbeStep,
     QaStep,
     RenderInput,
     RenderMusic,
     RenderScene,
     RenderStep,
     RenderText,
-    SandboxLimits,
     Step,
-    StepResult,
     timeline_ms,
 )
 from app.media_sandbox.qa import (
-    Boxes,
     QaReport,
-    box_failures,
     boxes_of,
-    duration_failures,
-    format_failures,
-    qa_verdict,
 )
 from app.media_sandbox.render import OUTPUT_LIMIT_BYTES, plan_segments
-from app.media_sandbox.runner import DECODE_MIN_TIMEOUT_SECONDS, DECODE_TIME_FACTOR
 
 log = get_logger("kbt.media.render")
 
 # Ids derived from a render are the same on every attempt: its version, and the project's output asset.
 RENDER_NAMESPACE = uuid.UUID("8ad21a88-b994-405d-b0a7-c4c53e389d69")
-OUTPUT_NAME = "output.mp4"
-OUTPUT_MIME = "video/mp4"
-# What each derivative must sniff as, and the type it is stored with.
-_DERIVATIVE_FORMATS = {
-    derivatives.THUMBNAIL_NAME: ("jpeg", "image/jpeg"),
-    derivatives.PREVIEW_NAME: ("mp4", "video/mp4"),
-}
 # Room a render needs besides its inputs: the video in out/, its private copy, the intermediate segments in
 # work/ (each output of a render stops at OUTPUT_LIMIT_BYTES), then the derivatives and their copies.
 RENDER_ROOM_BYTES = 3 * OUTPUT_LIMIT_BYTES + OUTPUT_ALLOWANCE_BYTES
@@ -151,13 +146,6 @@ RENDER_ROOM_BYTES = 3 * OUTPUT_LIMIT_BYTES + OUTPUT_ALLOWANCE_BYTES
 # measured (4K60 HEVC 10-bit sources to a vertical video) took about 2.6 times its duration.
 RENDER_MIN_TIMEOUT_SECONDS = 120
 RENDER_TIME_FACTOR = 5
-# The QA step probes the video and analyses it in one more pass (black, frozen pictures, loudness).
-QA_MIN_TIMEOUT_SECONDS = 120
-QA_TIME_FACTOR = 3
-MAX_STEP_SECONDS = 7200
-_RESULT_SLACK_SECONDS = 60
-_HASH_CHUNK = 1024 * 1024
-_TEXT_COLUMN = 60  # scanner_engine, scanner_signatures, ffmpeg_version
 # What a field error of the storyboard check says about an input (the asset changed since the request).
 _ASSET_CODES = frozenset(
     {"asset_archived", "asset_not_ready", "asset_not_in_project", "asset_bound_to_other_project"}
@@ -171,14 +159,6 @@ class RenderOutcome(StrEnum):
     QA_FAILED = "QA_FAILED"
     FAILED = "FAILED"
     SKIPPED = "SKIPPED"  # the render was no longer active
-
-
-class QaFailed(MediaRejected):
-    """The render output failed QA: its probe, its decode or the checks of section 8."""
-
-    def __init__(self, code: str, report: QaReport | None = None) -> None:
-        super().__init__(code)
-        self.report = report
 
 
 @dataclass(frozen=True)
@@ -220,32 +200,12 @@ class StoredInput:
 
 
 @dataclass(frozen=True, slots=True)
-class Source:
-    """One input file of the render: its name in the job and the stored original it is copied from."""
-
-    version_id: uuid.UUID
-    name: str
-    storage_key: str
-    size_bytes: int
-    sha256: str
-
-
-@dataclass(frozen=True, slots=True)
 class RenderPlan:
     step: RenderStep
     sources: tuple[Source, ...]
     input_bytes: int
     total_ms: int  # how long the video plays
     still_ms: int  # how long it shows still images alone (section 8)
-
-
-@dataclass(frozen=True, slots=True)
-class RenderedFile:
-    """The worker's own copy of the rendered video, in the QA job's in/ directory."""
-
-    handle: BinaryIO
-    size: int
-    sha256: str
 
 
 @dataclass(frozen=True)
@@ -405,26 +365,7 @@ def build_plan(
 
 def qa_steps(plan: RenderPlan) -> tuple[Step, ...]:
     """Probe, decode and QA of the rendered video, then its thumbnail and preview: one sandbox job."""
-    seconds = math.ceil(plan.total_ms / 1000)
-    common: dict[str, Any] = {"input": RENDER_OUTPUT, "demuxer": "mov"}
-    return (
-        ProbeStep(op="probe", expected_kind="VIDEO", **common),
-        DecodeStep(
-            op="decode",
-            kind="VIDEO",
-            timeout_s=min(MAX_STEP_SECONDS, max(DECODE_MIN_TIMEOUT_SECONDS, DECODE_TIME_FACTOR * seconds)),
-            **common,
-        ),
-        QaStep(
-            op="qa",
-            profile=plan.step.profile,
-            expected_duration_ms=plan.total_ms,
-            still_ms=plan.still_ms,
-            timeout_s=min(MAX_STEP_SECONDS, max(QA_MIN_TIMEOUT_SECONDS, 60 + QA_TIME_FACTOR * seconds)),
-            **common,
-        ),
-        DerivativesStep(op="derivatives", kind="VIDEO", **common),
-    )
+    return with_derivatives(check_steps(plan.step.profile, plan.total_ms, still_ms=plan.still_ms))
 
 
 def qa_step_of(steps: Sequence[Step]) -> QaStep:
@@ -435,27 +376,7 @@ def qa_step_of(steps: Sequence[Step]) -> QaStep:
     raise ValueError("the job has no QA step")
 
 
-def qa_wait_seconds(steps: Sequence[Step]) -> float:
-    """How long the QA job may take at most: every step at its own limit, plus a minute."""
-    total = 0.0
-    for step in steps:
-        if isinstance(step, ProbeStep):
-            total += PROBE_LIMITS.timeout_s
-        elif isinstance(step, DecodeStep | QaStep):
-            total += step.timeout_s
-        elif isinstance(step, DerivativesStep):
-            total += 2 * DERIVATIVE_LIMITS.timeout_s  # a thumbnail and a preview
-    return total + _RESULT_SLACK_SECONDS
-
-
 # ------------------------------------------------------------------------- checking results
-def _head(handle: BinaryIO) -> bytes:
-    handle.seek(0)
-    head = handle.read(magic.RESOURCE_HEADER_BYTES)
-    handle.seek(0)
-    return head
-
-
 def accepted_render(run: SandboxRun, step: RenderStep) -> SpoolFile:
     """The video of a render step that succeeded, checked against its plan: the frames and segments the
     sandbox reports must be the plan's, and the file an MP4 with nothing that looks like a web page."""
@@ -465,108 +386,10 @@ def accepted_render(run: SandboxRun, step: RenderStep) -> SpoolFile:
     if dict(rendered.report) != expected:
         raise SandboxResultInvalid("the render report does not match its plan")
     output = run.outputs[RENDER_OUTPUT]  # the spool accepts no other output of a successful render
-    head = _head(output.handle)
+    head = head_of(output.handle)
     if magic.sniff(head) != "mp4" or magic.has_markup(head):
         raise SandboxResultInvalid("render.mp4 is not an MP4 file")
     return output
-
-
-def _report(step: StepResult) -> QaReport:
-    details = dict(step.report)
-    details.pop("error", None)  # the excerpt of an error: diagnosis only, never stored
-    try:
-        return QaReport.model_validate(details)
-    except ValidationError:
-        raise SandboxResultInvalid("the QA report does not follow the protocol") from None
-
-
-def judged_output(result: JobResult, step: QaStep, boxes: Boxes) -> tuple[ProbeReport, QaReport]:
-    """The QA job's verdict on the rendered video, checked again on this side (``result`` follows the
-    envelope of ``qa_steps``). Raises ``QaFailed`` when the video failed its probe, decode or QA,
-    ``MediaRejected`` when its derivatives could not be made, and ``SandboxResultInvalid`` when a report
-    contradicts itself, the limits, the plan or the boxes of the worker's own copy (``boxes``)."""
-    probed, decoded, judged, made = result.steps
-    if not probed.ok:
-        raise QaFailed(probed.code)
-    if not decoded.ok:
-        raise QaFailed(decoded.code)
-    if not judged.ok:
-        raise QaFailed(judged.code, _report(judged))
-    if not made.ok:
-        raise MediaRejected(made.code)
-    probe_details, decode_details = dict(probed.report), dict(decoded.report)
-    for details in (probe_details, decode_details):
-        details.pop("reasons", None)
-        details.pop("warnings", None)
-    try:
-        report = ProbeReport.model_validate(probe_details)
-        decode = DecodeReport.model_validate(decode_details)
-    except ValidationError:
-        raise SandboxResultInvalid("a report does not follow the protocol") from None
-    ceilings = SandboxLimits()
-    if check_probe(report, "VIDEO", ceilings) or check_decode(decode, "VIDEO", "mov", ceilings):
-        raise SandboxResultInvalid("a passed report fails the limits")
-    if (report.display_width, report.display_height) != PROFILE_SIZES[step.profile]:
-        raise SandboxResultInvalid("the probe does not report the profile's size")
-    qa = _report(judged)
-    duration_ms = None if decode.duration_s is None else round(decode.duration_s * 1000)
-    if (
-        qa.format is None
-        or qa.analysis is None
-        or qa.failures
-        or qa.expected_duration_ms != step.expected_duration_ms
-        or qa.still_ms != step.still_ms
-        or qa.boxes != boxes.types
-        or qa.duration_ms != duration_ms
-        or duration_ms is None
-    ):
-        raise SandboxResultInvalid("the QA report does not match its job")
-    if (
-        format_failures(qa.format, step.profile)
-        or box_failures(boxes)
-        or duration_failures(duration_ms, step)
-    ):
-        raise SandboxResultInvalid("a passed QA report fails its own checks")
-    failures, found = qa_verdict(qa.analysis, duration_ms, step)
-    if failures or tuple(found) != qa.warnings:
-        raise SandboxResultInvalid("the QA verdict does not follow from its measures")
-    return report.model_copy(update={"duration_s": decode.duration_s}), qa
-
-
-def _check_derivative(output: SpoolFile) -> None:
-    expected, _ = _DERIVATIVE_FORMATS[output.name]
-    if magic.sniff(_head(output.handle)) != expected:
-        raise SandboxResultInvalid(f"{output.name} is not a {expected} file")
-
-
-def _copy_and_hash(source: BinaryIO, target: BinaryIO, size: int) -> str:
-    """Copy ``size`` bytes of ``source`` from its start into ``target`` and hash them; both are rewound."""
-    source.seek(0)
-    digest = hashlib.sha256()
-    copied = 0
-    while chunk := source.read(_HASH_CHUNK):
-        digest.update(chunk)
-        target.write(chunk)
-        copied += len(chunk)
-    if copied != size:
-        raise SandboxResultInvalid("render.mp4 is not the size the result declares")
-    target.flush()
-    source.seek(0)
-    target.seek(0)
-    return digest.hexdigest()
-
-
-def _digest(handle: BinaryIO) -> str:
-    handle.seek(0)
-    digest = hashlib.sha256()
-    while chunk := handle.read(_HASH_CHUNK):
-        digest.update(chunk)
-    handle.seek(0)
-    return digest.hexdigest()
-
-
-def _text(value: str | None) -> str | None:
-    return value[:_TEXT_COLUMN] if value else None
 
 
 def storyboard_failure(exc: StoryboardInvalid) -> str:
@@ -770,27 +593,27 @@ class RenderProcessor:
         spool.ensure_space(plan.input_bytes + RENDER_ROOM_BYTES)
         workspace, video = await self._render(job, target, plan, attempt)
         try:
-            scanner = await self._scan(video)
+            scanner = await scan_made(self.ctx, video)
             steps = qa_steps(plan)
-            run = await self._run(workspace, steps, wait_s=qa_wait_seconds(steps))
+            run = await run_steps(self.ctx, workspace, steps, wait_s=qa_wait_seconds(steps))
             report, qa_report = judged_output(run.result, qa_step_of(steps), boxes_of(video.handle.fileno()))
             for output in run.outputs.values():
-                _check_derivative(output)
+                check_derivative(output)
             await self._renew(job, target)
-            keys = await self._store(target, video, run)
+            stored = await store(self.ctx, target.prefix, video, run)
         finally:
             spool.remove(workspace)
         return Rendered(
             sha256=video.sha256,
             size_bytes=video.size,
             report=report,
-            probe={**report.model_dump(mode="json"), "warnings": warnings(report)},
+            probe=probe_of(report),
             qa_report=qa_report,
             scanner=scanner,
             tool_versions=attempt.tool_versions or {},
-            storage_key=keys[OUTPUT_NAME],
-            thumbnail_key=keys[derivatives.THUMBNAIL_NAME],
-            preview_key=keys[derivatives.PREVIEW_NAME],
+            storage_key=stored.storage_key,
+            thumbnail_key=stored.thumbnail_key,
+            preview_key=stored.preview_key,
         )
 
     async def _plan(self, target: RenderTarget) -> RenderPlan:
@@ -836,15 +659,17 @@ class RenderProcessor:
 
     async def _render(
         self, job: ClaimedMediaJob, target: RenderTarget, plan: RenderPlan, attempt: _Attempt
-    ) -> tuple[Workspace, RenderedFile]:
+    ) -> tuple[Workspace, MadeVideo]:
         """Render the plan; returns the QA job's workspace holding the worker's copy of the video. The
         render's own workspace (inputs, the sandbox's output) is removed before this returns."""
         spool = self.ctx.spool
         workspace = spool.open_workspace()
         try:
             for source in plan.sources:
-                await self._download(source, workspace.create_input(source.name))
-            run = await self._run(workspace, (plan.step,), wait_s=plan.step.timeout_s + _RESULT_SLACK_SECONDS)
+                await fetch(self.ctx, source, workspace.create_input(source.name))
+            run = await run_steps(
+                self.ctx, workspace, (plan.step,), wait_s=plan.step.timeout_s + RESULT_SLACK_SECONDS
+            )
             attempt.tool_versions = dict(run.result.tool_versions)
             [rendered] = run.result.steps
             if not rendered.ok:
@@ -853,71 +678,14 @@ class RenderProcessor:
             qa_workspace = spool.open_workspace()
             try:
                 copy = qa_workspace.create_input(RENDER_OUTPUT)
-                digest = await asyncio.to_thread(_copy_and_hash, output.handle, copy, output.size)
+                digest = await asyncio.to_thread(copy_and_hash, output.handle, copy, output.size)
                 await self._enter_qa(job, target)
             except BaseException:
                 spool.remove(qa_workspace)
                 raise
-            return qa_workspace, RenderedFile(copy, output.size, digest)
+            return qa_workspace, MadeVideo(copy, output.size, digest)
         finally:
             spool.remove(workspace)
-
-    async def _download(self, source: Source, handle: BinaryIO) -> None:
-        try:
-            size = await self.ctx.storage.download_into(
-                BUCKETS.media, source.storage_key, handle, max_bytes=source.size_bytes
-            )
-        except ObjectNotFound:
-            log.error("render_input_missing", version_id=str(source.version_id))
-            raise MediaRejected("INPUT_NOT_FOUND") from None
-        except ObjectTooLarge:
-            size = -1
-        except StorageUnavailable as exc:
-            raise StorageUnreachable("STORAGE_UNAVAILABLE") from exc
-        if size != source.size_bytes or await asyncio.to_thread(_digest, handle) != source.sha256:
-            # Storage served other bytes than the ones accepted: corruption, or someone else's hand.
-            log.error("render_input_integrity_failed", version_id=str(source.version_id))
-            raise MediaRejected("INPUT_INTEGRITY_FAILED")
-
-    async def _run(self, workspace: Workspace, steps: tuple[Step, ...], *, wait_s: float) -> SandboxRun:
-        envelope = JobEnvelope(
-            version=PROTOCOL_VERSION, job_id=workspace.job_id, steps=steps, limits=SandboxLimits()
-        )
-        run = await self.ctx.spool.run(workspace, envelope, wait_s=wait_s)
-        result = run.result
-        if result.code == "JOB_INVALID":
-            raise RuntimeError("the sandbox refused a job of the worker")  # a bug on one side: bury
-        if result.code != "OK":
-            raise SandboxUnavailable(result.code)  # SANDBOX_ERROR: an internal error of the sandbox
-        if any(step.code == "INPUT_MISSING" for step in result.steps):
-            raise SandboxUnavailable("INPUT_MISSING")  # the spool, not the render
-        return run
-
-    async def _scan(self, video: RenderedFile) -> ClamdVersion:
-        scanner = await scanner_version(self.ctx)
-        verdict = await self.ctx.clamd.scan(video.handle, max_bytes=video.size)
-        video.handle.seek(0)
-        if verdict.kind is ScanKind.INFECTED:
-            # Made by the sandbox from clean inputs: a compromised sandbox, or a false positive.
-            log.error("render_output_detected", signature=verdict.signature)
-            raise MediaRejected("RENDER_OUTPUT_INFECTED")
-        if verdict.kind is not ScanKind.CLEAN:
-            raise MediaRejected("RENDER_OUTPUT_UNSCANNABLE")
-        return scanner
-
-    async def _store(self, target: RenderTarget, video: RenderedFile, run: SandboxRun) -> dict[str, str]:
-        keys = {OUTPUT_NAME: f"{target.prefix}/{OUTPUT_NAME}"}
-        await self._upload(keys[OUTPUT_NAME], video.handle, OUTPUT_MIME)
-        for name, output in run.outputs.items():
-            keys[name] = f"{target.prefix}/{name}"
-            await self._upload(keys[name], output.handle, _DERIVATIVE_FORMATS[name][1])
-        return keys
-
-    async def _upload(self, key: str, handle: BinaryIO, content_type: str) -> None:
-        try:
-            await self.ctx.storage.upload_from(BUCKETS.media, key, handle, content_type=content_type)
-        except StorageUnavailable as exc:
-            raise StorageUnreachable("STORAGE_UNAVAILABLE") from exc
 
     # ------------------------------------------------------------------ recording the outcome
     async def _record(self, job: ClaimedMediaJob, target: RenderTarget, result: Result) -> Result | None:
@@ -1030,39 +798,21 @@ class RenderProcessor:
                 select(func.max(AssetVersion.version_number)).where(AssetVersion.asset_id == asset_id)
             )
         ).scalar_one_or_none()
-        report = result.report
-        version = AssetVersion(
-            id=target.version_id,
-            business_unit_id=project.business_unit_id,
-            asset_id=asset_id,
-            version_number=(latest or 0) + 1,
+        version = made_version(
+            target.version_id,
+            asset,
+            number=(latest or 0) + 1,
             provenance="RENDER",
-            upload_intent_id=None,
-            render_job_id=render.id,
             sha256=result.sha256,
             size_bytes=result.size_bytes,
-            mime_type=OUTPUT_MIME,
-            extension="mp4",
-            scan_status="CLEAN",
-            reason_code=None,
+            report=result.report,
             probe=result.probe,
-            duration_seconds=None if report.duration_s is None else Decimal(str(round(report.duration_s, 3))),
-            display_width=report.display_width,
-            display_height=report.display_height,
-            has_audio=report.has_audio,
-            hdr=report.hdr,
-            storage_key=result.storage_key,
-            thumbnail_key=result.thumbnail_key,
-            preview_key=result.preview_key,
-            quarantine_key=None,
-            scanner_engine=_text(result.scanner.engine),
-            scanner_signatures=_text(result.scanner.signatures),
-            scanner_signature_date=result.scanner.signature_date,
-            ffmpeg_version=_text(result.tool_versions.get("ffmpeg")),
-            created_at=now,
-            updated_at=now,
-            processed_at=now,
+            scanner=result.scanner,
+            stored=StoredVideo(result.storage_key, result.thumbnail_key, result.preview_key),
+            ffmpeg=result.tool_versions.get("ffmpeg"),
+            now=now,
         )
+        version.render_job_id = render.id
         session.add(version)
         await session.flush()
         used = input_versions(spec)
@@ -1203,13 +953,7 @@ class RenderProcessor:
     async def _discard(self, target: RenderTarget) -> None:
         """Best effort, once the render ended otherwise than SUCCEEDED (an end is final): remove what an
         attempt whose outcome was never recorded may have stored under the render's keys."""
-        for name in (OUTPUT_NAME, *_DERIVATIVE_FORMATS):
-            try:
-                await self.ctx.storage.delete(BUCKETS.media, f"{target.prefix}/{name}")
-            except StorageUnavailable as exc:
-                # The message is an error code or class name only (StorageError).
-                log.warning("render_leftovers_kept", prefix=target.prefix, error=str(exc)[:60])
-                return
+        await discard(self.ctx, target.prefix)
 
     async def _discard_if_failed(self, target: RenderTarget) -> None:
         """After a run that stored a video could not record it: if the render ended otherwise meanwhile, what
@@ -1279,6 +1023,7 @@ def _outcome(result: Result) -> RenderOutcome:
 
 
 __all__ = [
+    "OUTPUT_NAME",
     "RENDER_NAMESPACE",
     "Failed",
     "QaFailed",

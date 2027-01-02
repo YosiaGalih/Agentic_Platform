@@ -958,19 +958,21 @@ class PaymentService:
             return
         file = (
             await session.execute(
-                select(ClientDocumentFile).where(
+                select(ClientDocumentFile)
+                .where(
                     ClientDocumentFile.id == file_id,
                     ClientDocumentFile.business_unit_id == invoice.business_unit_id,
                     ClientDocumentFile.uploaded_by == principal.user_id,
                 )
+                .with_for_update(read=True, key_share=True)  # or the purge removes it meanwhile
             )
         ).scalar_one_or_none()
         if file is None:
             raise ValidationFailed(field_errors=[FieldError(field=field, code="not_found")])
         if file.purpose != purpose.value:
             raise ValidationFailed(field_errors=[FieldError(field=field, code="wrong_purpose")])
-        if file.scan_status in (ScanStatus.INFECTED.value, ScanStatus.REJECTED.value):
-            raise Conflict("The proof was refused by the malware scan.", code="PROOF_NOT_CLEAN")
+        if file.scan_status in (ScanStatus.INFECTED, ScanStatus.REJECTED, ScanStatus.PURGED):
+            raise Conflict("The proof was refused by the malware scan, or removed.", code="PROOF_NOT_CLEAN")
 
     @staticmethod
     async def _remaining(session: AsyncSession, invoice_id: uuid.UUID) -> Decimal:

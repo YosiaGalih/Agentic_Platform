@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import itertools
 import uuid
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -28,6 +29,7 @@ from app.domains.automations.registry import AUTOMATIONS, IDEAS_TASK_TEXT, IDEAS
 from app.domains.automations.scheduler import Scheduler, SchedulerContext
 from app.domains.identity.sessions import active_actor
 from app.domains.stock.drafts import stock_context
+from app.domains.system.monitor import SystemMonitor
 from app.infrastructure.db import Database, RlsContext
 from app.infrastructure.models import AutomationFiring, Task
 
@@ -254,6 +256,12 @@ def scheduler_database(harness: Harness) -> Database:
     return database
 
 
+def _week() -> str:
+    """A week no other test of this process used; the key has room for two digits only."""
+    years, week = divmod(next(_periods), 53)
+    return f"{2032 + years}-W{week + 1:02d}"
+
+
 async def automated_run(
     harness: Harness,
     admin_db: asyncpg.Connection,
@@ -276,7 +284,7 @@ async def automated_run(
             id=firing_id,
             automation_key=key,
             business_unit_id=unit,
-            period_key=f"2032-W{next(_periods):02d}",
+            period_key=_week(),
             stage=stage,
             status="RUNNING",
             task_id=task_id,
@@ -464,6 +472,14 @@ async def stage_of(admin_db: asyncpg.Connection, key: str) -> tuple[str, str | N
     """Stage, reason of a suspension, failures in a row."""
     row = await admin_db.fetchrow("SELECT * FROM app.automations WHERE key = $1", key)
     return (row["stage"], row["suspension_reason"], row["consecutive_failures"])
+
+
+def make_monitor(
+    harness: Harness, *, monotonic: Callable[[], float] = lambda: 0.0, **overrides: Any
+) -> SystemMonitor:
+    """The scheduler's look at the system, as the scheduler's role, on the harness clock."""
+    ctx = make_scheduler(harness, **overrides).ctx
+    return SystemMonitor(database=ctx.database, clock=ctx.clock, settings=ctx.settings, monotonic=monotonic)
 
 
 async def notices(admin_db: asyncpg.Connection, kind: str) -> list[asyncpg.Record]:

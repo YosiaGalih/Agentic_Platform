@@ -71,6 +71,7 @@ class ClientOut(BaseModel):
     business_unit_id: uuid.UUID
     display_name: str
     status: ClientStatusName
+    erased: bool = Field(description="The personal data was erased for good; nothing can change any more.")
     details: ClientDetailsOut | None = Field(
         description="Null unless the reader holds clients.read in the client's unit (names-only readers)."
     )
@@ -677,7 +678,7 @@ class InvoicePageOut(BaseModel):
 
 # ---------------------------------------------------------------------- proofs
 ProofPurposeName = Literal["PAYMENT_PROOF", "WITHHOLDING_PROOF", "ACCEPTANCE_PROOF"]
-ScanStatusName = Literal["SCANNING", "CLEAN", "INFECTED", "REJECTED"]
+ScanStatusName = Literal["SCANNING", "CLEAN", "INFECTED", "REJECTED", "PURGED"]
 
 
 class DocumentFileOut(BaseModel):

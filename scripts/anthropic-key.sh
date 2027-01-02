@@ -4,21 +4,26 @@
 #   scripts/anthropic-key.sh            prompt for the key (input hidden) or read it from a pipe
 #   scripts/anthropic-key.sh --remove   delete the stored key, then recreate the worker
 #
+# For the server package: scripts/server.sh kunci-ai, which names its own directory (KBT_KEY_DIR).
+#
 # The key is never printed, logged or put on a command line. Only the worker container mounts it, and
 # only when docker-compose.anthropic.yml is used (docs/runbooks/AGENT_OPERATIONS.md). The API, the web
 # app and the browser never see it. dev-secrets.sh never creates it: a real key is a deliberate choice.
 set -eu
 
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
-dir="${repo_root}/.secrets"
+dir="${KBT_KEY_DIR:-${repo_root}/.secrets}"
+next="start with: make up-anthropic"
+if [ -n "${KBT_KEY_DIR:-}" ]; then next="start with: scripts/server.sh jalankan"; fi
 target="${dir}/anthropic_api_key"
 umask 077
 mkdir -p "$dir"
 chmod 0700 "$dir"
 
-if [ "${1:-}" = "--remove" ]; then
+if [ "${1:-}" = "--remove" ] || [ "${1:-}" = "--hapus" ]; then
     rm -f "$target"
-    echo "removed   anthropic_api_key (now run: docker compose up -d --force-recreate worker)"
+    echo "removed   anthropic_api_key"
+    if [ -z "${KBT_KEY_DIR:-}" ]; then echo "now run: docker compose up -d --force-recreate worker"; fi
     exit 0
 fi
 
@@ -54,4 +59,4 @@ key=""
 # the directory itself stays 0700, so other host users cannot reach it.
 chmod 0644 "$tmp"
 mv -f "$tmp" "$target"
-echo "stored    anthropic_api_key in ${dir} (never commit it); start with: make up-anthropic"
+echo "stored    anthropic_api_key in ${dir} (never commit it); ${next}"

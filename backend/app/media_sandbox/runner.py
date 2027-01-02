@@ -5,10 +5,12 @@ validates the job, runs its steps in order and writes ``result.json`` atomically
 step that fails stops the job: later steps are reported as ``SKIPPED``. Every job gets a result, even an
 invalid one (``JOB_INVALID``) or one that hit an unexpected error (``SANDBOX_ERROR``), so the dispatcher never
 waits for nothing. A client preview (Phase 4) re-encodes a probed version with its watermarks
-(``app.media_sandbox.preview``). A decode after a probe of the same input gets at most three times the probed
-duration (at least a minute) within the job's own cap: software decoding runs faster than real time, so a
-slower decode is a decoder stuck on hostile input, and it must not hold the sandbox for the whole cap. After a
-decode, the derivatives of a video are timed by the decoded duration, not by the one the headers claim.
+(``app.media_sandbox.preview``), a scene document (Phase 7) is drawn by a program of its own
+(``app.media_sandbox.scene_step``), and music is put under a finished video
+(``app.media_sandbox.soundtrack``). A decode after a probe of the same input gets at most three times the
+probed duration (at least a minute) within the job's own cap: software decoding runs faster than real time, so
+a slower decode is a decoder stuck on hostile input, and it must not hold the sandbox for the whole cap. After
+a decode, the derivatives of a video are timed by the decoded duration, not by the one the headers claim.
 
 Nothing the job file says is trusted beyond its validated fields: input files must be regular files (not
 links) inside ``in/``; outputs are written under fixed names into ``out/`` and reported only if they are
@@ -43,7 +45,17 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from app.media_sandbox import commands, derivatives, preview, qa, render
+from app.media_sandbox import (
+    commands,
+    derivatives,
+    photo,
+    preview,
+    qa,
+    render,
+    scene_step,
+    soundtrack,
+    video_copy,
+)
 from app.media_sandbox.decode import DecodeReport, check_decode, parse_progress
 from app.media_sandbox.files import OutputInvalid, fresh_output, is_directory, is_regular, written_output
 from app.media_sandbox.limits import (
@@ -69,12 +81,17 @@ from app.media_sandbox.protocol import (
     JobLayout,
     JobResult,
     OutputFile,
+    PhotoCopyStep,
     PreviewStep,
     ProbeStep,
     QaStep,
     RenderStep,
     SandboxLimits,
+    SceneStillsStep,
+    SceneVideoStep,
+    SoundtrackStep,
     StepResult,
+    VideoCopyStep,
 )
 
 POLL_INTERVAL_SECONDS = 0.5
@@ -307,7 +324,8 @@ def process_job_dir(
             )
             continue
         source = layout.input(step.input)
-        if not (is_directory(layout.input_dir) and is_regular(source)):
+        inputs = [source, *([layout.input(step.music)] if isinstance(step, SoundtrackStep) else [])]
+        if not (is_directory(layout.input_dir) and all(is_regular(path) for path in inputs)):
             results.append(_step_result(step.op, "INPUT_MISSING"))
             continue
         if isinstance(step, ProbeStep):
@@ -325,10 +343,22 @@ def process_job_dir(
             # The envelope guarantees an earlier probe and decode of this input; both passed, or this step was
             # skipped.
             result = qa.run_qa(step, source, decodes.get(step.input), envelope.limits, execute)
+        elif isinstance(step, SceneStillsStep | SceneVideoStep):  # the only step of its job (JobEnvelope)
+            result = scene_step.run_scene_step(step, source, layout, execute)
+        elif isinstance(step, SoundtrackStep):  # the only step of its job (JobEnvelope)
+            result = soundtrack.run_soundtrack(step, layout, envelope.limits, execute)
         elif isinstance(step, PreviewStep):
             # The envelope makes a preview the step after the probe of its version, which passed.
             result = preview.run_preview(
                 step, layout, probes[step.input], envelope.limits, execute, check, scratch_root=scratch_root
+            )
+        elif isinstance(step, PhotoCopyStep):
+            # The envelope makes a copy the step after the probe of its photo, which passed.
+            result = photo.run_photo_copy(step, source, layout, probes[step.input], envelope.limits, execute)
+        elif isinstance(step, VideoCopyStep):
+            # And a copy of a video the step after the probe of its video.
+            result = video_copy.run_video_copy(
+                step, source, layout, probes[step.input], envelope.limits, execute
             )
         else:
             # The envelope guarantees an earlier probe of this input; it passed, or this step was skipped.

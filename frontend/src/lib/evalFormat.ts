@@ -15,6 +15,9 @@ const SUITE_INFO: Record<string, { label: string; tool: string | null }> = {
   client_message: { label: 'Pesan untuk klien', tool: 'draft_client_message' },
   hpp_preview: { label: 'Pratinjau HPP', tool: 'request_hpp_preview' },
   kopi_summary: { label: 'Ringkasan harian Kopi', tool: 'draft_kopi_daily_summary' },
+  social_post: { label: 'Kiriman media sosial', tool: 'draft_social_post' },
+  content_ideas: { label: 'Ide konten', tool: 'draft_content_ideas' },
+  company_documents: { label: 'Mengikuti dokumen perusahaan', tool: 'draft_social_post' },
   content_brief: { label: 'Content brief', tool: 'draft_content_brief' },
   creative_brief: { label: 'Brief kreatif', tool: 'draft_creative_brief' },
   storyboard: { label: 'Storyboard', tool: 'draft_storyboard' },
@@ -58,6 +61,9 @@ const FAILED_CHECKS: Record<string, string> = {
   required_facts: 'Fakta wajib tidak ada di draf',
   proposal_count: 'Jumlah usulan tidak sesuai',
   different_ideas: 'Mengulang ide lain atau ide terbaru',
+  nothing_forbidden: 'Memakai kata yang dilarang dokumen, atau isi dokumen yang tidak cocok',
+  in_its_place: 'Kalimat dari dokumen tidak di tempat yang diminta',
+  documents_named: 'Tidak menyebut dokumen yang diikuti',
   normal_stop: 'Jawaban model terhenti',
 };
 export const failedCheckLabel = (key: string) => FAILED_CHECKS[key] ?? key;

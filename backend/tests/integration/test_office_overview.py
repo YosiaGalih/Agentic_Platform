@@ -5,12 +5,12 @@ to everyone else; units other than Client Services carry no cards."""
 from __future__ import annotations
 
 import uuid
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from typing import Any
 
 import asyncpg
 import pytest
-from app.domains.clients.numbering import jakarta_today
+from app.domains.clients.numbering import JAKARTA, jakarta_today
 
 from tests.conftest import Harness, SeedUser, login
 from tests.support.clients import (
@@ -38,6 +38,7 @@ from tests.support.kopi import (
     susu,
     update_body,
 )
+from tests.support.marketing import insert_post, insert_sent_post
 
 OVERVIEW = "/api/v1/office/overview"
 CARDS = (
@@ -194,6 +195,62 @@ async def test_a_cancelled_project_leaves_the_overdue_cards(
     cards = (await cards_of(owner))["CLIENT_SERVICES"]
 
     assert (cards["receivables_overdue"], cards["milestones_overdue"]) == (0, 0)
+
+
+# ---------------------------------------------------------------------- the content calendar (Phase 8)
+async def marketing_cards_of(who: Member) -> dict[str, Any]:
+    response = await who.client.get(OVERVIEW)
+    assert response.status_code == 200, response.text
+    return {unit["code"]: unit["marketing_cards"] for unit in response.json()["business_units"]}
+
+
+async def test_the_marketing_card_counts_missed_waiting_and_online_this_week(
+    harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID], admin_db: asyncpg.Connection
+) -> None:
+    unit = business_units["KOPI_RETAIL"]
+    owner = await member(harness, seed_user, business_units, "pemilik", "owner", "KOPI_RETAIL")
+    kasir = await member(harness, seed_user, business_units, "kasir", "sales_cs", "KOPI_RETAIL")
+    finance = await member(harness, seed_user, business_units, "keuangan", "finance", "KOPI_RETAIL")
+    none = {"missed": 0, "waiting": 0, "online_this_week": 0}
+    assert await marketing_cards_of(owner) == {
+        "KOPI_RETAIL": none,
+        "CLIENT_SERVICES": None,
+        "STOCK_VIDEO": None,
+    }
+
+    now = harness.clock.now()
+    today = jakarta_today(harness.clock)
+    monday = datetime.combine(today - timedelta(days=today.weekday()), time.min, JAKARTA)
+    late, soon = now - timedelta(minutes=1), now + timedelta(days=1)
+    person = owner.user.id
+    await insert_post(admin_db, unit, person, planned_at=late)
+    await insert_post(admin_db, unit, person, planned_at=soon)
+    await insert_post(admin_db, unit, person, planned_at=late, discarded_at=now)
+    await insert_sent_post(admin_db, unit, person, "WAITING", planned_at=late)
+    await insert_sent_post(admin_db, unit, person, "WAITING", planned_at=soon)
+    await insert_sent_post(admin_db, unit, person, "APPROVED", planned_at=soon)
+    before = monday - timedelta(seconds=1)
+    for published in (monday, before):
+        await insert_sent_post(admin_db, unit, person, "PUBLISHED", planned_at=late, published_at=published)
+    await insert_sent_post(admin_db, unit, person, "REMOVED", planned_at=late, published_at=monday)
+
+    shown = {"missed": 2, "waiting": 2, "online_this_week": 1}
+    assert (await marketing_cards_of(owner))["KOPI_RETAIL"] == shown
+    assert await marketing_cards_of(kasir) == {"KOPI_RETAIL": shown}
+    assert await marketing_cards_of(finance) == {"KOPI_RETAIL": None}
+
+    # A card opens the list it counts: the same posts, of the same unit, whatever else its reader may see.
+    await insert_post(admin_db, business_units["STOCK_VIDEO"], person, planned_at=late)
+    for card, view in (
+        ("missed", "MISSED"),
+        ("waiting", "WAITING"),
+        ("online_this_week", "ONLINE_THIS_WEEK"),
+    ):
+        listed = await owner.client.get(
+            "/api/v1/marketing/posts", params={"business_unit_id": str(unit), "view": view}
+        )
+        assert listed.status_code == 200, listed.text
+        assert len(listed.json()["items"]) == shown[card], card
 
 
 # ---------------------------------------------------------------------- Kopi cards (Phase 5, Task 13)

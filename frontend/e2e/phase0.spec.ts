@@ -219,7 +219,7 @@ test('Stock operator cannot see or open the KOPI task', async ({ page }) => {
 
 test('Owner without MFA is refused with mfa_required', async ({ page }) => {
   await signInAtIdp(page, 'owner@kbt.test', { mfa: false });
-  await expectLoginError(page, 'mfa_required', 'wajib menggunakan MFA');
+  await expectLoginError(page, 'mfa_required', 'belum menunjukkan kode');
 });
 
 test('A user unknown to the application is refused with access_denied', async ({ page }) => {

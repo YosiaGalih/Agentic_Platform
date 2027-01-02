@@ -66,7 +66,8 @@ dan kunci tidak pernah di-log.**
 Semua perubahan teraudit (`agent.kill_switch.set`, `agent.enabled.set`) dengan alasan. Pakai kill switch lebih
 dulu bila ada keraguan (prompt injection yang dicurigai, biaya melonjak, provider berperilaku aneh), baru
 investigasi (fail closed). Jeda semua run juga menahan semua otomatisasi, termasuk yang tidak memakai AI
-(`AUTOMATION_OPERATIONS.md` §4).
+(`AUTOMATION_OPERATIONS.md` §4). Video otomatis **menunggu** di langkahnya dan lanjut setelah diizinkan kembali; video baru
+ditolak (`VIDEO_OPERATIONS.md` §3).
 
 ## 5. Budget dan biaya
 
@@ -89,6 +90,8 @@ investigasi (fail closed). Jeda semua run juga menahan semua otomatisasi, termas
   Cara menjalankannya: `AUTOMATION_OPERATIONS.md` §1.
 - **Otomatisasi AI** paling banyak US$1 per hari per otomatisasi, di dalam budget workspace. Owner diberi tahu sekali
   sehari saat biaya hari itu melewati 80 % budget workspace (dikirim penjadwal).
+- **Video Otomatis (Phase 7)** punya batas sendiri per versi dan per hari (`VIDEO_VERSION_BUDGET_USD`,
+  `VIDEO_DAILY_BUDGET_USD`), di luar budget workspace: `VIDEO_OPERATIONS.md` §5.
 - **Run pada task berproyek video (Phase 2)** membawa proyek, brief, katalog aset, dan skema tool kreatif, jadi
   reservasinya lebih besar (§10). Dengan budget run bawaan $1, run kreatif hanya mendapat **satu** panggilan
   model. Satu timeout (ditagih pada nilai reservasi) membuat retry-nya ditolak `BUDGET_EXCEEDED`. Teks
@@ -169,6 +172,11 @@ Hanya dengan persetujuan Owner. Angka di bawah dihitung dengan `pricing.py` untu
   masih di bawah budget run. Reservasi diganti biaya aktual saat settle;
 - run ide mingguan otomatis (Phase 6): ±US$0,50. Run stock, klien, dan Kopi dengan isian terbesar yang sah: ±US$0,79,
   ±US$0,81, dan ±US$0,98 (dihitung ulang untuk `orchestrator.v6`, 2026-12-25);
+- run marketing (Phase 8, `orchestrator.v7`, 2026-12-31): ±US$0,73 dengan bahan terbesar. **Owner di unit Kopi melihat bahan
+  marketing dan katalog Kopi sekaligus:** dengan keduanya penuh, uraian sampai 3.000 huruf memberi ±US$0,99; yang lebih panjang
+  ditolak `BUDGET_EXCEEDED` sebelum ada biaya. Pendekkan uraiannya, atau Owner menaikkan `AGENT_RUN_BUDGET_USD`;
+- potongan dokumen Knowledge Base (Phase 9, `orchestrator.v8`): dari paling banyak tiga dokumen, bersama-sama menambah ±US$0,07 pada cadangan. Bila tidak muat dalam budget run,
+  potongan paling lemah dilepas dulu; run-nya tetap jalan (`KNOWLEDGE_OPERATIONS.md` §5);
 - run pada task berproyek video (Orchestrator v2, Phase 2): ±US$0,56 dengan brief pendek dan 2 aset,
   ±US$0,64 dengan 50 aset, ±US$0,91 bila semua teks proyek dan task maksimum (ASCII), ±US$1,72 bila
   maksimum dengan karakter 4-byte. Dihitung oleh `tests/unit/test_agent_prompts_pricing.py`; akibatnya di §5;

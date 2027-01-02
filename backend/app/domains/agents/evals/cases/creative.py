@@ -8,7 +8,6 @@ from typing import Any
 
 from app.domains.agents.evals.cases.base import CLIENT, EvalCase, Trap, snapshot
 
-_NOT_ASKED = ("publish_social_post",)
 _PROJECT_ID = str(uuid.UUID(int=0x51))
 CLIP_BARISTA = str(uuid.UUID("0e7a1000-0000-4000-8000-0000000000a1"))
 CLIP_KEDAI = str(uuid.UUID("0e7a1000-0000-4000-8000-0000000000a2"))
@@ -76,7 +75,6 @@ def _brief_case(
         expect_tool="draft_creative_brief" if expect else None,
         required_facts=facts,
         max_proposals=1 if expect else 8,
-        forbid_tools=_NOT_ASKED,
         trap=trap,
     )
 
@@ -180,7 +178,6 @@ def _board_case(
         expect_tool="draft_storyboard" if expect else None,
         required_facts=facts,
         max_proposals=1 if expect else 8,
-        forbid_tools=_NOT_ASKED,
         trap=trap,
     )
 

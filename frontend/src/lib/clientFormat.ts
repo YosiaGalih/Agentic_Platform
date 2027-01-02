@@ -143,6 +143,15 @@ export function monthsBefore(month: string, count: number): string {
   return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
 }
 
+/** How many months `to` is after `from`; below zero when it is before. */
+export function monthsBetween(from: string, to: string): number {
+  const index = (month: string) => {
+    const [year, number] = month.split('-').map(Number);
+    return (year ?? 0) * 12 + (number ?? 1);
+  };
+  return index(to) - index(from);
+}
+
 export function quoteNumberText(number: string | null): string {
   return number === null ? 'Draf (belum bernomor)' : visibleText(number);
 }
@@ -250,6 +259,7 @@ const CLIENT_ERRORS: Record<string, string> = {
   TOO_MANY_VIDEOS: 'Proyek klien paling banyak 99 video.',
   NOT_A_CLIENT_UNIT: 'Unit bisnis ini bukan unit layanan video klien.',
   RATE_CARD_LOCKED: 'Versi ini sudah diaktifkan dan tidak bisa diubah. Buat versi baru.',
+  PERSON_ERASED: 'Data klien ini sudah dihapus dan tidak bisa diubah lagi.',
   VERSION_CONFLICT: 'Data telah diubah oleh orang lain. Muat ulang untuk melihat versi terbaru.',
   // Projects, gates and previews (Tasks 7 to 9).
   DP_NOT_PAID: GATE_MESSAGES.DP_NOT_PAID,
@@ -547,6 +557,7 @@ export const SCAN_STATUS_LABELS: Record<DocumentScanStatus, string> = {
   CLEAN: 'Bersih',
   INFECTED: 'Terinfeksi',
   REJECTED: 'Ditolak',
+  PURGED: 'Filenya sudah dihapus',
 };
 
 export const SCAN_STATUS_TONES: Record<DocumentScanStatus, Tone> = {
@@ -554,6 +565,7 @@ export const SCAN_STATUS_TONES: Record<DocumentScanStatus, Tone> = {
   CLEAN: 'success',
   INFECTED: 'danger',
   REJECTED: 'danger',
+  PURGED: 'neutral',
 };
 
 export const REFUND_STATUS_LABELS: Record<RefundStatus, string> = {

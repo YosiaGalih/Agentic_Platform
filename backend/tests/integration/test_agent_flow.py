@@ -9,10 +9,24 @@ from typing import Any
 
 import asyncpg
 import httpx
+import pytest
 from app.domains.audit.verify import verify_chain
 
 from tests.conftest import Harness, SeedUser, login
-from tests.support.agents import create_task, drain, make_worker, run_detail, signed_in, start_run
+from tests.support.agents import (
+    HIGH_RISK,
+    RISKY,
+    SUBTASK,
+    FakeProvider,
+    create_task,
+    drain,
+    high_risk_tool,
+    make_worker,
+    plan,
+    run_detail,
+    signed_in,
+    start_run,
+)
 
 
 async def _audit_actions(admin_db: asyncpg.Connection, run_id: str) -> list[str]:
@@ -187,17 +201,22 @@ async def test_medium_risk_step_waits_for_approval_then_executes(
 
 # ---------------------------------------------------------------------- high risk
 async def test_high_risk_step_needs_a_global_approver_with_fresh_mfa(
-    harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID], admin_db: asyncpg.Connection
+    harness: Harness,
+    seed_user: SeedUser,
+    business_units: dict[str, uuid.UUID],
+    admin_db: asyncpg.Connection,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    high_risk_tool(monkeypatch)
     kopi_user, kopi = await signed_in(harness, seed_user, "kopi", ("marketing_operator", "KOPI_RETAIL"))
     owner = await seed_user("owner", ("owner", None))
     task = await create_task(kopi, business_units["KOPI_RETAIL"], "Posting Instagram promo Natal")
     run = (await start_run(kopi, task["id"])).json()
-    worker = make_worker(harness)
+    worker = make_worker(harness, FakeProvider(plan(SUBTASK, RISKY)))
     await drain(worker)
 
     approval = await _approval(kopi, run["id"])
-    assert (approval["tool_name"], approval["risk_level"]) == ("publish_social_post", "HIGH")
+    assert (approval["tool_name"], approval["risk_level"]) == (HIGH_RISK, "HIGH")
     assert (approval["can_decide"], approval["requires_step_up"]) == (False, True)
     url = f"/api/v1/approvals/{approval['id']}/approve"
     body = {"payload_hash": approval["payload_hash"]}
@@ -229,11 +248,16 @@ async def test_high_risk_step_needs_a_global_approver_with_fresh_mfa(
 
 
 async def test_self_approval_of_high_risk_is_reserved_to_the_owner(
-    harness: Harness, seed_user: SeedUser, business_units: dict[str, uuid.UUID], admin_db: asyncpg.Connection
+    harness: Harness,
+    seed_user: SeedUser,
+    business_units: dict[str, uuid.UUID],
+    admin_db: asyncpg.Connection,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    high_risk_tool(monkeypatch)
     admin_user, admin = await signed_in(harness, seed_user, "admin", ("administrator", None))
     owner_user, owner = await signed_in(harness, seed_user, "owner", ("owner", None))
-    worker = make_worker(harness)
+    worker = make_worker(harness, FakeProvider(plan(RISKY), plan(RISKY)))
 
     task = await create_task(admin, business_units["KOPI_RETAIL"], "Posting TikTok peluncuran")
     run = (await start_run(admin, task["id"])).json()
