@@ -7,7 +7,7 @@ import { apiFetch } from '@/lib/api';
 import { formatDuration, label } from '@/lib/assetFormat';
 import { formatDateTime } from '@/lib/format';
 import { usePolledResource } from '@/lib/hooks';
-import { canGenerateVideos } from '@/lib/permissions';
+import { canGenerateVideos, canRaiseVideoLimit } from '@/lib/permissions';
 import { isUuid, visibleText } from '@/lib/safeText';
 import { useMe } from '@/lib/session';
 import type { SignedUrl, StockVideo, StockVideoScene, StockVideoVersion } from '@/lib/types';
@@ -198,6 +198,7 @@ export function VideoView({ videoId }: { videoId: string }) {
                 version={version}
                 asOf={video.updatedAt}
                 mayAct={mayAct}
+                mayRaise={canRaiseVideoLimit(me, detail.business_unit_id)}
                 onChanged={video.reload}
               />
             ) : (

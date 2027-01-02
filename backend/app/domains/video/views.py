@@ -17,12 +17,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.agents.guards import all_paused
 from app.domains.assets.views import user_names
+from app.domains.video.budget import own_limits
 from app.domains.video.director.base import Call
 from app.domains.video.status import (
     FAILURE_TEXT,
     FINAL_FAILURE_TEXT,
     RUNNING,
     WRITTEN,
+    Failure,
     ProjectStatus,
     StepStatus,
     VersionStatus,
@@ -99,6 +101,8 @@ class VersionView:
     review: Review
     omitted: str | None  # what of the script did not fit
     cost_usd: Decimal  # running calls at the most they can cost
+    limit_usd: Decimal  # what it may cost altogether
+    may_reach_usd: Decimal | None  # up to where the Owner may raise that, when it stopped for it
     duration_seconds: Decimal | None
     size_bytes: int | None
     requested_by_id: uuid.UUID
@@ -181,7 +185,15 @@ class VideoPage:
     next_cursor: str | None
 
 
-async def video_detail(session: AsyncSession, project: VideoProject) -> VideoDetail:
+@dataclass(frozen=True)
+class SpendingLimits:
+    """The settings: of a version without a limit of its own, and of all videos of a day."""
+
+    version: Decimal
+    daily: Decimal
+
+
+async def video_detail(session: AsyncSession, project: VideoProject, limits: SpendingLimits) -> VideoDetail:
     versions = list(
         (
             await session.execute(
@@ -210,6 +222,7 @@ async def video_detail(session: AsyncSession, project: VideoProject) -> VideoDet
     numbers = {version.id: version.number for version in versions}
     scenes = await _scenes(session, ids)
     costs = await _costs(session, ids)
+    own = await own_limits(session, ids)
     findings = {
         row.version_id: row.findings
         for row in await session.execute(
@@ -271,6 +284,14 @@ async def video_detail(session: AsyncSession, project: VideoProject) -> VideoDet
                 review=looked.get(version.id, _not_looked(version)),
                 omitted=(version.plan or {}).get("omitted"),
                 cost_usd=costs.get(version.id, Decimal(0)),
+                limit_usd=own.get(version.id, limits.version),
+                may_reach_usd=(
+                    limits.daily
+                    if is_open
+                    and version.failure_code == Failure.VIDEO_BUDGET_EXCEEDED
+                    and own.get(version.id, limits.version) < limits.daily
+                    else None
+                ),
                 duration_seconds=version.duration_seconds,
                 size_bytes=version.size_bytes,
                 requested_by_id=version.requested_by,

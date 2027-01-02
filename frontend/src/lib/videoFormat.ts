@@ -202,6 +202,12 @@ function cents(value: string): bigint | null {
 
 const dollars = (amount: bigint) => `${amount / 100n}.${String(amount % 100n).padStart(2, '0')}`;
 
+/** What a person typed as dollars ("7", "7,5", "7.50") as the API wants it; null when it is not an amount. */
+export function typedUsd(value: string): string | null {
+  const amount = value.trim().replace(',', '.');
+  return /^\d{1,3}(\.\d{1,2})?$/.test(amount) ? amount : null;
+}
+
 /** An amount rounded up to a cent: the exact one is on the cost page. */
 export function roundedUsd(value: string): string {
   const amount = cents(value);
@@ -220,5 +226,9 @@ export function estimateText(estimate: StockVideoEstimate): string {
   const range = low === high ? dollars(low) : `${dollars(low)}–${dollars(high)}`;
   const start = estimate.basis === 'AVERAGE' ? 'Rata-rata' : 'Perkiraan';
   const left = limit > spent ? limit - spent : 0n;
-  return `${start} biaya AI US$${range}, paling banyak ${roundedUsd(estimate.version_limit_usd)}. Sisa hari ini US$${dollars(left)}.`;
+  const text = `${start} biaya AI US$${range}, paling banyak ${roundedUsd(estimate.version_limit_usd)}. Sisa hari ini US$${dollars(left)}.`;
+  const most = cents(estimate.version_limit_usd);
+  return most !== null && high > most
+    ? `${text} Kalau berhenti di batas itu, yang sudah jadi tersimpan dan Owner bisa menaikkan batasnya.`
+    : text;
 }

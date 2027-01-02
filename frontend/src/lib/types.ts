@@ -933,6 +933,10 @@ export interface StockVideoVersion {
   /** What of the script did not fit. */
   omitted: string | null;
   cost_usd: string;
+  /** What it may cost altogether. */
+  limit_usd: string;
+  /** It stopped for its limit, and up to here the Owner may raise that. */
+  may_reach_usd: string | null;
   duration_seconds: number | null;
   size_bytes: number | null;
   requested_by: UserRef;

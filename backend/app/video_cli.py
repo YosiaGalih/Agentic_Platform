@@ -15,6 +15,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import asdict
 from datetime import timedelta
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Final
 
@@ -60,14 +61,16 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     create.add_argument("--format", required=True, choices=formats)
     create.add_argument("--seconds", type=int, help=f"{MIN_VIDEO_SECONDS} to {MAX_VIDEO_SECONDS}")
     create.add_argument("--script-file", required=True, help="a UTF-8 text file, or - for standard input")
+    _with_limit(create)
 
     revise = _command(sub, "revise", "a new version of a finished one", of="version")
     revise.add_argument("--text", required=True, help="what should be different")
     revise.add_argument("--scene", type=int, help="the number of the scene it is about")
+    _with_limit(revise)
 
     _command(sub, "show", "how far a video is, what it cost and where to watch it", of="project")
     _command(sub, "cancel", "stop making a version", of="version")
-    _command(sub, "retry", "go on with a version that stopped", of="version")
+    _with_limit(_command(sub, "retry", "go on with a version that stopped", of="version"))
 
 
 def _command(sub: Any, name: str, what: str, *, of: str | None = None) -> argparse.ArgumentParser:
@@ -76,6 +79,22 @@ def _command(sub: Any, name: str, what: str, *, of: str | None = None) -> argpar
         parser.add_argument("id", type=uuid.UUID, metavar=of.upper())
     parser.add_argument("--as", dest="person", required=True, metavar="EMAIL", help="whose request it is")
     return parser
+
+
+def _with_limit(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--limit-usd",
+        type=_usd,
+        metavar="USD",
+        help="what this version may cost, up to the limit per video (more: the Owner, on the screen)",
+    )
+
+
+def _usd(value: str) -> Decimal:
+    try:
+        return Decimal(value)
+    except InvalidOperation as exc:
+        raise argparse.ArgumentTypeError("not an amount") from exc
 
 
 async def run(args: argparse.Namespace, settings: Settings) -> tuple[int, Report]:
@@ -158,7 +177,7 @@ async def _create(services: Services, uow: UnitOfWork, person: Principal, args: 
         format=args.format,
         seconds=args.seconds,
     )
-    started = await services.videos.create(uow, person, new, _key())
+    started = await services.videos.create(uow, person, new, _key(), limit=args.limit_usd)
     return {"project": started.project_id, "version": started.version_id}
 
 
@@ -166,7 +185,9 @@ async def _revise(services: Services, uow: UnitOfWork, person: Principal, args: 
     # RLS and the service decide what this person may see; the project is only looked up here.
     project = await uow.session.scalar(select(VideoVersion.project_id).where(VideoVersion.id == args.id))
     new = NewRevision(base_version_id=args.id, text=args.text, scene=args.scene)
-    started = await services.videos.revise(uow, person, project or uuid.uuid4(), new, _key())
+    started = await services.videos.revise(
+        uow, person, project or uuid.uuid4(), new, _key(), limit=args.limit_usd
+    )
     return {"project": started.project_id, "version": started.version_id}
 
 
@@ -190,7 +211,7 @@ async def _cancel(services: Services, uow: UnitOfWork, person: Principal, args: 
 
 
 async def _retry(services: Services, uow: UnitOfWork, person: Principal, args: argparse.Namespace) -> Report:
-    await services.videos.retry(uow, person, args.id)
+    await services.videos.retry(uow, person, args.id, limit=args.limit_usd)
     return {"version": args.id}
 
 

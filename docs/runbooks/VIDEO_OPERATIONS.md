@@ -94,7 +94,7 @@ Kode ada di `failure_code` hasil `show`, dan di audit `stock.video.failed`.
 | `MODEL_REFUSED` | model menolak isinya | ubah naskah |
 | `MODEL_ERROR` | penyedia menolak permintaan | cek `status` di log worker. 401: kunci salah atau dicabut. 400: saldo habis, batas belanja tercapai, atau kuncinya untuk seluruh organisasi; buat kunci dengan **Scope** satu workspace |
 | `MODEL_UNAVAILABLE` | penyedia tidak bisa dihubungi, sudah diulang; atau satu jawaban melewati batas waktu (`answer_timeout` di log, tidak diulang sendiri karena dibayar penuh) | tunggu, `retry` |
-| `VIDEO_BUDGET_EXCEEDED` | batas satu versi tercapai | naskah lebih pendek, atau naikkan batas (§5) |
+| `VIDEO_BUDGET_EXCEEDED` | batas satu versi tercapai; yang sudah jadi tersimpan | Owner menaikkan batas versi itu di halaman videonya (§5) |
 | `VIDEO_DAILY_BUDGET_EXCEEDED` | batas hari ini tercapai | `retry` besok |
 | `REQUESTER_NOT_AUTHORIZED` | peminta kehilangan izin | orang lain membuat video baru |
 | `ENGINE_CHANGED` | mesin AI diganti di tengah jalan (simulasi ke asli atau sebaliknya) | buat video baru |
@@ -116,10 +116,20 @@ orang per jam; gambar ulang ikut dihitung).
 
 | Setelan di `.env` | Bawaan | Arti |
 |---|---|---|
-| `VIDEO_VERSION_BUDGET_USD` | 5.00 | batas satu versi |
+| `VIDEO_VERSION_BUDGET_USD` | 5.00 | batas satu versi, kecuali versi itu punya batas sendiri |
 | `VIDEO_DAILY_BUDGET_USD` | 8.00 | batas semua video satu hari WIB, terpisah dari agent dan evaluasi |
 | `VIDEO_MODEL` | kosong | kosong berarti model yang sama dengan agent. Model yang tidak ada di tabel harga dihitung dengan harga tertinggi |
 | `VIDEO_REQUEST_TIMEOUT_SECONDS` | 1200 | batas waktu satu jawaban, 60-1800 detik; hanya dipakai worker |
+
+**Satu versi boleh punya batas sendiri.** Bila sebuah versi berhenti dengan `VIDEO_BUDGET_EXCEEDED`, Owner melihat "Naikkan dan
+lanjutkan" di halaman videonya: jumlahnya harus di atas yang sudah terpakai dan paling tinggi sama dengan batas harian, dan
+aplikasi meminta masuk ulang dengan kode. Versi lain tetap memakai setelan. Siapa menaikkan, kapan, dan berapa tercatat di
+`video_version_limits` dan di audit (`stock.video.retried`, `limit_usd`). Batas yang lebih **rendah** dari setelan boleh diberikan
+siapa pun yang membuat videonya, di terminal: `--limit-usd` pada `create`, `revise`, dan `retry`. Terminal tidak bisa menaikkan
+di atas setelan, karena tidak punya kode kedua.
+
+Video 7-12 adegan diperkirakan US$4,00-7,50 (10 adegan sudah US$3,77 sebelum selesai, 2026-12-31), jadi dengan batas US$5 sebagian
+akan berhenti dan menunggu Owner. Menaikkan setelannya adalah keputusan Owner setelah uji mutu selesai.
 
 Yang terpakai hari ini terlihat di menu **Agents** (bagian biaya) dan yang terpakai sebulan di halaman ringkasan Owner, terpisah
 dari agent dan evaluasi.
@@ -137,9 +147,9 @@ sebesar cadangannya, dan langkahnya baru diulang setelah sewanya habis, ±21 men
 
 ### Uji mutu berbayar (DESIGN §17): cara menjaga US$15
 
-Panduan langkah demi langkah untuk pemilik: `docs/phase-7/uji-mutu/PANDUAN.md`. Perintahnya, `scripts/uji-video.sh`, menolak
-memulai versi baru bila yang terpakai ditambah batas satu versi melewati US$15; dengan perintah itu langkah 2 di bawah tidak
-diperlukan. Izin pemilik: 2026-12-29, paling banyak US$15.
+Panduan langkah demi langkah untuk pemilik: `docs/phase-7/uji-mutu/PANDUAN.md`. Perintahnya, `scripts/uji-video.sh`, memberi setiap
+versi batas sebesar sisa uang uji (`--limit-usd`) dan tidak memulai yang tidak akan selesai dengan sisanya; `selesaikan`
+mengerjakan semua sisanya berurutan. Dengan perintah itu langkah 2 di bawah tidak diperlukan. Izin pemilik: 2026-12-29, paling banyak US$15.
 
 Tanpa perintah itu aplikasi hanya mengenal batas per versi dan per hari, dan batas US$15 dijaga dengan setelan ini:
 

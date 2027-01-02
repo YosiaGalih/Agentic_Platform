@@ -5,17 +5,18 @@ own."""
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import BaseAppSettings
 from app.domains.agents.budget import BudgetExceeded, Reservation, book, budget_day, lock
 from app.domains.agents.pricing import worst_case_cost_for
 from app.domains.video.director.base import DirectorRequest
-from app.infrastructure.models import VideoVersion
+from app.infrastructure.models import VideoVersion, VideoVersionLimit
 
 MODEL_ALIAS = "video"
 _AFTER_THE_CALL = timedelta(seconds=60)  # to read an answer and store it
@@ -61,6 +62,22 @@ async def version_cost(session: AsyncSession, version_id: uuid.UUID) -> Decimal:
 async def day_cost(session: AsyncSession, *, now: datetime, offset_minutes: int) -> Decimal:
     """What all videos of the budget day cost so far, running calls at their full reservation."""
     return sum(await _day_usage(session, now=now, offset_minutes=offset_minutes), Decimal(0))
+
+
+async def own_limits(session: AsyncSession, version_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, Decimal]:
+    """The versions that have a limit of their own, each with the newest."""
+    rows = await session.execute(
+        select(VideoVersionLimit.version_id, VideoVersionLimit.limit_usd)
+        .where(VideoVersionLimit.version_id.in_(list(version_ids)))
+        .order_by(VideoVersionLimit.created_at, VideoVersionLimit.id)
+    )
+    return {row.version_id: row.limit_usd for row in rows}
+
+
+async def version_limit(session: AsyncSession, settings: BaseAppSettings, version_id: uuid.UUID) -> Decimal:
+    """What this version may cost altogether."""
+    own = await own_limits(session, [version_id])
+    return own.get(version_id, settings.video_version_budget_usd)
 
 
 async def reserve_video(
@@ -128,7 +145,7 @@ async def reserve_request(
             images=int(request.image is not None),
         ),
         now=now,
-        version_budget=settings.video_version_budget_usd,
+        version_budget=await version_limit(session, settings, version.id),
         daily_budget=settings.video_daily_budget_usd,
         offset_minutes=settings.agent_budget_utc_offset_minutes,
     )

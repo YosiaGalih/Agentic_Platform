@@ -30,6 +30,10 @@ if sys.argv[2] == "logs":
     print((world / "log").read_text() if (world / "log").exists() else "")
 elif sys.argv[4] == "worker":
     print((world / "provider").read_text())
+elif sys.argv[4] == "postgres":
+    print("1|SYMBOLS|1|FAILED|SCENE_INVALID|1|-")
+elif arguments[0] == "printenv":
+    print((world / "limit").read_text())
 elif "-c" in arguments:
     os.execv(sys.executable, [sys.executable, *arguments[1:]])
 else:
@@ -38,11 +42,18 @@ else:
         calls.write(json.dumps(arguments[arguments.index("video") + 1:]) + "\\n")
     if action == "show":
         shown = world / arguments[arguments.index("show") + 1]
+        looks = (world / "calls").read_text().count(f'["show", "{shown.name}"')
+        if looks > 2 and (world / f"later-{shown.name}").exists():
+            (world / f"later-{shown.name}").rename(shown)
         print(shown.read_text() if shown.exists() else json.dumps(dict(ok=False, reason="NOT_FOUND")))
         sys.exit(0 if shown.exists() else 1)
     if (world / "refusal").exists():
         print(json.dumps(dict(ok=False, reason=(world / "refusal").read_text())))
         sys.exit(1)
+    then = world / f"then-{action}"
+    if then.exists():  # what the video looks like once this was asked
+        what = json.loads(then.read_text())
+        (world / what["project"]).write_text(what["shown"])
     print(json.dumps(dict(ok=True, project="new", version="v-new")))
 """
 
@@ -70,10 +81,24 @@ class World:
     def __init__(self, folder: Path) -> None:
         self.folder = folder
         self.provider("anthropic")
+        self.limit("5.00")
         self.video("new", version(1))
 
     def provider(self, name: str) -> None:
         (self.folder / "provider").write_text(name)
+
+    def limit(self, amount: str) -> None:
+        """What the application lets one version cost."""
+        (self.folder / "limit").write_text(amount)
+
+    def then(self, action: str, project: str, *versions: dict[str, Any]) -> None:
+        shown = json.dumps({"ok": True, "versions": list(versions), "watch": None})
+        (self.folder / f"then-{action}").write_text(json.dumps({"project": project, "shown": shown}))
+
+    def later(self, project: str, *versions: dict[str, Any]) -> None:
+        """What is there from the third look on."""
+        shown = json.dumps({"ok": True, "versions": list(versions), "watch": None})
+        (self.folder / f"later-{project}").write_text(shown)
 
     def video(self, project: str, *versions: dict[str, Any], watch: dict[str, Any] | None = None) -> None:
         """Newest version first, as the command prints them."""
@@ -200,28 +225,134 @@ def test_a_video_is_made_followed_and_remembered(world: World, run: Run) -> None
     assert len(world.started()) == 1
 
 
-@pytest.mark.parametrize(("cost", "allowed"), [("5.00", True), ("5.00000001", False)])
-def test_a_version_starts_only_when_its_own_limit_still_fits(
-    world: World, run: Run, cost: str, allowed: bool
-) -> None:
+def limit_of(call: list[str]) -> str:
+    return call[call.index("--limit-usd") + 1]
+
+
+@pytest.mark.parametrize(
+    ("cost", "limit"),
+    [
+        ("4.00", "5.00"),  # the most one version may cost in this test
+        ("5.00000001", "4.99"),  # never a cent more than what is left
+        ("7.50", "2.50"),
+        ("7.51", None),  # too little to finish a video with
+    ],
+)
+def test_the_application_is_told_what_is_left(world: World, run: Run, cost: str, limit: str | None) -> None:
     world.made(1, version(2, cost="4.00"), version(1, cost="1.00"))
     world.made(2, version(1, cost=cost))
+    world.limit("8.00")
     done = run("buat", "3")
-    assert (done.returncode == 0) is allowed
-    assert len(world.started()) == int(allowed)
-    if not allowed:
+    if limit is None:
+        assert done.returncode == 1
         assert "sisa uang uji tidak cukup" in done.stderr
+        assert world.started() == []
+    else:
+        assert done.returncode == 0, done.stderr
+        assert [limit_of(call) for call in world.started()] == [limit]
+
+
+def test_a_lower_limit_of_the_application_holds(world: World, run: Run) -> None:
+    world.limit("3.50")
+    run("buat", "3")
+    assert [limit_of(call) for call in world.started()] == ["3.50"]
 
 
 def test_a_version_that_goes_on_brings_what_it_cost_already(world: World, run: Run) -> None:
-    world.made(1, version(1, cost="8.00"))
+    world.made(1, version(1, cost="9.00"))
     world.made(2, version(1, "FAILED", cost="4.00", failure_code="SCENE_INVALID"))
-    # 12.00 is spent. A new version does not fit; the failed one may still cost 1.00 more.
+    # 13.00 is spent. A new version does not fit; the failed one may still cost 2.00 more.
+    world.limit("8.00")
     assert run("buat", "3").returncode == 1
-    assert run("perbaiki", "1", "lebih terang").returncode == 1
     assert world.started() == []
     run("lanjut", "2")
-    assert world.started() == [["retry", "v1", "--as", "stock@kbt.test"]]
+    assert world.started() == [["retry", "v1", "--limit-usd", "6.00", "--as", "stock@kbt.test"]]
+
+
+def test_going_on_needs_room_below_the_limit_of_the_application(world: World, run: Run) -> None:
+    world.made(4, version(1, "FAILED", cost="4.60", failure_code="VIDEO_BUDGET_EXCEEDED"))
+    done = run("lanjut", "4")
+    assert done.returncode == 1
+    assert world.started() == []
+    assert "VIDEO_VERSION_BUDGET_USD=8.00 make up-anthropic" in done.stderr
+
+
+# ------------------------------------------------------------------ the rest of the test in one command
+WAITED = {"failure_code": "VIDEO_DAILY_BUDGET_EXCEEDED"}
+
+
+def as_it_stands(world: World) -> None:
+    """2026-12-31: script 3 is usable and not revised yet, script 4 waits for another day, 1 is missing."""
+    world.made(3, version(1, cost="1.70"))
+    world.made(4, version(1, "FAILED", cost="3.77", **WAITED))
+    world.limit("8.00")
+
+
+def test_one_command_does_what_is_left_in_order(world: World, run: Run) -> None:
+    as_it_stands(world)
+    world.then("retry", "p4", version(1, cost="6.10"))
+    world.then("revise", "p3", version(2, cost="0.90"), version(1, cost="1.70"))
+    done = run("selesaikan")
+    assert done.returncode == 0, done.stderr
+    first, second, third = world.started()
+    assert (first[:2], limit_of(first)) == (["retry", "v1"], "8.00")
+    assert (second[:2], limit_of(second)) == (["revise", "v1"], "3.00")
+    assert "adegan penutup" in second[second.index("--text") + 1]
+    assert (third[:3], limit_of(third)) == (["create", "--purpose", "stock"], "5.00")
+    for line in ("Naskah 1", "Naskah 3", "Naskah 4", "Terpakai seluruhnya: US$9.70 dari US$15.00"):
+        assert line in done.stdout
+    assert "SYMBOLS|1|FAILED|SCENE_INVALID" in done.stdout  # what tells why, without asking again
+    assert "layak" in done.stdout
+    again = run("selesaikan")
+    assert again.returncode == 0
+    assert len(world.started()) == 3  # nothing is left to pay for
+
+
+def test_it_stops_for_the_day_and_goes_on_with_the_same_command(world: World, run: Run) -> None:
+    as_it_stands(world)
+    world.then("retry", "p4", version(1, "FAILED", cost="5.90", **WAITED))
+    done = run("selesaikan")
+    assert done.returncode == 0
+    assert [call[0] for call in world.started()] == ["retry"]
+    assert "besok" in done.stdout
+    assert "scripts/uji-video.sh selesaikan" in done.stdout
+    assert "lanjut 4" not in done.stdout
+    world.then("retry", "p4", version(1, cost="6.60"))
+    world.then("revise", "p3", version(2, cost="0.90"), version(1, cost="1.70"))
+    assert run("selesaikan").returncode == 0
+    assert [call[0] for call in world.started()] == ["retry", "retry", "revise", "create"]
+
+
+def test_a_failure_nobody_has_looked_at_is_not_paid_for_again(world: World, run: Run) -> None:
+    as_it_stands(world)
+    world.made(4, version(1, "FAILED", cost="3.77", failure_code="SCENE_INVALID"))
+    done = run("selesaikan")
+    assert done.returncode == 1
+    assert world.started() == []
+    assert "SCENE_INVALID" in done.stdout
+    assert "percakapan" in done.stderr
+
+
+def test_a_video_that_is_being_made_is_followed_first(world: World, run: Run) -> None:
+    """After Ctrl+C, or when the terminal was closed."""
+    as_it_stands(world)
+    world.made(4, version(1, "WRITING", cost="5.20"))
+    world.later("p4", version(1, cost="6.10"))
+    world.then("revise", "p3", version(2, cost="0.90"), version(1, cost="1.70"))
+    done = run("selesaikan")
+    assert done.returncode == 0, done.stderr
+    assert "WRITING" in done.stdout
+    assert [call[0] for call in world.started()] == ["revise", "create"]
+
+
+def test_it_says_which_limit_the_application_needs(world: World, run: Run) -> None:
+    as_it_stands(world)
+    world.made(4, version(1, "FAILED", cost="4.60", failure_code="VIDEO_BUDGET_EXCEEDED"))
+    world.limit("5.00")
+    done = run("selesaikan")
+    assert done.returncode == 1
+    assert world.started() == []
+    assert "VIDEO_VERSION_BUDGET_USD=8.00 make up-anthropic" in done.stderr
 
 
 GIVEN_UP = (
@@ -259,7 +390,7 @@ def test_starting_over_is_a_new_video_and_the_old_one_still_counts(world: World,
     assert summary.count("Naskah 4") == 1
     assert summary.count("Percobaan") == 2  # script 3 was made once and needs no such line
     assert "US$1.78" in summary
-    assert summary.splitlines()[-1] == "Terpakai seluruhnya: US$4.48 dari US$15.00"
+    assert "Terpakai seluruhnya: US$4.48 dari US$15.00" in summary.splitlines()
     assert run("perbaiki", "4", "lebih terang").returncode == 0
     assert world.started()[-1][:2] == ["revise", "v1"]
 
@@ -278,7 +409,7 @@ def test_only_a_video_that_never_became_ready_starts_over(
 
 def test_starting_over_must_fit_like_any_other_version(world: World, run: Run) -> None:
     world.made(3, version(1, cost="9.00"))
-    world.made(4, version(1, "FAILED", cost="1.01"))
+    world.made(4, version(1, "FAILED", cost="3.51"))
     done = run("ulang", "4")
     assert "sisa uang uji tidak cukup" in done.stderr
     assert world.started() == []
@@ -326,6 +457,8 @@ def test_two_revisions_and_no_more(world: World, run: Run) -> None:
         "v2",
         "--text",
         "gelasnya lebih besar; $(touch /tmp/x)",
+        "--limit-usd",
+        "3.00",
         "--as",
         "stock@kbt.test",
     ]
@@ -354,7 +487,7 @@ def test_the_summary_adds_up_what_was_spent(world: World, run: Run) -> None:
     assert done.returncode == 0, done.stderr
     assert "perbaikan: gelasnya lebih besar" in done.stdout
     assert "FAILED (SCENE_INVALID)" in done.stdout
-    assert done.stdout.splitlines()[-1] == "Terpakai seluruhnya: US$3.75 dari US$15.00"
+    assert "Terpakai seluruhnya: US$3.75 dari US$15.00" in done.stdout.splitlines()
 
 
 @pytest.mark.parametrize("arguments", [(), ("buat",), ("buat", "5"), ("hapus", "1"), ("perbaiki", "1")])

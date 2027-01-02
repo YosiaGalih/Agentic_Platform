@@ -61,6 +61,8 @@ class Permission(StrEnum):
     STOCK_ROYALTIES_APPROVE = "stock.royalties.approve"
     # Phase 7: videos made by the model (docs/phase-7/DESIGN.md section 9). It spends money.
     STOCK_VIDEOS_GENERATE = "stock.videos.generate"
+    # Phase 11: lets one video cost more than the setting, up to the limit of a day.
+    STOCK_VIDEOS_RAISE_LIMIT = "stock.videos.raise_limit"
     # Phase 7: what leaves for Facebook, Instagram or TikTok, by a person's hand (ADR-028).
     SOCIAL_PUBLICATIONS_APPROVE = "social.publications.approve"
     MARKETING_READ = "marketing.read"
@@ -292,6 +294,11 @@ PERMISSIONS: Mapping[Permission, PermissionDefinition] = MappingProxyType(
                 Permission.STOCK_VIDEOS_GENERATE,
                 PermissionScope.BUSINESS_UNIT,
                 "Create, revise and finalize AI-generated videos (spends the video budget).",
+            ),
+            PermissionDefinition(
+                Permission.STOCK_VIDEOS_RAISE_LIMIT,
+                PermissionScope.BUSINESS_UNIT,
+                "Let one video cost more than the limit per video (requires recent MFA).",
             ),
             PermissionDefinition(
                 Permission.SOCIAL_PUBLICATIONS_APPROVE,
@@ -678,7 +685,7 @@ ROLES: Mapping[RoleCode, RoleDefinition] = MappingProxyType(
                     - _KOPI_ALL
                     - _FINANCE_ALL
                     - _AUTONOMY_OWNER_ONLY
-                    - {Permission.PRIVACY_MANAGE}
+                    - {Permission.PRIVACY_MANAGE, Permission.STOCK_VIDEOS_RAISE_LIMIT}
                 )
                 | _CLIENTS_SUMMARY
                 | _KOPI_CATALOG,

@@ -55,21 +55,6 @@ def problems_sent(request: DirectorRequest) -> list[str]:
     return [problem["code"] for problem in request.task.get("problems_of_your_last_answer", ())]
 
 
-async def spend(desk: VideoDesk, version: uuid.UUID, amount: str) -> None:
-    await desk.admin.execute(
-        "INSERT INTO app.model_usage_ledger (id, business_unit_id, video_version_id, agent_key, "
-        "requested_by, model_alias, model_id, status, reserved_usd, cost_usd, created_at, settled_at) VALUES "
-        "($1, $2, $3, 'video.plan', $4, 'video', $5, 'SETTLED', $6, $6, $7, $7)",
-        uuid.uuid4(),
-        desk.unit,
-        version,
-        desk.person.user_id,
-        MODEL,
-        Decimal(amount),
-        desk.harness.clock.now(),
-    )
-
-
 # ---------------------------------------------------------------- the whole way
 @pytest.mark.parametrize(("purpose", "format"), [("SOCIAL", "vertical"), ("STOCK", "landscape")])
 async def test_a_script_becomes_stills_work_with_every_scene_written(
@@ -539,12 +524,12 @@ async def test_another_engine_does_not_go_on_with_a_video(desk: VideoDesk, harne
 # ---------------------------------------------------------------- budgets
 async def test_a_call_that_does_not_fit_is_not_made(desk: VideoDesk, harness: Harness) -> None:
     started = await desk.create()
-    await spend(desk, started.version_id, "4.90")
+    await desk.spend(started.version_id, "4.90")
     await desk.work()
     version = await desk.version(started.version_id)
     assert (version["status"], version["failure_code"]) == ("FAILED", "VIDEO_BUDGET_EXCEEDED")
     other = await desk.create()
-    await spend(desk, other.version_id, "2.90")
+    await desk.spend(other.version_id, "2.90")
     await desk.work()
     assert (await desk.version(other.version_id))["failure_code"] == "VIDEO_DAILY_BUDGET_EXCEEDED"
     assert not desk.director.requests
@@ -648,7 +633,7 @@ async def test_a_paid_video_never_fails_because_of_its_review(desk: VideoDesk, a
     await desk.work()
     await desk.draw_stills(started.version_id)
     if answer is None:
-        await spend(desk, started.version_id, "4.70")
+        await desk.spend(started.version_id, "4.70")
     else:
         desk.director.will(Call.REVIEW, answer)
     await desk.work()
@@ -661,7 +646,7 @@ async def test_notes_stay_when_there_is_no_money_for_the_rewrite(desk: VideoDesk
     started = await desk.create()
     await desk.work()
     await desk.draw_stills(started.version_id)
-    await spend(desk, started.version_id, "4.30")  # the review fits, a scene does not
+    await desk.spend(started.version_id, "4.30")  # the review fits, a scene does not
     desk.director.will(Call.REVIEW, '{"notes": [{"scene": 2, "note": "Tutup cangkir terlepas."}]}')
     await desk.work()
     assert (await desk.version(started.version_id))["status"] == "STILLS"

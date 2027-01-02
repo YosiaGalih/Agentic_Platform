@@ -9,6 +9,41 @@
 Setiap kotak di bawah adalah satu perintah di terminal VS Code, di folder proyek, dengan Docker Desktop menyala. Bila sebuah
 perintah gagal, berhenti di situ dan salin pesan errornya ke percakapan.
 
+## Sisa uji dengan satu perintah (2027-01-02)
+
+Naskah 3 sudah layak, naskah 4 berhenti karena batas harian, naskah 1 belum dibuat. Tiga kotak ini menyelesaikan semuanya. Kunci
+dan video yang sudah ada tetap tersimpan, dan database lokal diperbarui sendiri.
+
+1. Ambil aplikasi terbaru.
+
+   ```bash
+   git pull
+   ```
+
+2. Nyalakan dengan Claude asli. Angka 8 menaikkan batas per video selama uji ini, karena video 10 adegan tidak selesai dengan US$5.
+   Batas seluruh uji tetap US$15. Pertama kali agak lama karena membangun ulang.
+
+   ```bash
+   VIDEO_VERSION_BUDGET_USD=8.00 make up-anthropic
+   ```
+
+3. Selesaikan.
+
+   ```bash
+   scripts/uji-video.sh selesaikan
+   ```
+
+Perintah itu meneruskan naskah 4, meminta satu perbaikan untuk naskah 3 (`perbaikan-3.txt`), membuat naskah 1, lalu menulis
+ringkasannya. Setiap langkah hanya mulai bila sisa uangnya cukup untuk menyelesaikannya.
+
+| Yang tertulis | Yang dilakukan |
+|---|---|
+| "Batas biaya hari ini habis" | jalankan perintah yang sama besok |
+| "BERHENTI" | salin semua teksnya ke percakapan, jangan dicoba lagi dulu |
+| "Selesai" | salin semua teksnya, tonton berkas di folder `.uji-video/asli`, lalu jawab layak atau tidak per naskah (bagian D) |
+
+Terminalnya boleh ditutup di tengah jalan: videonya tetap dibuat, dan perintah yang sama melanjutkan dari situ.
+
 ## A. Gratis dulu: pastikan aplikasinya jalan
 
 1. Ambil kode mesin videonya.
@@ -97,7 +132,7 @@ scripts/uji-video.sh perbaiki 3 "gelasnya lebih besar dan warnanya lebih hangat"
 | mulai dari awal bila videonya gagal dan belum pernah jadi | `scripts/uji-video.sh ulang 3` |
 
 **Bila tertulis "Gagal", jangan langsung mencoba lagi.** Salin seluruh teksnya ke percakapan dulu: sebabnya ikut tertulis, dan
-mencoba lagi memakai uang. `ulang` membuat video baru dengan batas US$5 yang utuh; biaya video yang gagal tetap dihitung dalam
+mencoba lagi memakai uang. `ulang` membuat video baru dengan batas baru yang utuh; biaya video yang gagal tetap dihitung dalam
 US$15.
 
 ### Mengambil perbaikan aplikasi di tengah uji
@@ -144,11 +179,12 @@ susunan baru, dan kode `main` yang lama menolaknya.
 
 | Penjaga | Batas |
 |---|---|
-| Aplikasi, dicadangkan sebelum setiap panggilan ke Claude | US$5 per versi, US$8 per hari WIB |
-| `scripts/uji-video.sh`: versi baru hanya mulai bila yang terpakai ditambah US$5 tidak melewati US$15, dan satu per satu | US$15 seluruh uji |
+| Aplikasi, dicadangkan sebelum setiap panggilan ke Claude | batas versi yang disebut perintah ujinya, US$8 per hari WIB |
+| `scripts/uji-video.sh`: satu per satu, dan setiap versi diberi batas sebesar sisa uang uji, paling banyak US$5 untuk video baru, US$3 untuk perbaikan, US$8 untuk versi yang diteruskan | US$15 seluruh uji |
 | Batas belanja workspace di Anthropic | US$15, di luar aplikasi |
 
-Karena aturan baris kedua, uji bisa berhenti saat baru terpakai sedikit di atas US$10. Itu disengaja.
+Versi baru tidak dimulai bila sisanya di bawah US$2,50 (perbaikan: US$1,50), karena video yang berhenti di tengah hanya
+membuang uang. Jadi uji bisa berhenti sebelum US$15 habis. Itu disengaja.
 
 Naskah pembanding dengan model separuh harga (DESIGN §17) **tidak** termasuk di sini. Hasilnya tidak menentukan lulus, jadi
 diputuskan sesudah nilai empat video ini ada.

@@ -50,6 +50,17 @@ class VideoRevise(RequestModel):
     )
 
 
+_Dollars = Annotated[str, Field(pattern=r"^[0-9]{1,3}(\.[0-9]{1,2})?$", description="Like 7.00.")]
+
+
+class VideoRetry(RequestModel):
+    limit_usd: _Dollars | None = Field(
+        default=None,
+        description="What the version may cost altogether from now on, more than it did cost. Above the "
+        "limit per video it needs ``stock.videos.raise_limit`` and a recent second factor. Null: as it is.",
+    )
+
+
 class VideoFinalize(RequestModel):
     """What the person who watched it says; each has to be true. The media worker makes the file."""
 
@@ -114,6 +125,10 @@ class VideoVersionOut(BaseModel):
     review: Literal["PENDING", "DONE", "SKIPPED", "NOT_NEEDED"]
     omitted: str | None = Field(description="What of the script did not fit.")
     cost_usd: Usd = Field(description="Of the AI; a running call counts with the most it can cost.")
+    limit_usd: Usd = Field(description="What it may cost altogether.")
+    may_reach_usd: Usd | None = Field(
+        description="It stopped for its limit, and up to here that can be raised (``retry``)."
+    )
     duration_seconds: float | None
     size_bytes: int | None
     requested_by: UserRef

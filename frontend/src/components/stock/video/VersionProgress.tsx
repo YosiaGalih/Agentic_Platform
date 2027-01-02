@@ -8,6 +8,7 @@ import type { StockVideo, StockVideoVersion } from '@/lib/types';
 import { describeVideoError, elapsedText, pageIsBehind, progressText } from '@/lib/videoFormat';
 
 import { buttonClass, ErrorBanner } from '../../ui';
+import { RaiseLimit } from './RaiseLimit';
 
 type Command = 'cancel' | 'retry';
 
@@ -20,6 +21,7 @@ export function VersionProgress({
   version,
   asOf,
   mayAct,
+  mayRaise,
   onChanged,
 }: {
   video: StockVideo;
@@ -27,6 +29,8 @@ export function VersionProgress({
   /** When this state was read. */
   asOf: number | undefined;
   mayAct: boolean;
+  /** Only the Owner lets a video cost more than the limit per video. */
+  mayRaise: boolean;
   onChanged: () => void;
 }) {
   const [asking, setAsking] = useState(false);
@@ -93,7 +97,11 @@ export function VersionProgress({
         </p>
       ) : null}
       {error ? <ErrorBanner message={describeVideoError(error)} /> : null}
-      {mayAct && version.can_retry ? (
+      {version.can_retry && version.may_reach_usd !== null ? (
+        mayRaise ? (
+          <RaiseLimit version={version} onChanged={onChanged} />
+        ) : null
+      ) : mayAct && version.can_retry ? (
         <button type="button" className={buttonClass.primary} onClick={() => void act('retry')} disabled={busy}>
           {busy ? 'Melanjutkan…' : 'Coba lagi'}
         </button>

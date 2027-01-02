@@ -5,6 +5,7 @@ section 11). Reading needs ``stock.read``, everything that costs or changes some
 from __future__ import annotations
 
 import uuid
+from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Header, Query, Response
@@ -26,6 +27,7 @@ from app.api.v1.stock_video_schemas import (
     VideoNoteOut,
     VideoOut,
     VideoPageOut,
+    VideoRetry,
     VideoRevise,
     VideoSceneOut,
     VideoVersionOut,
@@ -73,6 +75,8 @@ def _version(version: VersionView) -> VideoVersionOut:
         review=version.review.value,
         omitted=version.omitted,
         cost_usd=version.cost_usd,
+        limit_usd=version.limit_usd,
+        may_reach_usd=version.may_reach_usd,
         duration_seconds=None if version.duration_seconds is None else float(version.duration_seconds),
         size_bytes=version.size_bytes,
         requested_by=UserRef(id=version.requested_by_id, display_name=version.requested_by_name),
@@ -271,11 +275,18 @@ async def cancel_version(
 
 @router.post("/video-versions/{version_id}/retry", response_model=VideoOut)
 async def retry_version(
-    version_id: uuid.UUID, principal: PrincipalDep, services: ServicesDep, uow: UowDep
+    version_id: uuid.UUID,
+    principal: PrincipalDep,
+    services: ServicesDep,
+    uow: UowDep,
+    body: VideoRetry | None = None,
 ) -> VideoOut:
-    """Go on where a version stopped: what is finished is not made and not paid again. 409:
-    ``VERSION_NOT_FAILED``, ``VERSION_IN_PROGRESS``, ``ENGINE_CHANGED``, ``AGENTS_PAUSED``."""
-    project_id = await services.videos.retry(uow, principal, version_id)
+    """Go on where a version stopped: what is finished is not made and not paid again. ``limit_usd`` lets it
+    cost more (or less) than the limit per video. 400 names why a limit is refused (``OUT_OF_RANGE``,
+    ``ALREADY_SPENT``, ``ABOVE_DAILY_LIMIT``); 403 ``STEP_UP_REQUIRED``; 409: ``VERSION_NOT_FAILED``,
+    ``VERSION_IN_PROGRESS``, ``ENGINE_CHANGED``, ``AGENTS_PAUSED``."""
+    limit = None if body is None or body.limit_usd is None else Decimal(body.limit_usd)
+    project_id = await services.videos.retry(uow, principal, version_id, limit=limit)
     detail = await services.videos.get(uow, principal, project_id)
     await uow.commit()
     return video_out(detail)

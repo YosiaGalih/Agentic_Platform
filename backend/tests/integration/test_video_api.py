@@ -254,7 +254,7 @@ async def test_the_price_is_said_before_it_is_spent(desk: VideoDesk, operator: h
     answer = await operator.post(f"{VIDEOS}/estimate", json=asked)
     assert answer.status_code == 200, answer.text
     price = answer.json()
-    assert (price["low_usd"], price["high_usd"], price["basis"]) == ("2.50000000", "4.00000000", "TABLE")
+    assert (price["low_usd"], price["high_usd"], price["basis"]) == ("4.00000000", "7.50000000", "TABLE")
     assert (price["version_limit_usd"], price["daily_limit_usd"]) == ("5.00000000", "8.00000000")
     assert price["spent_today_usd"] == "0.00000000"
     ready = await desk.finished()

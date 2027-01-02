@@ -96,9 +96,11 @@ FAILURE_TEXT: Final[Mapping[str, str]] = {
     Failure.MODEL_REFUSED: "AI menolak membuat isi ini. Ubah naskah atau permintaannya.",
     Failure.MODEL_ERROR: "Layanan AI menolak permintaan ini karena masalah teknis.",
     Failure.MODEL_UNAVAILABLE: "Layanan AI sedang tidak bisa dihubungi. Coba lagi nanti.",
-    Failure.VIDEO_BUDGET_EXCEEDED: "Batas biaya untuk satu versi video tercapai. Buat naskah yang lebih "
-    "pendek.",
-    Failure.VIDEO_DAILY_BUDGET_EXCEEDED: "Batas biaya video untuk hari ini tercapai. Coba lagi besok.",
+    Failure.VIDEO_BUDGET_EXCEEDED: "Batas biaya untuk versi video ini tercapai. Yang sudah jadi tetap "
+    "tersimpan: Owner bisa menaikkan batasnya supaya video ini dilanjutkan. Naskah yang lebih pendek lebih "
+    "murah.",
+    Failure.VIDEO_DAILY_BUDGET_EXCEEDED: "Batas biaya video untuk hari ini tercapai. Yang sudah jadi tetap "
+    "tersimpan; lanjutkan besok.",
     Failure.REQUESTER_NOT_AUTHORIZED: "Orang yang meminta video ini tidak lagi berwenang membuat video.",
     Failure.ENGINE_CHANGED: "Mesin AI sudah diganti sejak video ini dimulai. Buat video baru.",
     Failure.DRAWING_FAILED: "Program gagal menggambar video ini. Coba lagi tanpa biaya AI; kalau tetap "

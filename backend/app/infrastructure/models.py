@@ -2430,6 +2430,19 @@ class VideoVersion(Base):
     version: Mapped[int] = mapped_column(Integer)
 
 
+class VideoVersionLimit(Base):
+    """What one version may cost when that is not the setting. The newest row holds; none is ever changed."""
+
+    __tablename__ = "video_version_limits"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    business_unit_id: Mapped[uuid.UUID] = _uuid("app.business_units.id")
+    version_id: Mapped[uuid.UUID] = _uuid()
+    limit_usd: Mapped[Decimal] = mapped_column(Numeric(6, 2))
+    set_by: Mapped[uuid.UUID] = _uuid("app.users.id")
+    created_at: Mapped[datetime] = _ts()
+
+
 class VideoFinal(Base):
     """A person said that a version is final, and what came of it: a file in the library, or why there is
     none."""

@@ -122,12 +122,20 @@ class VideoDesk:
             return result
 
     async def create(
-        self, script: str = SCRIPT, *, key: str | None = None, person: Principal | None = None, **fields: Any
+        self,
+        script: str = SCRIPT,
+        *,
+        key: str | None = None,
+        person: Principal | None = None,
+        limit: Decimal | None = None,
+        **fields: Any,
     ) -> VideoStarted:
         values = {"business_unit_id": self.unit, "purpose": "SOCIAL", "format": "vertical", "seconds": None}
         new = NewVideo(script=script, **(values | fields))
         name = key or f"video-{uuid.uuid4()}"
-        return await self.as_person(lambda service, uow, who: service.create(uow, who, new, name), person)
+        return await self.as_person(
+            lambda service, uow, who: service.create(uow, who, new, name, limit=limit), person
+        )
 
     async def revise(
         self,
@@ -138,18 +146,36 @@ class VideoDesk:
         scene: int | None = None,
         key: str | None = None,
         person: Principal | None = None,
+        limit: Decimal | None = None,
     ) -> VideoStarted:
         new = NewRevision(base_version_id=base, text=text, scene=scene)
         name = key or f"video-{uuid.uuid4()}"
         return await self.as_person(
-            lambda service, uow, who: service.revise(uow, who, project, new, name), person
+            lambda service, uow, who: service.revise(uow, who, project, new, name, limit=limit), person
         )
 
     async def cancel(self, version: uuid.UUID, person: Principal | None = None) -> None:
         await self.as_person(lambda service, uow, who: service.cancel(uow, who, version), person)
 
-    async def retry(self, version: uuid.UUID, person: Principal | None = None) -> None:
-        await self.as_person(lambda service, uow, who: service.retry(uow, who, version), person)
+    async def retry(
+        self, version: uuid.UUID, person: Principal | None = None, *, limit: Decimal | None = None
+    ) -> None:
+        await self.as_person(lambda service, uow, who: service.retry(uow, who, version, limit=limit), person)
+
+    async def spend(self, version: uuid.UUID, amount: str) -> None:
+        """Calls of this version that were paid already."""
+        await self.admin.execute(
+            "INSERT INTO app.model_usage_ledger (id, business_unit_id, video_version_id, agent_key, "
+            "requested_by, model_alias, model_id, status, reserved_usd, cost_usd, created_at, settled_at) "
+            "VALUES ($1, $2, $3, 'video.plan', $4, 'video', $5, 'SETTLED', $6, $6, $7, $7)",
+            uuid.uuid4(),
+            self.unit,
+            version,
+            self.person.user_id,
+            MODEL,
+            Decimal(amount),
+            self.harness.clock.now(),
+        )
 
     async def finalize(
         self,

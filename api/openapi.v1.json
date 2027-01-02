@@ -32361,6 +32361,27 @@
         "title": "VideoRename",
         "type": "object"
       },
+      "VideoRetry": {
+        "additionalProperties": false,
+        "properties": {
+          "limit_usd": {
+            "anyOf": [
+              {
+                "description": "Like 7.00.",
+                "pattern": "^[0-9]{1,3}(\\.[0-9]{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the version may cost altogether from now on, more than it did cost. Above the limit per video it needs ``stock.videos.raise_limit`` and a recent second factor. Null: as it is.",
+            "title": "Limit Usd"
+          }
+        },
+        "title": "VideoRetry",
+        "type": "object"
+      },
       "VideoRevise": {
         "additionalProperties": false,
         "properties": {
@@ -32570,6 +32591,23 @@
             ],
             "title": "Instruction Scene"
           },
+          "limit_usd": {
+            "description": "What it may cost altogether.",
+            "title": "Limit Usd",
+            "type": "string"
+          },
+          "may_reach_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "It stopped for its limit, and up to here that can be raised (``retry``).",
+            "title": "May Reach Usd"
+          },
           "notes": {
             "items": {
               "$ref": "#/components/schemas/VideoNoteOut"
@@ -32680,6 +32718,8 @@
           "review",
           "omitted",
           "cost_usd",
+          "limit_usd",
+          "may_reach_usd",
           "duration_seconds",
           "size_bytes",
           "requested_by",
@@ -54400,7 +54440,7 @@
     },
     "/api/v1/stock/video-versions/{version_id}/retry": {
       "post": {
-        "description": "Go on where a version stopped: what is finished is not made and not paid again. 409:\n``VERSION_NOT_FAILED``, ``VERSION_IN_PROGRESS``, ``ENGINE_CHANGED``, ``AGENTS_PAUSED``.",
+        "description": "Go on where a version stopped: what is finished is not made and not paid again. ``limit_usd`` lets it\ncost more (or less) than the limit per video. 400 names why a limit is refused (``OUT_OF_RANGE``,\n``ALREADY_SPENT``, ``ABOVE_DAILY_LIMIT``); 403 ``STEP_UP_REQUIRED``; 409: ``VERSION_NOT_FAILED``,\n``VERSION_IN_PROGRESS``, ``ENGINE_CHANGED``, ``AGENTS_PAUSED``.",
         "operationId": "retry_version_api_v1_stock_video_versions__version_id__retry_post",
         "parameters": [
           {
@@ -54414,6 +54454,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/VideoRetry"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

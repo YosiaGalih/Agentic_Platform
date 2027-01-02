@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 
 import asyncpg
@@ -216,6 +217,25 @@ async def test_a_reader_may_watch_but_not_change(
     for command, *more in (("cancel",), ("retry",), ("revise", "--text", "Lebih gelap")):
         result = await terminal(command, str(started.version_id), *more, "--as", "viewer@kbt.test")
         assert (result.code, result.report["reason"]) == (1, "PERMISSION_DENIED"), command
+
+
+async def test_a_limit_from_the_terminal_only_goes_down(
+    desk: VideoDesk, terminal: Terminal, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The quality test gives a video what is left of its money; more than the setting is the Owner's word."""
+    made = await terminal.create(PERSON, SCRIPT, "--limit-usd", "3.50")
+    assert made.code == 0
+    shown = (await terminal("show", made.report["project"], "--as", PERSON)).report
+    assert Decimal(shown["versions"][0]["limit_usd"]) == Decimal("3.50")
+    assert await desk.admin.fetchval("SELECT limit_usd FROM app.video_version_limits") == Decimal("3.50")
+    more = await terminal.create(PERSON, SCRIPT, "--limit-usd", "7.00")
+    assert (more.code, more.report["reason"]) == (1, "PERMISSION_DENIED")
+    nothing = await terminal.create(PERSON, SCRIPT, "--limit-usd", "0")
+    assert nothing.report["fields"] == {"limit_usd": "OUT_OF_RANGE"}
+    with pytest.raises(SystemExit):
+        await terminal.create(PERSON, SCRIPT, "--limit-usd", "tiga")
+    assert "--limit-usd" in capsys.readouterr().err
+    assert await _videos(desk.admin) == 1
 
 
 async def test_what_was_typed_wrong_is_named(

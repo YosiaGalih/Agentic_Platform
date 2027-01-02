@@ -43,6 +43,8 @@ export function videoVersionFixture(overrides: Partial<StockVideoVersion> = {}):
     review: 'DONE',
     omitted: null,
     cost_usd: '1.23450000',
+    limit_usd: '5.00000000',
+    may_reach_usd: null,
     duration_seconds: 12,
     size_bytes: 1_500_000,
     requested_by: OPERATOR,

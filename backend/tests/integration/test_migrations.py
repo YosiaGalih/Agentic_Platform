@@ -1071,6 +1071,20 @@ async def test_0020_lets_videos_have_copies_and_rolls_back(scratch_database: Tes
         await admin.close()
 
 
+async def test_0021_adds_limits_of_videos_and_rolls_back(scratch_database: TestDatabase) -> None:
+    url, admin_url = scratch_database.migrator_url, scratch_database.admin_url
+    await asyncio.to_thread(run_migrations, url, "0020_video_copies")
+    before, before_objects = await _schema_of(admin_url), await _app_objects(admin_url)
+    await asyncio.to_thread(run_migrations, url, "0021_video_limits")
+    assert await _app_objects(admin_url) - before_objects == {
+        "video_version_limits",
+        "guard_video_version_limit",
+    }
+    await asyncio.to_thread(run_migrations, url, "0020_video_copies", downgrade=True)
+    assert await _app_objects(admin_url) == before_objects
+    assert await _schema_of(admin_url) == before
+
+
 async def _authors_of_posts(admin_url: str) -> list[tuple[uuid.UUID, uuid.UUID | None]]:
     admin = await asyncpg.connect(admin_url)
     try:

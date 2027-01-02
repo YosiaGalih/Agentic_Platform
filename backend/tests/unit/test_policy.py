@@ -51,6 +51,7 @@ STOCK_ALL = {
     P.STOCK_ROYALTIES_IMPORT,
     P.STOCK_ROYALTIES_APPROVE,
     P.STOCK_VIDEOS_GENERATE,
+    P.STOCK_VIDEOS_RAISE_LIMIT,
     P.SOCIAL_PUBLICATIONS_APPROVE,
 }
 STOCK_WORKER = {
@@ -162,6 +163,7 @@ EXPECTED = {
         - KOPI_ALL
         - FINANCE_ALL  # Phase 9: an Administrator sees no money of the company
         - {P.PRIVACY_MANAGE}  # Phase 10: nor a customer's contacts
+        - {P.STOCK_VIDEOS_RAISE_LIMIT}  # Phase 11: more money for one video is the Owner's word
         - AUTONOMY_OWNER_ONLY
     )
     | {P.CLIENTS_SUMMARY_READ, P.KOPI_CATALOG_READ},
@@ -318,6 +320,7 @@ STOCK_MATRIX = {
     P.STOCK_ROYALTIES_APPROVE: {RoleCode.OWNER, RoleCode.ADMINISTRATOR, RoleCode.FINANCE},
     # Phase 7: making a video spends money on the model (docs/phase-7/DESIGN.md section 9).
     P.STOCK_VIDEOS_GENERATE: {RoleCode.OWNER, RoleCode.ADMINISTRATOR, RoleCode.STOCK_OPERATOR},
+    P.STOCK_VIDEOS_RAISE_LIMIT: {RoleCode.OWNER},  # Phase 11
     P.SOCIAL_PUBLICATIONS_APPROVE: {RoleCode.OWNER, RoleCode.ADMINISTRATOR},
 }
 

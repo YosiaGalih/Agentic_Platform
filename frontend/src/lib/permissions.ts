@@ -37,6 +37,7 @@ export const PERMISSIONS = {
   stockEdit: 'stock.edit',
   stockApprove: 'stock.approve',
   stockVideosGenerate: 'stock.videos.generate',
+  stockVideosRaiseLimit: 'stock.videos.raise_limit',
   stockPlatformsManage: 'stock.platforms.manage',
   stockRoyaltiesRead: 'stock.royalties.read',
   stockRoyaltiesImport: 'stock.royalties.import',
@@ -192,6 +193,11 @@ export function canApproveStock(me: Me | null | undefined, businessUnitId?: stri
 /** Starting, revising, stopping and continuing automatic video: what costs AI money (docs/phase-7/DESIGN.md §9). */
 export function canGenerateVideos(me: Me | null | undefined, businessUnitId?: string): boolean {
   return stockCan(me, PERMISSIONS.stockVideosGenerate, businessUnitId);
+}
+
+/** Letting one video cost more than the limit per video is the Owner's word (docs/phase-11/DESIGN.md §3). */
+export function canRaiseVideoLimit(me: Me | null | undefined, businessUnitId?: string): boolean {
+  return stockCan(me, PERMISSIONS.stockVideosRaiseLimit, businessUnitId);
 }
 
 export function canManagePlatforms(me: Me | null | undefined, businessUnitId?: string): boolean {

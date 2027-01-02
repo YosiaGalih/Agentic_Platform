@@ -34,7 +34,8 @@ class Band:
 BANDS: Final = (
     Band(15, 1, 3, Decimal("0.60"), Decimal("1.50")),
     Band(30, 4, 6, Decimal("1.00"), Decimal("2.50")),
-    Band(60, 7, 12, Decimal("2.50"), Decimal("4.00")),
+    # Ten scenes had cost US$3.77 on 2026-12-31 with scenes, pictures and the review still to come.
+    Band(60, 7, 12, Decimal("4.00"), Decimal("7.50")),
 )
 REVISION: Final = (Decimal("0.10"), Decimal("0.60"))
 

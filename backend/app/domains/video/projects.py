@@ -12,7 +12,7 @@ from __future__ import annotations
 import builtins
 import json
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from decimal import Decimal
 from hashlib import sha256
@@ -28,6 +28,7 @@ from app.core.errors import (
     Conflict,
     FieldError,
     NotFound,
+    StepUpRequired,
     ValidationFailed,
 )
 from app.core.pagination import decode_cursor, encode_cursor
@@ -44,7 +45,7 @@ from app.domains.stock.text import TextRejected, clean_note
 from app.domains.stock.units import require_stock_unit, visible_stock_row
 from app.domains.video import estimate as costs
 from app.domains.video import limits
-from app.domains.video.budget import day_cost
+from app.domains.video.budget import day_cost, version_cost
 from app.domains.video.director.base import Call
 from app.domains.video.director.factory import engine_for
 from app.domains.video.estimate import Basis, CostEstimate
@@ -52,11 +53,25 @@ from app.domains.video.guards import require_ai_on, require_same_engine, take_tu
 from app.domains.video.status import RUNNING, ProjectStatus, StepStatus, VersionStatus
 from app.domains.video.units import changeable_project, changeable_version, visible_project
 from app.domains.video.versions import move, new_step, require_free, touch, video_event
-from app.domains.video.views import VideoDetail, VideoPage, may_be_revised, video_detail, video_items
-from app.infrastructure.models import VideoProject, VideoScene, VideoStep, VideoVersion
+from app.domains.video.views import (
+    SpendingLimits,
+    VideoDetail,
+    VideoPage,
+    may_be_revised,
+    video_detail,
+    video_items,
+)
+from app.infrastructure.models import (
+    VideoProject,
+    VideoScene,
+    VideoStep,
+    VideoVersion,
+    VideoVersionLimit,
+)
 from app.media_sandbox.scene.model import MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS
 
 MAX_PAGE_SIZE: Final = 100
+CENT: Final = Decimal("0.01")
 FORMATS: Final[Mapping[str, tuple[str, ...]]] = {
     "SOCIAL": ("vertical", "square", "landscape"),
     "STOCK": ("landscape", "vertical"),  # marketplaces do not sell square clips
@@ -107,6 +122,10 @@ def _clean_text(field: str, value: str, *, shortest: int, longest: int) -> str:
     return text
 
 
+def _usd(amount: Decimal) -> str:
+    return str(amount.quantize(CENT))
+
+
 def _refused(field: str, code: str) -> ValidationFailed:
     return ValidationFailed(field_errors=[FieldError(field=field, code=code)])
 
@@ -132,15 +151,26 @@ class VideoService:
         settings: BaseAppSettings,
         limiter: RateLimiter,
         media_urls: MediaUrlService,
+        has_fresh_mfa: Callable[[Principal], bool],
     ) -> None:
         self._authorizer = authorizer
         self._clock = clock
         self._settings = settings
         self._limiter = limiter
         self._media_urls = media_urls
+        self._has_fresh_mfa = has_fresh_mfa
 
     # ------------------------------------------------------------------ asking for a video
-    async def create(self, uow: UnitOfWork, principal: Principal, new: NewVideo, key: str) -> VideoStarted:
+    async def create(
+        self,
+        uow: UnitOfWork,
+        principal: Principal,
+        new: NewVideo,
+        key: str,
+        *,
+        limit: Decimal | None = None,
+    ) -> VideoStarted:
+        """``limit``: what this version may cost when that should be less than the setting."""
         session = uow.session
         await self._authorizer.units_for(
             principal, Permission.STOCK_VIDEOS_GENERATE, new.business_unit_id, action="stock.video.create"
@@ -152,6 +182,7 @@ class VideoService:
         if replay is not None:
             return replay
         await require_stock_unit(session, new.business_unit_id)
+        await self._check_limit(principal, new.business_unit_id, limit, action="stock.video.create")
         await self._may_start(session, principal)
         now = self._clock.now()
         project = VideoProject(
@@ -175,6 +206,7 @@ class VideoService:
             project,
             version,
             Call.PLAN,
+            limit=limit,
             action="stock.video.requested",
             metadata={
                 "purpose": new.purpose,
@@ -185,7 +217,14 @@ class VideoService:
         )
 
     async def revise(
-        self, uow: UnitOfWork, principal: Principal, project_id: uuid.UUID, new: NewRevision, key: str
+        self,
+        uow: UnitOfWork,
+        principal: Principal,
+        project_id: uuid.UUID,
+        new: NewRevision,
+        key: str,
+        *,
+        limit: Decimal | None = None,
     ) -> VideoStarted:
         session = uow.session
         project = await changeable_project(
@@ -209,6 +248,7 @@ class VideoService:
         if new.scene is not None and not 1 <= new.scene <= (scenes or 0):
             raise _refused("scene", "NOT_A_SCENE")
         await require_same_engine(session, base, self._clock.now())
+        await self._check_limit(principal, project.business_unit_id, limit, action="stock.video.revise")
         await self._may_start(session, principal)
         latest = await session.scalar(
             select(func.max(VideoVersion.number)).where(VideoVersion.project_id == project.id)
@@ -223,6 +263,7 @@ class VideoService:
             project,
             version,
             Call.REVISE,
+            limit=limit,
             action="stock.video.revised",
             metadata={
                 "base_version": base.number,
@@ -260,6 +301,7 @@ class VideoService:
         version: VideoVersion,
         first: Call,
         *,
+        limit: Decimal | None,
         action: str,
         metadata: Mapping[str, Any],
     ) -> VideoStarted:
@@ -271,6 +313,8 @@ class VideoService:
                 session.add(version)
                 await session.flush()
                 session.add(new_step(version, first.value, now))
+                if limit is not None:
+                    session.add(self._new_limit(version, principal, limit))
                 if project.status != ProjectStatus.WORKING:
                     touch(project, ProjectStatus.WORKING, now)
                 await session.flush()
@@ -281,8 +325,38 @@ class VideoService:
             if replay is None:
                 raise
             return replay
+        if limit is not None:
+            metadata = {**metadata, "limit_usd": _usd(limit)}
         uow.record(video_event(project, version, action, principal=principal, metadata=metadata))
         return VideoStarted(project.id, version.id, replayed=False)
+
+    def _new_limit(self, version: VideoVersion, principal: Principal, limit: Decimal) -> VideoVersionLimit:
+        return VideoVersionLimit(
+            id=uuid.uuid4(),
+            business_unit_id=version.business_unit_id,
+            version_id=version.id,
+            limit_usd=limit,
+            set_by=principal.user_id,
+            created_at=self._clock.now(),
+        )
+
+    async def _check_limit(
+        self, principal: Principal, unit_id: uuid.UUID, limit: Decimal | None, *, action: str
+    ) -> None:
+        """Up to the setting a limit is for whoever makes the video to say; more than that is the Owner's
+        word, with a second factor of these minutes, and never more than all videos of a day may cost."""
+        if limit is None:
+            return
+        if not limit.is_finite() or limit <= 0 or limit != limit.quantize(CENT):
+            raise _refused("limit_usd", "OUT_OF_RANGE")
+        if limit > self._settings.video_version_budget_usd:
+            await self._authorizer.units_for(
+                principal, Permission.STOCK_VIDEOS_RAISE_LIMIT, unit_id, action=f"{action}_above_limit"
+            )
+            if not self._has_fresh_mfa(principal):
+                raise StepUpRequired()
+        if limit > self._settings.video_daily_budget_usd:
+            raise _refused("limit_usd", "ABOVE_DAILY_LIMIT")
 
     async def _replay(
         self, session: AsyncSession, principal: Principal, key: str, fingerprint: str
@@ -338,14 +412,25 @@ class VideoService:
         )
         return project.id
 
-    async def retry(self, uow: UnitOfWork, principal: Principal, version_id: uuid.UUID) -> uuid.UUID:
-        """Go on with the steps that are not done; what is done is not paid again."""
+    async def retry(
+        self,
+        uow: UnitOfWork,
+        principal: Principal,
+        version_id: uuid.UUID,
+        *,
+        limit: Decimal | None = None,
+    ) -> uuid.UUID:
+        """Go on with the steps that are not done; what is done is not paid again. ``limit``: what the
+        version may cost altogether from now on; None keeps what holds."""
         session, now = uow.session, self._clock.now()
         project, version = await changeable_version(
             session, principal, version_id, authorizer=self._authorizer, action="stock.video.retry"
         )
         if version.status != VersionStatus.FAILED or version.resume_status is None:
             raise Conflict("Only a version that stopped can go on.", code="VERSION_NOT_FAILED")
+        await self._check_limit(principal, project.business_unit_id, limit, action="stock.video.retry")
+        if limit is not None and limit <= await version_cost(session, version.id):
+            raise _refused("limit_usd", "ALREADY_SPENT")
         await require_free(session, project)
         if version.resume_status != VersionStatus.DRAWING:  # else nothing is left to ask the AI
             await require_same_engine(session, version, self._clock.now())
@@ -365,6 +450,11 @@ class VideoService:
                 updated_at=now,
             )
         )
+        metadata: dict[str, Any] = {"stage": stage, "after": failure}
+        if limit is not None:
+            session.add(self._new_limit(version, principal, limit))
+            await session.flush()  # before the version goes on
+            metadata["limit_usd"] = _usd(limit)
         version.resume_status = version.failure_code = None
         await move(session, version, VersionStatus(stage), now)
         touch(project, ProjectStatus.WORKING, now)
@@ -374,7 +464,7 @@ class VideoService:
                 version,
                 "stock.video.retried",
                 principal=principal,
-                metadata={"stage": stage, "after": failure},
+                metadata=metadata,
             )
         )
         return project.id
@@ -402,7 +492,12 @@ class VideoService:
         project = await visible_project(
             uow.session, principal, project_id, authorizer=self._authorizer, action="stock.video.get"
         )
-        return await video_detail(uow.session, project)
+        settings = self._settings
+        return await video_detail(
+            uow.session,
+            project,
+            SpendingLimits(settings.video_version_budget_usd, settings.video_daily_budget_usd),
+        )
 
     async def watch_url(self, uow: UnitOfWork, principal: Principal, version_id: uuid.UUID) -> SignedUrl:
         """Where the video of a version can be watched for a few minutes."""

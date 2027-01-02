@@ -11,7 +11,7 @@ import { navigationFor } from '@/lib/nav';
 import { canGenerateVideos } from '@/lib/permissions';
 import { SessionProvider } from '@/lib/session';
 import type { Me, StockVideo } from '@/lib/types';
-import { elapsedText, estimateText, roundedUsd, titleText } from '@/lib/videoFormat';
+import { elapsedText, estimateText, roundedUsd, titleText, typedUsd } from '@/lib/videoFormat';
 
 import { BU, jsonResponse, makeMe, NO_NOTIFICATIONS, stubApi, unit } from './fixtures';
 import { schemaErrors } from './openapiSchema';
@@ -269,6 +269,80 @@ describe('a video that is being made', () => {
   });
 });
 
+describe('a video that reached what it may cost', () => {
+  const routes = (video: () => ReturnType<typeof videoFixture>) => ({ [`GET ${VIDEO}`]: () => jsonResponse(video()) });
+  const stopped = () =>
+    videoFixture({
+      versions: [
+        runningVersion({
+          status: 'FAILED',
+          can_cancel: false,
+          can_retry: true,
+          failure_code: 'VIDEO_BUDGET_EXCEEDED',
+          failure_message: 'Batas biaya untuk versi video ini tercapai.',
+          cost_usd: '4.90000000',
+          may_reach_usd: '8.00000000',
+        }),
+      ],
+    });
+  const owner = makeMe({
+    global_permissions: [],
+    business_units: [unit(BU.stock, [...VIDEO_OPERATOR_PERMISSIONS, 'stock.videos.raise_limit'])],
+  });
+
+  it('goes on once the Owner names a higher limit', async () => {
+    const user = userEvent.setup();
+    let video = stopped();
+    const api = renderWith(owner, <VideoView videoId={VIDEO_ID} />, {
+      ...routes(() => video),
+      [`POST ${VERSION}/retry`]: () => {
+        video = videoFixture({ status: 'WORKING', versions: [runningVersion()] });
+        return jsonResponse(video);
+      },
+    });
+    expect(await screen.findByText(/Terpakai US\$4\.90 dari batas US\$5\.00\. Paling tinggi US\$8\.00/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Coba lagi' })).not.toBeInTheDocument(); // it would stop at once
+    const amount = screen.getByLabelText('Batas baru untuk video ini (US$)');
+    await user.type(amount, 'tujuh');
+    await user.click(screen.getByRole('button', { name: 'Naikkan dan lanjutkan' }));
+    expect(amount).toHaveAccessibleDescription(/Tulis jumlah dolar/);
+    expect(sent(api, 'POST', `${VERSION}/retry`)).toHaveLength(0);
+    await user.clear(amount);
+    await user.type(amount, '7,5');
+    await user.click(screen.getByRole('button', { name: 'Naikkan dan lanjutkan' }));
+    expect(await screen.findByTestId('video-progress')).toBeInTheDocument();
+    expect(sent(api, 'POST', `${VERSION}/retry`).map((one) => one.body)).toEqual([{ limit_usd: '7.5' }]);
+  });
+
+  it.each([
+    ['ALREADY_SPENT', /lebih besar dari yang sudah terpakai/],
+    ['ABOVE_DAILY_LIMIT', /batas satu hari/],
+  ])('says why %s is refused beside the amount', async (code, text) => {
+    const user = userEvent.setup();
+    renderWith(owner, <VideoView videoId={VIDEO_ID} />, {
+      ...routes(stopped),
+      [`POST ${VERSION}/retry`]: () =>
+        jsonResponse({ code: 'VALIDATION_FAILED', message: 'x', field_errors: [{ field: 'limit_usd', code }] }, { status: 400 }),
+    });
+    const amount = await screen.findByLabelText('Batas baru untuk video ini (US$)');
+    await user.type(amount, '9');
+    await user.click(screen.getByRole('button', { name: 'Naikkan dan lanjutkan' }));
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it('tells others why it stopped and offers them nothing', async () => {
+    renderWith(operator, <VideoView videoId={VIDEO_ID} />, routes(stopped));
+    expect(await screen.findByText(/Batas biaya untuk versi video ini tercapai/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Batas baru/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Coba lagi' })).not.toBeInTheDocument();
+  });
+
+  it('reads the amounts people type', () => {
+    expect(['7', ' 7,5 ', '7.50', '100'].map(typedUsd)).toEqual(['7', '7.5', '7.50', '100']);
+    expect(['', '-1', '7.555', '1.000,00', 'US$7', '1e3'].map(typedUsd)).toEqual(Array(6).fill(null));
+  });
+});
+
 describe('a finished video', () => {
   it('plays from a signed URL that is asked for only on play', async () => {
     const user = userEvent.setup();
@@ -381,6 +455,8 @@ describe('amounts', () => {
   it('says what is free and when nothing is left', () => {
     expect(estimateText(estimateFixture({ basis: 'SIMULATED', low_usd: '0', high_usd: '0' }))).toBe('Mesin simulasi: gratis, tanpa AI.');
     expect(estimateText(estimateFixture({ spent_today_usd: '9.00000000' }))).toContain('Sisa hari ini US$0.00');
+    expect(estimateText(estimateFixture())).not.toContain('Owner');
+    expect(estimateText(estimateFixture({ high_usd: '7.50000000' }))).toContain('Owner bisa menaikkan batasnya');
     expect(estimateText(estimateFixture({ basis: 'AVERAGE', low_usd: '1.5', high_usd: '1.5' }))).toContain('Rata-rata biaya AI US$1.50');
   });
 });

@@ -364,6 +364,7 @@ class Services:
                 settings=settings,
                 limiter=limiter,
                 media_urls=media_urls,
+                has_fresh_mfa=sessions.has_fresh_mfa,
             ),
             stock_items=stock_items,
             stock_metadata=MetadataService(authorizer=authorizer, clock=clock, items=stock_items),
