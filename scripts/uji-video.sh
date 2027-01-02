@@ -143,8 +143,23 @@ failed() { # $1: the script, $2: the failure code
 everything() {
     for number in 1 2 3 4; do
         [ -s "${state}/${number}" ] || continue
-        for project in $(cat "${state}/${number}"); do video show "$project" </dev/null || return 1; done
+        for project in $(cat "${state}/${number}"); do
+            if shown="$(video show "$project" </dev/null)"; then
+                printf '%s\n' "$shown"
+                continue
+            fi
+            case "$shown" in
+            *NOT_FOUND*) gone "$number" ;;
+            *) stop "keadaan video lain tidak bisa dibaca; coba lagi sebentar" ;;
+            esac
+        done
     done
+}
+
+gone() { # $1: the script whose video is not in this database: with it the record of what was spent is gone
+    [ "$simulated" = 1 ] || stop "video naskah $1 tidak ada di database ini, jadi biaya yang sudah terpakai tidak bisa" \
+        "dihitung. Jangan mulai yang baru; salin baris ini ke percakapan"
+    stop "video naskah $1 tidak ada di database ini (pernah dikosongkan?). Hapus folder ${state}, lalu mulai lagi"
 }
 
 real_model() {
@@ -159,7 +174,7 @@ real_model() {
 # $1: the most the next version may cost, $2: the least that is worth starting with, $3: what a version that goes on has
 # cost already. Sets limit, which the application then holds the version to.
 may_start() {
-    all="$(everything)" || stop "keadaan video lain tidak bisa dibaca; coba lagi sebentar"
+    all="$(everything)" || exit 1
     [ "$(printf '%s\n' "$all" | ask running)" = 0 ] || stop "masih ada video yang sedang dibuat; tunggu sampai selesai"
     allowed="$(docker compose exec -T api printenv VIDEO_VERSION_BUDGET_USD </dev/null 2>/dev/null)" ||
         stop "batas biaya aplikasi tidak bisa dibaca; coba lagi sebentar"
@@ -218,7 +233,7 @@ go_on() { # $1: the script, $2: the version
 }
 
 summary() {
-    all="$(everything)" || stop "tidak bisa dibaca; coba lagi sebentar"
+    all="$(everything)" || exit 1
     for one in 1 2 3 4; do
         [ -s "${state}/${one}" ] || continue
         echo "Naskah ${one}"

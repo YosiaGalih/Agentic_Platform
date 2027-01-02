@@ -416,11 +416,13 @@ def test_starting_over_must_fit_like_any_other_version(world: World, run: Run) -
 
 
 def test_what_cannot_be_read_counts_as_a_reason_to_stop(world: World, run: Run) -> None:
+    """A database that was emptied no longer knows what was spent."""
     world.made(1, version(1))
     (world.folder / "p1").unlink()
     done = run("buat", "2")
     assert done.returncode == 1
-    assert "tidak bisa dibaca" in done.stderr
+    assert "naskah 1 tidak ada di database ini" in done.stderr
+    assert "Jangan mulai yang baru" in done.stderr
     assert world.started() == []
 
 
